@@ -1,6 +1,10 @@
 gibson_package(render
     SOURCES
         Camera.cpp
+        camera/Flight.cpp
+        camera/Glide.cpp
+        camera/OrbitInertia.cpp
+        camera/Walker.cpp
         Culling.cpp
         Geometry.cpp
         GlRenderer.cpp

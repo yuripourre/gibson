@@ -45,6 +45,7 @@ gibson_tests(world
     world/WorldTest.cpp
     USES gibson_formats)
 gibson_tests(render
+    render/CameraPartsTest.cpp
     render/CameraTest.cpp
     render/CullingTest.cpp
     render/GeometryTest.cpp

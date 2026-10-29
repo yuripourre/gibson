@@ -1,6 +1,10 @@
 #pragma once
 
 #include "Layout.h"
+#include "camera/Flight.h"
+#include "camera/Glide.h"
+#include "camera/OrbitInertia.h"
+#include "camera/Poses.h"
 #include "math.h"
 
 #include <functional>
@@ -9,29 +13,6 @@
 
 namespace Gibson
 {
-    struct CameraPose
-    {
-        Vec3 target;
-        float alpha;
-        float beta;
-        float radius;
-    };
-
-    // Eye-level camera for walk mode. `yaw` is the heading in the ground plane
-    // (-π/2 faces -z), `pitch` looks up (+) or down (-).
-    struct WalkPose
-    {
-        Vec3 eye;
-        float yaw;
-        float pitch;
-    };
-
-    // A block to walk around: an axis-aligned square footprint, `top` high.
-    struct Obstacle
-    {
-        float x, z, half, top;
-    };
-
     // Every item of a layout, as something to walk around.
     std::vector<Obstacle> ObstaclesFor(const Layout& layout);
 
@@ -41,7 +22,8 @@ namespace Gibson
     //
     // Held keys glide it (forward/strafe along the floor, turn around the
     // target), and walk mode swaps it for an eye-level camera, blending
-    // smoothly between the two.
+    // smoothly between the two. The motion is done by the parts under
+    // camera/: OrbitInertia, Glide, Flight and the walker's helpers.
     class Camera
     {
     public:
@@ -91,35 +73,12 @@ namespace Gibson
 
     private:
         void Clamp();
-        bool StepGlide(float seconds);
-        void Collide();
         Vec3 OrbitPosition() const;
-        Vec3 WalkDirection() const;
         float Blend() const;
 
-        float m_alphaVelocity{};
-        float m_betaVelocity{};
-        float m_zoomVelocity{};
-        float m_panX{};
-        float m_panZ{};
-
-        struct Flight
-        {
-            CameraPose from;
-            CameraPose to;
-            float elapsed;
-            float duration;
-            std::function<void()> done;
-        };
+        OrbitInertia m_inertia;
+        Glide m_glide;
         std::optional<Flight> m_flight;
-
-        // Desired and current glide velocities (units/s, rad/s).
-        Vec3 m_glideInput{};
-        float m_turnInput{};
-        bool m_fast{};
-        Vec3 m_glide{};
-        float m_turn{};
-
         bool m_walking{};
         // 0 = orbit, 1 = walk; eased toward the current mode.
         float m_mode{};
