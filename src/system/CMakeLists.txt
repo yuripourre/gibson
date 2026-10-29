@@ -1,0 +1,12 @@
+gibson_package(system
+    SOURCES
+        CommandLaunch.cpp
+        CommandRunner.cpp
+        Containers.cpp
+        FillTrend.cpp
+        ProcParsers.cpp
+        Sensors.cpp
+        SystemMonitor.cpp
+    DEPENDS
+        gibson_util
+        PkgConfig::GLIB)

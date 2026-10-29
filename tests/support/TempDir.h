@@ -1,8 +1,6 @@
 #pragma once
 
-// Helpers shared by the tests.
-
-#include "FsService.h"
+// A scratch directory for tests that touch files.
 
 #include <glib.h>
 
@@ -39,29 +37,4 @@ namespace Gibson::TestSupport
     private:
         std::string m_path;
     };
-
-    // An entry as a listing would give it; the name doubles as the sort key.
-    inline Entry MakeEntry(const std::string& name, Kind kind = Kind::Other, double size = 0, int childCount = 0)
-    {
-        Entry entry;
-        entry.name = name;
-        entry.sortKey = name;
-        entry.uri = "file:///test/" + name;
-        entry.kind = kind;
-        entry.size = size;
-        entry.childCount = childCount;
-        return entry;
-    }
-
-    // Contents of tests/fixtures/<name>.
-    inline std::string Fixture(const std::string& name)
-    {
-        g_autofree char* path = g_build_filename(GIBSON_FIXTURES, name.c_str(), nullptr);
-        g_autofree char* contents = nullptr;
-        if (!g_file_get_contents(path, &contents, nullptr, nullptr))
-        {
-            return {};
-        }
-        return contents;
-    }
 }

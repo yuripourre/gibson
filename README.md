@@ -64,20 +64,25 @@ Commands run as
   command starts, and its exit code comes back through $XDG_RUNTIME_DIR/gibson.
 ```
 
-The sources are in layers, each using only those above it:
+The sources are in packages, each a static library that sees only its own
+headers and those of the packages it depends on, so reaching across the
+layering fails to compile. Lowest first:
 
-| | |
-|---|---|
-| `src/util` | text, uri and number formatting helpers |
-| `src/system` | reading `/proc` (`ProcParsers` parse, `SystemMonitor` reads), running commands (`CommandLaunch`, `CommandRunner`) |
-| `src/world` | the placed objects (`World`, `WorldEntries`), config, file listing (`FsService`), the folder path (`Navigation`) |
-| `src/render` | layout, scene, camera, and the OpenGL renderer (`GlRenderer`, `GlBatch`, `Shaders`) |
-| `src/landscape` | one builder per part of the live system (`Obelisk`, `Circuits`, `Apps`, `River`, `Wall`, `CommandGauges`, `Sky`) |
-| `src/ui` | the window and the app's parts (`Navigator`, `Input`, `Highlights`, `FrameLoop`, `FileActions`, `WorldActions`, `LiveMarks`), wired by `App` |
+| Package | Uses | |
+|---|---|---|
+| `src/util` | | text, uri and number formatting helpers, vector math |
+| `src/model` | util | what is shown, as plain data: entries, the parts of a 3D model, the theme |
+| `src/system` | util | reading `/proc`, sysfs and cgroups (`ProcParsers` parse, `SystemMonitor` reads), running commands (`CommandLaunch`, `CommandRunner`) |
+| `src/world` | model | the placed objects (`World`, `WorldEntries`), config, file listing (`FsService`), the folder path (`Navigation`) |
+| `src/render` | model | layout, scene, camera, culling, and the OpenGL renderer (`GlRenderer`, `GlBatch`, `Shaders`) |
+| `src/landscape` | render, system | one builder per part of the live system (`Obelisk`, `MemoryTank`, `Circuits`, `Apps`, `ContainerYard`, `River`, `Wall`, `CommandGauges`, `Sky`) |
+| `src/ui` | everything | the window and the app's parts (`Navigator`, `Input`, `Highlights`, `FrameLoop`, `FileActions`, `WorldActions`, `LiveMarks`), wired by `App` |
 
 Logic lives in plain functions wherever it can (parsing, layout, picking,
-what the landscape draws, what a key means, hover-card text), so the tests in
-`tests/` run without a display or a GL context: `make test`.
+what the landscape draws, what a key means, hover-card text), so the tests run
+without a display or a GL context: `make test`. Each package has its own test
+program under `tests/<package>/` (`build/tests/gibson_<package>_tests`),
+linking only that package.
 
 ## Build
 

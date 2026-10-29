@@ -1,0 +1,16 @@
+gibson_package(render
+    SOURCES
+        Camera.cpp
+        Culling.cpp
+        Geometry.cpp
+        GlRenderer.cpp
+        GpuTimer.cpp
+        Layout.cpp
+        Scene.cpp
+        Shaders.cpp
+        TextAtlas.cpp
+        Thumbs.cpp
+    DEPENDS
+        gibson_model
+        gibson_util
+        PkgConfig::GRAPHICS)

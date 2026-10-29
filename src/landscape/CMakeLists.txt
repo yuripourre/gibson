@@ -1,0 +1,16 @@
+gibson_package(landscape
+    SOURCES
+        Apps.cpp
+        Circuits.cpp
+        CommandGauges.cpp
+        ContainerYard.cpp
+        LandParts.cpp
+        Landscape.cpp
+        MemoryTank.cpp
+        Obelisk.cpp
+        River.cpp
+        Sky.cpp
+        Wall.cpp
+    DEPENDS
+        gibson_render
+        gibson_system)

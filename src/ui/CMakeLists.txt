@@ -1,0 +1,19 @@
+gibson_package(ui
+    SOURCES
+        App.cpp
+        Describe.cpp
+        FileActions.cpp
+        FrameLoop.cpp
+        Highlights.cpp
+        Input.cpp
+        Keymap.cpp
+        LiveMarks.cpp
+        Navigator.cpp
+        Popups.cpp
+        Selection.cpp
+        Window.cpp
+        WorldActions.cpp
+    DEPENDS
+        gibson_landscape
+        gibson_world
+        PkgConfig::GTK)

@@ -1,6 +1,6 @@
 #include "Navigation.h"
 
-#include "Support.h"
+#include "TempDir.h"
 
 #include <gio/gio.h>
 #include <gtest/gtest.h>

@@ -1,0 +1,11 @@
+gibson_package(world
+    SOURCES
+        Config.cpp
+        FsService.cpp
+        Navigation.cpp
+        World.cpp
+        WorldEntries.cpp
+    DEPENDS
+        gibson_model
+        gibson_util
+        PkgConfig::GLIB)
