@@ -28,9 +28,11 @@ namespace Gibson
             ++remote.count;
             remote.established += socket.established ? 1 : 0;
             remote.incoming = remote.incoming || !socket.outgoing;
-            if (std::find(remote.ports.begin(), remote.ports.end(), socket.remotePort) == remote.ports.end() && remote.ports.size() < 4)
+            // Their port for connections out, ours for connections in.
+            const int port = socket.outgoing ? socket.remotePort : socket.localPort;
+            if (std::find(remote.ports.begin(), remote.ports.end(), port) == remote.ports.end() && remote.ports.size() < 4)
             {
-                remote.ports.push_back(socket.outgoing ? socket.remotePort : socket.localPort);
+                remote.ports.push_back(port);
             }
             if (auto owner = owners.find(socket.inode); owner != owners.end() &&
                 std::find(remote.commands.begin(), remote.commands.end(), owner->second) == remote.commands.end())

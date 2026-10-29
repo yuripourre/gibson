@@ -91,6 +91,23 @@ namespace Gibson
         EXPECT_EQ(remotes[1].address, "a");
     }
 
+    TEST(AggregateRemotes, ListsEachPortOnce)
+    {
+        // Three connections in to our port 8123 from one host, each from its own port.
+        std::vector<Socket> sockets;
+        for (int remotePort : {50001, 50002, 50003})
+        {
+            Socket socket = Connection("a", remotePort, true, false);
+            socket.localPort = 8123;
+            sockets.push_back(socket);
+        }
+        sockets.push_back(Connection("a", 443));
+        sockets.push_back(Connection("a", 443));
+        const auto remotes = AggregateRemotes(sockets, {}, 24);
+        ASSERT_EQ(remotes.size(), 1u);
+        EXPECT_EQ(remotes[0].ports, (std::vector<int>{8123, 443}));
+    }
+
     TEST(AggregateRemotes, CapsHostsAndNotesOwners)
     {
         std::vector<Socket> sockets;
