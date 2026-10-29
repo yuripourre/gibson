@@ -48,9 +48,16 @@ add_library(gibson_core STATIC
     src/landscape/Wall.cpp
     src/ui/App.cpp
     src/ui/Describe.cpp
+    src/ui/FileActions.cpp
+    src/ui/FrameLoop.cpp
+    src/ui/Highlights.cpp
+    src/ui/Input.cpp
     src/ui/Keymap.cpp
+    src/ui/LiveMarks.cpp
+    src/ui/Navigator.cpp
     src/ui/Popups.cpp
     src/ui/Selection.cpp
+    src/ui/WorldActions.cpp
     src/ui/Window.cpp)
 list(TRANSFORM GIBSON_LAYERS PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/src/" OUTPUT_VARIABLE GIBSON_INCLUDE_DIRS)
 target_include_directories(gibson_core PUBLIC ${GIBSON_INCLUDE_DIRS})

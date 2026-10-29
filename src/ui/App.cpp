@@ -1,40 +1,20 @@
 #include "App.h"
 
-#include "Describe.h"
-#include "Format.h"
-#include "Keymap.h"
-#include "Popups.h"
-#include "ScreenMath.h"
-#include "Selection.h"
-#include "Signs.h"
-#include "Uris.h"
-#include "WorldEntries.h"
+#include "FileActions.h"
+#include "FrameLoop.h"
+#include "Highlights.h"
+#include "Input.h"
+#include "LiveMarks.h"
+#include "Navigator.h"
+#include "WorldActions.h"
 
-#include <algorithm>
-#include <cmath>
-#include <cstdio>
 #include <iostream>
-#include <set>
-#include <tuple>
 
 namespace Gibson
 {
     namespace
     {
         constexpr const char* InterfaceSchema = "org.gnome.desktop.interface";
-        constexpr guint CardDelayMs = 350;
-        // The landscape's clock is rebased every hour to keep float precision.
-        constexpr double ClockSpan = 3600;
-        // A simulated movement key is held this long.
-        constexpr guint SimulatedHoldMs = 500;
-        // The GNOME Shell extension's interface (extension/extension.js).
-        constexpr const char* ShellBusName = "org.gnome.Shell";
-        constexpr const char* ShellPath = "/io/github/yuripourre/Gibson/Shell";
-        constexpr const char* ShellInterface = "io.github.yuripourre.Gibson.Shell";
-        // Pointer travel (logical pixels) before pressing an object becomes moving it.
-        constexpr double MoveThreshold = 5;
-        // Launcher icons are looked up at the thumbnail tile size.
-        constexpr int IconSize = 128;
 
         App* Self(gpointer data)
         {
@@ -42,17 +22,35 @@ namespace Gibson
         }
     }
 
-    App::App(GtkApplication* application, Options options)
-        : m_options{std::move(options)}
-        , m_config{Config::Load()}
-        , m_world{m_config.world}
-        , m_commands{m_config.terminal}
-        , m_clockStart{g_get_monotonic_time()}
+    AppContext::AppContext(Options options)
+        : options{std::move(options)}
+        , config{Config::Load()}
+        , world{config.world}
+        , commands{config.terminal}
     {
-        if (!m_options.root.empty())
+        if (!this->options.root.empty())
         {
-            m_config.root = m_options.root;
+            config.root = this->options.root;
         }
+    }
+
+    App::App(GtkApplication* application, Options options)
+        : m_app{std::move(options)}
+        , m_frames{std::make_unique<FrameLoop>(m_app)}
+        , m_highlights{std::make_unique<Highlights>(m_app)}
+        , m_navigator{std::make_unique<Navigator>(m_app)}
+        , m_marks{std::make_unique<LiveMarks>(m_app)}
+        , m_files{std::make_unique<FileActions>(m_app)}
+        , m_worldActions{std::make_unique<WorldActions>(m_app)}
+        , m_input{std::make_unique<Input>(m_app)}
+    {
+        m_app.frames = m_frames.get();
+        m_app.highlights = m_highlights.get();
+        m_app.navigator = m_navigator.get();
+        m_app.marks = m_marks.get();
+        m_app.files = m_files.get();
+        m_app.worldActions = m_worldActions.get();
+        m_app.input = m_input.get();
 
         if (GSettingsSchemaSource* source = g_settings_schema_source_get_default())
         {
@@ -65,1517 +63,133 @@ namespace Gibson
                 }
             }
         }
-        m_dark = IsDark();
-        m_landscape.SetTheme(m_dark);
+        m_app.dark = IsDark();
+        m_app.landscape.SetTheme(m_app.dark);
 
+        Input& input = *m_input;
         Window::Callbacks callbacks;
         callbacks.realize = [this](bool useEs) {
-            m_renderer.Realize(useEs, m_options.windowed);
-            m_scene.Upload(m_renderer);
-            m_landscape.Upload(m_renderer);
-            m_realized = true;
-            m_landKeyRequested.clear();
-            SyncLandLabels();
+            m_app.renderer.Realize(useEs, m_app.options.windowed);
+            m_app.scene.Upload(m_app.renderer);
+            m_app.landscape.Upload(m_app.renderer);
+            m_app.realized = true;
+            m_marks->ForgetLabels();
+            m_marks->SyncLandLabels();
         };
         callbacks.unrealize = [this]() {
-            m_realized = false;
-            m_renderer.Unrealize();
+            m_app.realized = false;
+            m_app.renderer.Unrealize();
         };
-        callbacks.resize = [this](int, int) { Invalidate(); };
-        callbacks.render = [this](int width, int height) { Render(width, height); };
-        callbacks.motion = [this](double x, double y) {
-            if (m_busy || m_dragIndex >= 0)
-            {
-                return;
-            }
-            const Ray ray = RayAt(x, y);
-            const int index = m_scene.PickEntry(ray);
-            SetHover(index);
-            SetLandHover(index < 0 && InWorld() ? m_landscape.Pick(ray) : std::nullopt);
-        };
-        callbacks.leave = [this]() {
-            SetHover(-1);
-            SetLandHover(std::nullopt);
-        };
-        callbacks.click = [this](double x, double y) { OnClick(x, y); };
-        callbacks.doubleClick = [this](double x, double y) {
-            if (!m_busy)
-            {
-                Activate(m_scene.PickEntry(RayAt(x, y)));
-            }
-        };
-        callbacks.contextMenu = [this](double x, double y) { OnContextMenu(x, y); };
-        callbacks.back = [this]() { Up(); };
-        callbacks.dragBegin = [this](int button, double x, double y) { OnDragBegin(button, x, y); };
-        callbacks.drag = [this](int button, double x, double y, double dx, double dy) { OnDrag(button, x, y, dx, dy); };
-        callbacks.dragEnd = [this](int) { OnDragEnd(); };
-        callbacks.scroll = [this](double steps) {
-            if (!m_busy && !m_camera.Walking())
-            {
-                SetHover(-1);
-                m_camera.Zoom(static_cast<float>(steps));
-                Animate();
-            }
-        };
-        callbacks.key = [this](guint keyval, GdkModifierType state) { return OnKey(keyval, state); };
-        callbacks.keyReleased = [this](guint keyval) { OnKeyReleased(keyval); };
-        callbacks.focusLost = [this]() {
-            m_held.clear();
-            UpdateGlide();
-        };
-        callbacks.drop = [this](double x, double y, const std::vector<std::string>& items) { return OnDrop(x, y, items); };
+        callbacks.resize = [this](int, int) { m_frames->Invalidate(); };
+        callbacks.render = [this](int width, int height) { m_frames->Render(width, height); };
+        callbacks.motion = [&input](double x, double y) { input.OnMotion(x, y); };
+        callbacks.leave = [&input]() { input.OnLeave(); };
+        callbacks.click = [&input](double x, double y) { input.OnClick(x, y); };
+        callbacks.doubleClick = [&input](double x, double y) { input.OnDoubleClick(x, y); };
+        callbacks.contextMenu = [&input](double x, double y) { input.OnContextMenu(x, y); };
+        callbacks.back = [this]() { m_navigator->Up(); };
+        callbacks.dragBegin = [&input](int button, double x, double y) { input.OnDragBegin(button, x, y); };
+        callbacks.drag = [&input](int button, double x, double y, double dx, double dy) { input.OnDrag(button, x, y, dx, dy); };
+        callbacks.dragEnd = [&input](int) { input.OnDragEnd(); };
+        callbacks.scroll = [&input](double steps) { input.OnScroll(steps); };
+        callbacks.key = [&input](guint keyval, GdkModifierType state) { return input.OnKey(keyval, state); };
+        callbacks.keyReleased = [&input](guint keyval) { input.OnKeyReleased(keyval); };
+        callbacks.focusLost = [&input]() { input.ReleaseKeys(); };
+        callbacks.drop = [&input](double x, double y, const std::vector<std::string>& items) { return input.OnDrop(x, y, items); };
 
-        m_window = std::make_unique<Window>(application, m_options.windowed, std::move(callbacks));
-        m_window->SetDark(m_dark);
+        m_app.window = std::make_unique<Window>(application, m_app.options.windowed, std::move(callbacks));
+        m_app.window->SetDark(m_app.dark);
 
-        // Context-menu actions ("scene.open", ...).
+        // Context-menu actions ("scene.open", ...), on whatever the menu was opened on.
         static const GActionEntry actions[] = {
-            {"open", +[](GSimpleAction*, GVariant*, gpointer data) { Self(data)->OpenEntry(Self(data)->m_menuUri); }, nullptr, nullptr, nullptr, {}},
-            {"rename", +[](GSimpleAction*, GVariant*, gpointer data) { Self(data)->RenameEntry(Self(data)->m_menuUri); }, nullptr, nullptr, nullptr, {}},
-            {"trash", +[](GSimpleAction*, GVariant*, gpointer data) { Self(data)->TrashEntry(Self(data)->m_menuUri); }, nullptr, nullptr, nullptr, {}},
-            {"copy-path", +[](GSimpleAction*, GVariant*, gpointer data) { Self(data)->CopyPath(Self(data)->m_menuUri); }, nullptr, nullptr, nullptr, {}},
+            {"open", +[](GSimpleAction*, GVariant*, gpointer data) { Self(data)->m_files->OpenEntry(Self(data)->m_app.menuUri); }, nullptr, nullptr, nullptr, {}},
+            {"rename", +[](GSimpleAction*, GVariant*, gpointer data) { Self(data)->m_files->RenameEntry(Self(data)->m_app.menuUri); }, nullptr, nullptr, nullptr, {}},
+            {"trash", +[](GSimpleAction*, GVariant*, gpointer data) { Self(data)->m_files->TrashEntry(Self(data)->m_app.menuUri); }, nullptr, nullptr, nullptr, {}},
+            {"copy-path", +[](GSimpleAction*, GVariant*, gpointer data) { Self(data)->m_files->CopyPath(Self(data)->m_app.menuUri); }, nullptr, nullptr, nullptr, {}},
             {"show-in-files", +[](GSimpleAction*, GVariant*, gpointer data) {
                 auto* self = Self(data);
-                const int index = self->m_scene.IndexOf(self->m_menuUri);
-                const bool folder = index < 0 || self->m_scene.Entries()[index].kind == Kind::Folder;
-                self->ShowInFiles(self->m_menuUri, folder);
+                const int index = self->m_app.scene.IndexOf(self->m_app.menuUri);
+                const bool folder = index < 0 || self->m_app.scene.Entries()[index].kind == Kind::Folder;
+                self->m_files->ShowInFiles(self->m_app.menuUri, folder);
             }, nullptr, nullptr, nullptr, {}},
-            {"new-folder", +[](GSimpleAction*, GVariant*, gpointer data) { Self(data)->NewFolder(); }, nullptr, nullptr, nullptr, {}},
-            {"up", +[](GSimpleAction*, GVariant*, gpointer data) { Self(data)->Up(); }, nullptr, nullptr, nullptr, {}},
-            {"refresh", +[](GSimpleAction*, GVariant*, gpointer data) { Self(data)->Refresh(); }, nullptr, nullptr, nullptr, {}},
-            {"edit", +[](GSimpleAction*, GVariant*, gpointer data) { Self(data)->EditObject(Self(data)->m_menuUri); }, nullptr, nullptr, nullptr, {}},
-            {"remove", +[](GSimpleAction*, GVariant*, gpointer data) { Self(data)->RemoveObject(Self(data)->m_menuUri); }, nullptr, nullptr, nullptr, {}},
-            {"add-file", +[](GSimpleAction*, GVariant*, gpointer data) { Self(data)->AddFiles(false); }, nullptr, nullptr, nullptr, {}},
-            {"add-folder", +[](GSimpleAction*, GVariant*, gpointer data) { Self(data)->AddFiles(true); }, nullptr, nullptr, nullptr, {}},
-            {"add-url", +[](GSimpleAction*, GVariant*, gpointer data) { Self(data)->AddUrl(); }, nullptr, nullptr, nullptr, {}},
-            {"add-command", +[](GSimpleAction*, GVariant*, gpointer data) { Self(data)->AddCommand(); }, nullptr, nullptr, nullptr, {}},
-            {"add-to-world", +[](GSimpleAction*, GVariant*, gpointer data) { Self(data)->PinToWorld(Self(data)->m_menuUri); }, nullptr, nullptr, nullptr, {}},
-            {"walk", +[](GSimpleAction*, GVariant*, gpointer data) { Self(data)->ToggleWalk(); }, nullptr, nullptr, nullptr, {}},
-            {"go-to", +[](GSimpleAction*, GVariant*, gpointer data) { Self(data)->GoToLocation(); }, nullptr, nullptr, nullptr, {}},
+            {"new-folder", +[](GSimpleAction*, GVariant*, gpointer data) { Self(data)->m_files->NewFolder(); }, nullptr, nullptr, nullptr, {}},
+            {"up", +[](GSimpleAction*, GVariant*, gpointer data) { Self(data)->m_navigator->Up(); }, nullptr, nullptr, nullptr, {}},
+            {"refresh", +[](GSimpleAction*, GVariant*, gpointer data) { Self(data)->m_navigator->Refresh(); }, nullptr, nullptr, nullptr, {}},
+            {"edit", +[](GSimpleAction*, GVariant*, gpointer data) { Self(data)->m_worldActions->EditObject(Self(data)->m_app.menuUri); }, nullptr, nullptr, nullptr, {}},
+            {"remove", +[](GSimpleAction*, GVariant*, gpointer data) { Self(data)->m_worldActions->RemoveObject(Self(data)->m_app.menuUri); }, nullptr, nullptr, nullptr, {}},
+            {"add-file", +[](GSimpleAction*, GVariant*, gpointer data) { Self(data)->m_worldActions->AddFiles(false); }, nullptr, nullptr, nullptr, {}},
+            {"add-folder", +[](GSimpleAction*, GVariant*, gpointer data) { Self(data)->m_worldActions->AddFiles(true); }, nullptr, nullptr, nullptr, {}},
+            {"add-url", +[](GSimpleAction*, GVariant*, gpointer data) { Self(data)->m_worldActions->AddUrl(); }, nullptr, nullptr, nullptr, {}},
+            {"add-command", +[](GSimpleAction*, GVariant*, gpointer data) { Self(data)->m_worldActions->AddCommand(); }, nullptr, nullptr, nullptr, {}},
+            {"add-to-world", +[](GSimpleAction*, GVariant*, gpointer data) { Self(data)->m_worldActions->PinToWorld(Self(data)->m_app.menuUri); }, nullptr, nullptr, nullptr, {}},
+            {"walk", +[](GSimpleAction*, GVariant*, gpointer data) { Self(data)->m_input->ToggleWalk(); }, nullptr, nullptr, nullptr, {}},
+            {"go-to", +[](GSimpleAction*, GVariant*, gpointer data) { Self(data)->m_navigator->GoToLocation(); }, nullptr, nullptr, nullptr, {}},
         };
         GSimpleActionGroup* group = g_simple_action_group_new();
         g_action_map_add_action_entries(G_ACTION_MAP(group), actions, G_N_ELEMENTS(actions), this);
-        gtk_widget_insert_action_group(GTK_WIDGET(m_window->Gtk()), "scene", G_ACTION_GROUP(group));
+        gtk_widget_insert_action_group(GTK_WIDGET(m_app.window->Gtk()), "scene", G_ACTION_GROUP(group));
         g_object_unref(group);
 
-        m_commands.SetChanged([this](const std::string&) {
-            UpdateMarks();
-            CommandTimer();
-            const int hovered = m_scene.Hovered();
-            if (hovered >= 0 && m_scene.Entries()[hovered].kind == Kind::Command && !m_cardTimer)
+        m_app.commands.SetChanged([this](const std::string&) {
+            m_marks->UpdateMarks();
+            m_marks->CommandTimer();
+            const int hovered = m_app.scene.Hovered();
+            if (hovered >= 0 && m_app.scene.Entries()[hovered].kind == Kind::Command && !m_highlights->CardPending())
             {
-                ShowCard(hovered);
+                m_highlights->ShowCard(hovered);
             }
         });
-        if (m_config.telemetry)
+        if (m_app.config.telemetry)
         {
-            m_monitor.Start([this](const SystemSnapshot& snapshot) {
-                m_landscape.SetSnapshot(snapshot, Clock());
-                Ambient();
+            m_app.monitor.Start([this](const SystemSnapshot& snapshot) {
+                m_app.landscape.SetSnapshot(snapshot, m_frames->Clock());
+                m_frames->Ambient();
             });
         }
 
-        m_stack.push_back({WorldUri, "World"});
-        if (m_world.Load())
-        {
-            Show(Mode::Start);
-        }
-        else
-        {
-            SeedWorld();
-        }
+        m_navigator->Start();
     }
 
     App::~App()
     {
-        CancelCard();
-        if (m_tick)
-        {
-            gtk_widget_remove_tick_callback(m_window->Area(), m_tick);
-        }
-        for (guint* source : {&m_ambientTimer, &m_commandTimer})
-        {
-            if (*source)
-            {
-                g_source_remove(*source);
-                *source = 0;
-            }
-        }
+        m_highlights->CancelCard();
+        m_frames->Stop();
+        m_marks->StopCommandTimer();
         if (m_interfaceSettings)
         {
             g_signal_handlers_disconnect_by_data(m_interfaceSettings, this);
             g_object_unref(m_interfaceSettings);
         }
-        m_window.reset();
-    }
-
-    // ----- Navigation -----
-
-    void App::SeedWorld()
-    {
-        // First run: the configured folder (the desktop) becomes the world,
-        // arranged the way the grid would have shown it.
-        g_autoptr(GFile) root = g_file_new_for_path(m_config.root.c_str());
-        g_autofree char* rootUri = g_file_get_uri(root);
-        m_fs.List(rootUri, m_config.showHidden, m_config.maxItems, [this](std::shared_ptr<Listing> listing, const std::string& error) {
-            if (listing)
-            {
-                std::vector<Entry> entries = std::move(listing->entries);
-                SortEntries(entries);
-                const Layout layout = ComputeLayout(entries);
-                for (const Item& item : layout.items)
-                {
-                    WorldObject object;
-                    object.type = ObjectType::Path;
-                    object.target = entries[item.index].uri;
-                    object.x = item.x;
-                    object.z = item.z;
-                    m_world.Add(std::move(object));
-                }
-                std::cout << "seeded the world with " << entries.size() << " items from " << m_config.root << std::endl;
-            }
-            else
-            {
-                std::cerr << "cannot seed the world from " << m_config.root << ": " << error << std::endl;
-            }
-            m_world.SaveNow();
-            Show(Mode::Start);
-        });
-    }
-
-    void App::Show(Mode mode, const std::string& focusUri)
-    {
-        if (InWorld())
-        {
-            ShowWorld(mode, focusUri);
-            return;
-        }
-
-        const unsigned generation = ++m_generation;
-        const std::string uri = m_stack.back().uri;
-
-        m_fs.List(uri, m_config.showHidden, m_config.maxItems, [this, generation, mode, focusUri, uri](std::shared_ptr<Listing> listing, const std::string& error) {
-            if (generation != m_generation)
-            {
-                return;
-            }
-            if (!listing)
-            {
-                std::cerr << "cannot list " << uri << ": " << error << std::endl;
-                // The folder vanished (deleted or unmounted) or cannot be read;
-                // fall back to its parent.
-                if (m_stack.size() > 1)
-                {
-                    m_stack.pop_back();
-                    Show(Mode::Up, uri);
-                }
-                else
-                {
-                    m_busy = false;
-                }
-                return;
-            }
-            if (listing->truncated)
-            {
-                std::cerr << uri << ": showing the first " << listing->entries.size() << " entries" << std::endl;
-            }
-
-            std::vector<Entry> entries = std::move(listing->entries);
-            SortEntries(entries);
-            // The way back out stands first, at the start of the grid.
-            const std::vector<Folder> up = ParentStack(m_stack, g_get_home_dir());
-            Entry door;
-            door.name = "↑ " + up.back().name;
-            door.uri = up.back().uri;
-            door.kind = Kind::Folder;
-            door.parentDoor = true;
-            entries.insert(entries.begin(), std::move(door));
-            Present(std::move(entries), nullptr, mode, focusUri, generation);
-
-            m_fs.Watch(uri, [this](const std::string& changed) {
-                if (!m_busy && changed == m_stack.back().uri)
-                {
-                    Show(Mode::Refresh);
-                }
-            });
-        });
-    }
-
-    void App::ShowWorld(Mode mode, const std::string& focusUri)
-    {
-        const unsigned generation = ++m_generation;
-        m_fs.Unwatch();
-
-        std::vector<WorldObject> objects = m_world.Objects();
-        std::vector<std::string> uris = PathTargets(objects);
-        m_fs.Stat(std::move(uris), [this, generation, mode, focusUri, objects = std::move(objects)](std::vector<Entry> stats) {
-            if (generation != m_generation || !InWorld())
-            {
-                return;
-            }
-            WorldEntries world = EntriesForObjects(objects, std::move(stats));
-            const Layout layout = PlacedLayout(world.entries, world.positions);
-            Present(std::move(world.entries), &layout, mode, focusUri, generation);
-        });
-    }
-    void App::Present(std::vector<Entry> entries, const Layout* placed, Mode mode, const std::string& focusUri, unsigned generation)
-    {
-        std::set<std::string> appearing;
-        std::string selectedUri = focusUri;
-        if (mode == Mode::Refresh)
-        {
-            appearing = AppearingUris(m_scene.Entries(), entries);
-            if (selectedUri.empty())
-            {
-                selectedUri = SelectedUri();
-            }
-        }
-
-        // Launchers' themed icons become files the thumbnail loader can read.
-        GtkIconTheme* theme = gtk_icon_theme_get_for_display(gtk_widget_get_display(m_window->Area()));
-        for (Entry& entry : entries)
-        {
-            if (!entry.thumb.empty() || entry.icon.empty())
-            {
-                continue;
-            }
-            g_autoptr(GIcon) icon = g_icon_new_for_string(entry.icon.c_str(), nullptr);
-            if (icon == nullptr)
-            {
-                continue;
-            }
-            g_autoptr(GtkIconPaintable) paintable =
-                gtk_icon_theme_lookup_by_gicon(theme, icon, IconSize, 1, GTK_TEXT_DIR_NONE, static_cast<GtkIconLookupFlags>(0));
-            g_autoptr(GFile) file = paintable ? gtk_icon_paintable_get_file(paintable) : nullptr;
-            g_autofree char* path = file ? g_file_get_path(file) : nullptr;
-            if (path != nullptr)
-            {
-                entry.thumb = path;
-            }
-        }
-
-        CancelCard();
-        m_scene.SetEntries(std::move(entries), appearing, mode != Mode::Refresh, placed);
-        m_scene.SetTheme(m_dark);
-        m_scene.SetHighlight(-1, m_scene.IndexOf(selectedUri));
-        m_scene.Upload(m_renderer);
-
-        m_camera.SetObstacles(ObstaclesFor(m_scene.GetLayout()));
-        m_landscape.SetArea(InWorld() ? &m_scene.GetLayout() : nullptr);
-        UpdateMarks();
-
-        std::vector<std::string> crumbs;
-        for (const Folder& folder : m_stack)
-        {
-            crumbs.push_back(folder.name);
-        }
-        const std::string note = InWorld() ? "Right-click the floor to add files, links and commands" : "This folder is empty";
-        RasterizeText(m_scene.TextRequests(crumbs, note), [this, generation, count = crumbs.size()](std::shared_ptr<TextImage> image) {
-            if (generation == m_generation && image)
-            {
-                m_scene.SetTextRects(*image, count, m_renderer);
-                m_renderer.SetTextAtlas(std::move(image));
-                Invalidate();
-            }
-        });
-        auto thumbs = m_scene.ThumbRequests();
-        if (!thumbs.empty())
-        {
-            LoadThumbnails(std::move(thumbs), [this, generation](std::shared_ptr<ThumbImage> image) {
-                if (generation == m_generation && image)
-                {
-                    m_scene.SetThumbTiles(*image, m_renderer);
-                    m_renderer.SetThumbAtlas(std::move(image));
-                    Invalidate();
-                }
-            });
-        }
-
-        if (mode != Mode::Refresh)
-        {
-            const CameraPose home = Camera::HomePose(m_scene.GetLayout());
-            CameraPose start = home;
-            start.radius *= mode == Mode::Start ? 1.25f : mode == Mode::Enter ? 0.6f : 1.45f;
-            m_camera.pose = start;
-            if (m_camera.Walking())
-            {
-                m_camera.PlaceWalker(m_scene.GetLayout());
-            }
-            m_camera.FlyTo(home, mode == Mode::Start ? 0.9f : 0.42f, [this]() { m_busy = false; });
-        }
-        Animate();
-        Ambient();
-        Invalidate();
-    }
-
-    void App::Enter(int index)
-    {
-        const auto& entries = m_scene.Entries();
-        if (m_busy || index < 0 || index >= static_cast<int>(entries.size()) || entries[index].kind != Kind::Folder)
-        {
-            return;
-        }
-        if (entries[index].parentDoor)
-        {
-            Up();
-            return;
-        }
-        m_busy = true;
-        SetHover(-1);
-        // From the world, a folder opens with its real ancestors in the breadcrumb.
-        std::vector<Folder> next = m_stack;
-        if (InWorld())
-        {
-            next = StackFor(entries[index].uri, entries[index].name);
-        }
-        else
-        {
-            next.push_back({entries[index].uri, entries[index].name});
-        }
-        if (m_camera.Walking())
-        {
-            // Walking, you step straight through the door.
-            m_stack = std::move(next);
-            Show(Mode::Enter);
-            return;
-        }
-        const Vec3 anchor = m_scene.Anchor(index);
-        CameraPose to = m_camera.pose;
-        to.target = {anchor.x, 0, anchor.z};
-        to.radius = std::max(Camera::MinRadius, m_camera.pose.radius * 0.3f);
-        m_camera.FlyTo(to, 0.32f, [this, next]() {
-            m_stack = next;
-            Show(Mode::Enter);
-        });
-        Animate();
-    }
-
-    void App::Up(int levels)
-    {
-        if (m_busy || InWorld())
-        {
-            return;
-        }
-        levels = std::clamp(levels, 1, static_cast<int>(m_stack.size()) - 1);
-        std::vector<Folder> stack = levels == 1 ? ParentStack(m_stack, g_get_home_dir()) : std::vector<Folder>(m_stack.begin(), m_stack.end() - levels);
-        // Coming back out, the folder just left stays selected.
-        const std::string leaving = levels == 1 ? m_stack.back().uri : m_stack[stack.size()].uri;
-        GoTo(std::move(stack), Mode::Up, leaving);
-    }
-
-    void App::GoTo(std::vector<Folder> stack, Mode mode, const std::string& focusUri)
-    {
-        m_busy = true;
-        SetHover(-1);
-        const bool up = mode == Mode::Up;
-        CameraPose to = m_camera.pose;
-        to.radius = up ? std::min(Camera::MaxRadius, m_camera.pose.radius * 1.5f) : std::max(Camera::MinRadius, m_camera.pose.radius * 0.3f);
-        m_camera.FlyTo(to, up ? 0.24f : 0.32f, [this, stack = std::move(stack), mode, focusUri]() {
-            m_stack = stack;
-            Show(mode, focusUri);
-        });
-        Animate();
-    }
-
-    std::vector<Folder> App::StackFor(const std::string& uri, const std::string& name) const
-    {
-        std::vector<Folder> stack{m_stack.front()};
-        for (Folder& folder : AncestorChain(uri, name, g_get_home_dir()))
-        {
-            stack.push_back(std::move(folder));
-        }
-        return stack;
-    }
-
-    void App::GoToLocation(const std::string& retry)
-    {
-        // Relative paths start from where we are: the folder, or Home in the world.
-        g_autoptr(GFile) here = InWorld() ? g_file_new_for_path(g_get_home_dir()) : g_file_new_for_uri(m_stack.back().uri.c_str());
-        g_autofree char* herePath = g_file_get_path(here);
-        const std::string cwd = herePath ? herePath : g_get_home_dir();
-        std::string initial = retry;
-        if (initial.empty())
-        {
-            g_autofree char* parseName = g_file_get_parse_name(here);
-            initial = parseName;
-            if (initial.empty() || initial.back() != '/')
-            {
-                initial += '/';
-            }
-        }
-        AskForLocation(m_window->Gtk(), retry.empty() ? "Go to Folder" : "No Such Folder", initial, cwd,
-            [this, cwd](std::optional<std::string> typed) {
-                if (!typed || m_busy)
-                {
-                    return;
-                }
-                g_autoptr(GFile) file = g_file_new_for_commandline_arg_and_cwd(ExpandHome(*typed).c_str(), cwd.c_str());
-                g_autofree char* uri = g_file_get_uri(file);
-                m_fs.Stat({uri}, [this, typed = *typed, target = std::string(uri)](std::vector<Entry> entries) {
-                    if (entries.empty() || entries.front().missing)
-                    {
-                        std::cerr << "no such folder: " << typed << std::endl;
-                        GoToLocation(typed);
-                        return;
-                    }
-                    if (m_busy)
-                    {
-                        return;
-                    }
-                    // A file opens its folder with the file selected.
-                    std::string folderUri = target;
-                    std::string focus;
-                    if (entries.front().kind != Kind::Folder)
-                    {
-                        g_autoptr(GFile) file = g_file_new_for_uri(target.c_str());
-                        g_autoptr(GFile) parent = g_file_get_parent(file);
-                        g_autofree char* parentUri = parent ? g_file_get_uri(parent) : nullptr;
-                        if (parentUri == nullptr)
-                        {
-                            return;
-                        }
-                        folderUri = parentUri;
-                        focus = target;
-                    }
-                    GoTo(StackFor(folderUri), Mode::Enter, focus);
-                });
-            });
-    }
-
-    bool App::IsDoor(const std::string& uri) const
-    {
-        const int index = m_scene.IndexOf(uri);
-        return index >= 0 && m_scene.Entries()[index].parentDoor;
-    }
-
-    void App::Refresh()
-    {
-        Show(Mode::Refresh);
+        m_app.window.reset();
     }
 
     void App::Reload()
     {
-        Refresh();
+        m_navigator->Refresh();
     }
-
-    // ----- Frames -----
-
-    void App::Invalidate()
-    {
-        if (!m_paused && m_window)
-        {
-            m_window->QueueRender();
-        }
-    }
-
-    void App::Animate()
-    {
-        if (m_paused || m_tick || !m_window)
-        {
-            return;
-        }
-        m_lastFrameTime = 0;
-        m_tick = gtk_widget_add_tick_callback(m_window->Area(), &App::OnTick, this, nullptr);
-    }
-
-    gboolean App::OnTick(GtkWidget*, GdkFrameClock* clock, gpointer data)
-    {
-        auto* self = Self(data);
-        const gint64 now = gdk_frame_clock_get_frame_time(clock);
-        const float seconds = self->m_lastFrameTime ? std::min(0.05f, (now - self->m_lastFrameTime) / 1e6f) : 1 / 60.0f;
-        self->m_lastFrameTime = now;
-
-        const bool cameraMoving = self->m_camera.Step(seconds);
-        const bool sceneMoving = self->m_scene.Step(seconds, self->m_renderer);
-        self->Invalidate();
-        if (!cameraMoving && !sceneMoving)
-        {
-            // Settled: stop ticking until the next change.
-            self->m_tick = 0;
-            return G_SOURCE_REMOVE;
-        }
-        return G_SOURCE_CONTINUE;
-    }
-
-    // The landscape's water, pulses and heartbeats run on a capped timer of
-    // their own, and only while something is actually moving.
-    void App::Ambient()
-    {
-        if (m_paused || m_ambientTimer || !m_window)
-        {
-            return;
-        }
-        m_ambientInterval = m_landscape.FrameIntervalMs(Clock());
-        m_ambientTimer = g_timeout_add(m_ambientInterval, &App::OnAmbient, this);
-    }
-
-    gboolean App::OnAmbient(gpointer data)
-    {
-        auto* self = Self(data);
-        const float now = self->Clock();
-        const bool more = self->m_landscape.Step(now, self->m_renderer);
-        self->SyncLandLabels();
-        self->Invalidate();
-        if (!more || self->m_landscape.FrameIntervalMs(now) != self->m_ambientInterval)
-        {
-            // Stop, or start again at the new pace.
-            self->m_ambientTimer = 0;
-            if (more)
-            {
-                self->Ambient();
-            }
-            return G_SOURCE_REMOVE;
-        }
-        return G_SOURCE_CONTINUE;
-    }
-
-    float App::Clock()
-    {
-        double seconds = (g_get_monotonic_time() - m_clockStart) / 1e6;
-        if (seconds > ClockSpan)
-        {
-            // Floats lose precision as the clock grows; shift everything back.
-            m_clockStart += static_cast<gint64>(ClockSpan * 1e6);
-            m_landscape.Rebase(static_cast<float>(ClockSpan));
-            seconds -= ClockSpan;
-        }
-        return static_cast<float>(seconds);
-    }
-
-    Mat4 App::ViewProjection() const
-    {
-        const float aspect = static_cast<float>(std::max(1, m_window->Width())) / std::max(1, m_window->Height());
-        return m_camera.Projection(aspect) * m_camera.View();
-    }
-
-    void App::Render(int width, int height)
-    {
-        if (!m_realized)
-        {
-            return;
-        }
-        const float aspect = static_cast<float>(width) / height;
-        const Mat4 view = m_camera.View();
-        FrameParams frame{m_camera.Projection(aspect) * view, m_camera.Position(), &PaletteFor(m_dark), m_camera.FogStart(),
-            m_camera.FogEnd(), m_landscape.Horizon(), m_landscape.Zenith(), Clock()};
-        if (!m_landscape.Signs().empty())
-        {
-            // Signs turn to the camera and make room for each other on screen;
-            // the view's rows are the camera's right and up.
-            m_renderer.SetLandSigns(LayoutSigns(m_landscape.Signs(), frame.viewProj, frame.eye, {view.m[0], view.m[4], view.m[8]},
-                {view.m[1], view.m[5], view.m[9]}));
-        }
-        m_renderer.Render(frame, width, height);
-        if (!m_capturePath.empty())
-        {
-            m_renderer.Capture(m_capturePath, width, height);
-            m_capturePath.clear();
-        }
-    }
-
-    Ray App::RayAt(double x, double y) const
-    {
-        return RayThrough(ViewProjection(), x, y, m_window->Width(), m_window->Height());
-    }
-
-    WindowPoint App::ScreenPoint(Vec3 world) const
-    {
-        return ToWindow(ViewProjection().Project(world), m_window->Width(), m_window->Height());
-    }
-
-    // ----- Hover, selection, card -----
-
-    void App::SetHover(int index)
-    {
-        if (index == m_scene.Hovered())
-        {
-            return;
-        }
-        CancelCard();
-        m_scene.SetHighlight(index, m_scene.Selected());
-        if (index >= 0)
-        {
-            m_landHover.reset();
-            m_cardTimer = g_timeout_add_once(CardDelayMs, [](gpointer data) {
-                auto* self = Self(data);
-                self->m_cardTimer = 0;
-                self->ShowCard(self->m_scene.Hovered());
-            }, this);
-        }
-        Animate();
-    }
-
-    void App::SetLandHover(std::optional<LandPick> pick)
-    {
-        const bool same = pick.has_value() == m_landHover.has_value() && (!pick || pick->title == m_landHover->title);
-        m_landHover = std::move(pick);
-        if (same)
-        {
-            return;
-        }
-        if (m_scene.Hovered() >= 0)
-        {
-            return;
-        }
-        CancelCard();
-        if (m_landHover)
-        {
-            m_cardTimer = g_timeout_add_once(CardDelayMs, [](gpointer data) {
-                auto* self = Self(data);
-                self->m_cardTimer = 0;
-                if (self->m_landHover && !self->m_busy)
-                {
-                    const WindowPoint at = self->ScreenPoint(self->m_landHover->anchor + Vec3{0, 0.25f, 0});
-                    self->m_window->ShowCard(self->m_landHover->title, self->m_landHover->detail, at.x, at.y);
-                }
-            }, this);
-        }
-    }
-
-    std::string App::Describe(const Entry& entry) const
-    {
-        const WorldObject* object = entry.kind == Kind::Command ? m_world.Find(entry.id) : nullptr;
-        return DescribeEntry(entry, object ? object->command : "", m_commands.State(entry.id),
-            static_cast<double>(g_get_real_time()) / G_USEC_PER_SEC);
-    }
-
-    void App::ShowCard(int index)
-    {
-        if (index < 0 || m_busy)
-        {
-            return;
-        }
-        const WindowPoint at = ScreenPoint(m_scene.Anchor(index) + Vec3{0, 0.25f, 0});
-        const Entry& entry = m_scene.Entries()[index];
-        m_window->ShowCard(entry.name, Describe(entry), at.x, at.y);
-    }
-
-    void App::CancelCard()
-    {
-        if (m_cardTimer)
-        {
-            g_source_remove(m_cardTimer);
-            m_cardTimer = 0;
-        }
-        if (m_window)
-        {
-            m_window->HideCard();
-        }
-    }
-
-    void App::Hover(int index)
-    {
-        SetHover(index);
-    }
-
-    void App::Select(int index)
-    {
-        m_scene.SetHighlight(m_scene.Hovered(), index);
-        Animate();
-    }
-
-    void App::Activate(int index)
-    {
-        const auto& entries = m_scene.Entries();
-        if (index < 0 || index >= static_cast<int>(entries.size()))
-        {
-            return;
-        }
-        if (entries[index].kind == Kind::Folder)
-        {
-            Enter(index);
-        }
-        else
-        {
-            OpenEntry(entries[index].uri);
-        }
-    }
-
-    std::string App::SelectedUri() const
-    {
-        const int selected = m_scene.Selected();
-        return selected >= 0 ? m_scene.Entries()[selected].uri : std::string{};
-    }
-
-    // ----- Input -----
-
-    void App::OnClick(double x, double y)
-    {
-        if (m_busy || m_dragMoved)
-        {
-            return;
-        }
-        const Ray ray = RayAt(x, y);
-        const int crumb = m_scene.PickCrumb(ray);
-        if (crumb >= 0 && crumb < static_cast<int>(m_stack.size()) - 1)
-        {
-            Up(static_cast<int>(m_stack.size()) - 1 - crumb);
-            return;
-        }
-        const int index = m_scene.PickEntry(ray);
-        Select(index);
-        if (index < 0 && !m_options.windowed)
-        {
-            ShowDesktop();
-        }
-    }
-
-    // Clicking the bare floor clears the way, like clicking a wallpaper: the
-    // GNOME Shell extension minimizes the workspace's windows (a Wayland
-    // client cannot do that itself).
-    void App::ShowDesktop()
-    {
-        g_autoptr(GDBusConnection) bus = g_bus_get_sync(G_BUS_TYPE_SESSION, nullptr, nullptr);
-        if (bus == nullptr)
-        {
-            return;
-        }
-        g_dbus_connection_call(bus, ShellBusName, ShellPath, ShellInterface, "ShowDesktop", nullptr, nullptr,
-            G_DBUS_CALL_FLAGS_NO_AUTO_START, -1, nullptr,
-            [](GObject* source, GAsyncResult* result, gpointer) {
-                g_autoptr(GError) error = nullptr;
-                g_autoptr(GVariant) ret = g_dbus_connection_call_finish(G_DBUS_CONNECTION(source), result, &error);
-                if (error)
-                {
-                    std::cerr << "show desktop failed (is the extension enabled?): " << error->message << std::endl;
-                }
-            },
-            nullptr);
-    }
-
-    void App::OnContextMenu(double x, double y)
-    {
-        if (m_busy)
-        {
-            return;
-        }
-        CancelCard();
-        const Ray ray = RayAt(x, y);
-        const int index = m_scene.PickEntry(ray);
-        Select(index);
-        m_menuPoint = m_scene.PickFloor(ray);
-        MenuContext context{index >= 0, false, m_stack.size() > 1};
-        context.inWorld = InWorld();
-        context.walking = m_camera.Walking();
-        if (index >= 0)
-        {
-            const Entry& entry = m_scene.Entries()[index];
-            m_menuUri = entry.uri;
-            context.isFolder = entry.kind == Kind::Folder;
-            context.isUrl = entry.kind == Kind::Link;
-            context.isCommand = entry.kind == Kind::Command;
-            context.isDoor = entry.parentDoor;
-        }
-        else
-        {
-            m_menuUri = m_stack.back().uri;
-        }
-        ShowContextMenu(m_window->Area(), x, y, context);
-    }
-
-    bool App::OnKey(guint keyval, GdkModifierType state)
-    {
-        const std::string selected = SelectedUri();
-        switch (CommandForKey(keyval, state))
-        {
-            case KeyCommand::None:
-                return false;
-            case KeyCommand::Move:
-                m_held.insert(gdk_keyval_to_lower(keyval));
-                UpdateGlide();
-                break;
-            case KeyCommand::ToggleWalk:
-                ToggleWalk();
-                break;
-            case KeyCommand::Up:
-                Up();
-                break;
-            case KeyCommand::Activate:
-                Activate(m_scene.Selected());
-                break;
-            case KeyCommand::Delete:
-                if (!selected.empty())
-                {
-                    if (InWorld())
-                    {
-                        RemoveObject(selected);
-                    }
-                    else
-                    {
-                        TrashEntry(selected);
-                    }
-                }
-                break;
-            case KeyCommand::Edit:
-                if (!selected.empty())
-                {
-                    if (InWorld())
-                    {
-                        EditObject(selected);
-                    }
-                    else
-                    {
-                        RenameEntry(selected);
-                    }
-                }
-                break;
-            case KeyCommand::Refresh:
-                Refresh();
-                break;
-            case KeyCommand::Escape:
-                if (m_camera.Walking())
-                {
-                    ToggleWalk();
-                }
-                else
-                {
-                    Select(-1);
-                }
-                break;
-            case KeyCommand::SelectLeft:
-                MoveSelection(-1, 0);
-                break;
-            case KeyCommand::SelectRight:
-                MoveSelection(1, 0);
-                break;
-            case KeyCommand::SelectUp:
-                MoveSelection(0, -1);
-                break;
-            case KeyCommand::SelectDown:
-                MoveSelection(0, 1);
-                break;
-            case KeyCommand::NewFolder:
-                NewFolder();
-                break;
-            case KeyCommand::CopyPath:
-                CopyPath(selected);
-                break;
-            case KeyCommand::GoTo:
-                GoToLocation();
-                break;
-        }
-        return true;
-    }
-
-    void App::OnKeyReleased(guint keyval)
-    {
-        if (m_held.erase(gdk_keyval_to_lower(keyval)))
-        {
-            UpdateGlide();
-        }
-    }
-
-    void App::UpdateGlide()
-    {
-        auto held = [this](guint key) { return m_held.count(key) ? 1.0f : 0.0f; };
-        const float forward = held(GDK_KEY_w) - held(GDK_KEY_s);
-        const float strafe = held(GDK_KEY_d) - held(GDK_KEY_a);
-        const float turn = held(GDK_KEY_e) - held(GDK_KEY_q);
-        const float rise = held(GDK_KEY_space) - held(GDK_KEY_c);
-        const bool fast = m_held.count(GDK_KEY_Shift_L) || m_held.count(GDK_KEY_Shift_R);
-        m_camera.SetGlide(forward, strafe, turn, rise, fast);
-        if (forward != 0 || strafe != 0 || turn != 0 || rise != 0)
-        {
-            CancelCard();
-        }
-        Animate();
-    }
-
-    void App::ToggleWalk()
-    {
-        if (m_busy)
-        {
-            return;
-        }
-        m_camera.SetWalking(!m_camera.Walking());
-        std::cout << (m_camera.Walking() ? "walking" : "orbiting") << std::endl;
-        SetHover(-1);
-        Animate();
-    }
-
-    void App::MoveSelection(int dx, int dz)
-    {
-        const int next = NextSelection(m_scene.GetLayout(), m_scene.Selected(), dx, dz);
-        if (next >= 0)
-        {
-            Select(next);
-        }
-    }
-
-    void App::OnDragBegin(int button, double x, double y)
-    {
-        m_dragIndex = -1;
-        m_dragMoved = false;
-        if (button != 1 || m_busy || !InWorld() || m_camera.Walking())
-        {
-            return;
-        }
-        // A drag that starts on an object moves it; one on the floor orbits.
-        const Ray ray = RayAt(x, y);
-        const int index = m_scene.PickEntry(ray);
-        const auto floor = m_scene.PickFloor(ray);
-        if (index >= 0 && floor)
-        {
-            const Item& item = m_scene.GetLayout().items[index];
-            m_dragIndex = index;
-            m_dragOffsetX = item.x - floor->x;
-            m_dragOffsetZ = item.z - floor->z;
-            m_dragStartX = x;
-            m_dragStartY = y;
-        }
-    }
-
-    void App::OnDrag(int button, double x, double y, double dx, double dy)
-    {
-        if (m_busy)
-        {
-            return;
-        }
-        if (m_dragIndex >= 0)
-        {
-            // A little jitter while clicking is still a click.
-            if (!m_dragMoved && std::hypot(x - m_dragStartX, y - m_dragStartY) < MoveThreshold)
-            {
-                return;
-            }
-            if (const auto floor = m_scene.PickFloor(RayAt(x, y)))
-            {
-                if (!m_dragMoved)
-                {
-                    CancelCard();
-                    Select(m_dragIndex);
-                }
-                m_dragMoved = true;
-                m_scene.MoveEntry(m_dragIndex, floor->x + m_dragOffsetX, floor->z + m_dragOffsetZ, m_renderer);
-                const Entry& entry = m_scene.Entries()[m_dragIndex];
-                if (entry.kind == Kind::Command || !entry.symlinkTarget.empty())
-                {
-                    UpdateMarks();
-                }
-                Invalidate();
-            }
-            return;
-        }
-        SetHover(-1);
-        if (button == 1 && m_camera.Walking())
-        {
-            m_camera.Look(static_cast<float>(dx), static_cast<float>(dy));
-        }
-        else if (button == 1)
-        {
-            m_camera.Orbit(static_cast<float>(dx), static_cast<float>(dy));
-        }
-        else if (!m_camera.Walking())
-        {
-            m_camera.Pan(static_cast<float>(dx), static_cast<float>(dy));
-        }
-        Animate();
-    }
-
-    void App::OnDragEnd()
-    {
-        if (m_dragIndex >= 0 && m_dragMoved)
-        {
-            const Item& item = m_scene.GetLayout().items[m_dragIndex];
-            const float x = SnapToGrid(item.x);
-            const float z = SnapToGrid(item.z);
-            m_scene.MoveEntry(m_dragIndex, x, z, m_renderer);
-            m_world.Move(m_scene.Entries()[m_dragIndex].id, x, z);
-            m_camera.SetObstacles(ObstaclesFor(m_scene.GetLayout()));
-            UpdateMarks();
-            Invalidate();
-            // The release that ends a move must not also count as a click.
-            g_idle_add_once([](gpointer data) { Self(data)->m_dragMoved = false; }, this);
-        }
-        else
-        {
-            m_dragMoved = false;
-        }
-        m_dragIndex = -1;
-    }
-
-    bool App::OnDrop(double x, double y, const std::vector<std::string>& items)
-    {
-        if (!InWorld() || m_busy)
-        {
-            return false;
-        }
-        std::vector<WorldObject> objects = ObjectsForDrop(items);
-        if (objects.empty())
-        {
-            return false;
-        }
-        AddObjects(std::move(objects), m_scene.PickFloor(RayAt(x, y)));
-        return true;
-    }
-
-    // ----- File actions -----
-
-    void App::OpenEntry(const std::string& uri)
-    {
-        const int index = m_scene.IndexOf(uri);
-        if (index >= 0 && m_scene.Entries()[index].kind == Kind::Folder)
-        {
-            Enter(index);
-            return;
-        }
-        if (index >= 0 && m_scene.Entries()[index].kind == Kind::Command)
-        {
-            RunCommand(m_scene.Entries()[index].id);
-            return;
-        }
-        if (uri == WorldUri)
-        {
-            return;
-        }
-        g_autoptr(GdkAppLaunchContext) context = gdk_display_get_app_launch_context(gdk_display_get_default());
-        m_fs.Open(uri, G_APP_LAUNCH_CONTEXT(context), [](const std::string& error) {
-            if (!error.empty())
-            {
-                std::cerr << "open failed: " << error << std::endl;
-            }
-        });
-    }
-
-    void App::TrashEntry(const std::string& uri)
-    {
-        // In the world, objects are removed, never their files trashed.
-        if (InWorld() || IsDoor(uri))
-        {
-            return;
-        }
-        m_fs.Trash(uri, [this](const std::string& error) {
-            if (!error.empty())
-            {
-                std::cerr << "trash failed: " << error << std::endl;
-            }
-            Refresh();
-        });
-    }
-
-    void App::RenameEntry(const std::string& uri)
-    {
-        const int index = m_scene.IndexOf(uri);
-        if (index < 0 || InWorld() || m_scene.Entries()[index].parentDoor)
-        {
-            return;
-        }
-        const Entry& entry = m_scene.Entries()[index];
-        const bool folder = entry.kind == Kind::Folder;
-        AskForName(m_window->Gtk(), folder ? "Rename Folder" : "Rename File", "_Rename", entry.name, !folder,
-            [this, uri](std::optional<std::string> name) {
-                if (!name)
-                {
-                    return;
-                }
-                m_fs.Rename(uri, *name, [this](const std::string& error) {
-                    if (!error.empty())
-                    {
-                        std::cerr << "rename failed: " << error << std::endl;
-                    }
-                    Refresh();
-                });
-            });
-    }
-
-    void App::NewFolder()
-    {
-        if (InWorld())
-        {
-            return;
-        }
-        AskForName(m_window->Gtk(), "New Folder", "_Create", "Untitled Folder", false, [this](std::optional<std::string> name) {
-            if (!name)
-            {
-                return;
-            }
-            m_fs.MakeDirectory(m_stack.back().uri, *name, [this](const std::string& error) {
-                if (!error.empty())
-                {
-                    std::cerr << "new folder failed: " << error << std::endl;
-                }
-                Refresh();
-            });
-        });
-    }
-
-    void App::CopyPath(const std::string& uri)
-    {
-        const std::string target = uri.empty() ? m_stack.back().uri : uri;
-        if (const WorldObject* object = ObjectFor(target); object && object->type != ObjectType::Path)
-        {
-            CopyToClipboard(m_window->Area(), object->type == ObjectType::Command ? object->command : object->target);
-            return;
-        }
-        if (target == WorldUri)
-        {
-            return;
-        }
-        g_autoptr(GFile) file = g_file_new_for_uri(target.c_str());
-        g_autofree char* path = g_file_get_path(file);
-        CopyToClipboard(m_window->Area(), path ? path : target);
-    }
-
-    void App::ShowInFiles(const std::string& uri, bool open)
-    {
-        const std::string target = uri.empty() ? m_stack.back().uri : uri;
-        if (target == WorldUri || g_str_has_prefix(target.c_str(), CommandScheme))
-        {
-            return;
-        }
-        m_fs.ShowInFileManager(target, open, [](const std::string& error) {
-            if (!error.empty())
-            {
-                std::cerr << "show in files failed: " << error << std::endl;
-            }
-        });
-    }
-
-    // ----- World actions -----
-
-    const WorldObject* App::ObjectFor(const std::string& uri) const
-    {
-        const int index = InWorld() ? m_scene.IndexOf(uri) : -1;
-        return index >= 0 ? m_world.Find(m_scene.Entries()[index].id) : nullptr;
-    }
-
-    void App::AddObjects(std::vector<WorldObject> objects, std::optional<Vec3> near)
-    {
-        auto [x, z] = near ? std::pair{near->x, near->z} : m_world.Frontier();
-        std::string focus;
-        for (WorldObject& object : objects)
-        {
-            // Pointing at something already in the world just selects it.
-            if (const WorldObject* existing = object.type == ObjectType::Command ? nullptr : m_world.FindTarget(object.target))
-            {
-                focus = existing->target;
-                continue;
-            }
-            std::tie(object.x, object.z) = m_world.FreeSpot(SnapToGrid(x), SnapToGrid(z));
-            const std::string target = object.target;
-            const std::string id = m_world.Add(std::move(object));
-            focus = target.empty() ? CommandUri(id) : target;
-        }
-        if (InWorld())
-        {
-            Show(Mode::Refresh, focus);
-        }
-    }
-
-    void App::AddFiles(bool folders)
-    {
-        struct Pending
-        {
-            App* self;
-            std::optional<Vec3> near;
-            bool folders;
-        };
-        GtkFileDialog* dialog = gtk_file_dialog_new();
-        gtk_file_dialog_set_title(dialog, folders ? "Add Folders to the World" : "Add Files to the World");
-        gtk_file_dialog_set_accept_label(dialog, "_Add");
-        auto done = [](GObject* source, GAsyncResult* result, gpointer data) {
-            std::unique_ptr<Pending> pending{static_cast<Pending*>(data)};
-            GtkFileDialog* dialog = GTK_FILE_DIALOG(source);
-            g_autoptr(GListModel) files = pending->folders ? gtk_file_dialog_select_multiple_folders_finish(dialog, result, nullptr)
-                                                           : gtk_file_dialog_open_multiple_finish(dialog, result, nullptr);
-            if (files == nullptr)
-            {
-                return;
-            }
-            std::vector<WorldObject> objects;
-            for (guint i = 0; i < g_list_model_get_n_items(files); ++i)
-            {
-                g_autoptr(GFile) file = G_FILE(g_list_model_get_item(files, i));
-                g_autofree char* uri = g_file_get_uri(file);
-                WorldObject object;
-                object.target = uri;
-                objects.push_back(std::move(object));
-            }
-            pending->self->AddObjects(std::move(objects), pending->near);
-        };
-        auto* pending = new Pending{this, m_menuPoint, folders};
-        if (folders)
-        {
-            gtk_file_dialog_select_multiple_folders(dialog, m_window->Gtk(), nullptr, done, pending);
-        }
-        else
-        {
-            gtk_file_dialog_open_multiple(dialog, m_window->Gtk(), nullptr, done, pending);
-        }
-        g_object_unref(dialog);
-    }
-
-    void App::AddUrl()
-    {
-        const auto near = m_menuPoint;
-        AskForFields(m_window->Gtk(), "Add Web Link", "_Add",
-            {{"_Address", "", "https://example.com", true}, {"_Name", "", "Optional; the site's name by default", false}},
-            [this, near](std::optional<std::vector<std::string>> values) {
-                if (!values)
-                {
-                    return;
-                }
-                WorldObject object;
-                object.type = ObjectType::Url;
-                object.target = NormalizeUrl((*values)[0]);
-                object.name = (*values)[1];
-                AddObjects({std::move(object)}, near);
-            });
-    }
-
-    void App::AddCommand()
-    {
-        const auto near = m_menuPoint;
-        AskForFields(m_window->Gtk(), "Add Command", "_Add",
-            {{"_Name", "", "yolo", true}, {"_Command", "", "What to run, as you would type it in a terminal", true},
-                {"_Folder", "", "Where to run it; your home folder by default", false}},
-            [this, near](std::optional<std::vector<std::string>> values) {
-                if (!values)
-                {
-                    return;
-                }
-                WorldObject object;
-                object.type = ObjectType::Command;
-                object.name = (*values)[0];
-                object.command = (*values)[1];
-                object.cwd = (*values)[2];
-                AddObjects({std::move(object)}, near);
-            });
-    }
-
-    void App::EditObject(const std::string& uri)
-    {
-        const WorldObject* found = ObjectFor(uri);
-        if (found == nullptr)
-        {
-            return;
-        }
-        const WorldObject object = *found;
-        const int index = m_scene.IndexOf(uri);
-        const std::string shown = index >= 0 ? m_scene.Entries()[index].name : object.name;
-        auto save = [this](const WorldObject& edited) {
-            m_world.Update(edited);
-            Show(Mode::Refresh, ObjectUri(edited));
-        };
-        switch (object.type)
-        {
-            case ObjectType::Path:
-                AskForName(m_window->Gtk(), "Rename Label", "_Rename", shown, false, [object, save](std::optional<std::string> name) {
-                    if (name)
-                    {
-                        WorldObject edited = object;
-                        edited.name = *name;
-                        save(edited);
-                    }
-                });
-                break;
-            case ObjectType::Url:
-                AskForFields(m_window->Gtk(), "Edit Web Link", "_Save",
-                    {{"_Address", object.target, "https://example.com", true}, {"_Name", object.name, "Optional; the site's name by default", false}},
-                    [object, save](std::optional<std::vector<std::string>> values) {
-                        if (values)
-                        {
-                            WorldObject edited = object;
-                            edited.target = NormalizeUrl((*values)[0]);
-                            edited.name = (*values)[1];
-                            save(edited);
-                        }
-                    });
-                break;
-            case ObjectType::Command:
-                AskForFields(m_window->Gtk(), "Edit Command", "_Save",
-                    {{"_Name", object.name, "yolo", true}, {"_Command", object.command, "What to run, as you would type it in a terminal", true},
-                        {"_Folder", object.cwd, "Where to run it; your home folder by default", false}},
-                    [object, save](std::optional<std::vector<std::string>> values) {
-                        if (values)
-                        {
-                            WorldObject edited = object;
-                            edited.name = (*values)[0];
-                            edited.command = (*values)[1];
-                            edited.cwd = (*values)[2];
-                            save(edited);
-                        }
-                    });
-                break;
-        }
-    }
-
-    void App::RemoveObject(const std::string& uri)
-    {
-        // Only the object goes; the file it points at stays where it is.
-        if (const WorldObject* object = ObjectFor(uri))
-        {
-            m_world.Remove(object->id);
-            Show(Mode::Refresh);
-        }
-    }
-
-    void App::PinToWorld(const std::string& uri)
-    {
-        if (InWorld() || uri.empty() || IsDoor(uri))
-        {
-            return;
-        }
-        if (m_world.FindTarget(uri))
-        {
-            std::cout << uri << " is already in the world" << std::endl;
-            return;
-        }
-        WorldObject object;
-        object.target = uri;
-        std::tie(object.x, object.z) = m_world.Frontier();
-        m_world.Add(std::move(object));
-        std::cout << "added " << uri << " to the world" << std::endl;
-    }
-
-    void App::RunCommand(const std::string& id)
-    {
-        const WorldObject* object = m_world.Find(id);
-        if (object == nullptr || object->type != ObjectType::Command)
-        {
-            return;
-        }
-        g_autoptr(GdkAppLaunchContext) context = gdk_display_get_app_launch_context(gdk_display_get_default());
-        const std::string error = m_commands.Run(id, object->name, object->command, ExpandHome(object->cwd), G_APP_LAUNCH_CONTEXT(context));
-        if (error.empty())
-        {
-            return;
-        }
-        std::cerr << "cannot run " << object->name << ": " << error << std::endl;
-        const int index = m_scene.IndexOf(CommandUri(id));
-        if (index >= 0)
-        {
-            CancelCard();
-            const WindowPoint at = ScreenPoint(m_scene.Anchor(index) + Vec3{0, 0.25f, 0});
-            m_window->ShowCard(object->name, error == "already running" ? "Already running in a terminal" : "Cannot run: " + error, at.x, at.y);
-        }
-    }
-
-    // ----- Live system and commands -----
-
-    void App::UpdateMarks()
-    {
-        std::vector<CommandMark> marks;
-        std::vector<LinkMark> links;
-        if (InWorld())
-        {
-            const auto& entries = m_scene.Entries();
-            const Layout& layout = m_scene.GetLayout();
-            for (const Item& item : layout.items)
-            {
-                const Entry& entry = entries[item.index];
-                if (entry.kind == Kind::Command)
-                {
-                    marks.push_back({entry.id, item.x, item.z});
-                }
-                if (entry.symlinkTarget.empty() || entry.missing)
-                {
-                    continue;
-                }
-                // Resolve where the link points to find the target's object, if placed.
-                g_autoptr(GFile) link = g_file_new_for_uri(entry.uri.c_str());
-                g_autoptr(GFile) parent = g_file_get_parent(link);
-                g_autoptr(GFile) target = g_path_is_absolute(entry.symlinkTarget.c_str()) || !parent
-                    ? g_file_new_for_path(entry.symlinkTarget.c_str())
-                    : g_file_resolve_relative_path(parent, entry.symlinkTarget.c_str());
-                g_autofree char* targetUri = g_file_get_uri(target);
-                const int index = m_scene.IndexOf(targetUri);
-                if (index >= 0)
-                {
-                    const Item& to = layout.items[index];
-                    links.push_back({item.x, item.z, to.x, to.z});
-                }
-            }
-        }
-        m_landscape.SetCommands(std::move(marks), m_commands, Clock());
-        m_landscape.SetLinks(std::move(links));
-        Ambient();
-    }
-
-    void App::SyncLandLabels()
-    {
-        const std::string key = m_landscape.LabelsKey();
-        if (key == m_landKeyRequested || !m_realized)
-        {
-            return;
-        }
-        m_landKeyRequested = key;
-        RasterizeText(m_landscape.LabelRequests(), [this, key](std::shared_ptr<TextImage> image) {
-            // A newer set of labels may be on its way; this one is stale then.
-            if (image && key == m_landscape.LabelsKey())
-            {
-                m_landscape.SetLabelRects(*image, key, m_renderer);
-                m_renderer.SetLandAtlas(std::move(image));
-                Invalidate();
-            }
-        });
-    }
-
-    // Commands are sampled once a second, and only while one is active.
-    void App::CommandTimer()
-    {
-        if (m_paused || m_commandTimer || !m_commands.AnyActive())
-        {
-            return;
-        }
-        m_commandTimer = g_timeout_add_seconds(1, [](gpointer data) -> gboolean {
-            auto* self = Self(data);
-            self->m_commands.Sample();
-            // Uptime ticks in the status line even when nothing else changed.
-            self->UpdateMarks();
-            if (!self->m_commands.AnyActive() || self->m_paused)
-            {
-                self->m_commandTimer = 0;
-                return G_SOURCE_REMOVE;
-            }
-            return G_SOURCE_CONTINUE;
-        }, this);
-    }
-
-    // ----- State from outside -----
 
     void App::SetPaused(bool paused)
     {
-        if (paused == m_paused)
+        if (paused == m_app.paused)
         {
             return;
         }
-        m_paused = paused;
+        m_app.paused = paused;
         std::cout << (paused ? "paused" : "resumed") << std::endl;
         if (paused)
         {
-            CancelCard();
-            m_held.clear();
-            m_camera.SetGlide(0, 0, 0, 0, false);
-            if (m_tick)
-            {
-                gtk_widget_remove_tick_callback(m_window->Area(), m_tick);
-                m_tick = 0;
-            }
-            for (guint* source : {&m_ambientTimer, &m_commandTimer})
-            {
-                if (*source)
-                {
-                    g_source_remove(*source);
-                    *source = 0;
-                }
-            }
+            m_highlights->CancelCard();
+            m_input->ReleaseKeys();
+            m_frames->Stop();
+            m_marks->StopCommandTimer();
         }
-        ApplyRunning();
+        m_marks->ApplyRunning();
         if (!paused)
         {
-            CommandTimer();
-            Animate();
-            Ambient();
-            Invalidate();
-        }
-    }
-
-    void App::ApplyRunning()
-    {
-        if (m_config.telemetry)
-        {
-            m_monitor.SetRunning(!m_paused);
+            m_marks->CommandTimer();
+            m_frames->Animate();
+            m_frames->Ambient();
+            m_frames->Invalidate();
         }
     }
 
@@ -1592,77 +206,59 @@ namespace Gibson
     void App::OnColorSchemeChanged(GSettings*, const char*, gpointer data)
     {
         auto* self = Self(data);
-        self->m_dark = self->IsDark();
-        self->m_window->SetDark(self->m_dark);
-        self->m_scene.SetTheme(self->m_dark);
-        self->m_scene.Upload(self->m_renderer);
-        self->m_landscape.SetTheme(self->m_dark);
-        self->Ambient();
-        self->Invalidate();
+        AppContext& app = self->m_app;
+        app.dark = self->IsDark();
+        app.window->SetDark(app.dark);
+        app.scene.SetTheme(app.dark);
+        app.scene.Upload(app.renderer);
+        app.landscape.SetTheme(app.dark);
+        self->m_frames->Ambient();
+        self->m_frames->Invalidate();
     }
 
     // ----- Development hooks -----
 
     void App::Capture(const std::string& path)
     {
-        m_capturePath = path;
-        m_window->QueueRender();
+        m_frames->Capture(path);
     }
 
     void App::SimulateKey(const std::string& name)
     {
-        // "ctrl+shift+n" style.
-        GdkModifierType state = static_cast<GdkModifierType>(0);
-        std::string key = name;
-        for (const auto& [prefix, mask] : {std::pair{"ctrl+", GDK_CONTROL_MASK}, std::pair{"shift+", GDK_SHIFT_MASK}})
-        {
-            const std::string p = prefix;
-            if (key.rfind(p, 0) == 0)
-            {
-                state = static_cast<GdkModifierType>(state | mask);
-                key = key.substr(p.size());
-            }
-        }
-        const guint keyval = gdk_keyval_from_name(key.c_str());
-        if (keyval == GDK_KEY_VoidSymbol)
-        {
-            return;
-        }
-        OnKey(keyval, state);
-        if (IsMovementKey(gdk_keyval_to_lower(keyval)))
-        {
-            // Movement keys are held for a moment, then let go.
-            struct Hold
-            {
-                App* self;
-                guint keyval;
-            };
-            g_timeout_add_once(SimulatedHoldMs, [](gpointer data) {
-                std::unique_ptr<Hold> hold{static_cast<Hold*>(data)};
-                hold->self->OnKeyReleased(hold->keyval);
-            }, new Hold{this, keyval});
-        }
+        m_input->SimulateKey(name);
+    }
+
+    void App::Hover(int index)
+    {
+        m_highlights->SetHover(index);
+    }
+
+    void App::Select(int index)
+    {
+        m_highlights->Select(index);
+    }
+
+    void App::Activate(int index)
+    {
+        m_files->Activate(index);
     }
 
     void App::Spin(double pixels)
     {
-        m_camera.Orbit(static_cast<float>(pixels), 0);
-        Animate();
+        m_app.camera.Orbit(static_cast<float>(pixels), 0);
+        m_frames->Animate();
     }
 
     void App::MenuAction(const std::string& action)
     {
-        const std::string selected = SelectedUri();
-        m_menuUri = selected.empty() ? m_stack.back().uri : selected;
-        m_menuPoint.reset();
-        gtk_widget_activate_action(GTK_WIDGET(m_window->Gtk()), ("scene." + action).c_str(), nullptr);
+        const std::string selected = m_highlights->SelectedUri();
+        m_app.menuUri = selected.empty() ? m_navigator->Stack().back().uri : selected;
+        m_app.menuPoint.reset();
+        gtk_widget_activate_action(GTK_WIDGET(m_app.window->Gtk()), ("scene." + action).c_str(), nullptr);
     }
 
     void App::AddToWorld(const std::string& spec)
     {
-        if (std::optional<WorldObject> object = ParseWorldSpec(spec))
-        {
-            AddObjects({std::move(*object)}, std::nullopt);
-        }
+        m_worldActions->AddToWorld(spec);
     }
 }

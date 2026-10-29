@@ -1,0 +1,113 @@
+#include "LiveMarks.h"
+
+#include "FrameLoop.h"
+#include "Navigator.h"
+
+namespace Gibson
+{
+    LiveMarks::LiveMarks(AppContext& app)
+        : m_app{app}
+    {
+    }
+
+    LiveMarks::~LiveMarks()
+    {
+        StopCommandTimer();
+    }
+
+    void LiveMarks::StopCommandTimer()
+    {
+        if (m_commandTimer)
+        {
+            g_source_remove(m_commandTimer);
+            m_commandTimer = 0;
+        }
+    }
+
+    void LiveMarks::UpdateMarks()
+    {
+        std::vector<CommandMark> marks;
+        std::vector<LinkMark> links;
+        if (m_app.navigator->InWorld())
+        {
+            const auto& entries = m_app.scene.Entries();
+            const Layout& layout = m_app.scene.GetLayout();
+            for (const Item& item : layout.items)
+            {
+                const Entry& entry = entries[item.index];
+                if (entry.kind == Kind::Command)
+                {
+                    marks.push_back({entry.id, item.x, item.z});
+                }
+                if (entry.symlinkTarget.empty() || entry.missing)
+                {
+                    continue;
+                }
+                // Resolve where the link points to find the target's object, if placed.
+                g_autoptr(GFile) link = g_file_new_for_uri(entry.uri.c_str());
+                g_autoptr(GFile) parent = g_file_get_parent(link);
+                g_autoptr(GFile) target = g_path_is_absolute(entry.symlinkTarget.c_str()) || !parent
+                    ? g_file_new_for_path(entry.symlinkTarget.c_str())
+                    : g_file_resolve_relative_path(parent, entry.symlinkTarget.c_str());
+                g_autofree char* targetUri = g_file_get_uri(target);
+                const int index = m_app.scene.IndexOf(targetUri);
+                if (index >= 0)
+                {
+                    const Item& to = layout.items[index];
+                    links.push_back({item.x, item.z, to.x, to.z});
+                }
+            }
+        }
+        m_app.landscape.SetCommands(std::move(marks), m_app.commands, m_app.frames->Clock());
+        m_app.landscape.SetLinks(std::move(links));
+        m_app.frames->Ambient();
+    }
+
+    void LiveMarks::SyncLandLabels()
+    {
+        const std::string key = m_app.landscape.LabelsKey();
+        if (key == m_landKeyRequested || !m_app.realized)
+        {
+            return;
+        }
+        m_landKeyRequested = key;
+        RasterizeText(m_app.landscape.LabelRequests(), [this, key](std::shared_ptr<TextImage> image) {
+            // A newer set of labels may be on its way; this one is stale then.
+            if (image && key == m_app.landscape.LabelsKey())
+            {
+                m_app.landscape.SetLabelRects(*image, key, m_app.renderer);
+                m_app.renderer.SetLandAtlas(std::move(image));
+                m_app.frames->Invalidate();
+            }
+        });
+    }
+
+    // Commands are sampled once a second, and only while one is active.
+    void LiveMarks::CommandTimer()
+    {
+        if (m_app.paused || m_commandTimer || !m_app.commands.AnyActive())
+        {
+            return;
+        }
+        m_commandTimer = g_timeout_add_seconds(1, [](gpointer data) -> gboolean {
+            auto* self = static_cast<LiveMarks*>(data);
+            self->m_app.commands.Sample();
+            // Uptime ticks in the status line even when nothing else changed.
+            self->UpdateMarks();
+            if (!self->m_app.commands.AnyActive() || self->m_app.paused)
+            {
+                self->m_commandTimer = 0;
+                return G_SOURCE_REMOVE;
+            }
+            return G_SOURCE_CONTINUE;
+        }, this);
+    }
+
+    void LiveMarks::ApplyRunning()
+    {
+        if (m_app.config.telemetry)
+        {
+            m_app.monitor.SetRunning(!m_app.paused);
+        }
+    }
+}

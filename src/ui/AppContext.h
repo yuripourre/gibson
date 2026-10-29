@@ -1,0 +1,70 @@
+#pragma once
+
+#include "Camera.h"
+#include "CommandRunner.h"
+#include "Config.h"
+#include "FsService.h"
+#include "GlRenderer.h"
+#include "Landscape.h"
+#include "Scene.h"
+#include "SystemMonitor.h"
+#include "Window.h"
+#include "World.h"
+
+#include <memory>
+#include <optional>
+#include <string>
+
+namespace Gibson
+{
+    struct Options
+    {
+        bool windowed{false};
+        std::string root;
+    };
+
+    class FileActions;
+    class FrameLoop;
+    class Highlights;
+    class Input;
+    class LiveMarks;
+    class Navigator;
+    class WorldActions;
+
+    // What the parts of the app share: the services, a few flags, and each
+    // other. App owns it and the parts; every part holds a reference.
+    struct AppContext
+    {
+        explicit AppContext(Options options);
+
+        Options options;
+        Config config;
+        // Made after the parts exist, since its callbacks reach them.
+        std::unique_ptr<Window> window;
+        GlRenderer renderer;
+        Scene scene;
+        Camera camera;
+        FsService fs;
+        World world;
+        CommandRunner commands;
+        SystemMonitor monitor;
+        Landscape landscape;
+
+        bool dark{true};
+        // A GL context exists.
+        bool realized{};
+        // Covered by a maximized window or the lock screen: nothing runs.
+        bool paused{};
+        // What the context menu was opened on, and where on the floor.
+        std::string menuUri;
+        std::optional<Vec3> menuPoint;
+
+        FrameLoop* frames{};
+        Highlights* highlights{};
+        Navigator* navigator{};
+        LiveMarks* marks{};
+        FileActions* files{};
+        WorldActions* worldActions{};
+        Input* input{};
+    };
+}

@@ -1,0 +1,153 @@
+#include "FileActions.h"
+
+#include "Navigator.h"
+#include "Popups.h"
+#include "WorldActions.h"
+#include "WorldEntries.h"
+
+#include <iostream>
+
+namespace Gibson
+{
+    FileActions::FileActions(AppContext& app)
+        : m_app{app}
+    {
+    }
+
+    void FileActions::Activate(int index)
+    {
+        const auto& entries = m_app.scene.Entries();
+        if (index < 0 || index >= static_cast<int>(entries.size()))
+        {
+            return;
+        }
+        if (entries[index].kind == Kind::Folder)
+        {
+            m_app.navigator->Enter(index);
+        }
+        else
+        {
+            OpenEntry(entries[index].uri);
+        }
+    }
+
+    void FileActions::OpenEntry(const std::string& uri)
+    {
+        const int index = m_app.scene.IndexOf(uri);
+        if (index >= 0 && m_app.scene.Entries()[index].kind == Kind::Folder)
+        {
+            m_app.navigator->Enter(index);
+            return;
+        }
+        if (index >= 0 && m_app.scene.Entries()[index].kind == Kind::Command)
+        {
+            m_app.worldActions->RunCommand(m_app.scene.Entries()[index].id);
+            return;
+        }
+        if (uri == WorldUri)
+        {
+            return;
+        }
+        g_autoptr(GdkAppLaunchContext) context = gdk_display_get_app_launch_context(gdk_display_get_default());
+        m_app.fs.Open(uri, G_APP_LAUNCH_CONTEXT(context), [](const std::string& error) {
+            if (!error.empty())
+            {
+                std::cerr << "open failed: " << error << std::endl;
+            }
+        });
+    }
+
+    void FileActions::TrashEntry(const std::string& uri)
+    {
+        // In the world, objects are removed, never their files trashed.
+        if (m_app.navigator->InWorld() || m_app.navigator->IsDoor(uri))
+        {
+            return;
+        }
+        m_app.fs.Trash(uri, [this](const std::string& error) {
+            if (!error.empty())
+            {
+                std::cerr << "trash failed: " << error << std::endl;
+            }
+            m_app.navigator->Refresh();
+        });
+    }
+
+    void FileActions::RenameEntry(const std::string& uri)
+    {
+        const int index = m_app.scene.IndexOf(uri);
+        if (index < 0 || m_app.navigator->InWorld() || m_app.scene.Entries()[index].parentDoor)
+        {
+            return;
+        }
+        const Entry& entry = m_app.scene.Entries()[index];
+        const bool folder = entry.kind == Kind::Folder;
+        AskForName(m_app.window->Gtk(), folder ? "Rename Folder" : "Rename File", "_Rename", entry.name, !folder,
+            [this, uri](std::optional<std::string> name) {
+                if (!name)
+                {
+                    return;
+                }
+                m_app.fs.Rename(uri, *name, [this](const std::string& error) {
+                    if (!error.empty())
+                    {
+                        std::cerr << "rename failed: " << error << std::endl;
+                    }
+                    m_app.navigator->Refresh();
+                });
+            });
+    }
+
+    void FileActions::NewFolder()
+    {
+        if (m_app.navigator->InWorld())
+        {
+            return;
+        }
+        AskForName(m_app.window->Gtk(), "New Folder", "_Create", "Untitled Folder", false, [this](std::optional<std::string> name) {
+            if (!name)
+            {
+                return;
+            }
+            m_app.fs.MakeDirectory(m_app.navigator->Stack().back().uri, *name, [this](const std::string& error) {
+                if (!error.empty())
+                {
+                    std::cerr << "new folder failed: " << error << std::endl;
+                }
+                m_app.navigator->Refresh();
+            });
+        });
+    }
+
+    void FileActions::CopyPath(const std::string& uri)
+    {
+        const std::string target = uri.empty() ? m_app.navigator->Stack().back().uri : uri;
+        if (const WorldObject* object = m_app.worldActions->ObjectFor(target); object && object->type != ObjectType::Path)
+        {
+            CopyToClipboard(m_app.window->Area(), object->type == ObjectType::Command ? object->command : object->target);
+            return;
+        }
+        if (target == WorldUri)
+        {
+            return;
+        }
+        g_autoptr(GFile) file = g_file_new_for_uri(target.c_str());
+        g_autofree char* path = g_file_get_path(file);
+        CopyToClipboard(m_app.window->Area(), path ? path : target);
+    }
+
+    void FileActions::ShowInFiles(const std::string& uri, bool open)
+    {
+        const std::string target = uri.empty() ? m_app.navigator->Stack().back().uri : uri;
+        if (target == WorldUri || g_str_has_prefix(target.c_str(), CommandScheme))
+        {
+            return;
+        }
+        m_app.fs.ShowInFileManager(target, open, [](const std::string& error) {
+            if (!error.empty())
+            {
+                std::cerr << "show in files failed: " << error << std::endl;
+            }
+        });
+    }
+}
