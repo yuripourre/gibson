@@ -1,7 +1,8 @@
 #pragma once
 
 #include "FormatNames.h"
-#include "FsService.h"
+#include "Entry.h"
+#include "FormatRegistry.h"
 #include "World.h"
 
 #include <optional>

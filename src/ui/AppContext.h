@@ -4,7 +4,11 @@
 #include "CommandRunner.h"
 #include "Config.h"
 #include "FormatRegistry.h"
-#include "FsService.h"
+#include "DirectoryLister.h"
+#include "EntryReader.h"
+#include "EntryStat.h"
+#include "FileOps.h"
+#include "FolderWatcher.h"
 #include "GlRenderer.h"
 #include "Landscape.h"
 #include "Scene.h"
@@ -48,7 +52,13 @@ namespace Gibson
         GlRenderer renderer;
         Scene scene;
         Camera camera;
-        FsService fs;
+        // The file system: reading entries, listing folders, looking up the
+        // world's files, watching the open folder, and changing files.
+        EntryReader reader;
+        DirectoryLister lister;
+        EntryStat stats;
+        FolderWatcher watcher;
+        FileOps fileOps;
         World world;
         CommandRunner commands;
         SystemMonitor monitor;

@@ -50,7 +50,7 @@ GNOME Shell extension
 
 gibson (C++20, GTK 4, one process)
   GtkGLArea ── instanced OpenGL: sky, floor, contact shadows, blocks, flowing strips, thumbnails, text
-  Gio        ── listing and lookups (worker thread), monitoring, open, trash, rename, new folder
+  Gio        ── listing and lookups (worker thread), watching, open, trash, rename, new folder
   Pango      ── names, breadcrumb and live labels, rasterized into atlases off the main thread
   GTK        ── context menu (popover), dialogs, file chooser, drop target, hover card
   /proc, /sys── memory, CPU, network, TCP sockets and counters, disks, apps, containers,
@@ -74,7 +74,7 @@ layering fails to compile. Lowest first:
 | `src/model` | util | what is shown, as plain data: entries, the parts of a 3D model, the theme, and the file format interfaces with their `FormatRegistry` |
 | `src/formats` | model | the built-in file formats, each a matcher, a 3D model and a view (`builtin/`, from the pieces in `models/` and `views/`) |
 | `src/system` | util | reading the machine: one `Probe` per source under `probes/` (through `HostFiles`, which tests fake), parsers per source (`MemoryParsers`, `NetParsers`, `CgroupParsers`…), `Advance` turning two samples into a snapshot, and `SystemMonitor` running the `Sampler` once a second; running commands (`CommandLaunch`, `CommandRunner`) |
-| `src/world` | model | the placed objects (`World`, `WorldEntries`), config, file listing (`FsService`), the folder path (`Navigation`) |
+| `src/world` | model | the placed objects (`World`, `WorldEntries`), config, the folder path (`Navigation`), and the file system: `EntryReader` (a file → an `Entry`), `DirectoryLister`, `EntryStat`, `FolderWatcher`, `FileOps`, `Thumbnails` |
 | `src/render` | model | layout, scene, camera, culling, and the OpenGL renderer (`GlRenderer`, `GlBatch`, `Shaders`) |
 | `src/landscape` | render, system | one builder per part of the live system (`Obelisk`, `MemoryTank`, `Circuits`, `Apps`, `ContainerYard`, `River`, `Wall`, `CommandGauges`, `Sky`) |
 | `src/ui` | everything | the window and the app's parts (`Navigator`, `Input`, `Highlights`, `FrameLoop`, `FileActions`, `WorldActions`, `LiveMarks`), wired by `App` |

@@ -38,6 +38,8 @@ gibson_tests(system
     system/ProbesTest.cpp)
 gibson_tests(world
     world/ConfigTest.cpp
+    world/EntryReaderTest.cpp
+    world/FileSystemTest.cpp
     world/NavigationTest.cpp
     world/WorldEntriesTest.cpp
     world/WorldTest.cpp

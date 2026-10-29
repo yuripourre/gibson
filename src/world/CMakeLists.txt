@@ -1,8 +1,13 @@
 gibson_package(world
     SOURCES
         Config.cpp
-        FsService.cpp
+        DirectoryLister.cpp
+        EntryReader.cpp
+        EntryStat.cpp
+        FileOps.cpp
+        FolderWatcher.cpp
         Navigation.cpp
+        Thumbnails.cpp
         World.cpp
         WorldEntries.cpp
     DEPENDS

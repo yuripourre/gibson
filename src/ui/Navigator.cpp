@@ -43,7 +43,7 @@ namespace Gibson
         // arranged the way the grid would have shown it.
         g_autoptr(GFile) root = g_file_new_for_path(m_app.config.root.c_str());
         g_autofree char* rootUri = g_file_get_uri(root);
-        m_app.fs.List(rootUri, m_app.config.showHidden, m_app.config.maxItems, [this](std::shared_ptr<Listing> listing, const std::string& error) {
+        m_app.lister.List(rootUri, m_app.config.showHidden, m_app.config.maxItems, [this](std::shared_ptr<Listing> listing, const std::string& error) {
             if (listing)
             {
                 std::vector<Entry> entries = std::move(listing->entries);
@@ -80,7 +80,7 @@ namespace Gibson
         const unsigned generation = ++m_generation;
         const std::string uri = m_stack.back().uri;
 
-        m_app.fs.List(uri, m_app.config.showHidden, m_app.config.maxItems, [this, generation, mode, focusUri, uri](std::shared_ptr<Listing> listing, const std::string& error) {
+        m_app.lister.List(uri, m_app.config.showHidden, m_app.config.maxItems, [this, generation, mode, focusUri, uri](std::shared_ptr<Listing> listing, const std::string& error) {
             if (generation != m_generation)
             {
                 return;
@@ -117,7 +117,7 @@ namespace Gibson
             entries.insert(entries.begin(), std::move(door));
             Present(std::move(entries), nullptr, mode, focusUri, generation);
 
-            m_app.fs.Watch(uri, [this](const std::string& changed) {
+            m_app.watcher.Watch(uri, [this](const std::string& changed) {
                 if (!m_busy && changed == m_stack.back().uri)
                 {
                     Show(Mode::Refresh);
@@ -129,11 +129,11 @@ namespace Gibson
     void Navigator::ShowWorld(Mode mode, const std::string& focusUri)
     {
         const unsigned generation = ++m_generation;
-        m_app.fs.Unwatch();
+        m_app.watcher.Unwatch();
 
         std::vector<WorldObject> objects = m_app.world.Objects();
         std::vector<std::string> uris = PathTargets(objects);
-        m_app.fs.Stat(std::move(uris), [this, generation, mode, focusUri, objects = std::move(objects)](std::vector<Entry> stats) {
+        m_app.stats.Stat(std::move(uris), [this, generation, mode, focusUri, objects = std::move(objects)](std::vector<Entry> stats) {
             if (generation != m_generation || !InWorld())
             {
                 return;
@@ -351,7 +351,7 @@ namespace Gibson
                 }
                 g_autoptr(GFile) file = g_file_new_for_commandline_arg_and_cwd(ExpandHome(*typed).c_str(), cwd.c_str());
                 g_autofree char* uri = g_file_get_uri(file);
-                m_app.fs.Stat({uri}, [this, typed = *typed, target = std::string(uri)](std::vector<Entry> entries) {
+                m_app.stats.Stat({uri}, [this, typed = *typed, target = std::string(uri)](std::vector<Entry> entries) {
                     if (entries.empty() || entries.front().missing)
                     {
                         std::cerr << "no such folder: " << typed << std::endl;

@@ -28,7 +28,9 @@ namespace Gibson
         , config{Config::Load()}
         , formats{MakeBuiltinFormats()}
         , scene{formats}
-        , fs{formats}
+        , reader{formats}
+        , lister{reader}
+        , stats{reader}
         , world{config.world}
         , commands{config.terminal}
     {

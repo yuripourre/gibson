@@ -51,7 +51,7 @@ namespace Gibson
             return;
         }
         g_autoptr(GdkAppLaunchContext) context = gdk_display_get_app_launch_context(gdk_display_get_default());
-        m_app.fs.Open(uri, G_APP_LAUNCH_CONTEXT(context), [](const std::string& error) {
+        m_app.fileOps.Open(uri, G_APP_LAUNCH_CONTEXT(context), [](const std::string& error) {
             if (!error.empty())
             {
                 std::cerr << "open failed: " << error << std::endl;
@@ -66,7 +66,7 @@ namespace Gibson
         {
             return;
         }
-        m_app.fs.Trash(uri, [this](const std::string& error) {
+        m_app.fileOps.Trash(uri, [this](const std::string& error) {
             if (!error.empty())
             {
                 std::cerr << "trash failed: " << error << std::endl;
@@ -90,7 +90,7 @@ namespace Gibson
                 {
                     return;
                 }
-                m_app.fs.Rename(uri, *name, [this](const std::string& error) {
+                m_app.fileOps.Rename(uri, *name, [this](const std::string& error) {
                     if (!error.empty())
                     {
                         std::cerr << "rename failed: " << error << std::endl;
@@ -111,7 +111,7 @@ namespace Gibson
             {
                 return;
             }
-            m_app.fs.MakeDirectory(m_app.navigator->Stack().back().uri, *name, [this](const std::string& error) {
+            m_app.fileOps.MakeDirectory(m_app.navigator->Stack().back().uri, *name, [this](const std::string& error) {
                 if (!error.empty())
                 {
                     std::cerr << "new folder failed: " << error << std::endl;
@@ -145,7 +145,7 @@ namespace Gibson
         {
             return;
         }
-        m_app.fs.ShowInFileManager(target, open, [](const std::string& error) {
+        m_app.fileOps.ShowInFileManager(target, open, [](const std::string& error) {
             if (!error.empty())
             {
                 std::cerr << "show in files failed: " << error << std::endl;
