@@ -1,0 +1,151 @@
+// Gibson: a 3D file manager that lives on the desktop.
+//
+//   gibson                 run as the desktop (the GNOME extension launches and pins it)
+//   gibson --windowed      run in a normal window (development)
+//   gibson --root=PATH     show PATH instead of the configured folder
+
+#include "App.h"
+
+#include <glib-unix.h>
+#include <gtk/gtk.h>
+
+#include <csignal>
+#include <cstring>
+#include <memory>
+#include <vector>
+
+namespace
+{
+    constexpr const char* DesktopAppId = "io.github.yuripourre.Gibson";
+    // A separate id lets a development window run next to the desktop instance.
+    constexpr const char* WindowedAppId = "io.github.yuripourre.Gibson.Devel";
+
+    std::unique_ptr<Gibson::App> g_app;
+    Gibson::Options g_options;
+
+    void OnActivate(GtkApplication* application, gpointer)
+    {
+        if (!g_app)
+        {
+            g_app = std::make_unique<Gibson::App>(application, g_options);
+        }
+    }
+
+    void OnShutdown(GApplication*, gpointer)
+    {
+        g_app.reset();
+    }
+
+    template <typename F>
+    void WithApp(F&& f)
+    {
+        if (g_app)
+        {
+            f(*g_app);
+        }
+    }
+
+    void OnStartup(GApplication* application, gpointer)
+    {
+        // Exported on D-Bus through org.gtk.Actions, which is how the GNOME
+        // Shell extension pauses Gibson while the desktop is covered.
+        static const GActionEntry actions[] = {
+            {"set-paused", +[](GSimpleAction*, GVariant* p, gpointer) { WithApp([&](auto& app) { app.SetPaused(g_variant_get_boolean(p)); }); }, "b", nullptr, nullptr, {}},
+            {"reload", +[](GSimpleAction*, GVariant*, gpointer) { WithApp([](auto& app) { app.Reload(); }); }, nullptr, nullptr, nullptr, {}},
+        };
+        g_action_map_add_action_entries(G_ACTION_MAP(application), actions, G_N_ELEMENTS(actions), nullptr);
+
+        // Scripting hooks for development: real screenshots and simulated input.
+        if (g_options.windowed)
+        {
+            static const GActionEntry devActions[] = {
+                {"capture", +[](GSimpleAction*, GVariant* p, gpointer) { WithApp([&](auto& app) { app.Capture(g_variant_get_string(p, nullptr)); }); }, "s", nullptr, nullptr, {}},
+                {"key", +[](GSimpleAction*, GVariant* p, gpointer) { WithApp([&](auto& app) { app.SimulateKey(g_variant_get_string(p, nullptr)); }); }, "s", nullptr, nullptr, {}},
+                {"hover", +[](GSimpleAction*, GVariant* p, gpointer) { WithApp([&](auto& app) { app.Hover(g_variant_get_int32(p)); }); }, "i", nullptr, nullptr, {}},
+                {"select", +[](GSimpleAction*, GVariant* p, gpointer) { WithApp([&](auto& app) { app.Select(g_variant_get_int32(p)); }); }, "i", nullptr, nullptr, {}},
+                {"activate-entry", +[](GSimpleAction*, GVariant* p, gpointer) { WithApp([&](auto& app) { app.Activate(g_variant_get_int32(p)); }); }, "i", nullptr, nullptr, {}},
+                {"spin", +[](GSimpleAction*, GVariant* p, gpointer) { WithApp([&](auto& app) { app.Spin(g_variant_get_double(p)); }); }, "d", nullptr, nullptr, {}},
+                {"menu", +[](GSimpleAction*, GVariant* p, gpointer) { WithApp([&](auto& app) { app.MenuAction(g_variant_get_string(p, nullptr)); }); }, "s", nullptr, nullptr, {}},
+            };
+            g_action_map_add_action_entries(G_ACTION_MAP(application), devActions, G_N_ELEMENTS(devActions), nullptr);
+        }
+    }
+
+    gboolean OnTerminate(gpointer data)
+    {
+        g_application_quit(G_APPLICATION(data));
+        return G_SOURCE_REMOVE;
+    }
+
+    // Gibson is always on, so it should never wake a discrete GPU. When a GPU
+    // Mesa drives is present, restrict libglvnd to Mesa (otherwise it loads, and
+    // opens devices through, every vendor's driver), and keep GDK off Vulkan
+    // entirely: the scene is GL, GTK's GL renderer hands it to the compositor
+    // directly, and the Vulkan loader would open every vendor's ICD too.
+    // Users can still override any of these variables.
+    void PreferIntegratedGpu()
+    {
+        constexpr const char* MesaVendor = "/usr/share/glvnd/egl_vendor.d/50_mesa.json";
+        bool mesaGpu = false;
+        if (GDir* dir = g_dir_open("/sys/class/drm", 0, nullptr))
+        {
+            while (const char* name = g_dir_read_name(dir))
+            {
+                if (!g_str_has_prefix(name, "renderD"))
+                {
+                    continue;
+                }
+                g_autofree char* link = g_strdup_printf("/sys/class/drm/%s/device/driver", name);
+                g_autofree char* target = g_file_read_link(link, nullptr);
+                g_autofree char* driver = target ? g_path_get_basename(target) : nullptr;
+                if (driver && (g_str_equal(driver, "i915") || g_str_equal(driver, "xe") || g_str_equal(driver, "amdgpu")))
+                {
+                    mesaGpu = true;
+                }
+            }
+            g_dir_close(dir);
+        }
+        if (mesaGpu && g_file_test(MesaVendor, G_FILE_TEST_EXISTS))
+        {
+            g_setenv("__EGL_VENDOR_LIBRARY_FILENAMES", MesaVendor, FALSE);
+            g_setenv("GSK_RENDERER", "ngl", FALSE);
+            g_setenv("GDK_DISABLE", "vulkan", FALSE);
+        }
+    }
+}
+
+int main(int argc, char** argv)
+{
+    PreferIntegratedGpu();
+
+    std::vector<char*> remaining{argv[0]};
+    for (int i = 1; i < argc; ++i)
+    {
+        if (std::strcmp(argv[i], "--windowed") == 0)
+        {
+            g_options.windowed = true;
+        }
+        else if (std::strncmp(argv[i], "--root=", 7) == 0)
+        {
+            g_autofree char* expanded = g_canonicalize_filename(argv[i] + 7, nullptr);
+            g_options.root = expanded;
+        }
+        else
+        {
+            remaining.push_back(argv[i]);
+        }
+    }
+
+    GtkApplication* application = gtk_application_new(
+        g_options.windowed ? WindowedAppId : DesktopAppId, G_APPLICATION_DEFAULT_FLAGS);
+    g_signal_connect(application, "startup", G_CALLBACK(OnStartup), nullptr);
+    g_signal_connect(application, "activate", G_CALLBACK(OnActivate), nullptr);
+    g_signal_connect(application, "shutdown", G_CALLBACK(OnShutdown), nullptr);
+
+    g_unix_signal_add(SIGTERM, OnTerminate, application);
+    g_unix_signal_add(SIGINT, OnTerminate, application);
+
+    const int status = g_application_run(G_APPLICATION(application), static_cast<int>(remaining.size()), remaining.data());
+    g_object_unref(application);
+    return status;
+}

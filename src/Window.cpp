@@ -1,0 +1,250 @@
+#include "Window.h"
+
+#include <algorithm>
+#include <iostream>
+
+namespace Gibson
+{
+    namespace
+    {
+        constexpr int WindowedWidth = 1280;
+        constexpr int WindowedHeight = 800;
+        constexpr guint BackButton = 8;
+
+        constexpr const char* Css = R"(
+.gibson-card {
+  border-radius: 12px;
+  padding: 8px 12px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+}
+.gibson-card.dark { background: rgba(46, 48, 53, 0.95); color: #f0eeea; }
+.gibson-card.light { background: rgba(255, 253, 249, 0.96); color: #33312d; }
+.gibson-card .title { font-weight: bold; }
+.gibson-card .detail { opacity: 0.7; font-size: smaller; }
+)";
+
+        Window* Self(gpointer data)
+        {
+            return static_cast<Window*>(data);
+        }
+    }
+
+    Window::Window(GtkApplication* app, bool windowed, Callbacks callbacks)
+        : m_callbacks{std::move(callbacks)}
+    {
+        m_window = gtk_application_window_new(app);
+        GtkWindow* window = GTK_WINDOW(m_window);
+        gtk_window_set_title(window, "Gibson");
+        gtk_window_set_default_size(window, WindowedWidth, WindowedHeight);
+        if (!windowed)
+        {
+            // The GNOME extension turns this window into the desktop and places it.
+            gtk_window_set_decorated(window, FALSE);
+            // GTK caps a Wayland window at the compositor's suggested bounds (the
+            // work area, which excludes the top bar); the desktop must cover the
+            // whole monitor, so override the size GTK computes.
+            g_signal_connect(m_window, "realize", G_CALLBACK(+[](GtkWidget* widget, gpointer) {
+                GdkSurface* surface = gtk_native_get_surface(GTK_NATIVE(widget));
+                g_signal_connect_after(surface, "compute-size", G_CALLBACK(+[](GdkToplevel* toplevel, GdkToplevelSize* size, gpointer) {
+                    GdkSurface* surface = GDK_SURFACE(toplevel);
+                    GdkDisplay* display = gdk_surface_get_display(surface);
+                    GdkMonitor* monitor = gdk_display_get_monitor_at_surface(display, surface);
+                    g_autoptr(GdkMonitor) first = monitor ? nullptr : GDK_MONITOR(g_list_model_get_item(gdk_display_get_monitors(display), 0));
+                    if (GdkMonitor* target = monitor ? monitor : first)
+                    {
+                        GdkRectangle geometry;
+                        gdk_monitor_get_geometry(target, &geometry);
+                        gdk_toplevel_size_set_size(size, geometry.width, geometry.height);
+                    }
+                }), nullptr);
+            }), nullptr);
+        }
+
+        GtkCssProvider* css = gtk_css_provider_new();
+        gtk_css_provider_load_from_string(css, Css);
+        gtk_style_context_add_provider_for_display(gdk_display_get_default(), GTK_STYLE_PROVIDER(css),
+            GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+        g_object_unref(css);
+
+        m_overlay = gtk_overlay_new();
+        gtk_window_set_child(window, m_overlay);
+
+        m_area = gtk_gl_area_new();
+        GtkGLArea* area = GTK_GL_AREA(m_area);
+        gtk_gl_area_set_allowed_apis(area, static_cast<GdkGLAPI>(GDK_GL_API_GL | GDK_GL_API_GLES));
+        // Frames are drawn only when something changes.
+        gtk_gl_area_set_auto_render(area, FALSE);
+        gtk_gl_area_set_has_depth_buffer(area, FALSE);
+        gtk_gl_area_set_has_stencil_buffer(area, FALSE);
+        gtk_widget_set_focusable(m_area, TRUE);
+        gtk_widget_set_hexpand(m_area, TRUE);
+        gtk_widget_set_vexpand(m_area, TRUE);
+        gtk_overlay_set_child(GTK_OVERLAY(m_overlay), m_area);
+
+        g_signal_connect(m_area, "realize", G_CALLBACK(+[](GtkGLArea* area, gpointer data) {
+            gtk_gl_area_make_current(area);
+            if (GError* error = gtk_gl_area_get_error(area))
+            {
+                std::cerr << "GL context failed: " << error->message << std::endl;
+                return;
+            }
+            GdkGLContext* context = gtk_gl_area_get_context(area);
+            int major = 0;
+            int minor = 0;
+            gdk_gl_context_get_version(context, &major, &minor);
+            const bool es = gdk_gl_context_get_use_es(context);
+            std::cout << "GL " << (es ? "ES " : "") << major << "." << minor << std::endl;
+            Self(data)->m_callbacks.realize(es);
+        }), this);
+        g_signal_connect(m_area, "unrealize", G_CALLBACK(+[](GtkGLArea* area, gpointer data) {
+            gtk_gl_area_make_current(area);
+            if (gtk_gl_area_get_error(area) == nullptr)
+            {
+                Self(data)->m_callbacks.unrealize();
+            }
+        }), this);
+        g_signal_connect(m_area, "resize", G_CALLBACK(+[](GtkGLArea*, int width, int height, gpointer data) {
+            auto* self = Self(data);
+            self->m_pixelWidth = width;
+            self->m_pixelHeight = height;
+            std::cout << "surface " << width << "x" << height << " px" << std::endl;
+            self->m_callbacks.resize(width, height);
+        }), this);
+        g_signal_connect(m_area, "render", G_CALLBACK(+[](GtkGLArea*, GdkGLContext*, gpointer data) -> gboolean {
+            auto* self = Self(data);
+            if (self->m_pixelWidth > 0 && self->m_pixelHeight > 0)
+            {
+                self->m_callbacks.render(self->m_pixelWidth, self->m_pixelHeight);
+            }
+            return TRUE;
+        }), this);
+
+        // Pointer motion and leave.
+        GtkEventController* motion = gtk_event_controller_motion_new();
+        g_signal_connect(motion, "motion", G_CALLBACK(+[](GtkEventControllerMotion*, double x, double y, gpointer data) {
+            Self(data)->m_callbacks.motion(x, y);
+        }), this);
+        g_signal_connect(motion, "leave", G_CALLBACK(+[](GtkEventControllerMotion*, gpointer data) {
+            Self(data)->m_callbacks.leave();
+        }), this);
+        gtk_widget_add_controller(m_area, motion);
+
+        // Left click / double click. A drag past the threshold cancels the click.
+        GtkGesture* primary = gtk_gesture_click_new();
+        gtk_gesture_single_set_button(GTK_GESTURE_SINGLE(primary), GDK_BUTTON_PRIMARY);
+        g_signal_connect(primary, "pressed", G_CALLBACK(+[](GtkGestureClick* gesture, int nPress, double x, double y, gpointer data) {
+            gtk_widget_grab_focus(gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(gesture)));
+            if (nPress == 2)
+            {
+                Self(data)->m_callbacks.doubleClick(x, y);
+            }
+        }), this);
+        g_signal_connect(primary, "released", G_CALLBACK(+[](GtkGestureClick*, int nPress, double x, double y, gpointer data) {
+            if (nPress == 1)
+            {
+                Self(data)->m_callbacks.click(x, y);
+            }
+        }), this);
+        gtk_widget_add_controller(m_area, GTK_EVENT_CONTROLLER(primary));
+
+        GtkGesture* secondary = gtk_gesture_click_new();
+        gtk_gesture_single_set_button(GTK_GESTURE_SINGLE(secondary), GDK_BUTTON_SECONDARY);
+        g_signal_connect(secondary, "pressed", G_CALLBACK(+[](GtkGestureClick* gesture, int, double x, double y, gpointer data) {
+            gtk_widget_grab_focus(gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(gesture)));
+            Self(data)->m_callbacks.contextMenu(x, y);
+        }), this);
+        gtk_widget_add_controller(m_area, GTK_EVENT_CONTROLLER(secondary));
+
+        GtkGesture* back = gtk_gesture_click_new();
+        gtk_gesture_single_set_button(GTK_GESTURE_SINGLE(back), BackButton);
+        g_signal_connect(back, "pressed", G_CALLBACK(+[](GtkGestureClick*, int, double, double, gpointer data) {
+            Self(data)->m_callbacks.back();
+        }), this);
+        gtk_widget_add_controller(m_area, GTK_EVENT_CONTROLLER(back));
+
+        // Drags with any button; left orbits and middle pans.
+        GtkGesture* drag = gtk_gesture_drag_new();
+        gtk_gesture_single_set_button(GTK_GESTURE_SINGLE(drag), 0);
+        g_signal_connect(drag, "drag-begin", G_CALLBACK(+[](GtkGestureDrag* gesture, double, double, gpointer data) {
+            auto* self = Self(data);
+            self->m_dragX = self->m_dragY = 0;
+            self->m_dragButton = static_cast<int>(gtk_gesture_single_get_current_button(GTK_GESTURE_SINGLE(gesture)));
+        }), this);
+        g_signal_connect(drag, "drag-update", G_CALLBACK(+[](GtkGestureDrag*, double x, double y, gpointer data) {
+            auto* self = Self(data);
+            const double dx = x - self->m_dragX;
+            const double dy = y - self->m_dragY;
+            self->m_dragX = x;
+            self->m_dragY = y;
+            if (self->m_dragButton == GDK_BUTTON_PRIMARY || self->m_dragButton == GDK_BUTTON_MIDDLE)
+            {
+                self->m_callbacks.drag(self->m_dragButton == GDK_BUTTON_PRIMARY ? 1 : 2, dx, dy);
+            }
+        }), this);
+        gtk_widget_add_controller(m_area, GTK_EVENT_CONTROLLER(drag));
+
+        GtkEventController* scroll = gtk_event_controller_scroll_new(GTK_EVENT_CONTROLLER_SCROLL_VERTICAL);
+        g_signal_connect(scroll, "scroll", G_CALLBACK(+[](GtkEventControllerScroll*, double, double dy, gpointer data) -> gboolean {
+            Self(data)->m_callbacks.scroll(dy);
+            return TRUE;
+        }), this);
+        gtk_widget_add_controller(m_area, scroll);
+
+        GtkEventController* keys = gtk_event_controller_key_new();
+        g_signal_connect(keys, "key-pressed", G_CALLBACK(+[](GtkEventControllerKey*, guint keyval, guint, GdkModifierType state, gpointer data) -> gboolean {
+            return Self(data)->m_callbacks.key(keyval, state);
+        }), this);
+        gtk_widget_add_controller(m_window, keys);
+
+        // Hover card, laid over the scene and ignored by the pointer.
+        m_card = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
+        gtk_widget_add_css_class(m_card, "gibson-card");
+        gtk_widget_add_css_class(m_card, "dark");
+        gtk_widget_set_halign(m_card, GTK_ALIGN_START);
+        gtk_widget_set_valign(m_card, GTK_ALIGN_START);
+        gtk_widget_set_can_target(m_card, FALSE);
+        m_cardTitle = gtk_label_new(nullptr);
+        gtk_widget_add_css_class(m_cardTitle, "title");
+        gtk_label_set_xalign(GTK_LABEL(m_cardTitle), 0);
+        gtk_label_set_ellipsize(GTK_LABEL(m_cardTitle), PANGO_ELLIPSIZE_MIDDLE);
+        gtk_label_set_max_width_chars(GTK_LABEL(m_cardTitle), 40);
+        m_cardDetail = gtk_label_new(nullptr);
+        gtk_widget_add_css_class(m_cardDetail, "detail");
+        gtk_label_set_xalign(GTK_LABEL(m_cardDetail), 0);
+        gtk_box_append(GTK_BOX(m_card), m_cardTitle);
+        gtk_box_append(GTK_BOX(m_card), m_cardDetail);
+        gtk_widget_set_visible(m_card, FALSE);
+        gtk_overlay_add_overlay(GTK_OVERLAY(m_overlay), m_card);
+
+        gtk_window_present(window);
+    }
+
+    Window::~Window()
+    {
+        gtk_window_destroy(GTK_WINDOW(m_window));
+    }
+
+    void Window::ShowCard(const std::string& title, const std::string& detail, double x, double y)
+    {
+        gtk_label_set_text(GTK_LABEL(m_cardTitle), title.c_str());
+        gtk_label_set_text(GTK_LABEL(m_cardDetail), detail.c_str());
+        int width = 0, height = 0;
+        gtk_widget_measure(m_card, GTK_ORIENTATION_HORIZONTAL, -1, nullptr, &width, nullptr, nullptr);
+        gtk_widget_measure(m_card, GTK_ORIENTATION_VERTICAL, width, nullptr, &height, nullptr, nullptr);
+        const int maxX = std::max(0, Width() - width);
+        gtk_widget_set_margin_start(m_card, std::clamp(static_cast<int>(x - width / 2.0), 0, maxX));
+        gtk_widget_set_margin_top(m_card, std::max(0, static_cast<int>(y - height - 10)));
+        gtk_widget_set_visible(m_card, TRUE);
+    }
+
+    void Window::HideCard()
+    {
+        gtk_widget_set_visible(m_card, FALSE);
+    }
+
+    void Window::SetDark(bool dark)
+    {
+        gtk_widget_remove_css_class(m_card, dark ? "light" : "dark");
+        gtk_widget_add_css_class(m_card, dark ? "dark" : "light");
+    }
+}

@@ -1,0 +1,53 @@
+# Gibson build & install. `make dev` runs it in a window; `make install` puts
+# the binary and the GNOME extension (which launches it as the desktop) in place.
+
+BUILD_DIR  ?= build
+BUILD_TYPE ?= Release
+PREFIX     ?= $(HOME)/.local
+BIN_DIR     = $(PREFIX)/bin
+EXT_UUID    = gibson@yuripourre.github.com
+EXT_DIR     = $(HOME)/.local/share/gnome-shell/extensions/$(EXT_UUID)
+
+.PHONY: all deps-check configure build dev install uninstall clean
+
+all: build
+
+deps-check:
+	@missing=""; \
+	for pkg in gtk4 epoxy pangocairo gio-unix-2.0 gdk-pixbuf-2.0; do \
+		pkg-config --exists $$pkg || missing="$$missing $$pkg"; \
+	done; \
+	for tool in cmake ninja c++; do \
+		command -v $$tool >/dev/null || missing="$$missing $$tool"; \
+	done; \
+	if [ -n "$$missing" ]; then echo "Missing:$$missing"; \
+		echo "Fedora: sudo dnf install gtk4-devel libepoxy-devel pango-devel gdk-pixbuf2-devel cmake ninja-build gcc-c++"; exit 1; \
+	else echo "All build dependencies found."; fi
+
+$(BUILD_DIR)/build.ninja:
+	cmake -S . -B $(BUILD_DIR) -G Ninja -DCMAKE_BUILD_TYPE=$(BUILD_TYPE)
+
+configure: $(BUILD_DIR)/build.ninja
+
+build: configure
+	cmake --build $(BUILD_DIR)
+
+dev: build
+	$(BUILD_DIR)/gibson --windowed $(ARGS)
+
+install: build
+	install -d $(BIN_DIR) $(EXT_DIR)
+	install -m 755 $(BUILD_DIR)/gibson $(BIN_DIR)/gibson
+	install -m 644 extension/metadata.json extension/extension.js $(EXT_DIR)/
+	@echo
+	@echo "Installed. Log out and back in once, then run:"
+	@echo "  gnome-extensions enable $(EXT_UUID)"
+	@echo "The extension starts Gibson as the desktop (and restarts it if it exits)."
+
+uninstall:
+	-gnome-extensions disable $(EXT_UUID)
+	rm -f $(BIN_DIR)/gibson
+	rm -rf $(EXT_DIR)
+
+clean:
+	rm -rf $(BUILD_DIR)

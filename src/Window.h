@@ -1,0 +1,61 @@
+#pragma once
+
+#include <gtk/gtk.h>
+
+#include <functional>
+#include <string>
+
+namespace Gibson
+{
+    // The toplevel: a GtkGLArea for the scene with a native hover card laid
+    // over it. Input arrives in logical (widget) coordinates.
+    class Window
+    {
+    public:
+        struct Callbacks
+        {
+            std::function<void(bool useEs)> realize;
+            std::function<void()> unrealize;
+            std::function<void(int width, int height)> resize; // device pixels
+            std::function<void(int width, int height)> render; // device pixels
+            std::function<void(double x, double y)> motion;
+            std::function<void()> leave;
+            std::function<void(double x, double y)> click;
+            std::function<void(double x, double y)> doubleClick;
+            std::function<void(double x, double y)> contextMenu;
+            std::function<void()> back;
+            // Pointer movement while a button is held (1 = left, 2 = middle).
+            std::function<void(int button, double dx, double dy)> drag;
+            std::function<void(double steps)> scroll;
+            std::function<bool(guint keyval, GdkModifierType state)> key;
+        };
+
+        Window(GtkApplication* app, bool windowed, Callbacks callbacks);
+        ~Window();
+
+        GtkWindow* Gtk() const { return GTK_WINDOW(m_window); }
+        GtkWidget* Area() const { return m_area; }
+        int Width() const { return gtk_widget_get_width(m_area); }
+        int Height() const { return gtk_widget_get_height(m_area); }
+
+        void QueueRender() { gtk_gl_area_queue_render(GTK_GL_AREA(m_area)); }
+        void MakeCurrent() { gtk_gl_area_make_current(GTK_GL_AREA(m_area)); }
+
+        // A small native card whose bottom center sits at (x, y).
+        void ShowCard(const std::string& title, const std::string& detail, double x, double y);
+        void HideCard();
+        void SetDark(bool dark);
+
+    private:
+        GtkWidget* m_window{};
+        GtkWidget* m_overlay{};
+        GtkWidget* m_area{};
+        GtkWidget* m_card{};
+        GtkWidget* m_cardTitle{};
+        GtkWidget* m_cardDetail{};
+        Callbacks m_callbacks;
+        int m_pixelWidth{}, m_pixelHeight{};
+        double m_dragX{}, m_dragY{};
+        int m_dragButton{};
+    };
+}

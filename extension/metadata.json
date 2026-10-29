@@ -1,0 +1,8 @@
+{
+  "uuid": "gibson@yuripourre.github.com",
+  "name": "Gibson",
+  "description": "Runs the Gibson 3D file manager as your desktop: launches it, pins its window below everything, restarts it if it exits, and pauses it while it is covered or the screen is locked.",
+  "shell-version": ["48"],
+  "session-modes": ["user", "unlock-dialog"],
+  "url": "https://github.com/yuripourre/gibson"
+}
