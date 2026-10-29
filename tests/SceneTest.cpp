@@ -1,0 +1,156 @@
+#include "Scene.h"
+
+#include "Support.h"
+
+#include <gtest/gtest.h>
+
+namespace Gibson
+{
+    using Test::MakeEntry;
+
+    namespace
+    {
+        // Straight down onto (x, z).
+        Ray Down(float x, float z)
+        {
+            return {{x, 20, z}, {0, -1, 0}};
+        }
+
+        std::vector<Entry> ThreeFiles()
+        {
+            return {MakeEntry("a.txt"), MakeEntry("b.txt"), MakeEntry("c.txt")};
+        }
+
+        // Atlas rects for the scene's text: a label per entry, then the crumbs
+        // and the separator, each 100 by 20 pixels.
+        TextImage FakeText(size_t labels, size_t crumbs)
+        {
+            TextImage image;
+            image.width = 1000;
+            image.height = 1000;
+            for (size_t i = 0; i < labels + crumbs + 1; ++i)
+            {
+                image.rects.push_back({0, static_cast<int>(i) * 20, 100, 20});
+            }
+            return image;
+        }
+    }
+
+    TEST(Scene, FindsEntriesByUri)
+    {
+        Scene scene;
+        scene.SetEntries(ThreeFiles(), {}, false);
+        EXPECT_EQ(scene.IndexOf("file:///test/b.txt"), 1);
+        EXPECT_EQ(scene.IndexOf("file:///test/missing"), -1);
+    }
+
+    TEST(Scene, PicksTheBlockUnderTheRay)
+    {
+        Scene scene;
+        scene.SetEntries(ThreeFiles(), {}, false);
+        const Item& item = scene.GetLayout().items[2];
+        EXPECT_EQ(scene.PickEntry(Down(item.x, item.z)), 2);
+        EXPECT_EQ(scene.PickEntry(Down(item.x + 50, item.z)), -1);
+    }
+
+    TEST(Scene, AppearingEntriesCannotBePickedYet)
+    {
+        Scene scene;
+        scene.SetEntries(ThreeFiles(), {}, true);
+        const Item& item = scene.GetLayout().items[0];
+        EXPECT_EQ(scene.PickEntry(Down(item.x, item.z)), -1);
+    }
+
+    TEST(Scene, PicksTheFloor)
+    {
+        Scene scene;
+        const auto hit = scene.PickFloor({{1, 10, 1}, Normalize({1, -1, 0})});
+        ASSERT_TRUE(hit.has_value());
+        EXPECT_NEAR(hit->x, 11, 1e-4f);
+        EXPECT_NEAR(hit->y, 0, 1e-4f);
+        EXPECT_FALSE(scene.PickFloor({{0, 10, 0}, {0, 1, 0}}).has_value());
+    }
+
+    TEST(Scene, HighlightTracksHoverAndSelection)
+    {
+        Scene scene;
+        scene.SetEntries(ThreeFiles(), {}, false);
+        scene.SetHighlight(1, 2);
+        EXPECT_EQ(scene.Hovered(), 1);
+        EXPECT_EQ(scene.Selected(), 2);
+        // New entries clear both.
+        scene.SetEntries(ThreeFiles(), {}, false);
+        EXPECT_EQ(scene.Hovered(), -1);
+        EXPECT_EQ(scene.Selected(), -1);
+    }
+
+    TEST(Scene, AnchorIsTheTopOfTheBlock)
+    {
+        Scene scene;
+        scene.SetEntries(ThreeFiles(), {}, false);
+        const Item& item = scene.GetLayout().items[1];
+        const Vec3 anchor = scene.Anchor(1);
+        EXPECT_FLOAT_EQ(anchor.x, item.x);
+        EXPECT_FLOAT_EQ(anchor.y, item.top);
+        EXPECT_FLOAT_EQ(anchor.z, item.z);
+    }
+
+    TEST(Scene, TextRequestsListLabelsThenCrumbs)
+    {
+        Scene scene;
+        scene.SetEntries(ThreeFiles(), {}, false);
+        const auto requests = scene.TextRequests({"World", "Home"}, "empty");
+        ASSERT_EQ(requests.size(), 3u + 2 + 1);
+        EXPECT_EQ(requests[0].text, "a.txt");
+        EXPECT_EQ(requests[3].text, "World");
+        // The current folder is the heading.
+        EXPECT_FALSE(requests[3].bold);
+        EXPECT_TRUE(requests[4].bold);
+    }
+
+    TEST(Scene, AnEmptyFolderShowsItsNote)
+    {
+        Scene scene;
+        scene.SetEntries({}, {}, false);
+        const auto requests = scene.TextRequests({"World"}, "Nothing here");
+        EXPECT_EQ(requests[0].text, "Nothing here");
+    }
+
+    TEST(Scene, PicksBreadcrumbSegments)
+    {
+        Scene scene;
+        GlRenderer renderer;
+        scene.SetEntries(ThreeFiles(), {}, false);
+        scene.SetTextRects(FakeText(3, 2), 2, renderer);
+        // The crumbs run along the front edge, left to right from the grid's left.
+        const Layout& layout = scene.GetLayout();
+        const float z = layout.centerZ + layout.depth / 2 + 0.9f;
+        const float left = layout.centerX - layout.width / 2 + 0.2f;
+        EXPECT_EQ(scene.PickCrumb(Down(left + 0.1f, z)), 0);
+        // Each crumb is 0.5 high and 5 times as wide; the separator sits between them.
+        EXPECT_EQ(scene.PickCrumb(Down(left + 2.5f + 2.5f + 0.1f, z)), 1);
+        EXPECT_EQ(scene.PickCrumb(Down(left + 0.1f, z + 2)), -1);
+    }
+
+    TEST(Scene, ThumbnailRequestsComeFromEntriesWithImages)
+    {
+        auto entries = ThreeFiles();
+        entries[1].thumb = "/tmp/b.png";
+        Scene scene;
+        scene.SetEntries(entries, {}, false);
+        const auto requests = scene.ThumbRequests();
+        ASSERT_EQ(requests.size(), 1u);
+        EXPECT_EQ(requests[0].entry, 1);
+        EXPECT_EQ(requests[0].path, "/tmp/b.png");
+    }
+
+    TEST(Scene, MovingAnEntryMovesItsBlock)
+    {
+        Scene scene;
+        GlRenderer renderer;
+        scene.SetEntries(ThreeFiles(), {}, false);
+        scene.Upload(renderer);
+        scene.MoveEntry(0, 30, -4, renderer);
+        EXPECT_EQ(scene.PickEntry(Down(30, -4)), 0);
+    }
+}

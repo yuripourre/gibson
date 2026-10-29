@@ -1,9 +1,10 @@
 #include "Navigation.h"
 
+#include "Support.h"
+
 #include <gio/gio.h>
 #include <gtest/gtest.h>
 
-#include <cstdlib>
 #include <string>
 
 namespace Gibson
@@ -22,30 +23,9 @@ namespace Gibson
             }
             return names;
         }
-
-        // A scratch directory, removed with everything in it afterwards.
-        class TempDir
-        {
-        public:
-            TempDir()
-            {
-                g_autofree char* path = g_dir_make_tmp("gibson-test-XXXXXX", nullptr);
-                m_path = path;
-            }
-            ~TempDir()
-            {
-                const std::string command = "rm -rf '" + m_path + "'";
-                [[maybe_unused]] const int status = std::system(command.c_str());
-            }
-
-            const std::string& Path() const { return m_path; }
-            void Folder(const std::string& name) const { g_mkdir_with_parents((m_path + "/" + name).c_str(), 0700); }
-            void File(const std::string& name) const { g_file_set_contents((m_path + "/" + name).c_str(), "", 0, nullptr); }
-
-        private:
-            std::string m_path;
-        };
     }
+
+    using Test::TempDir;
 
     TEST(AncestorChain, StartsAtHomeForFoldersUnderIt)
     {
@@ -114,24 +94,24 @@ namespace Gibson
     TEST(CompleteFolderPath, ExtendsToWhatMatchesShare)
     {
         TempDir dir;
-        dir.Folder("alpha");
-        dir.Folder("alps");
-        dir.File("alpine.txt");
+        dir.MakeFolder("alpha");
+        dir.MakeFolder("alps");
+        dir.MakeFile("alpine.txt");
         EXPECT_EQ(CompleteFolderPath(dir.Path() + "/al", "/"), dir.Path() + "/alp");
     }
 
     TEST(CompleteFolderPath, ClosesAUniqueMatchWithASlash)
     {
         TempDir dir;
-        dir.Folder("alpha");
-        dir.Folder("alps");
+        dir.MakeFolder("alpha");
+        dir.MakeFolder("alps");
         EXPECT_EQ(CompleteFolderPath(dir.Path() + "/alph", "/"), dir.Path() + "/alpha/");
     }
 
     TEST(CompleteFolderPath, IgnoresFilesAndMisses)
     {
         TempDir dir;
-        dir.File("notes");
+        dir.MakeFile("notes");
         EXPECT_EQ(CompleteFolderPath(dir.Path() + "/no", "/"), std::nullopt);
         EXPECT_EQ(CompleteFolderPath(dir.Path() + "/missing/x", "/"), std::nullopt);
     }
@@ -139,8 +119,8 @@ namespace Gibson
     TEST(CompleteFolderPath, ShowsHiddenFoldersOnlyAfterADot)
     {
         TempDir dir;
-        dir.Folder(".config");
-        dir.Folder("Code");
+        dir.MakeFolder(".config");
+        dir.MakeFolder("Code");
         EXPECT_EQ(CompleteFolderPath(dir.Path() + "/", "/"), dir.Path() + "/Code/");
         EXPECT_EQ(CompleteFolderPath(dir.Path() + "/.", "/"), dir.Path() + "/.config/");
     }
@@ -148,7 +128,7 @@ namespace Gibson
     TEST(CompleteFolderPath, ResolvesRelativePathsFromTheCurrentFolder)
     {
         TempDir dir;
-        dir.Folder("projects/gibson");
+        dir.MakeFolder("projects/gibson");
         EXPECT_EQ(CompleteFolderPath("projects/gi", dir.Path()), "projects/gibson/");
     }
 }

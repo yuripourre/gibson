@@ -46,9 +46,16 @@ if(GIBSON_TESTS)
     if(GTest_FOUND)
         enable_testing()
         add_executable(gibson_tests
+            tests/CameraTest.cpp
+            tests/FormatTest.cpp
+            tests/GeometryTest.cpp
+            tests/LayoutTest.cpp
+            tests/MathTest.cpp
             tests/NavigationTest.cpp
+            tests/SceneTest.cpp
             tests/SignsTest.cpp)
         target_compile_options(gibson_tests PRIVATE -Wall -Wextra)
+        target_compile_definitions(gibson_tests PRIVATE GIBSON_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")
         target_link_libraries(gibson_tests PRIVATE gibson_core GTest::gtest_main)
         include(GoogleTest)
         gtest_discover_tests(gibson_tests)
