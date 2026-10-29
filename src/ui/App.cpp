@@ -22,7 +22,7 @@ namespace Gibson
         // The landscape's clock is rebased every hour to keep float precision.
         constexpr double ClockSpan = 3600;
         // Placed objects snap to this grid.
-        constexpr float Snap = 0.25f;
+        constexpr float GridStep = 0.25f;
         // A simulated movement key is held this long.
         constexpr guint SimulatedHoldMs = 500;
         // The GNOME Shell extension's interface (extension/extension.js).
@@ -1228,8 +1228,8 @@ namespace Gibson
         if (m_dragIndex >= 0 && m_dragMoved)
         {
             const Item& item = m_scene.GetLayout().items[m_dragIndex];
-            const float x = std::round(item.x / Snap) * Snap;
-            const float z = std::round(item.z / Snap) * Snap;
+            const float x = std::round(item.x / GridStep) * GridStep;
+            const float z = std::round(item.z / GridStep) * GridStep;
             m_scene.MoveEntry(m_dragIndex, x, z, m_renderer);
             m_world.Move(m_scene.Entries()[m_dragIndex].id, x, z);
             std::vector<Obstacle> obstacles;
@@ -1407,7 +1407,7 @@ namespace Gibson
                 focus = existing->target;
                 continue;
             }
-            std::tie(object.x, object.z) = m_world.FreeSpot(std::round(x / Snap) * Snap, std::round(z / Snap) * Snap);
+            std::tie(object.x, object.z) = m_world.FreeSpot(std::round(x / GridStep) * GridStep, std::round(z / GridStep) * GridStep);
             const std::string target = object.target;
             const std::string id = m_world.Add(std::move(object));
             focus = target.empty() ? CommandUri(id) : target;

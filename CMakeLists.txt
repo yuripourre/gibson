@@ -38,7 +38,14 @@ add_library(gibson_core STATIC
     src/render/Signs.cpp
     src/render/TextAtlas.cpp
     src/render/Thumbs.cpp
+    src/landscape/Circuits.cpp
+    src/landscape/CommandGauges.cpp
+    src/landscape/LandParts.cpp
     src/landscape/Landscape.cpp
+    src/landscape/Obelisk.cpp
+    src/landscape/River.cpp
+    src/landscape/Sky.cpp
+    src/landscape/Wall.cpp
     src/ui/App.cpp
     src/ui/Popups.cpp
     src/ui/Window.cpp)
@@ -63,6 +70,7 @@ if(GIBSON_TESTS)
             tests/FormatTest.cpp
             tests/GlBatchTest.cpp
             tests/GeometryTest.cpp
+            tests/LandscapeTest.cpp
             tests/LayoutTest.cpp
             tests/MathTest.cpp
             tests/NavigationTest.cpp

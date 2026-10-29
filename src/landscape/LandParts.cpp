@@ -1,0 +1,100 @@
+#include "LandParts.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace Gibson
+{
+    namespace
+    {
+        // Distance back (-z) from the world's rear edge.
+        constexpr float DistrictGap = 7;
+    }
+
+    District DistrictBehind(float centerX, float centerZ, float width, float depth)
+    {
+        return {centerX, centerZ - depth / 2 - DistrictGap, width};
+    }
+
+    BlockInstance Block(float x, float y, float z, float sx, float sy, float sz, Vec3 color)
+    {
+        return {{x, y, z}, {sx, std::max(0.001f, sy), sz}, {color.x, color.y, color.z}};
+    }
+
+    FlowInstance Flow(float x0, float z0, float x1, float z1, float width, FlowKind kind, float speed, float phase, Vec3 color, float alpha)
+    {
+        return {{x0, z0, x1, z1}, {width, static_cast<float>(kind), speed, phase}, {color.x, color.y, color.z, alpha}};
+    }
+
+    Vec3 Lighten(Vec3 color, float amount)
+    {
+        return color + (Vec3{1, 1, 1} - color) * std::clamp(amount, 0.0f, 1.0f);
+    }
+
+    Vec3 LoadColor(const Signals& signals, float load)
+    {
+        return load <= 0.5f ? Lerp(signals.stone, signals.trace, load / 0.5f) : Lerp(signals.trace, signals.hot, (load - 0.5f) / 0.5f);
+    }
+
+    uint32_t Hash(const std::string& text, uint32_t seed)
+    {
+        uint32_t h = seed;
+        for (unsigned char c : text)
+        {
+            h = (h ^ c) * 16777619u;
+        }
+        return h;
+    }
+
+    float Unit(uint32_t hash)
+    {
+        return static_cast<float>(hash % 10000) / 10000.0f;
+    }
+
+    void Snap(float& value, float target, float step)
+    {
+        if (std::fabs(target - value) >= step)
+        {
+            value = std::round(target / step) * step;
+        }
+    }
+
+    LabelQuads QuadsForLabels(const std::vector<LandLabel>& labels, const std::vector<AtlasRect>& rects, int atlasWidth, int atlasHeight)
+    {
+        LabelQuads quads;
+        for (size_t i = 0; i < labels.size() && i < rects.size(); ++i)
+        {
+            const LandLabel& label = labels[i];
+            const AtlasRect& r = rects[i];
+            const float w = label.height * static_cast<float>(r.w) / static_cast<float>(std::max(1, r.h));
+            const float u0 = static_cast<float>(r.x) / static_cast<float>(atlasWidth), v0 = static_cast<float>(r.y) / static_cast<float>(atlasHeight);
+            const float u1 = static_cast<float>(r.x + r.w) / static_cast<float>(atlasWidth);
+            const float v1 = static_cast<float>(r.y + r.h) / static_cast<float>(atlasHeight);
+            if (label.standing)
+            {
+                quads.signs.push_back({{label.x, label.y, label.z}, w, label.height, {u0, v0, u1, v1},
+                    {label.color.x, label.color.y, label.color.z, label.alpha}});
+                continue;
+            }
+            quads.flat.push_back({{label.x, 0.012f, label.z}, {w / 2, 0, 0}, {0, 0, -label.height / 2}, {u0, v0, u1, v1},
+                {label.color.x, label.color.y, label.color.z, label.alpha}});
+        }
+        return quads;
+    }
+
+    std::optional<LandPick> PickBox(const std::vector<LandBox>& boxes, const Ray& ray)
+    {
+        std::optional<LandPick> best;
+        float bestT = 1e30f;
+        for (const LandBox& box : boxes)
+        {
+            const float t = IntersectBox(ray, box.min, box.max);
+            if (t >= 0 && t < bestT)
+            {
+                bestT = t;
+                best = box.pick;
+            }
+        }
+        return best;
+    }
+}

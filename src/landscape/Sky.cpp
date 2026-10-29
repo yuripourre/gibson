@@ -1,0 +1,19 @@
+#include "Sky.h"
+
+#include "Theme.h"
+
+namespace Gibson
+{
+    SkyColors SkyFor(bool dark, float memory, float swap, float pressure)
+    {
+        const Palette& palette = PaletteFor(dark);
+        const Signals& signals = SignalsFor(dark);
+        Vec3 horizon = Pressure(palette.background, signals, memory);
+        horizon = Lerp(horizon, signals.haze, swap * 0.5f);
+        const Vec3 calmTop = dark ? Hex(0x131417) : Hex(0xe2e7ec);
+        Vec3 zenith = Lerp(horizon, calmTop, 0.65f);
+        zenith = zenith * (1 - 0.45f * pressure);
+        horizon = horizon * (1 - 0.15f * pressure);
+        return {horizon, zenith};
+    }
+}
