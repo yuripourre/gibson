@@ -3,6 +3,8 @@
 #include <epoxy/gl.h>
 #include <glib.h>
 
+#include <cstdint>
+
 namespace Gibson
 {
     // Development profiling: GPU time per frame (averaged over 30 frames) and
@@ -18,6 +20,12 @@ namespace Gibson
 
         void BeginFrame();
         void EndFrame();
+        // Blocks drawn of those there are, this frame (logged with the timing).
+        void NoteBlocks(uint32_t drawn, uint32_t total)
+        {
+            m_blocksDrawn = drawn;
+            m_blocksTotal = total;
+        }
 
     private:
         void Read();
@@ -28,6 +36,7 @@ namespace Gibson
         bool m_pending{};
         double m_msTotal{};
         int m_samples{};
+        uint32_t m_blocksDrawn{}, m_blocksTotal{};
         int m_frames{};
         gint64 m_framesSince{};
     };

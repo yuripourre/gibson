@@ -1,4 +1,6 @@
+#include "Apps.h"
 #include "Landscape.h"
+#include "MemoryTank.h"
 #include "Obelisk.h"
 #include "River.h"
 #include "Sky.h"
@@ -7,6 +9,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <cmath>
 
 namespace Gibson
 {
@@ -131,7 +134,8 @@ namespace Gibson
         EXPECT_FLOAT_EQ(a.z, b.z);
         EXPECT_LT(a.z, Here.oz);
         const float distance = std::hypot(a.x - Here.ox, a.z - Here.oz);
-        EXPECT_GE(distance, 3);
+        // Clear of the memory tank beside the obelisk.
+        EXPECT_GE(distance, 3.6f);
         EXPECT_LE(distance, 6.4f + 1e-4f);
     }
 
@@ -213,35 +217,52 @@ namespace Gibson
         EXPECT_EQ(out.boxes.size(), 10u);
     }
 
-    TEST(BuildSockets, StandsASignPerPort)
+    TEST(BuildSockets, PaintsEachNumberOnItsPlate)
     {
         LandGeometry out;
-        BuildSockets(Here, {22, 631, 8123}, true, out);
+        BuildSockets(Here, {"22", "", "631", "8123"}, {}, true, out);
         ASSERT_EQ(out.labels.size(), 3u);
         EXPECT_EQ(Texts(out), (std::vector<std::string>{"22", "631", "8123"}));
-        for (const LandLabel& label : out.labels)
+        // A post and a plate each.
+        ASSERT_EQ(out.blocks.size(), 6u);
+        for (size_t i = 0; i < out.labels.size(); ++i)
         {
-            EXPECT_TRUE(label.standing);
-            EXPECT_GT(label.y, 0);
-            // In front of the obelisk, facing the world.
+            const LandLabel& label = out.labels[i];
+            const BlockInstance& plate = out.blocks[2 * i + 1];
+            EXPECT_TRUE(label.upright);
+            // On the plate's face toward the world, at its height.
+            EXPECT_FLOAT_EQ(label.x, plate.position[0]);
+            EXPECT_GT(label.z, plate.position[2] + plate.scale[2] / 2);
+            EXPECT_GT(label.y, plate.position[1]);
+            EXPECT_LT(label.y, plate.position[1] + plate.scale[1]);
+            // In front of the obelisk.
             EXPECT_GT(label.z, Here.oz);
         }
         EXPECT_EQ(out.boxes[2].pick.title, "Port 8123");
     }
 
-    TEST(BuildSockets, ShowsAtMostSixteen)
+    TEST(BuildSockets, APortKeepsItsPlace)
     {
-        std::vector<int> ports;
-        for (int i = 0; i < 40; ++i)
-        {
-            ports.push_back(1000 + i);
-        }
-        LandGeometry out;
-        BuildSockets(Here, ports, true, out);
-        EXPECT_EQ(out.blocks.size(), 16u);
+        LandGeometry before, after;
+        BuildSockets(Here, {"22", "631"}, {}, true, before);
+        BuildSockets(Here, {"", "631", "8080"}, {}, true, after);
+        EXPECT_FLOAT_EQ(before.labels[1].x, after.labels[0].x);
+        EXPECT_FLOAT_EQ(before.labels[1].z, after.labels[0].z);
     }
 
-    TEST(BuildObelisk, StacksARingPerCore)
+    TEST(BuildSockets, ShowsAtMostSixteen)
+    {
+        std::vector<std::string> ports;
+        for (int i = 0; i < 40; ++i)
+        {
+            ports.push_back(std::to_string(1000 + i));
+        }
+        LandGeometry out;
+        BuildSockets(Here, ports, {}, true, out);
+        EXPECT_EQ(out.labels.size(), 16u);
+    }
+
+    TEST(BuildObelisk, StandsAPillarPerCore)
     {
         SystemSnapshot snapshot;
         snapshot.cores = {0.1f, 0.9f, 0.5f, 0.2f};
@@ -249,12 +270,114 @@ namespace Gibson
         snapshot.memUsed = 4e9;
         snapshot.memTotal = 16e9;
         LandGeometry out;
-        BuildObelisk(Here, {0.1f, 0.9f, 0.5f, 0.2f}, 0.4f, 0.25f, snapshot, {0.5f, 0.5f, 0.5f}, true, out);
-        // Plinth, four rings, cap; the hot core's ring is wider.
-        ASSERT_EQ(out.blocks.size(), 6u);
-        EXPECT_GT(out.blocks[2].scale[0], out.blocks[1].scale[0]);
-        EXPECT_EQ(Texts(out), (std::vector<std::string>{"CPU 40%  ·  memory 25%"}));
-        EXPECT_NE(out.boxes[0].pick.detail.find("busiest 90%"), std::string::npos);
+        BuildObelisk(Here, {{0.1f, 0.9f, 0.5f, 0.2f}, 0.4f}, snapshot, true, out);
+        // Plinth, four steps of the pyramid, then four pillars; the busy core's stands taller.
+        ASSERT_EQ(out.blocks.size(), 9u);
+        for (size_t step = 2; step < 5; ++step)
+        {
+            EXPECT_LT(out.blocks[step].scale[0], out.blocks[step - 1].scale[0]);
+            EXPECT_GT(out.blocks[step].position[1], out.blocks[step - 1].position[1]);
+        }
+        EXPECT_GT(out.blocks[6].scale[1], out.blocks[5].scale[1]);
+        // Apart from each other and from the pyramid.
+        for (size_t i = 5; i < 9; ++i)
+        {
+            const float dx = out.blocks[i].position[0] - Here.ox, dz = out.blocks[i].position[2] - Here.oz;
+            EXPECT_GT(std::hypot(dx, dz), 1);
+        }
+        // The first core stands in front.
+        EXPECT_GT(out.blocks[5].position[2], Here.oz);
+        // CPU alone: memory has its own tank.
+        EXPECT_EQ(Texts(out), (std::vector<std::string>{"CPU 40%"}));
+        ASSERT_EQ(out.boxes.size(), 6u);
+        EXPECT_EQ(out.boxes[1].pick.title, "Core 1");
+        EXPECT_EQ(out.boxes[1].pick.detail, "90% busy");
+        EXPECT_EQ(out.boxes[4].pick.title, "CPU");
+        EXPECT_NE(out.boxes[4].pick.detail.find("busiest 90%"), std::string::npos);
+        EXPECT_EQ(out.boxes[4].pick.detail.find("emory"), std::string::npos);
+    }
+
+    TEST(BuildObelisk, ManyCoresStandOnTwoRings)
+    {
+        const std::vector<float> cores(32, 0.5f);
+        SystemSnapshot snapshot;
+        snapshot.cores = cores;
+        LandGeometry out;
+        BuildObelisk(Here, {cores, 0.5f}, snapshot, true, out);
+        ASSERT_EQ(out.blocks.size(), 37u);
+        const float outer = std::hypot(out.blocks[5].position[0] - Here.ox, out.blocks[5].position[2] - Here.oz);
+        const float inner = std::hypot(out.blocks[6].position[0] - Here.ox, out.blocks[6].position[2] - Here.oz);
+        EXPECT_GT(outer, inner + 0.3f);
+        // The inner ring clears the pyramid's base.
+        EXPECT_GT(inner - out.blocks[6].scale[0] / 2, out.blocks[1].scale[0] / 2);
+    }
+
+    TEST(BuildObelisk, ShowsHeatThrottlingAndStalls)
+    {
+        SystemSnapshot snapshot;
+        snapshot.cores = {0.1f};
+        snapshot.packageTemp = 91.4;
+        snapshot.throttling = true;
+        LandGeometry calm, hot;
+        BuildObelisk(Here, {{0.1f}, 0.1f}, snapshot, true, calm);
+        BuildObelisk(Here, {{0.1f}, 0.1f, 90, StallLevel(25), true}, snapshot, true, hot);
+        const Signals& signals = SignalsFor(true);
+        // The plinth and every step change; the pillar does not.
+        for (int part = 0; part < 5; ++part)
+        {
+            EXPECT_NE(calm.blocks[part].color[0], hot.blocks[part].color[0]) << part;
+        }
+        EXPECT_FLOAT_EQ(calm.blocks[5].color[0], hot.blocks[5].color[0]);
+        // Throttling: a red dashed ring round the plinth, no hat.
+        EXPECT_TRUE(calm.flows.empty());
+        ASSERT_EQ(hot.flows.size(), 4u);
+        EXPECT_EQ(hot.flows[0].params[1], static_cast<float>(FlowKind::Dashes));
+        EXPECT_FLOAT_EQ(hot.flows[0].color[0], signals.alert.x);
+        EXPECT_EQ(Texts(hot), (std::vector<std::string>{"CPU 10%  ·  90 °C"}));
+        EXPECT_NE(hot.boxes.back().pick.detail.find("91 °C, throttling"), std::string::npos);
+        EXPECT_NE(hot.boxes.back().pick.detail.find("Stalled waiting for CPU"), std::string::npos);
+        EXPECT_FLOAT_EQ(HeatOf(30), 0);
+        EXPECT_FLOAT_EQ(HeatOf(120), 1);
+        EXPECT_FLOAT_EQ(StallLevel(0.5), 0);
+        EXPECT_GT(StallLevel(10), 0.5f);
+        EXPECT_FLOAT_EQ(StallLevel(30), 1);
+    }
+
+    TEST(BuildMemory, StandsApartWithItsOwnCard)
+    {
+        SystemSnapshot snapshot;
+        snapshot.memUsed = 12e9;
+        snapshot.memTotal = 16e9;
+        snapshot.swapUsed = 1e9;
+        snapshot.swapTotal = 8e9;
+        snapshot.memPressure = 7;
+        LandGeometry low, high;
+        BuildMemory(Here, {0.25f, 0}, snapshot, true, low);
+        BuildMemory(Here, {0.95f, 2}, snapshot, true, high);
+        // A frame and a fill, beside the obelisk, fuller and redder.
+        ASSERT_EQ(low.blocks.size(), 2u);
+        EXPECT_GT(low.blocks[0].position[0], Here.ox + 1.7f);
+        EXPECT_GT(high.blocks[1].scale[1], low.blocks[1].scale[1]);
+        EXPECT_NE(high.blocks[1].color[0], low.blocks[1].color[0]);
+        EXPECT_EQ(Texts(low), (std::vector<std::string>{"memory 25%"}));
+        EXPECT_EQ(Texts(high), (std::vector<std::string>{"memory 95%", "2 processes killed for memory"}));
+        EXPECT_FLOAT_EQ(high.labels[1].color.x, SignalsFor(true).alert.x);
+        ASSERT_EQ(high.boxes.size(), 1u);
+        EXPECT_EQ(high.boxes[0].pick.title, "Memory");
+        EXPECT_EQ(high.boxes[0].pick.detail,
+            "12 GB of 16 GB in use\nSwap 1.0 GB of 8.0 GB\nStalled waiting for memory 7% of the time\n2 processes killed for memory in the last hour");
+    }
+
+    TEST(BuildSockets, ExposedPortsAreAmber)
+    {
+        LandGeometry out;
+        BuildSockets(Here, {"53", "8080"}, {"8080"}, true, out);
+        const Signals& signals = SignalsFor(true);
+        EXPECT_FLOAT_EQ(out.labels[0].color.x, signals.ok.x);
+        EXPECT_FLOAT_EQ(out.labels[1].color.x, signals.warn.x);
+        EXPECT_FLOAT_EQ(out.blocks[2].color[0], signals.warn.x);
+        EXPECT_NE(out.boxes[1].pick.detail.find("other machines"), std::string::npos);
+        EXPECT_NE(out.boxes[0].pick.detail.find("this machine only"), std::string::npos);
     }
 
     TEST(River, LanesWidenAndFlowWithTraffic)
@@ -283,11 +406,95 @@ namespace Gibson
         EXPECT_NE(out.boxes[0].pick.detail.find("3 hosts"), std::string::npos);
     }
 
+    TEST(BuildRiver, TrafficNeverMovesTheBanks)
+    {
+        LandGeometry quiet, flood;
+        const float quietBack = BuildRiver(Here, {LaneWidth(0), LaneWidth(0), 0, 0}, {}, 0, true, quiet);
+        const float floodBack = BuildRiver(Here, {LaneWidth(1e12), LaneWidth(1e12), 9, 9}, {}, 0, true, flood);
+        EXPECT_FLOAT_EQ(quietBack, floodBack);
+        EXPECT_FLOAT_EQ(quiet.flows[0].params[0], flood.flows[0].params[0]);
+        EXPECT_FLOAT_EQ(quiet.labels[0].z, flood.labels[0].z);
+        // The lanes in flood still fit the channel.
+        const float bank = flood.flows[0].segment[1] + flood.flows[0].params[0] / 2;
+        EXPECT_LE(flood.flows[1].segment[1] + flood.flows[1].params[0] / 2, bank);
+    }
+
+    TEST(BuildRiver, RetransmissionsMuddyTheWater)
+    {
+        SystemSnapshot snapshot;
+        snapshot.retransmit = 0.2f;
+        snapshot.links = {{"eth0", true, false, 2, 1}};
+        LandGeometry clear, muddy;
+        BuildRiver(Here, {1, 1, 2, 2, 0}, snapshot, 0, true, clear);
+        BuildRiver(Here, {1, 1, 2, 2, RetransmitStrain(snapshot.retransmit)}, snapshot, 0, true, muddy);
+        EXPECT_FLOAT_EQ(muddy.flows[1].color[0], SignalsFor(true).warn.x);
+        EXPECT_NE(clear.flows[1].color[0], muddy.flows[1].color[0]);
+        EXPECT_NE(muddy.boxes[0].pick.detail.find("Retransmitting 20% · 2 errors, 1 drops"), std::string::npos);
+        EXPECT_FLOAT_EQ(RetransmitStrain(0.005f), 0);
+        EXPECT_FLOAT_EQ(RetransmitStrain(0.5f), 1);
+    }
+
+    TEST(BuildLinks, LightsAPostPerInterface)
+    {
+        const std::vector<NetLink> links{{"eth0", true, false, 0, 0}, {"wg0", true, true, 0, 0}, {"wlan0", false, false, 0, 0}};
+        LandGeometry out;
+        BuildLinks(Here, {"wlan0", "", "eth0", "wg0", "gone"}, links, true, out);
+        const Signals& signals = SignalsFor(true);
+        ASSERT_EQ(out.blocks.size(), 6u);
+        EXPECT_EQ(Texts(out), (std::vector<std::string>{"wlan0", "eth0", "wg0"}));
+        // Down, up, VPN up.
+        EXPECT_FLOAT_EQ(out.blocks[1].color[0], signals.stone.x);
+        EXPECT_FLOAT_EQ(out.blocks[3].color[0], signals.ok.x);
+        EXPECT_FLOAT_EQ(out.blocks[5].color[0], signals.up.x);
+        // On the near bank, in their places.
+        EXPECT_LT(out.blocks[0].position[0], out.blocks[2].position[0]);
+        EXPECT_LT(out.blocks[0].position[2], Here.oz - 5);
+        EXPECT_EQ(out.boxes[2].pick.detail.substr(0, 9), "Up · VPN");
+    }
+
+    TEST(BuildContainers, StandsOnTheOtherSide)
+    {
+        std::vector<LandContainer> containers(3);
+        containers[0] = {"web", 1.0f, 0.3f, {"web", "nginx", "docker", 64e6, 0.3f, 3}};
+        containers[2] = {"a-very-long-container-name", 0.5f, 0, {"a-very-long-container-name", "", "podman", 8e6, 0, 1}};
+        LandGeometry out;
+        BuildContainers(Here, containers, true, out);
+        // A box and a lid each, left of the obelisk.
+        ASSERT_EQ(out.blocks.size(), 4u);
+        EXPECT_LT(out.blocks[0].position[0], Here.ox - 3);
+        EXPECT_FLOAT_EQ(out.blocks[1].position[1], 1.0f);
+        EXPECT_FLOAT_EQ(out.blocks[1].color[0], SignalsFor(true).down.x);
+        EXPECT_FLOAT_EQ(out.blocks[3].color[0], SignalsFor(true).up.x);
+        EXPECT_EQ(Texts(out), (std::vector<std::string>{"web", "🐳", "a-very-long-…", "🦭"}));
+        // The mascot stands on the front face, in the engine's color.
+        EXPECT_TRUE(out.labels[1].upright);
+        EXPECT_GT(out.labels[1].z, out.blocks[0].position[2] + 0.45f / 2);
+        EXPECT_FLOAT_EQ(out.labels[1].y, 0.5f);
+        EXPECT_FLOAT_EQ(out.labels[1].color.x, SignalsFor(true).down.x);
+        EXPECT_EQ(out.boxes[0].pick.detail, "nginx · docker\n64 MB · 30% CPU · 3 processes");
+    }
+
+    TEST(BuildWall, SaysWhenAFillingDiskWillBeFullAndReddensWithStalls)
+    {
+        std::vector<Disk> disks{{"/", 500e9, 400e9, 0}};
+        disks[0].fullIn = 12 * 86400 + 3000;
+        LandGeometry calm, stalled;
+        BuildWall(Here, -30, disks, {0.8f}, {0}, 0, 0, true, calm);
+        BuildWall(Here, -30, disks, {0.8f}, {0}, StallLevel(30), 30, true, stalled);
+        EXPECT_EQ(Texts(calm), (std::vector<std::string>{"/  ·  80% of 500 GB  ·  full in ~12 days"}));
+        EXPECT_NE(calm.blocks[0].color[0], stalled.blocks[0].color[0]);
+        EXPECT_NE(stalled.boxes[0].pick.detail.find("I/O stalled 30%"), std::string::npos);
+        EXPECT_EQ(FullInText(0), "");
+        EXPECT_EQ(FullInText(1800), "full in ~1 hour");
+        EXPECT_EQ(FullInText(5 * 3600), "full in ~5 hours");
+        EXPECT_EQ(FullInText(3 * 86400), "full in ~3 days");
+    }
+
     TEST(BuildWall, BuildsASectionPerDisk)
     {
         const std::vector<Disk> disks{{"/", 500e9, 400e9, 0}, {"/home", 1e12, 1e11, 5e6}};
         LandGeometry out;
-        BuildWall(Here, -30, disks, {0.8f, 0.1f}, {0, 0.1f}, true, out);
+        BuildWall(Here, -30, disks, {0.8f, 0.1f}, {0, 0.1f}, 0, 0, true, out);
         EXPECT_EQ(out.blocks.size(), 4u);
         EXPECT_EQ(Texts(out), (std::vector<std::string>{"/  ·  80% of 500 GB", "/home  ·  10% of 1.0 TB"}));
         // Fuller sections stand taller.
@@ -374,20 +581,94 @@ namespace Gibson
         EXPECT_EQ(pulses.size(), 2u);
     }
 
-    TEST(QuadsForLabels, SplitsFloorTextFromSigns)
+    TEST(QuadsForLabels, LaysTextFlatOrUpright)
     {
         const std::vector<LandLabel> labels{{"flat", 1, 2, 0.5f, {1, 0, 0}, 1}, {"8080", 3, 4, 0.4f, {0, 1, 0}, 0.5f, true, 0.36f}};
         const std::vector<AtlasRect> rects{{0, 0, 100, 50}, {0, 50, 40, 20}};
-        const LabelQuads quads = QuadsForLabels(labels, rects, 200, 100);
-        ASSERT_EQ(quads.flat.size(), 1u);
-        ASSERT_EQ(quads.signs.size(), 1u);
+        const std::vector<QuadInstance> quads = QuadsForLabels(labels, rects, 200, 100);
+        ASSERT_EQ(quads.size(), 2u);
         // Width keeps the text's aspect: 0.5 high, twice as wide.
-        EXPECT_FLOAT_EQ(quads.flat[0].axisU[0], 0.5f);
-        EXPECT_FLOAT_EQ(quads.flat[0].uv[2], 0.5f);
-        EXPECT_FLOAT_EQ(quads.signs[0].width, 0.8f);
-        EXPECT_FLOAT_EQ(quads.signs[0].base.y, 0.36f);
-        EXPECT_FLOAT_EQ(quads.signs[0].uv[1], 0.5f);
-        EXPECT_FLOAT_EQ(quads.signs[0].color[3], 0.5f);
+        EXPECT_FLOAT_EQ(quads[0].axisU[0], 0.5f);
+        EXPECT_FLOAT_EQ(quads[0].axisV[2], -0.25f);
+        EXPECT_FLOAT_EQ(quads[0].uv[2], 0.5f);
+        // Upright: up the y axis, at its height.
+        EXPECT_FLOAT_EQ(quads[1].axisU[0], 0.4f);
+        EXPECT_FLOAT_EQ(quads[1].axisV[1], 0.2f);
+        EXPECT_FLOAT_EQ(quads[1].axisV[2], 0);
+        EXPECT_FLOAT_EQ(quads[1].center[1], 0.36f);
+        EXPECT_FLOAT_EQ(quads[1].uv[1], 0.5f);
+        EXPECT_FLOAT_EQ(quads[1].color[3], 0.5f);
+    }
+
+    TEST(MarkPart, BoxesTheBlocksAddedSince)
+    {
+        LandGeometry out;
+        out.blocks.push_back(Block(0, 0, 0, 1, 1, 1, {}));
+        MarkPart(out, 1);
+        EXPECT_TRUE(out.blockRanges.empty());
+        out.blocks.push_back(Block(5, 0, 0, 1, 3, 1, {}));
+        out.blocks.push_back(Block(8, 0, 2, 1, 1, 1, {}));
+        MarkPart(out, 1);
+        ASSERT_EQ(out.blockRanges.size(), 1u);
+        EXPECT_EQ(out.blockRanges[0].first, 1u);
+        EXPECT_EQ(out.blockRanges[0].count, 2u);
+        EXPECT_LT(out.blockRanges[0].min.x, 4.5f);
+        EXPECT_GT(out.blockRanges[0].max.x, 8.5f);
+        EXPECT_GT(out.blockRanges[0].max.y, 3);
+    }
+
+    TEST(Landscape, EveryBlockIsInAPart)
+    {
+        Landscape landscape;
+        Layout layout;
+        landscape.SetArea(&layout);
+        SystemSnapshot snapshot;
+        snapshot.cores = {0.5f};
+        snapshot.listening = {22};
+        snapshot.disks = {{"/", 100e9, 50e9, 0}};
+        landscape.SetSnapshot(snapshot, 0);
+        uint32_t covered = 0;
+        for (const InstanceRange& range : landscape.Geometry().blockRanges)
+        {
+            EXPECT_EQ(range.first, covered);
+            covered += range.count;
+        }
+        EXPECT_EQ(covered, landscape.Geometry().blocks.size());
+    }
+
+    TEST(AssignSlots, KeepsFreesAndFills)
+    {
+        std::vector<std::string> slots;
+        AssignSlots(slots, {"a", "b", "c"}, 3);
+        EXPECT_EQ(slots, (std::vector<std::string>{"a", "b", "c"}));
+        // b leaves: its place frees, then d takes it; a and c stay.
+        AssignSlots(slots, {"c", "a"}, 3);
+        EXPECT_EQ(slots, (std::vector<std::string>{"a", "", "c"}));
+        AssignSlots(slots, {"d", "e", "a", "c"}, 3);
+        EXPECT_EQ(slots, (std::vector<std::string>{"a", "d", "c"}));
+    }
+
+    TEST(AppsWorthShowing, KeepsShownAppsThenTheBiggestNewOnes)
+    {
+        const std::vector<RunningApp> apps{{"tiny", 1e6, 0, 1}, {"busy", 1e6, 0.5f, 1}, {"big", 3e9, 0, 4}, {"mid", 50e6, 0, 2},
+            {"shrunk", 1e6, 0, 1}};
+        EXPECT_EQ(AppsWorthShowing(apps, {"shrunk", "gone"}), (std::vector<std::string>{"shrunk", "big", "mid", "busy"}));
+    }
+
+    TEST(BuildApps, StandsABuildingPerApp)
+    {
+        std::vector<LandApp> apps(4);
+        apps[0] = {"Terminal", 1.5f, 0.2f, {"Terminal", 7e9, 0.2f, 446}};
+        apps[3] = {"An app with a very long name", 0.6f, 0, {"An app with a very long name", 30e6, 0, 1}};
+        LandGeometry out;
+        BuildApps(Here, apps, true, out);
+        ASSERT_EQ(out.blocks.size(), 2u);
+        EXPECT_FLOAT_EQ(out.blocks[0].scale[1], 1.5f);
+        // Right of the obelisk, the second place behind the first.
+        EXPECT_GT(out.blocks[0].position[0], Here.ox + 3);
+        EXPECT_EQ(Texts(out), (std::vector<std::string>{"Terminal", "An app with …"}));
+        EXPECT_EQ(out.boxes[0].pick.detail, "7.0 GB · 20% CPU · 446 processes");
+        EXPECT_EQ(out.boxes[1].pick.title, "An app with a very long name");
     }
 
     TEST(PickBox, FindsTheNearestHit)
@@ -418,6 +699,7 @@ namespace Gibson
         snapshot.cores = {0.5f, 0.5f};
         snapshot.listening = {22, 8123};
         snapshot.sockets = {Connection("a", 443)};
+        snapshot.apps = {{"Terminal", 2e9, 0.3f, 12}, {"tiny", 1e6, 0, 1}};
         snapshot.disks = {{"/", 100e9, 50e9, 0}};
         landscape.SetSnapshot(snapshot, 0);
         const std::vector<std::string> texts = Texts(landscape.Geometry());
@@ -425,7 +707,46 @@ namespace Gibson
         EXPECT_TRUE(Has(texts, "8123"));
         EXPECT_TRUE(Has(texts, "a"));
         EXPECT_TRUE(Has(texts, "/  ·  50% of 100 GB"));
+        EXPECT_TRUE(Has(texts, "Terminal"));
+        EXPECT_FALSE(Has(texts, "tiny"));
         EXPECT_FALSE(landscape.Geometry().boxes.empty());
+    }
+
+    TEST(Landscape, CountsProcessesKilledForMemory)
+    {
+        Landscape landscape;
+        Layout layout;
+        landscape.SetArea(&layout);
+        SystemSnapshot snapshot;
+        snapshot.apps = {{"Terminal", 3e9, 0, 4}};
+        landscape.SetSnapshot(snapshot, 0);
+        snapshot.apps = {{"Terminal", 1e9, 0, 3}};
+        snapshot.oomKills = 1;
+        landscape.SetSnapshot(snapshot, 1);
+        EXPECT_TRUE(Has(Texts(landscape.Geometry()), "1 process killed for memory"));
+        // Sparks fly off the app that lost the memory.
+        const Vec3 terminal = AppPlace(DistrictBehind(layout.centerX, layout.centerZ, layout.width, layout.depth), 0);
+        const auto& flows = landscape.Geometry().flows;
+        EXPECT_TRUE(std::any_of(flows.begin(), flows.end(), [&](const FlowInstance& flow) {
+            return flow.params[1] == static_cast<float>(FlowKind::Pulse) && flow.segment[0] == terminal.x && flow.segment[1] == terminal.z;
+        }));
+        // The count stays up while nothing else is killed.
+        snapshot.oomKills = 0;
+        landscape.SetSnapshot(snapshot, 2);
+        EXPECT_TRUE(Has(Texts(landscape.Geometry()), "1 process killed for memory"));
+    }
+
+    TEST(Landscape, ShowsContainersAndLinks)
+    {
+        Landscape landscape;
+        Layout layout;
+        landscape.SetArea(&layout);
+        SystemSnapshot snapshot;
+        snapshot.containers = {{"probe", "alpine", "docker", 1e6, 0, 1}};
+        snapshot.links = {{"wlan0", true, false, 0, 0}};
+        landscape.SetSnapshot(snapshot, 0);
+        EXPECT_TRUE(Has(Texts(landscape.Geometry()), "probe"));
+        EXPECT_TRUE(Has(Texts(landscape.Geometry()), "wlan0"));
     }
 
     TEST(Landscape, AQuietSystemNeedsNoFrames)

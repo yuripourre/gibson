@@ -1,13 +1,14 @@
 #pragma once
 
+#include "Apps.h"
 #include "Circuits.h"
+#include "ContainerYard.h"
 #include "CommandGauges.h"
 #include "CommandRunner.h"
 #include "GlRenderer.h"
 #include "LandParts.h"
 #include "Layout.h"
 #include "River.h"
-#include "Signs.h"
 #include "Sky.h"
 #include "SystemMonitor.h"
 #include "TextAtlas.h"
@@ -27,14 +28,24 @@ namespace Gibson
     // The live system, built around the world:
     //
     //   sky       memory in use (calm → amber → red), swap as haze, pressure darkens it
-    //   obelisk   one ring per CPU core, wider and hotter with load
+    //   obelisk   the CPU: a stepped pyramid glowing with package heat, ringed by a pillar
+    //             per core, taller and hotter with load; the plinth reddens with CPU
+    //             stalls, and a red dashed ring goes round it while the CPU throttles
+    //   memory    a tank beside it, filled to the memory in use; a red line under it
+    //             counts processes killed for memory
     //   circuits  a trace per remote host; pulses for new connections, red sparks for failures
-    //   sockets   small pylons around the obelisk for listening ports, each with its number on a sign
-    //   river     download and upload lanes, wider and faster with traffic
-    //   wall      a section per disk, filled to how full it is
+    //   sockets   plates in front of the obelisk for listening ports, each with its number painted on,
+    //             amber when other machines can reach it
+    //   apps      a building per running app, as tall as its memory, hotter with CPU
+    //   containers  the same for Docker and podman containers, on the other side
+    //   links     a lamp post per network interface on the river bank
+    //   river     download and upload lanes in a fixed channel, wider and faster with
+    //             traffic, muddied by retransmissions
+    //   wall      a section per disk, filled to how full it is, frames reddened by I/O
+    //             stalls, saying when a filling disk will be full
     //   commands  memory and CPU gauges, a heartbeat while running, a flash on exit
     //
-    // Each part is built by its own function (Obelisk, Circuits, River, Wall,
+    // Each part is built by its own function (Obelisk, MemoryTank, Circuits, Apps, ContainerYard, River, Wall,
     // CommandGauges, Sky); this class keeps the state between samples. Values
     // step once per sample, quantized so that jitter does not redraw; only
     // water, pulses and running commands animate. Nothing moves (and no frames
@@ -74,8 +85,6 @@ namespace Gibson
         std::vector<TextRequest> LabelRequests() const;
         std::string LabelsKey() const;
         void SetLabelRects(const TextImage& image, const std::string& key, GlRenderer& renderer);
-        // Standing labels, laid out per view (LayoutSigns) in the land atlas.
-        const std::vector<Sign>& Signs() const { return m_signs; }
 
         std::optional<LandPick> Pick(const Ray& ray) const;
 
@@ -94,10 +103,27 @@ namespace Gibson
         SystemSnapshot m_snapshot;
         // Quantized per sample, so jitter below a step never redraws.
         float m_mem{}, m_swap{}, m_pressure{}, m_cpu{};
+        // The package's temperature in 5 °C steps.
+        float m_celsius{};
+        float m_cpuStall{}, m_ioStall{};
+        bool m_throttling{};
+        // When (landscape clock) the package last throttled.
+        float m_throttledAt{-1e9f};
+        // Processes killed for memory lately, and when the last was (wall clock, µs).
+        int m_killed{};
+        int64_t m_killedAt{};
         std::vector<float> m_cores;
         RiverLanes m_lanes{};
         std::vector<float> m_diskFill;
         std::vector<float> m_diskIo;
+        // Ports and apps by place (AssignSlots), so they keep their spots.
+        std::vector<std::string> m_portSlots;
+        std::set<std::string> m_exposed;
+        std::vector<std::string> m_appSlots;
+        std::vector<LandApp> m_apps;
+        std::vector<std::string> m_containerSlots;
+        std::vector<LandContainer> m_containers;
+        std::vector<std::string> m_linkSlots;
         std::vector<Remote> m_remotes;
         std::vector<Pulse> m_pulses;
         std::vector<LandCommand> m_commands;
@@ -105,7 +131,6 @@ namespace Gibson
 
         SkyColors m_sky{};
         LandGeometry m_geometry;
-        std::vector<Sign> m_signs;
         bool m_dirty{true};
 
         std::string m_rectsKey;

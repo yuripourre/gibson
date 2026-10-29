@@ -36,6 +36,51 @@ namespace Gibson
         }
     }
 
+    TEST(Scene, ARowOfTheGridIsOneRange)
+    {
+        std::vector<Entry> entries;
+        for (int i = 0; i < 20; ++i)
+        {
+            entries.push_back(MakeEntry("f" + std::to_string(i) + ".txt"));
+        }
+        Scene scene;
+        scene.SetEntries(entries, {}, false);
+        const Layout& layout = scene.GetLayout();
+        ASSERT_EQ(scene.Ranges().size(), static_cast<size_t>(layout.rows));
+        // Together they cover every block, in order, and each holds its row.
+        uint32_t next = 0;
+        for (const InstanceRange& range : scene.Ranges())
+        {
+            EXPECT_EQ(range.first, next);
+            next += range.count;
+        }
+        for (const Item& item : layout.items)
+        {
+            const InstanceRange& range = scene.Ranges()[item.row];
+            EXPECT_LE(range.min.x, item.x - item.footprint / 2);
+            EXPECT_GE(range.max.x, item.x + item.footprint / 2);
+            EXPECT_GE(range.max.y, item.top);
+            EXPECT_LE(range.min.z, item.z);
+            EXPECT_GE(range.max.z, item.z);
+        }
+    }
+
+    TEST(Scene, AMovedEntryTakesItsRangeAlong)
+    {
+        const std::vector<Entry> entries = ThreeFiles();
+        const Layout placed = PlacedLayout(entries, {{0, 0}, {3, 0}, {6, 0}});
+        Scene scene;
+        scene.SetEntries(entries, {}, false, &placed);
+        ASSERT_EQ(scene.Ranges().size(), 3u);
+        GlRenderer sink;
+        scene.MoveEntry(1, 20, -5, sink);
+        EXPECT_LT(scene.Ranges()[1].min.x, 20);
+        EXPECT_GT(scene.Ranges()[1].max.x, 20);
+        EXPECT_LT(scene.Ranges()[1].min.z, -5);
+        EXPECT_GT(scene.Ranges()[0].max.x, 0);
+        EXPECT_LT(scene.Ranges()[0].max.x, 3);
+    }
+
     TEST(Scene, FindsEntriesByUri)
     {
         Scene scene;

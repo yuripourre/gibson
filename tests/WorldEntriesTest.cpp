@@ -54,6 +54,41 @@ namespace Gibson
         EXPECT_EQ(world.positions[1], (std::pair<float, float>{3, 4}));
     }
 
+    TEST(AddGateway, StandsInFrontOfTheFrontRowAtItsLeft)
+    {
+        WorldEntries world;
+        world.entries = {TestSupport::MakeEntry("a", Kind::Document), TestSupport::MakeEntry("b", Kind::Folder)};
+        world.positions = {{1, 2}, {-3, -4}};
+        AddGateway(world, "file:///home", "home");
+        ASSERT_EQ(world.entries.size(), 3u);
+        EXPECT_TRUE(world.entries[0].parentDoor);
+        EXPECT_EQ(world.entries[0].kind, Kind::Folder);
+        EXPECT_EQ(world.entries[0].name, "↑ home");
+        EXPECT_EQ(world.entries[0].uri, "file:///home");
+        EXPECT_EQ(world.positions[0].first, -3);
+        EXPECT_FLOAT_EQ(world.positions[0].second, SnapToGrid(2 + 2.2f));
+        EXPECT_EQ(world.positions[1], (std::pair<float, float>{1, 2}));
+    }
+
+    TEST(AddGateway, StandsAtTheOriginOfAnEmptyWorld)
+    {
+        WorldEntries world;
+        AddGateway(world, "file:///home", "home");
+        ASSERT_EQ(world.positions.size(), 1u);
+        EXPECT_EQ(world.positions[0], (std::pair<float, float>{0, 0}));
+    }
+
+    TEST(AddGateway, LeavesAPlacedFolderAlone)
+    {
+        WorldEntries world;
+        Entry home = TestSupport::MakeEntry("home", Kind::Folder);
+        home.uri = "file:///home";
+        world.entries = {home};
+        world.positions = {{0, 0}};
+        AddGateway(world, "file:///home", "home");
+        EXPECT_EQ(world.entries.size(), 1u);
+    }
+
     TEST(WorldEntries, ALabelWinsOverTheFileName)
     {
         std::vector<WorldObject> objects{Object(ObjectType::Path, "1", "file:///a")};

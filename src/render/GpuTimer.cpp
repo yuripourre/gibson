@@ -83,7 +83,8 @@ namespace Gibson
         m_msTotal += static_cast<double>(nanoseconds) / 1e6;
         if (++m_samples == 30)
         {
-            std::cout << "gpu frame " << m_msTotal / m_samples << " ms (avg of 30)" << std::endl;
+            std::cout << "gpu frame " << m_msTotal / m_samples << " ms (avg of 30), blocks " << m_blocksDrawn << "/" << m_blocksTotal
+                      << std::endl;
             m_msTotal = 0;
             m_samples = 0;
         }

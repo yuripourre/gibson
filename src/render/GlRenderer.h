@@ -1,6 +1,7 @@
 #pragma once
 
 #include "GlBatch.h"
+#include "Culling.h"
 #include "GpuTimer.h"
 #include "Instances.h"
 #include "Shaders.h"
@@ -29,7 +30,10 @@ namespace Gibson
         void Realize(bool useEs, bool profile);
         void Unrealize();
 
-        void SetBlocks(std::vector<BlockInstance> blocks);
+        // `ranges` box runs of the blocks, so runs out of view are not drawn.
+        void SetBlocks(std::vector<BlockInstance> blocks, std::vector<InstanceRange> ranges = {});
+        // Replaces one range (after a block moved out of its box).
+        void SetBlockRange(size_t index, const InstanceRange& range);
         // Replaces one instance; only the touched range is re-uploaded.
         void UpdateBlock(int index, const BlockInstance& block);
         void SetShadows(std::vector<ShadowInstance> shadows);
@@ -39,11 +43,9 @@ namespace Gibson
         void SetThumbAtlas(std::shared_ptr<ThumbImage> image);
 
         // The live landscape: its own blocks, floor strips and labels, replaced wholesale.
-        void SetLandBlocks(std::vector<BlockInstance> blocks);
+        void SetLandBlocks(std::vector<BlockInstance> blocks, std::vector<InstanceRange> ranges = {});
         void SetFlows(std::vector<FlowInstance> flows);
         void SetLandText(std::vector<QuadInstance> quads);
-        // Standing signs in the land atlas, laid out for the current view.
-        void SetLandSigns(std::vector<QuadInstance> quads);
         void SetLandAtlas(std::shared_ptr<TextImage> image);
 
         // Draws into the currently bound framebuffer (the GLArea's), `width` x
@@ -59,7 +61,7 @@ namespace Gibson
         void UploadPending();
         void EnsureTargets(int width, int height);
         void UploadTexture(GLuint texture, GLenum format, int width, int height, const void* pixels);
-        void DrawQuads(const InstanceBuffer<QuadInstance>& quads, GLuint texture, int mode);
+        void DrawQuads(InstanceBuffer<QuadInstance>& quads, GLuint texture, int mode);
 
         bool m_useEs{};
         bool m_realized{};
@@ -75,9 +77,10 @@ namespace Gibson
         InstanceBuffer<QuadInstance> m_text;
         InstanceBuffer<QuadInstance> m_thumbs;
         InstanceBuffer<BlockInstance> m_landBlocks;
+        std::vector<InstanceRange> m_blockRanges;
+        std::vector<InstanceRange> m_landRanges;
         InstanceBuffer<FlowInstance> m_flows;
         InstanceBuffer<QuadInstance> m_landText;
-        InstanceBuffer<QuadInstance> m_landSigns;
         AtlasTexture<TextImage> m_textAtlas;
         AtlasTexture<ThumbImage> m_thumbAtlas;
         AtlasTexture<TextImage> m_landAtlas;

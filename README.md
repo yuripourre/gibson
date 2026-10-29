@@ -6,18 +6,23 @@ yourself. You place objects anywhere on the floor, and each one points at
 something: a file or folder (taller blocks for bigger files, colored by kind),
 a web link (a pylon with a disc), or a command like `yolo` (a dark monolith
 that runs in your terminal). Folders are doors: fly in and the folder opens as
-a room. Glide around with WASD, or press Tab and walk.
+a room. A gateway at the front of the world leads up to the folder above the
+one the world was made from. Glide around with WASD, or press Tab and walk.
 
 Around the world, the machine itself is laid out as a landscape:
 
 | | |
 |---|---|
 | Sky | memory in use: calm, then amber, then red; swap shows as haze, memory pressure darkens it |
-| Obelisk | one ring per CPU core, wider and hotter with load |
+| Obelisk | the CPU: a stepped pyramid glowing with the CPU package's temperature, ringed by a pillar per core, taller and hotter with load; the plinth reddens as tasks stall waiting for CPU, and a red dashed ring goes round it while the CPU throttles |
+| Memory | a tank beside the obelisk, filled to the memory in use, amber then red as it fills; a red line under it counts processes killed for lack of memory in the last hour (with sparks off the app that lost the memory) |
 | Circuits | a trace to every remote host with a TCP connection; pulses run out for new connections and in for accepted ones, red sparks mark failed attempts and resets, dashed traces are still connecting |
-| Sockets | small green pylons around the obelisk, one per listening port, each with its port number on a sign that faces you and stays readable from afar |
-| River | download (near lane) and upload (far lane), wider and faster with traffic; still below 32 kB/s |
-| Wall | one section per disk, filled to how full it is, brighter while busy |
+| Sockets | small plates in front of the obelisk, one per listening port, with the port number painted on: green when only this machine can reach it, amber when it listens on the network; a port keeps its place while others come and go |
+| Apps | a building per app and session service (from the user's cgroups, a few tiny reads each), as tall as its memory, hotter with CPU, named on the floor; an app keeps its place until it exits |
+| Containers | the same for Docker and podman containers, to the left of the obelisk: long and low, with a lid in the engine's color and its mascot (a whale for Docker, a seal for podman) on the front; named by the engine only when a new one appears |
+| River | download (near lane) and upload (far lane), wider and faster with traffic, in a channel that never changes size, muddied amber as TCP retransmits; still below 32 kB/s |
+| Links | a lamp post per network interface on the near bank: lit while up, blue for a VPN, dark when down |
+| Wall | one section per disk, filled to how full it is, brighter while busy, its frame reddened by I/O stalls; a disk that will be full within a month at the last hour's pace says when |
 | Commands | while running: a heartbeat plate, a memory column (right), a CPU column (left), lines to the hosts it talks to, and a status line; a green or red flash when it exits |
 
 Hover anything for the exact numbers.
@@ -25,7 +30,9 @@ Hover anything for the exact numbers.
 It is built to be left running forever: native C++, OpenGL and GTK 4 on
 Wayland, no browser and no scripting runtime. It draws only when something
 visibly changes, renders a frame in well under a millisecond on an integrated
-GPU, and never touches a discrete one. The landscape samples the system once a
+GPU, and never touches a discrete one. Blocks are drawn in runs (a grid row,
+a placed object, a part of the landscape) and a run out of view or past the
+fog is skipped. The landscape samples the system once a
 second and redraws only when a value moves a whole step; water, pulses and
 heartbeats animate on a capped timer only while there is real activity. With
 `telemetry=false` it goes back to zero frames and zero wakeups while idle.
@@ -46,7 +53,10 @@ gibson (C++20, GTK 4, one process)
   Gio        ── listing and lookups (worker thread), monitoring, open, trash, rename, new folder
   Pango      ── names, breadcrumb and live labels, rasterized into atlases off the main thread
   GTK        ── context menu (popover), dialogs, file chooser, drop target, hover card
-  /proc, /sys── memory, CPU, network, TCP sockets and counters, disks (worker thread, 1 Hz)
+  /proc, /sys── memory, CPU, network, TCP sockets and counters, disks, apps, containers,
+                stalls (PSI), OOM kills, package temperature and throttling, links
+                (worker thread, 1 Hz; only files that cost microseconds to read)
+  Docker API ── container names, asked only when a container not seen before appears
 
 Commands run as
   <terminal> systemd-run --user --scope --unit=gibson-cmd-… -- $SHELL -ic '<command>'
@@ -61,8 +71,8 @@ The sources are in layers, each using only those above it:
 | `src/util` | text, uri and number formatting helpers |
 | `src/system` | reading `/proc` (`ProcParsers` parse, `SystemMonitor` reads), running commands (`CommandLaunch`, `CommandRunner`) |
 | `src/world` | the placed objects (`World`, `WorldEntries`), config, file listing (`FsService`), the folder path (`Navigation`) |
-| `src/render` | layout, scene, camera, signs, and the OpenGL renderer (`GlRenderer`, `GlBatch`, `Shaders`) |
-| `src/landscape` | one builder per part of the live system (`Obelisk`, `Circuits`, `River`, `Wall`, `CommandGauges`, `Sky`) |
+| `src/render` | layout, scene, camera, and the OpenGL renderer (`GlRenderer`, `GlBatch`, `Shaders`) |
+| `src/landscape` | one builder per part of the live system (`Obelisk`, `Circuits`, `Apps`, `River`, `Wall`, `CommandGauges`, `Sky`) |
 | `src/ui` | the window and the app's parts (`Navigator`, `Input`, `Highlights`, `FrameLoop`, `FileActions`, `WorldActions`, `LiveMarks`), wired by `App` |
 
 Logic lives in plain functions wherever it can (parsing, layout, picking,
@@ -86,6 +96,7 @@ make test                             # unit tests (GoogleTest: sudo dnf install
 make dev                              # in a normal window
 make dev ARGS=--root=$HOME/Downloads  # another folder
 make install                          # binary + GNOME extension
+make reload                           # install, and restart the desktop on the new build
 ```
 
 After the first `make install`, log out and back in once (GNOME Wayland only
@@ -95,7 +106,12 @@ loads new extensions at login), then:
 gnome-extensions enable gibson@yuripourre.github.com
 ```
 
-The extension starts Gibson as your desktop from then on. Its output goes to
+The extension starts Gibson as your desktop from then on. To try a new build,
+`make reload`: it installs it and stops the running desktop, which the
+extension brings back up from the new binary in about a second, with no
+logout. A change to `extension/extension.js` still needs a new session; to try
+one without logging out, run `dbus-run-session -- gnome-shell --nested --wayland`
+and enable the extension in there. Its output goes to
 the journal: `journalctl --user -t gibson -f`. Remove it with `make uninstall`.
 
 ## Using it

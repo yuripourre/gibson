@@ -1,5 +1,6 @@
 # Gibson build & install. `make dev` runs it in a window; `make install` puts
-# the binary and the GNOME extension (which launches it as the desktop) in place.
+# the binary and the GNOME extension (which launches it as the desktop) in place;
+# `make reload` installs and restarts the desktop on the new build, no logout.
 
 BUILD_DIR  ?= build
 BUILD_TYPE ?= Release
@@ -8,7 +9,7 @@ BIN_DIR     = $(PREFIX)/bin
 EXT_UUID    = gibson@yuripourre.github.com
 EXT_DIR     = $(HOME)/.local/share/gnome-shell/extensions/$(EXT_UUID)
 
-.PHONY: all deps-check configure build test dev install uninstall clean
+.PHONY: all deps-check configure build test dev install install-files reload uninstall clean
 
 all: build
 
@@ -38,14 +39,26 @@ test: build
 dev: build
 	$(BUILD_DIR)/gibson --windowed $(ARGS)
 
-install: build
+install-files: build
 	install -d $(BIN_DIR) $(EXT_DIR)
 	install -m 755 $(BUILD_DIR)/gibson $(BIN_DIR)/gibson
 	install -m 644 extension/metadata.json extension/extension.js $(EXT_DIR)/
+
+install: install-files
 	@echo
 	@echo "Installed. Log out and back in once, then run:"
 	@echo "  gnome-extensions enable $(EXT_UUID)"
 	@echo "The extension starts Gibson as the desktop (and restarts it if it exits)."
+
+# The extension restarts Gibson about a second after it exits, from the new
+# binary. Only the desktop instance is stopped (windowed ones have arguments).
+# Changes to extension.js still need a new GNOME Shell session.
+reload: install-files
+	@if pkill -xf '$(BIN_DIR)/gibson'; then \
+		echo "Restarted: the extension brings the new build up in a second."; \
+	else \
+		echo "Gibson is not running as the desktop; nothing to restart."; \
+	fi
 
 uninstall:
 	-gnome-extensions disable $(EXT_UUID)

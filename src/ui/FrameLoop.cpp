@@ -2,7 +2,6 @@
 
 #include "Highlights.h"
 #include "LiveMarks.h"
-#include "Signs.h"
 
 #include <algorithm>
 
@@ -146,13 +145,6 @@ namespace Gibson
         const Mat4 view = m_app.camera.View();
         FrameParams frame{m_app.camera.Projection(aspect) * view, m_app.camera.Position(), &PaletteFor(m_app.dark), m_app.camera.FogStart(),
             m_app.camera.FogEnd(), m_app.landscape.Horizon(), m_app.landscape.Zenith(), Clock()};
-        if (!m_app.landscape.Signs().empty())
-        {
-            // Signs turn to the camera and make room for each other on screen;
-            // the view's rows are the camera's right and up.
-            m_app.renderer.SetLandSigns(LayoutSigns(m_app.landscape.Signs(), frame.viewProj, frame.eye, {view.m[0], view.m[4], view.m[8]},
-                {view.m[1], view.m[5], view.m[9]}));
-        }
         m_app.renderer.Render(frame, width, height);
         if (!m_capturePath.empty())
         {

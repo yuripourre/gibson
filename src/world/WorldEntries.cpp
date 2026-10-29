@@ -4,6 +4,7 @@
 
 #include <gio/gio.h>
 
+#include <algorithm>
 #include <cmath>
 
 namespace Gibson
@@ -71,6 +72,36 @@ namespace Gibson
             world.positions.emplace_back(object.x, object.z);
         }
         return world;
+    }
+
+    void AddGateway(WorldEntries& world, const std::string& uri, const std::string& name)
+    {
+        // A folder placed in the world is already its own way in.
+        if (std::any_of(world.entries.begin(), world.entries.end(), [&](const Entry& entry) { return entry.uri == uri; }))
+        {
+            return;
+        }
+        // One grid cell in front of the front row, at its left end.
+        constexpr float Gap = 2.2f;
+        float x = 0, z = 0;
+        if (!world.positions.empty())
+        {
+            x = 1e30f;
+            z = -1e30f;
+            for (const auto& [px, pz] : world.positions)
+            {
+                x = std::min(x, px);
+                z = std::max(z, pz);
+            }
+            z += Gap;
+        }
+        Entry door;
+        door.name = "↑ " + name;
+        door.uri = uri;
+        door.kind = Kind::Folder;
+        door.parentDoor = true;
+        world.entries.insert(world.entries.begin(), std::move(door));
+        world.positions.insert(world.positions.begin(), {SnapToGrid(x), SnapToGrid(z)});
     }
 
     std::optional<WorldObject> ParseWorldSpec(const std::string& spec)

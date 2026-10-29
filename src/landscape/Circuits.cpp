@@ -57,7 +57,7 @@ namespace Gibson
     {
         // The back half-circle, so traces fan away from the world.
         const float angle = Pi * (1.08f + 0.84f * Unit(Hash(address)));
-        const float radius = 3 + 3.4f * Unit(Hash(address, 7));
+        const float radius = 3.6f + 2.8f * Unit(Hash(address, 7));
         return {district.ox + std::cos(angle) * radius, 0, district.oz + std::sin(angle) * radius};
     }
 
@@ -135,7 +135,7 @@ namespace Gibson
         for (int i = 0; i < std::min(MaxSparks, snapshot.attemptFails + snapshot.resets); ++i)
         {
             const float angle = Pi * (1.05f + 0.9f * static_cast<float>(random()));
-            AddPulse(pulses, district.ox + std::cos(angle) * 1.1f, district.oz + std::sin(angle) * 1.1f, district.ox + std::cos(angle) * 3.4f,
+            AddPulse(pulses, district.ox + std::cos(angle) * 1.8f, district.oz + std::sin(angle) * 1.8f, district.ox + std::cos(angle) * 3.4f,
                 district.oz + std::sin(angle) * 3.4f, now + static_cast<float>(i) * 0.15f, signals.hot, 0.2f);
         }
     }

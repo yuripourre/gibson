@@ -1,5 +1,8 @@
 #include "Landscape.h"
 
+#include "Apps.h"
+#include "ContainerYard.h"
+#include "MemoryTank.h"
 #include "Obelisk.h"
 #include "Theme.h"
 #include "Wall.h"
@@ -19,6 +22,36 @@ namespace Gibson
         constexpr size_t MaxRemotes = 24;
         constexpr unsigned SmoothMs = 33;
         constexpr unsigned HeartbeatMs = 83;
+        constexpr size_t MaxLinks = 8;
+        // How long a throttle keeps the cap burning, so it does not flicker (s).
+        constexpr float ThrottleHold = 30;
+        // How long the count of processes killed for memory stays up (µs).
+        constexpr int64_t KillMemory = 3600LL * 1'000'000;
+
+        // Apps or containers into their places: quantized for drawing, exact
+        // for the hover card; a place whose name changed starts over.
+        template <typename Shown, typename Running>
+        void Fill(std::vector<Shown>& shown, const std::vector<std::string>& slots, const std::vector<Running>& running)
+        {
+            shown.resize(slots.size());
+            for (size_t i = 0; i < slots.size(); ++i)
+            {
+                if (shown[i].name != slots[i])
+                {
+                    shown[i] = {};
+                    shown[i].name = slots[i];
+                }
+                for (const Running& item : running)
+                {
+                    if (item.name == shown[i].name)
+                    {
+                        shown[i].exact = item;
+                        Snap(shown[i].height, MemoryHeight(item.memory), 0.05f);
+                        Snap(shown[i].load, std::min(1.0f, item.cpu), 0.1f);
+                    }
+                }
+            }
+        }
     }
 
     Landscape::Landscape()
@@ -74,6 +107,80 @@ namespace Gibson
             Snap(m_diskFill[i], disk.total > 0 ? static_cast<float>(disk.used / disk.total) : 0, 0.005f);
             Snap(m_diskIo[i], std::min(0.35f, static_cast<float>(std::log10(1 + disk.ioRate / 1e6)) * 0.15f), 0.07f);
         }
+
+        Snap(m_celsius, static_cast<float>(snapshot.packageTemp), 5);
+        Snap(m_cpuStall, StallLevel(snapshot.cpuPressure), 0.05f);
+        Snap(m_ioStall, StallLevel(snapshot.ioPressure), 0.05f);
+        Snap(m_lanes.strain, RetransmitStrain(snapshot.retransmit), 0.1f);
+        if (snapshot.throttling)
+        {
+            m_throttledAt = now;
+        }
+        m_throttling = now - m_throttledAt < ThrottleHold;
+
+        // Processes killed for memory: sparks off the app that lost the most
+        // memory (or the obelisk), and a count that stays up for an hour.
+        const int64_t wall = g_get_real_time();
+        if (snapshot.oomKills > 0)
+        {
+            Vec3 from = MemoryPlace(m_district);
+            double drop = 0;
+            for (size_t i = 0; i < m_apps.size(); ++i)
+            {
+                double memory = 0;
+                for (const RunningApp& app : snapshot.apps)
+                {
+                    memory = app.name == m_apps[i].name ? app.memory : memory;
+                }
+                if (!m_apps[i].name.empty() && m_apps[i].exact.memory - memory > drop)
+                {
+                    drop = m_apps[i].exact.memory - memory;
+                    from = AppPlace(m_district, i);
+                }
+            }
+            if (m_hasArea)
+            {
+                for (int k = 0; k < 8; ++k)
+                {
+                    const float angle = Pi * static_cast<float>(k) / 4;
+                    AddPulse(m_pulses, from.x, from.z, from.x + std::cos(angle) * 1.8f, from.z + std::sin(angle) * 1.8f, now + 0.04f * static_cast<float>(k),
+                        SignalsFor(m_dark).hot, 0.2f);
+                }
+            }
+            m_killed += snapshot.oomKills;
+            m_killedAt = wall;
+        }
+        else if (m_killed > 0 && wall - m_killedAt > KillMemory)
+        {
+            m_killed = 0;
+        }
+
+        std::vector<std::string> ports;
+        for (int port : snapshot.listening)
+        {
+            ports.push_back(std::to_string(port));
+        }
+        AssignSlots(m_portSlots, ports, MaxListening);
+        m_exposed.clear();
+        for (int port : snapshot.exposed)
+        {
+            m_exposed.insert(std::to_string(port));
+        }
+        AssignSlots(m_appSlots, AppsWorthShowing(snapshot.apps, m_appSlots), MaxApps);
+        Fill(m_apps, m_appSlots, snapshot.apps);
+        std::vector<std::string> containers;
+        for (const RunningContainer& container : snapshot.containers)
+        {
+            containers.push_back(container.name);
+        }
+        AssignSlots(m_containerSlots, containers, MaxContainers);
+        Fill(m_containers, m_containerSlots, snapshot.containers);
+        std::vector<std::string> links;
+        for (const NetLink& link : snapshot.links)
+        {
+            links.push_back(link.name);
+        }
+        AssignSlots(m_linkSlots, links, MaxLinks);
 
         // Which command owns each socket.
         std::map<uint64_t, std::string> owners;
@@ -225,6 +332,7 @@ namespace Gibson
         {
             command.stoppedAt -= seconds;
         }
+        m_throttledAt -= seconds;
         m_dirty = true;
     }
 
@@ -242,37 +350,42 @@ namespace Gibson
             m_geometry.flows.push_back(
                 Flow(link.x0, link.z0, link.x1, link.z1, 0.06f, FlowKind::Dashes, 0, 0, AccentColor(Kind::Other, m_dark), 0.7f));
         }
-        BuildCommandGauges(m_district, m_commands, m_remotes, m_snapshot.memTotal, now, g_get_real_time(), m_dark, m_geometry);
+        // Each part's blocks become one range, so parts out of view are not drawn.
+        const auto part = [this](auto build) {
+            const size_t first = m_geometry.blocks.size();
+            build();
+            MarkPart(m_geometry, first);
+        };
+        part([&] { BuildCommandGauges(m_district, m_commands, m_remotes, m_snapshot.memTotal, now, g_get_real_time(), m_dark, m_geometry); });
         if (!m_hasSnapshot)
         {
             return;
         }
-        BuildObelisk(m_district, m_cores, m_cpu, m_mem, m_snapshot, m_sky.horizon, m_dark, m_geometry);
-        BuildSockets(m_district, m_snapshot.listening, m_dark, m_geometry);
-        BuildCircuits(m_district, m_remotes, m_pulses, m_dark, m_geometry);
+        const ObeliskState obelisk{m_cores, m_cpu, static_cast<int>(m_celsius), m_cpuStall, m_throttling};
+        part([&] { BuildObelisk(m_district, obelisk, m_snapshot, m_dark, m_geometry); });
+        part([&] { BuildMemory(m_district, {m_mem, m_killed}, m_snapshot, m_dark, m_geometry); });
+        part([&] { BuildSockets(m_district, m_portSlots, m_exposed, m_dark, m_geometry); });
+        part([&] { BuildApps(m_district, m_apps, m_dark, m_geometry); });
+        part([&] { BuildContainers(m_district, m_containers, m_dark, m_geometry); });
+        part([&] { BuildCircuits(m_district, m_remotes, m_pulses, m_dark, m_geometry); });
         const float riverBack = BuildRiver(m_district, m_lanes, m_snapshot, m_remotes.size(), m_dark, m_geometry);
-        BuildWall(m_district, riverBack, m_snapshot.disks, m_diskFill, m_diskIo, m_dark, m_geometry);
+        part([&] { BuildLinks(m_district, m_linkSlots, m_snapshot.links, m_dark, m_geometry); });
+        part([&] {
+            BuildWall(m_district, riverBack, m_snapshot.disks, m_diskFill, m_diskIo, m_ioStall, m_snapshot.ioPressure, m_dark, m_geometry);
+        });
     }
 
     void Landscape::Upload(GlRenderer& renderer)
     {
-        renderer.SetLandBlocks(m_geometry.blocks);
+        renderer.SetLandBlocks(m_geometry.blocks, m_geometry.blockRanges);
         renderer.SetFlows(m_geometry.flows);
         if (m_rectsKey == LabelsKey() && m_rects.size() == m_geometry.labels.size())
         {
-            LabelQuads quads = QuadsForLabels(m_geometry.labels, m_rects, m_atlasWidth, m_atlasHeight);
-            m_signs = std::move(quads.signs);
-            renderer.SetLandText(std::move(quads.flat));
-            if (m_signs.empty())
-            {
-                renderer.SetLandSigns({});
-            }
+            renderer.SetLandText(QuadsForLabels(m_geometry.labels, m_rects, m_atlasWidth, m_atlasHeight));
         }
         else if (m_geometry.labels.empty())
         {
-            m_signs.clear();
             renderer.SetLandText({});
-            renderer.SetLandSigns({});
         }
     }
 

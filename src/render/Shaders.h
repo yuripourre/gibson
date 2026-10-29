@@ -13,7 +13,7 @@ namespace Gibson
     };
 
     // Rounded blocks lit by the sun and the sky; floor; soft contact shadows;
-    // textured quads (text, thumbnails, signs); the sky gradient; flowing strips.
+    // textured quads (text, thumbnails, labels); the sky gradient; flowing strips.
     extern const ShaderSource BlockShader;
     extern const ShaderSource FloorShader;
     extern const ShaderSource ShadowShader;

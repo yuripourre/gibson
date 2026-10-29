@@ -28,6 +28,9 @@ namespace Gibson
 
         const std::vector<Entry>& Entries() const { return m_entries; }
         const Layout& GetLayout() const { return m_layout; }
+        // Boxes around runs of blocks, for culling: a row of the grid, or
+        // each placed entry on its own.
+        const std::vector<InstanceRange>& Ranges() const { return m_ranges; }
         int IndexOf(const std::string& uri) const;
 
         void SetHighlight(int hovered, int selected);
@@ -73,6 +76,8 @@ namespace Gibson
         };
 
         void WriteBlocks(int index, GlRenderer* renderer);
+        // The box an entry's blocks stay inside, lifted, hovered or growing in.
+        InstanceRange ItemRange(const Item& item) const;
         std::vector<ShadowInstance> BuildShadows() const;
         std::vector<QuadInstance> BuildThumbQuads() const;
         std::vector<QuadInstance> BuildText();
@@ -81,6 +86,9 @@ namespace Gibson
         Layout m_layout;
         std::vector<Anim> m_anims;
         std::vector<int> m_firstInstance;
+        std::vector<InstanceRange> m_ranges;
+        // Which range holds each entry.
+        std::vector<int> m_rangeOf;
         std::vector<BlockInstance> m_blocks;
         std::vector<Thumb> m_thumbs;
         bool m_dark{true};

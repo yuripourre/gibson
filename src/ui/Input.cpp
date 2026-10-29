@@ -291,7 +291,8 @@ namespace Gibson
         const Ray ray = m_app.frames->RayAt(x, y);
         const int index = m_app.scene.PickEntry(ray);
         const auto floor = m_app.scene.PickFloor(ray);
-        if (index >= 0 && floor)
+        // The gateway out is not an object of the world; it stays put.
+        if (index >= 0 && floor && !m_app.scene.Entries()[index].parentDoor)
         {
             const Item& item = m_app.scene.GetLayout().items[index];
             m_dragIndex = index;

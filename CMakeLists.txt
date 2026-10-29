@@ -21,7 +21,10 @@ add_library(gibson_core STATIC
     src/util/Uris.cpp
     src/system/CommandLaunch.cpp
     src/system/CommandRunner.cpp
+    src/system/FillTrend.cpp
+    src/system/Containers.cpp
     src/system/ProcParsers.cpp
+    src/system/Sensors.cpp
     src/system/SystemMonitor.cpp
     src/world/Config.cpp
     src/world/FsService.cpp
@@ -29,18 +32,21 @@ add_library(gibson_core STATIC
     src/world/World.cpp
     src/world/WorldEntries.cpp
     src/render/Camera.cpp
+    src/render/Culling.cpp
     src/render/Geometry.cpp
     src/render/GlRenderer.cpp
     src/render/GpuTimer.cpp
     src/render/Layout.cpp
     src/render/Scene.cpp
     src/render/Shaders.cpp
-    src/render/Signs.cpp
     src/render/TextAtlas.cpp
     src/render/Thumbs.cpp
+    src/landscape/Apps.cpp
     src/landscape/Circuits.cpp
+    src/landscape/ContainerYard.cpp
     src/landscape/CommandGauges.cpp
     src/landscape/LandParts.cpp
+    src/landscape/MemoryTank.cpp
     src/landscape/Landscape.cpp
     src/landscape/Obelisk.cpp
     src/landscape/River.cpp
@@ -75,6 +81,7 @@ if(GIBSON_TESTS)
         enable_testing()
         add_executable(gibson_tests
             tests/CameraTest.cpp
+            tests/CullingTest.cpp
             tests/CommandLaunchTest.cpp
             tests/DescribeTest.cpp
             tests/ConfigTest.cpp
@@ -89,7 +96,6 @@ if(GIBSON_TESTS)
             tests/ProcParsersTest.cpp
             tests/SceneTest.cpp
             tests/SelectionTest.cpp
-            tests/SignsTest.cpp
             tests/TextTest.cpp
             tests/UrisTest.cpp
             tests/WorldEntriesTest.cpp

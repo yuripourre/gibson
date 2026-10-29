@@ -1,9 +1,12 @@
 #pragma once
 
+#include "FillTrend.h"
+
 #include <glib.h>
 
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -28,6 +31,44 @@ namespace Gibson
         double used{};
         // Bytes per second read plus written on its device.
         double ioRate{};
+        // Seconds until full at the last hour's pace; 0 when not filling
+        // (or not within 30 days).
+        double fullIn{};
+    };
+
+    // A network interface worth showing (not loopback, bridges or veths).
+    struct NetLink
+    {
+        std::string name;
+        bool up{};
+        // A WireGuard or tun interface.
+        bool vpn{};
+        // Errors and drops since the previous snapshot, both ways.
+        uint64_t errors{};
+        uint64_t drops{};
+    };
+
+    // An app, or a service of the session: one cgroup under the user's
+    // manager, with everything it started.
+    struct RunningApp
+    {
+        std::string name;
+        double memory{};
+        // Cores' worth busy (1 = one core flat out).
+        float cpu{};
+        int processes{};
+    };
+
+    // A Docker or podman container, from its cgroup.
+    struct RunningContainer
+    {
+        std::string name;
+        std::string image;
+        // "docker" or "podman".
+        std::string engine;
+        double memory{};
+        float cpu{};
+        int processes{};
     };
 
     struct SystemSample;
@@ -39,8 +80,17 @@ namespace Gibson
         double memUsed{};
         double swapTotal{};
         double swapUsed{};
-        // Share of the last 10 s some task stalled waiting on memory (0..100).
+        // Share of the last 10 s some task stalled waiting on memory, CPU or
+        // I/O (0..100).
         double memPressure{};
+        double cpuPressure{};
+        double ioPressure{};
+        // Processes the kernel killed for memory since the previous snapshot.
+        int oomKills{};
+        // The CPU package in °C (0 when unknown), and whether it throttled
+        // since the previous snapshot.
+        double packageTemp{};
+        bool throttling{};
 
         // Busy fraction per core (0..1) and overall.
         std::vector<float> cores;
@@ -56,10 +106,18 @@ namespace Gibson
         int resets{};
         // Non-loopback TCP sockets that are connected or connecting.
         std::vector<Socket> sockets;
-        // Ports something listens on.
+        // Ports something listens on, and those of them other machines can reach.
         std::vector<int> listening;
+        std::vector<int> exposed;
+        // Share of TCP segments sent that were retransmissions (0..1).
+        float retransmit{};
+        std::vector<NetLink> links;
 
         std::vector<Disk> disks;
+
+        // What runs in the session, by name, from the user's cgroups.
+        std::vector<RunningApp> apps;
+        std::vector<RunningContainer> containers;
     };
 
     // Samples the system about once a second on a worker thread, while
@@ -85,6 +143,8 @@ namespace Gibson
         bool m_inFlight{};
         std::shared_ptr<SystemMonitor*> m_token{std::make_shared<SystemMonitor*>(this)};
         std::shared_ptr<SystemSample> m_previous;
+        // How each disk (by mount path) has been filling.
+        std::map<std::string, FillTrend> m_trends;
         SystemSnapshot m_snapshot;
         bool m_hasSnapshot{};
     };

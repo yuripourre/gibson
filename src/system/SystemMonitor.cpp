@@ -1,11 +1,15 @@
 #include "SystemMonitor.h"
 
+#include "CommandLaunch.h"
+#include "Containers.h"
 #include "ProcParsers.h"
+#include "Sensors.h"
 #include "Text.h"
 
 #include <gio/gio.h>
 
 #include <sys/statvfs.h>
+#include <unistd.h>
 
 #include <climits>
 #include <cstdlib>
@@ -16,6 +20,7 @@ namespace Gibson
     {
         constexpr size_t MaxSockets = 512;
         constexpr size_t MaxDisks = 6;
+        constexpr size_t MaxUnits = 160;
 
         // Each mounted disk once, with its size; parsing is in ProcParsers.
         std::vector<SystemSample::Mount> ReadMounts()
@@ -45,6 +50,49 @@ namespace Gibson
             return mounts;
         }
 
+        // The user's service manager's cgroup, ending in '/'.
+        const std::string& UserManager()
+        {
+            static const std::string manager = [] {
+                std::string apps = CgroupBase(ReadText("/proc/self/cgroup"), getuid());
+                return apps.substr(0, apps.size() - std::string_view("app.slice/").size());
+            }();
+            return manager;
+        }
+
+        // The user's apps and session services: one cgroup each, read whole
+        // (a slice counts everything under it), a few tiny files apiece.
+        std::vector<SystemSample::Unit> ReadUnits()
+        {
+            const std::string& manager = UserManager();
+            std::vector<SystemSample::Unit> units;
+            for (const char* slice : {"app.slice/", "session.slice/"})
+            {
+                const std::string dir = manager + slice;
+                g_autoptr(GDir) children = g_dir_open(dir.c_str(), 0, nullptr);
+                const char* child = nullptr;
+                while (children != nullptr && (child = g_dir_read_name(children)) != nullptr && units.size() < MaxUnits)
+                {
+                    const std::string name = child;
+                    // Commands show as commands.
+                    if (name.starts_with("gibson-cmd-") ||
+                        !(name.ends_with(".scope") || name.ends_with(".service") || name.ends_with(".slice")))
+                    {
+                        continue;
+                    }
+                    const std::string path = dir + name + "/";
+                    const int processes = static_cast<int>(ToNumber(ReadText(path + "pids.current")));
+                    if (processes == 0)
+                    {
+                        continue;
+                    }
+                    units.push_back({name, ValueOf(ReadText(path + "cpu.stat"), "usage_usec"),
+                        static_cast<double>(ToNumber(ReadText(path + "memory.current"))), processes});
+                }
+            }
+            return units;
+        }
+
         SystemSample* ReadSample()
         {
             auto* sample = new SystemSample;
@@ -56,14 +104,31 @@ namespace Gibson
             sample->swapTotal = memory.swapTotal;
             sample->swapFree = memory.swapFree;
             sample->memPressure = ParsePressure(ReadText("/proc/pressure/memory"));
+            sample->cpuPressure = ParsePressure(ReadText("/proc/pressure/cpu"));
+            sample->ioPressure = ParsePressure(ReadText("/proc/pressure/io"));
+            sample->oomKills = ValueOf(ReadText("/proc/vmstat"), "oom_kill");
+            const Thermal thermal = ReadThermal();
+            sample->packageTemp = thermal.packageTemp;
+            sample->throttles = thermal.throttles;
 
             sample->cpu = ParseCpuStat(ReadText("/proc/stat"));
-            std::tie(sample->rx, sample->tx) = ParseNetDev(ReadText("/proc/net/dev"));
+            for (const auto& [name, counters] : ParseNetDevices(ReadText("/proc/net/dev")))
+            {
+                if (name != "lo")
+                {
+                    sample->rx += counters.rx;
+                    sample->tx += counters.tx;
+                }
+                sample->linkFaults[name] = {counters.errors, counters.drops};
+            }
+            sample->links = ReadLinks();
             const TcpCounters tcp = ParseTcpSnmp(ReadText("/proc/net/snmp"));
             sample->activeOpens = tcp.activeOpens;
             sample->passiveOpens = tcp.passiveOpens;
             sample->attemptFails = tcp.attemptFails;
             sample->resets = tcp.resets;
+            sample->retransSegs = tcp.retransSegs;
+            sample->outSegs = tcp.outSegs;
 
             TcpTable table;
             ParseTcpTable(ReadText("/proc/net/tcp"), false, MaxSockets, table);
@@ -71,9 +136,12 @@ namespace Gibson
             MarkIncoming(table);
             sample->sockets = std::move(table.sockets);
             sample->listening.assign(table.listening.begin(), table.listening.end());
+            sample->exposed.assign(table.exposed.begin(), table.exposed.end());
 
             sample->mounts = ReadMounts();
             sample->sectors = ParseDiskstats(ReadText("/proc/diskstats"));
+            sample->units = ReadUnits();
+            sample->containers = ReadContainers(UserManager());
             return sample;
         }
 
@@ -163,6 +231,12 @@ namespace Gibson
             return;
         }
         m_snapshot = Advance(*previous, *sample);
+        for (Disk& disk : m_snapshot.disks)
+        {
+            FillTrend& trend = m_trends[disk.path];
+            trend.Add(sample->time, disk.used);
+            disk.fullIn = trend.FullIn(sample->time, disk.used, disk.total);
+        }
         m_hasSnapshot = true;
         m_changed(m_snapshot);
     }

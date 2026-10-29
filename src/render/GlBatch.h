@@ -88,14 +88,17 @@ namespace Gibson
     class InstanceBuffer
     {
     public:
-        // `attributes` binds the instance attributes with the buffer bound;
-        // it may bind shared buffers (a mesh) first.
-        void Realize(const std::function<void(GLuint vbo)>& attributes)
+        // `attributes` binds the instance attributes with the buffer bound,
+        // reading from byte `base` on; it may bind shared buffers (a mesh) first.
+        using Attributes = std::function<void(GLuint vbo, size_t base)>;
+        void Realize(Attributes attributes)
         {
+            m_attributes = std::move(attributes);
             glGenVertexArrays(1, &m_vao);
             glGenBuffers(1, &m_vbo);
             glBindVertexArray(m_vao);
-            attributes(m_vbo);
+            m_attributes(m_vbo, 0);
+            m_base = 0;
             m_staged.Invalidate();
         }
 
@@ -132,12 +135,26 @@ namespace Gibson
 
         GLsizei Count() const { return static_cast<GLsizei>(m_staged.Drawn()); }
         // Binds the vertex array to draw from.
-        void Bind() const { glBindVertexArray(m_vao); }
+        void Bind() { BindFrom(0); }
+        // Binds it so that instance 0 of a draw is instance `first` of the
+        // buffer (GLES 3 has no base instance).
+        void BindFrom(size_t first)
+        {
+            glBindVertexArray(m_vao);
+            if (first * sizeof(T) != m_base)
+            {
+                m_base = first * sizeof(T);
+                m_attributes(m_vbo, m_base);
+            }
+        }
 
     private:
         StagedInstances<T> m_staged;
+        Attributes m_attributes;
         GLuint m_vao{};
         GLuint m_vbo{};
+        // Where the vertex array's instance attributes start reading.
+        size_t m_base{};
     };
 
     // A texture atlas: the image waits until the context is current, then

@@ -90,9 +90,9 @@ namespace Gibson
         return rows;
     }
 
-    std::pair<uint64_t, uint64_t> ParseNetDev(std::string_view text)
+    std::map<std::string, NetCounters> ParseNetDevices(std::string_view text)
     {
-        uint64_t rx = 0, tx = 0;
+        std::map<std::string, NetCounters> devices;
         for (const std::string& line : Lines(text))
         {
             const size_t colon = line.find(':');
@@ -102,12 +102,27 @@ namespace Gibson
             }
             const auto name = Words(std::string_view(line).substr(0, colon));
             const auto fields = Words(std::string_view(line).substr(colon + 1));
-            if (name.empty() || name[0] == "lo" || fields.size() < 9)
+            // bytes packets errs drop fifo frame compressed multicast, received then sent.
+            if (name.empty() || fields.size() < 12)
             {
                 continue;
             }
-            rx += ToNumber(fields[0]);
-            tx += ToNumber(fields[8]);
+            devices[name[0]] = {ToNumber(fields[0]), ToNumber(fields[8]), ToNumber(fields[2]) + ToNumber(fields[10]),
+                ToNumber(fields[3]) + ToNumber(fields[11])};
+        }
+        return devices;
+    }
+
+    std::pair<uint64_t, uint64_t> ParseNetDev(std::string_view text)
+    {
+        uint64_t rx = 0, tx = 0;
+        for (const auto& [name, counters] : ParseNetDevices(text))
+        {
+            if (name != "lo")
+            {
+                rx += counters.rx;
+                tx += counters.tx;
+            }
         }
         return {rx, tx};
     }
@@ -147,6 +162,14 @@ namespace Gibson
                 else if (header[i] == "EstabResets")
                 {
                     counters.resets = value;
+                }
+                else if (header[i] == "RetransSegs")
+                {
+                    counters.retransSegs = value;
+                }
+                else if (header[i] == "OutSegs")
+                {
+                    counters.outSegs = value;
                 }
             }
             break;
@@ -222,6 +245,10 @@ namespace Gibson
             if (state == 0x0A)
             {
                 table.listening.insert(local->port);
+                if (!local->loopback)
+                {
+                    table.exposed.insert(local->port);
+                }
                 continue;
             }
             if ((state < 1 || state > 3) || remote->loopback || table.sockets.size() >= maxSockets)
@@ -282,6 +309,154 @@ namespace Gibson
         return sectors;
     }
 
+    std::optional<std::pair<std::string, std::string>> ContainerScope(std::string_view name)
+    {
+        if (!name.ends_with(".scope"))
+        {
+            return std::nullopt;
+        }
+        name.remove_suffix(6);
+        if (name.starts_with("docker-"))
+        {
+            return std::pair{std::string("docker"), std::string(name.substr(7))};
+        }
+        if (name.starts_with("libpod-") && !name.starts_with("libpod-conmon-"))
+        {
+            return std::pair{std::string("podman"), std::string(name.substr(7))};
+        }
+        return std::nullopt;
+    }
+
+    namespace
+    {
+        // The string value after `key` (as `"key":"`) within [from, to), or empty.
+        std::string StringAfter(std::string_view json, std::string_view key, size_t from, size_t to)
+        {
+            const size_t at = json.substr(0, to).find(key, from);
+            if (at == std::string_view::npos)
+            {
+                return {};
+            }
+            const size_t start = at + key.size();
+            size_t end = json.find('"', start);
+            if (end == std::string_view::npos || end > to)
+            {
+                return {};
+            }
+            // An escaped string inside a string ends in \".
+            if (end > start && json[end - 1] == '\\')
+            {
+                --end;
+            }
+            return std::string(json.substr(start, end - start));
+        }
+
+        // Each object of a list, found by its id key, with the given fields.
+        std::vector<ContainerName> Names(std::string_view json, std::string_view idKey, std::string_view namesKey, std::string_view imageKey)
+        {
+            std::vector<ContainerName> names;
+            size_t at = json.find(idKey);
+            while (at != std::string_view::npos)
+            {
+                const size_t next = json.find(idKey, at + idKey.size());
+                const size_t end = next == std::string_view::npos ? json.size() : next;
+                ContainerName container;
+                container.id = StringAfter(json, idKey, at, end);
+                container.name = StringAfter(json, namesKey, at, end);
+                if (container.name.starts_with('/'))
+                {
+                    container.name.erase(0, 1);
+                }
+                container.image = StringAfter(json, imageKey, at, end);
+                if (!container.id.empty())
+                {
+                    names.push_back(std::move(container));
+                }
+                at = next;
+            }
+            return names;
+        }
+    }
+
+    std::vector<ContainerName> DockerNames(std::string_view json)
+    {
+        return Names(json, "\"Id\":\"", "\"Names\":[\"", "\"Image\":\"");
+    }
+
+    std::vector<ContainerName> PodmanNames(std::string_view json)
+    {
+        // The image's name sits in a JSON string inside the JSON, escaped.
+        return Names(json, "\"id\":\"", "\"names\":[\"", "\\\"image-name\\\":\\\"");
+    }
+
+    std::string AppName(std::string_view unit)
+    {
+        std::string name(unit);
+        const bool scope = name.ends_with(".scope");
+        for (std::string_view suffix : {".scope", ".service", ".slice"})
+        {
+            if (name.ends_with(suffix))
+            {
+                name.resize(name.size() - suffix.size());
+                break;
+            }
+        }
+        if (const size_t at = name.find('@'); at != std::string::npos)
+        {
+            name.resize(at);
+        }
+        // A scope ends in the pid that started it.
+        if (const size_t dash = name.rfind('-'); scope && dash != std::string::npos && dash + 1 < name.size() &&
+            std::all_of(name.begin() + static_cast<long>(dash) + 1, name.end(), [](char c) { return c >= '0' && c <= '9'; }))
+        {
+            name.resize(dash);
+        }
+        // Escaped dashes (\x2d) are part of the name, plain ones separate
+        // the launcher's prefixes from it.
+        if (name.starts_with("app-"))
+        {
+            name.erase(0, 4);
+            for (std::string_view launcher : {"gnome-", "flatpak-"})
+            {
+                if (name.starts_with(launcher))
+                {
+                    name.erase(0, launcher.size());
+                    break;
+                }
+            }
+        }
+        else if (name.starts_with("dbus-"))
+        {
+            // "dbus-:1.2-org.example.Service"
+            const size_t dash = name.find('-', 5);
+            name.erase(0, dash == std::string::npos ? 5 : dash + 1);
+        }
+
+        std::string plain;
+        for (size_t i = 0; i < name.size(); ++i)
+        {
+            if (name[i] == '\\' && i + 3 < name.size() && name[i + 1] == 'x')
+            {
+                plain += static_cast<char>(std::strtol(name.substr(i + 2, 2).c_str(), nullptr, 16));
+                i += 3;
+            }
+            else
+            {
+                plain += name[i];
+            }
+        }
+
+        // Reverse-DNS ids drop their domain: "org.mozilla.firefox" → "firefox".
+        const size_t first = plain.find('.');
+        const size_t second = first == std::string::npos ? first : plain.find('.', first + 1);
+        if (second != std::string::npos && second + 1 < plain.size() && first >= 2 && first <= 3 &&
+            std::all_of(plain.begin(), plain.begin() + static_cast<long>(first), [](char c) { return c >= 'a' && c <= 'z'; }))
+        {
+            plain.erase(0, second + 1);
+        }
+        return plain;
+    }
+
     SystemSnapshot Advance(const SystemSample& previous, const SystemSample& current)
     {
         const double seconds = std::max(0.05, static_cast<double>(current.time - previous.time) / 1e6);
@@ -317,6 +492,28 @@ namespace Gibson
         s.resets = Delta(current.resets, previous.resets);
         s.sockets = current.sockets;
         s.listening = current.listening;
+        s.exposed = current.exposed;
+        const int retransmitted = Delta(current.retransSegs, previous.retransSegs);
+        const int sent = Delta(current.outSegs, previous.outSegs);
+        s.retransmit = sent > 0 ? std::min(1.0f, static_cast<float>(retransmitted) / static_cast<float>(sent)) : 0;
+        for (const SystemSample::LinkState& state : current.links)
+        {
+            NetLink link{state.name, state.up, state.vpn, 0, 0};
+            const auto now = current.linkFaults.find(state.name);
+            const auto before = previous.linkFaults.find(state.name);
+            if (now != current.linkFaults.end() && before != previous.linkFaults.end())
+            {
+                link.errors = static_cast<uint64_t>(Delta(now->second.first, before->second.first));
+                link.drops = static_cast<uint64_t>(Delta(now->second.second, before->second.second));
+            }
+            s.links.push_back(std::move(link));
+        }
+
+        s.cpuPressure = current.cpuPressure;
+        s.ioPressure = current.ioPressure;
+        s.oomKills = Delta(current.oomKills, previous.oomKills);
+        s.packageTemp = current.packageTemp;
+        s.throttling = current.throttles > previous.throttles;
 
         for (const SystemSample::Mount& mount : current.mounts)
         {
@@ -328,6 +525,45 @@ namespace Gibson
                 disk.ioRate = static_cast<double>(now->second - before->second) * 512.0 / seconds;
             }
             s.disks.push_back(std::move(disk));
+        }
+
+        std::map<std::string, uint64_t> usageBefore;
+        for (const SystemSample::Unit& unit : previous.units)
+        {
+            usageBefore[unit.name] = unit.cpuUsec;
+        }
+        std::map<std::string, RunningApp> apps;
+        for (const SystemSample::Unit& unit : current.units)
+        {
+            RunningApp& app = apps[AppName(unit.name)];
+            const auto before = usageBefore.find(unit.name);
+            if (before != usageBefore.end() && unit.cpuUsec >= before->second)
+            {
+                app.cpu += static_cast<float>(static_cast<double>(unit.cpuUsec - before->second) / (seconds * 1e6));
+            }
+            app.memory += unit.memory;
+            app.processes += unit.processes;
+        }
+        for (auto& [name, app] : apps)
+        {
+            app.name = name;
+            s.apps.push_back(std::move(app));
+        }
+
+        std::map<std::string, uint64_t> containerUsage;
+        for (const SystemSample::Container& container : previous.containers)
+        {
+            containerUsage[container.id] = container.cpuUsec;
+        }
+        for (const SystemSample::Container& container : current.containers)
+        {
+            RunningContainer running{container.name, container.image, container.engine, container.memory, 0, container.processes};
+            const auto before = containerUsage.find(container.id);
+            if (before != containerUsage.end() && container.cpuUsec >= before->second)
+            {
+                running.cpu = static_cast<float>(static_cast<double>(container.cpuUsec - before->second) / (seconds * 1e6));
+            }
+            s.containers.push_back(std::move(running));
         }
         return s;
     }

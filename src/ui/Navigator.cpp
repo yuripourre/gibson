@@ -140,6 +140,14 @@ namespace Gibson
                 return;
             }
             WorldEntries world = EntriesForObjects(objects, std::move(stats));
+            // The way up: the folder above the one the world was made from.
+            g_autoptr(GFile) root = g_file_new_for_path(m_app.config.root.c_str());
+            if (g_autoptr(GFile) parent = g_file_get_parent(root))
+            {
+                g_autofree char* parentUri = g_file_get_uri(parent);
+                const std::vector<Folder> chain = AncestorChain(parentUri, {}, g_get_home_dir());
+                AddGateway(world, parentUri, chain.back().name);
+            }
             const Layout layout = PlacedLayout(world.entries, world.positions);
             Present(std::move(world.entries), &layout, mode, focusUri, generation);
         });
@@ -242,7 +250,7 @@ namespace Gibson
         {
             return;
         }
-        if (entries[index].parentDoor)
+        if (entries[index].parentDoor && !InWorld())
         {
             Up();
             return;
@@ -253,7 +261,8 @@ namespace Gibson
         std::vector<Folder> next = m_stack;
         if (InWorld())
         {
-            next = StackFor(entries[index].uri, entries[index].name);
+            // The world's gateway is named for the way, not the folder.
+            next = StackFor(entries[index].uri, entries[index].parentDoor ? std::string{} : entries[index].name);
         }
         else
         {

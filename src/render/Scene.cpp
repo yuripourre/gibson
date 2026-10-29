@@ -27,6 +27,8 @@ namespace Gibson
         constexpr float CrumbFontPx = 44;
         constexpr float CrumbHeight = 0.5f;
         constexpr float TextLift = 0.012f;
+        // Room for growing in past full size (EaseOutBack) around an entry's box.
+        constexpr float CullMargin = 0.4f;
 
         // Slight overshoot so new blocks "pop" into place.
         float EaseOutBack(float t)
@@ -101,6 +103,37 @@ namespace Gibson
         {
             WriteBlocks(static_cast<int>(i), nullptr);
         }
+
+        // A grid row's blocks lie next to each other, so a row is one range;
+        // placed entries (no grid) get one each.
+        m_ranges.clear();
+        m_rangeOf.assign(m_entries.size(), -1);
+        const bool grid = m_layout.cols > 0;
+        int lastRow = -1;
+        for (const Item& item : m_layout.items)
+        {
+            const InstanceRange box = ItemRange(item);
+            InstanceRange* last = m_ranges.empty() ? nullptr : &m_ranges.back();
+            if (grid && last && item.row == lastRow && last->first + last->count == box.first)
+            {
+                last->min = {std::min(last->min.x, box.min.x), std::min(last->min.y, box.min.y), std::min(last->min.z, box.min.z)};
+                last->max = {std::max(last->max.x, box.max.x), std::max(last->max.y, box.max.y), std::max(last->max.z, box.max.z)};
+                last->count += box.count;
+            }
+            else
+            {
+                m_ranges.push_back(box);
+            }
+            m_rangeOf[item.index] = static_cast<int>(m_ranges.size()) - 1;
+            lastRow = item.row;
+        }
+    }
+
+    InstanceRange Scene::ItemRange(const Item& item) const
+    {
+        const float half = item.footprint / 2 + CullMargin;
+        return {{item.x - half, -CullMargin, item.z - half}, {item.x + half, item.top + SelectLift + CullMargin, item.z + half},
+            static_cast<uint32_t>(m_firstInstance[item.index]), static_cast<uint32_t>(item.partCount)};
     }
 
     void Scene::SetTheme(bool dark)
@@ -331,7 +364,7 @@ namespace Gibson
 
     void Scene::Upload(GlRenderer& renderer)
     {
-        renderer.SetBlocks(m_blocks);
+        renderer.SetBlocks(m_blocks, m_ranges);
         renderer.SetShadows(BuildShadows());
         renderer.SetThumbs(BuildThumbQuads());
         renderer.SetText(m_text);
@@ -399,6 +432,12 @@ namespace Gibson
         item.x = x;
         item.z = z;
         WriteBlocks(index, &renderer);
+        // Only placed entries move, and each has its own range.
+        if (const int range = m_rangeOf[index]; range >= 0 && m_ranges[range].count == static_cast<uint32_t>(item.partCount))
+        {
+            m_ranges[range] = ItemRange(item);
+            renderer.SetBlockRange(static_cast<size_t>(range), m_ranges[range]);
+        }
         renderer.SetShadows(BuildShadows());
         if (!m_entries[index].thumb.empty())
         {

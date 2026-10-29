@@ -2,8 +2,8 @@
 
 // What every part of the landscape builds into, and the small helpers they share.
 
+#include "Culling.h"
 #include "Instances.h"
-#include "Signs.h"
 #include "TextAtlas.h"
 
 #include <cstdint>
@@ -27,9 +27,9 @@ namespace Gibson
         float x, z, height;
         Vec3 color;
         float alpha;
-        // A sign standing at height `y` and turned to the camera, rather
-        // than text lying on the floor.
-        bool standing{};
+        // Text upright on a face looking toward +z, centered at height `y`,
+        // rather than lying on the floor.
+        bool upright{};
         float y{};
     };
 
@@ -46,6 +46,8 @@ namespace Gibson
         std::vector<FlowInstance> flows;
         std::vector<LandLabel> labels;
         std::vector<LandBox> boxes;
+        // A box per part around its blocks, for culling (MarkPart).
+        std::vector<InstanceRange> blockRanges;
     };
 
     // Where the landscape stands: the obelisk at (ox, oz), behind the world.
@@ -65,6 +67,9 @@ namespace Gibson
     Vec3 Lighten(Vec3 color, float amount);
     // Stone when idle, the trace color by half load, hot at full.
     Vec3 LoadColor(const Signals& signals, float load);
+    // How far stalls (a PSI share, 0..100) push Pressure(): calm with none,
+    // amber around 10%, red from 20%.
+    float StallLevel(double percent);
 
     // A stable position for a name: FNV-1a, then a fraction of it.
     uint32_t Hash(const std::string& text, uint32_t seed = 2166136261u);
@@ -74,14 +79,19 @@ namespace Gibson
     // away, so jitter around a boundary never redraws.
     void Snap(float& value, float target, float step);
 
-    // The labels as atlas quads: flat ones on the floor, standing ones as signs
-    // (laid out per view later). `rects` matches `labels`.
-    struct LabelQuads
-    {
-        std::vector<QuadInstance> flat;
-        std::vector<Sign> signs;
-    };
-    LabelQuads QuadsForLabels(const std::vector<LandLabel>& labels, const std::vector<AtlasRect>& rects, int atlasWidth, int atlasHeight);
+    // `name` cut to 13 characters with an ellipsis, for a label under a small block.
+    std::string ShortLabel(const std::string& name);
+
+    // Closes a part: the blocks added since `firstBlock` become one range.
+    void MarkPart(LandGeometry& out, size_t firstBlock);
+
+    // Fills `slots` with `names`: a name already in a slot keeps it, slots of
+    // names no longer present free up, and new names take the first free
+    // ones in the order given, up to `max` slots. Empty strings are free slots.
+    void AssignSlots(std::vector<std::string>& slots, const std::vector<std::string>& names, size_t max);
+
+    // The labels as atlas quads, lying on the floor or upright. `rects` matches `labels`.
+    std::vector<QuadInstance> QuadsForLabels(const std::vector<LandLabel>& labels, const std::vector<AtlasRect>& rects, int atlasWidth, int atlasHeight);
 
     // The nearest box the ray hits.
     std::optional<LandPick> PickBox(const std::vector<LandBox>& boxes, const Ray& ray);

@@ -1,5 +1,7 @@
 #include "LandParts.h"
 
+#include <glib.h>
+
 #include <algorithm>
 #include <cmath>
 
@@ -36,7 +38,12 @@ namespace Gibson
         return load <= 0.5f ? Lerp(signals.stone, signals.trace, load / 0.5f) : Lerp(signals.trace, signals.hot, (load - 0.5f) / 0.5f);
     }
 
-    uint32_t Hash(const std::string& text, uint32_t seed)
+    float StallLevel(double percent)
+    {
+        return percent < 1 ? 0 : std::min(1.0f, 0.5f + static_cast<float>(percent) / 40);
+    }
+
+        uint32_t Hash(const std::string& text, uint32_t seed)
     {
         uint32_t h = seed;
         for (unsigned char c : text)
@@ -59,9 +66,54 @@ namespace Gibson
         }
     }
 
-    LabelQuads QuadsForLabels(const std::vector<LandLabel>& labels, const std::vector<AtlasRect>& rects, int atlasWidth, int atlasHeight)
+    std::string ShortLabel(const std::string& name)
     {
-        LabelQuads quads;
+        constexpr long MaxLength = 13;
+        if (g_utf8_strlen(name.c_str(), -1) <= MaxLength)
+        {
+            return name;
+        }
+        g_autofree char* start = g_utf8_substring(name.c_str(), 0, MaxLength - 1);
+        return std::string(start) + "…";
+    }
+
+    void MarkPart(LandGeometry& out, size_t firstBlock)
+    {
+        if (out.blocks.size() > firstBlock)
+        {
+            out.blockRanges.push_back(RangeAround(out.blocks, static_cast<uint32_t>(firstBlock),
+                static_cast<uint32_t>(out.blocks.size() - firstBlock), 0.1f));
+        }
+    }
+
+    void AssignSlots(std::vector<std::string>& slots, const std::vector<std::string>& names, size_t max)
+    {
+        slots.resize(max);
+        for (std::string& slot : slots)
+        {
+            if (std::find(names.begin(), names.end(), slot) == names.end())
+            {
+                slot.clear();
+            }
+        }
+        for (const std::string& name : names)
+        {
+            if (name.empty() || std::find(slots.begin(), slots.end(), name) != slots.end())
+            {
+                continue;
+            }
+            const auto free = std::find(slots.begin(), slots.end(), std::string{});
+            if (free == slots.end())
+            {
+                break;
+            }
+            *free = name;
+        }
+    }
+
+    std::vector<QuadInstance> QuadsForLabels(const std::vector<LandLabel>& labels, const std::vector<AtlasRect>& rects, int atlasWidth, int atlasHeight)
+    {
+        std::vector<QuadInstance> quads;
         for (size_t i = 0; i < labels.size() && i < rects.size(); ++i)
         {
             const LandLabel& label = labels[i];
@@ -70,13 +122,13 @@ namespace Gibson
             const float u0 = static_cast<float>(r.x) / static_cast<float>(atlasWidth), v0 = static_cast<float>(r.y) / static_cast<float>(atlasHeight);
             const float u1 = static_cast<float>(r.x + r.w) / static_cast<float>(atlasWidth);
             const float v1 = static_cast<float>(r.y + r.h) / static_cast<float>(atlasHeight);
-            if (label.standing)
+            if (label.upright)
             {
-                quads.signs.push_back({{label.x, label.y, label.z}, w, label.height, {u0, v0, u1, v1},
+                quads.push_back({{label.x, label.y, label.z}, {w / 2, 0, 0}, {0, label.height / 2, 0}, {u0, v0, u1, v1},
                     {label.color.x, label.color.y, label.color.z, label.alpha}});
                 continue;
             }
-            quads.flat.push_back({{label.x, 0.012f, label.z}, {w / 2, 0, 0}, {0, 0, -label.height / 2}, {u0, v0, u1, v1},
+            quads.push_back({{label.x, 0.012f, label.z}, {w / 2, 0, 0}, {0, 0, -label.height / 2}, {u0, v0, u1, v1},
                 {label.color.x, label.color.y, label.color.z, label.alpha}});
         }
         return quads;
