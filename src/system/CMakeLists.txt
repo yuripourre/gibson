@@ -1,12 +1,26 @@
 gibson_package(system
     SOURCES
+        Advance.cpp
+        CgroupParsers.cpp
         CommandLaunch.cpp
         CommandRunner.cpp
-        Containers.cpp
+        CpuParsers.cpp
+        DiskParsers.cpp
         FillTrend.cpp
-        ProcParsers.cpp
-        Sensors.cpp
+        HostFiles.cpp
+        MemoryParsers.cpp
+        NetParsers.cpp
+        Sampler.cpp
         SystemMonitor.cpp
+        probes/AppProbe.cpp
+        probes/ContainerProbe.cpp
+        probes/CpuProbe.cpp
+        probes/DiskProbe.cpp
+        probes/LinkProbe.cpp
+        probes/MemoryProbe.cpp
+        probes/NetworkProbe.cpp
+        probes/PressureProbe.cpp
+        probes/ThermalProbe.cpp
     DEPENDS
         gibson_util
         PkgConfig::GLIB)

@@ -1,0 +1,47 @@
+#include "HostFiles.h"
+
+#include "Text.h"
+
+#include <glib.h>
+
+#include <sys/statvfs.h>
+
+#include <climits>
+#include <cstdlib>
+
+namespace Gibson
+{
+    std::string HostFiles::Read(const std::string& path) const
+    {
+        return ReadText(path);
+    }
+
+    std::vector<std::string> HostFiles::List(const std::string& folder) const
+    {
+        std::vector<std::string> names;
+        g_autoptr(GDir) dir = g_dir_open(folder.c_str(), 0, nullptr);
+        const char* name = nullptr;
+        while (dir != nullptr && (name = g_dir_read_name(dir)) != nullptr)
+        {
+            names.emplace_back(name);
+        }
+        return names;
+    }
+
+    std::optional<DiskSpace> HostFiles::Space(const std::string& path) const
+    {
+        struct statvfs stats{};
+        if (statvfs(path.c_str(), &stats) != 0 || stats.f_blocks == 0)
+        {
+            return std::nullopt;
+        }
+        const double block = static_cast<double>(stats.f_frsize);
+        return DiskSpace{static_cast<double>(stats.f_blocks) * block, static_cast<double>(stats.f_blocks - stats.f_bfree) * block};
+    }
+
+    std::string HostFiles::Resolve(const std::string& path) const
+    {
+        char resolved[PATH_MAX];
+        return realpath(path.c_str(), resolved) ? std::string(resolved) : path;
+    }
+}

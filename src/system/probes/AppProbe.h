@@ -1,0 +1,28 @@
+#pragma once
+
+#include "Probe.h"
+
+#include <string>
+
+namespace Gibson
+{
+    // The user's apps and session services: one cgroup each under the user's
+    // service manager (`manager`, ending in '/'), read whole, so a slice
+    // counts everything under it. Gibson's own commands are left out.
+    class AppProbe : public Probe
+    {
+    public:
+        static constexpr size_t MaxUnits = 160;
+
+        AppProbe(const HostFiles& files, std::string manager)
+            : m_files{files}
+            , m_manager{std::move(manager)}
+        {
+        }
+        void Read(SystemSample& sample) override;
+
+    private:
+        const HostFiles& m_files;
+        std::string m_manager;
+    };
+}

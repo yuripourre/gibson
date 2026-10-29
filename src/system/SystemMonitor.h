@@ -132,6 +132,8 @@ namespace Gibson
         void SetRunning(bool running);
         const SystemSnapshot* Latest() const { return m_hasSnapshot ? &m_snapshot : nullptr; }
 
+        struct Host;
+
     private:
         static gboolean OnTimer(gpointer data);
         void Sample();
@@ -142,6 +144,8 @@ namespace Gibson
         bool m_running{};
         bool m_inFlight{};
         std::shared_ptr<SystemMonitor*> m_token{std::make_shared<SystemMonitor*>(this)};
+        // Made on the first sample, so a monitor never started reads nothing.
+        std::shared_ptr<Host> m_host;
         std::shared_ptr<SystemSample> m_previous;
         // How each disk (by mount path) has been filling.
         std::map<std::string, FillTrend> m_trends;

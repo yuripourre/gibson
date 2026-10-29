@@ -1,0 +1,31 @@
+#pragma once
+
+// How the probes see the machine: its files, folders and disks. The real one
+// reads them; tests give a fake.
+
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace Gibson
+{
+    struct DiskSpace
+    {
+        double total{};
+        double used{};
+    };
+
+    class HostFiles
+    {
+    public:
+        virtual ~HostFiles() = default;
+        // The whole file, or empty when it cannot be read.
+        virtual std::string Read(const std::string& path) const;
+        // The names in a folder, or none when it cannot be read.
+        virtual std::vector<std::string> List(const std::string& folder) const;
+        // Size and use of the file system holding `path`, if it has any.
+        virtual std::optional<DiskSpace> Space(const std::string& path) const;
+        // Where `path` leads with symlinks followed, or `path` itself.
+        virtual std::string Resolve(const std::string& path) const;
+    };
+}

@@ -73,7 +73,7 @@ layering fails to compile. Lowest first:
 | `src/util` | | text, uri and number formatting helpers, vector math |
 | `src/model` | util | what is shown, as plain data: entries, the parts of a 3D model, the theme, and the file format interfaces with their `FormatRegistry` |
 | `src/formats` | model | the built-in file formats, each a matcher, a 3D model and a view (`builtin/`, from the pieces in `models/` and `views/`) |
-| `src/system` | util | reading `/proc`, sysfs and cgroups (`ProcParsers` parse, `SystemMonitor` reads), running commands (`CommandLaunch`, `CommandRunner`) |
+| `src/system` | util | reading the machine: one `Probe` per source under `probes/` (through `HostFiles`, which tests fake), parsers per source (`MemoryParsers`, `NetParsers`, `CgroupParsers`…), `Advance` turning two samples into a snapshot, and `SystemMonitor` running the `Sampler` once a second; running commands (`CommandLaunch`, `CommandRunner`) |
 | `src/world` | model | the placed objects (`World`, `WorldEntries`), config, file listing (`FsService`), the folder path (`Navigation`) |
 | `src/render` | model | layout, scene, camera, culling, and the OpenGL renderer (`GlRenderer`, `GlBatch`, `Shaders`) |
 | `src/landscape` | render, system | one builder per part of the live system (`Obelisk`, `MemoryTank`, `Circuits`, `Apps`, `ContainerYard`, `River`, `Wall`, `CommandGauges`, `Sky`) |
@@ -111,6 +111,17 @@ fetch a thumbnail or an app icon). To add one, say STL models:
 
 Nothing else changes: the lister, layout, scene, hover card and menus all ask
 the registry.
+
+### A system signal
+
+1. Add the raw counters to `SystemSample` (`src/system/Sample.h`) and the
+   finished values to `SystemSnapshot` (`SystemMonitor.h`).
+2. Write a `Probe` under `src/system/probes/` that reads them through
+   `HostFiles` (put any parsing in a pure function next to the others), and
+   add it in `HostProbes` (`Sampler.cpp`).
+3. Turn two samples into the snapshot's values in an `Advance…` step
+   (`Advance.cpp`).
+4. Test the parsing, the probe (with `FakeFiles`) and the step.
 
 ## Build
 

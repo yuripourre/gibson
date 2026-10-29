@@ -27,8 +27,15 @@ gibson_tests(formats
     formats/ModelsTest.cpp
     formats/ViewsTest.cpp)
 gibson_tests(system
+    system/AdvanceTest.cpp
+    system/CgroupParsersTest.cpp
     system/CommandLaunchTest.cpp
-    system/ProcParsersTest.cpp)
+    system/CpuParsersTest.cpp
+    system/DiskParsersTest.cpp
+    system/FillTrendTest.cpp
+    system/MemoryParsersTest.cpp
+    system/NetParsersTest.cpp
+    system/ProbesTest.cpp)
 gibson_tests(world
     world/ConfigTest.cpp
     world/NavigationTest.cpp
