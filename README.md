@@ -1,15 +1,34 @@
 # gibson
 A 3D file manager inspired by the best hacker movie ever
 
-Gibson turns your desktop background into a small 3D world: every file in
-`~/Desktop` is a soft rounded block (taller for bigger files, colored by
-kind), folders are slabs you can fly into, and images show their thumbnail on
-top.
+Gibson turns your desktop background into a small 3D world that you build
+yourself. You place objects anywhere on the floor, and each one points at
+something: a file or folder (taller blocks for bigger files, colored by kind),
+a web link (a pylon with a disc), or a command like `yolo` (a dark monolith
+that runs in your terminal). Folders are doors: fly in and the folder opens as
+a room. Glide around with WASD, or press Tab and walk.
+
+Around the world, the machine itself is laid out as a landscape:
+
+| | |
+|---|---|
+| Sky | memory in use: calm, then amber, then red; swap shows as haze, memory pressure darkens it |
+| Obelisk | one ring per CPU core, wider and hotter with load |
+| Circuits | a trace to every remote host with a TCP connection; pulses run out for new connections and in for accepted ones, red sparks mark failed attempts and resets, dashed traces are still connecting |
+| Sockets | small green pylons around the obelisk, one per listening port, each with its port number on a sign that faces you and stays readable from afar |
+| River | download (near lane) and upload (far lane), wider and faster with traffic; still below 32 kB/s |
+| Wall | one section per disk, filled to how full it is, brighter while busy |
+| Commands | while running: a heartbeat plate, a memory column (right), a CPU column (left), lines to the hosts it talks to, and a status line; a green or red flash when it exits |
+
+Hover anything for the exact numbers.
 
 It is built to be left running forever: native C++, OpenGL and GTK 4 on
 Wayland, no browser and no scripting runtime. It draws only when something
-changes (zero frames, zero wakeups while idle), renders a frame in well under
-a millisecond on an integrated GPU, and never touches a discrete one.
+visibly changes, renders a frame in well under a millisecond on an integrated
+GPU, and never touches a discrete one. The landscape samples the system once a
+second and redraws only when a value moves a whole step; water, pulses and
+heartbeats animate on a capped timer only while there is real activity. With
+`telemetry=false` it goes back to zero frames and zero wakeups while idle.
 
 ## How it works
 
@@ -17,13 +36,22 @@ a millisecond on an integrated GPU, and never touches a discrete one.
 GNOME Shell extension
   launches gibson through Meta.WaylandClient, makes its window the desktop
   (below everything, all workspaces, not in alt-tab), restarts it if it exits,
-  and pauses it while a maximized/fullscreen window or the lock screen covers it
+  and pauses it while a maximized/fullscreen window or the lock screen covers it;
+  shows a live clone of it in the overview instead of the wallpaper, covers the
+  wallpaper until its first frame (no flash at login), and minimizes the
+  workspace's windows when gibson asks (org.gnome.Shell, /io/github/yuripourre/Gibson/Shell)
 
 gibson (C++20, GTK 4, one process)
-  GtkGLArea ── instanced OpenGL: floor, contact shadows, blocks, thumbnails, text
-  Gio        ── listing (worker thread), monitoring, open, trash, rename, new folder
-  Pango      ── file names and breadcrumb, rasterized into one atlas off the main thread
-  GTK        ── context menu (popover), rename/new-folder dialog, hover card
+  GtkGLArea ── instanced OpenGL: sky, floor, contact shadows, blocks, flowing strips, thumbnails, text
+  Gio        ── listing and lookups (worker thread), monitoring, open, trash, rename, new folder
+  Pango      ── names, breadcrumb and live labels, rasterized into atlases off the main thread
+  GTK        ── context menu (popover), dialogs, file chooser, drop target, hover card
+  /proc, /sys── memory, CPU, network, TCP sockets and counters, disks (worker thread, 1 Hz)
+
+Commands run as
+  <terminal> systemd-run --user --scope --unit=gibson-cmd-… -- $SHELL -ic '<command>'
+  so the scope's cgroup gives the memory, CPU and processes of everything the
+  command starts, and its exit code comes back through $XDG_RUNTIME_DIR/gibson.
 ```
 
 ## Build
@@ -31,7 +59,7 @@ gibson (C++20, GTK 4, one process)
 Fedora:
 
 ```sh
-sudo dnf install gtk4-devel libepoxy-devel pango-devel gdk-pixbuf2-devel cmake ninja-build gcc-c++
+sudo dnf install gtk4-devel libepoxy-devel pango-devel gdk-pixbuf2-devel gtest-devel cmake ninja-build gcc-c++
 make deps-check
 make build
 ```
@@ -39,6 +67,7 @@ make build
 ## Run
 
 ```sh
+make test                             # unit tests (GoogleTest: sudo dnf install gtest-devel)
 make dev                              # in a normal window
 make dev ARGS=--root=$HOME/Downloads  # another folder
 make install                          # binary + GNOME extension
@@ -56,16 +85,41 @@ the journal: `journalctl --user -t gibson -f`. Remove it with `make uninstall`.
 
 ## Using it
 
+On first run the world is filled with what is in `~/Desktop`, arranged as a
+grid; after that it is yours. Objects are references: removing one from the
+world never touches the file.
+
 | | |
 |---|---|
-| Left drag / middle drag / wheel | orbit / pan / zoom |
-| Hover | lift the block and show name, size and date |
-| Click / double-click | select / open (folders fly in, launchers run their app) |
-| Right-click | Open, Rename, Move to Trash, Copy Path, Show in Files; on the floor: New Folder, Open in Files, Up, Refresh |
-| Breadcrumb on the floor | click a segment to jump back |
-| Backspace / mouse back | up one folder |
-| Enter, Delete, F2, F5 | open, trash, rename, refresh |
-| Ctrl+Shift+N, Ctrl+C, arrows, Esc | new folder, copy path, move selection, deselect |
+| W A S D | glide forward, left, back, right (walk, in walk mode) |
+| Q E, Shift | turn left and right; hold Shift to go faster |
+| Tab, Esc | walk around at eye level; back to the overview |
+| Space, C | (walking) go up, go down |
+| Left drag | on an object: move it; on the floor: orbit (look around, when walking) |
+| Middle drag / wheel | pan / zoom |
+| Hover | lift the block and show what it is: size and date, address, or command status |
+| Click / double-click | select / open (folders fly in, links open in the browser, commands run in a terminal) |
+| Click the bare floor | deselect, and minimize the windows on this workspace, like clicking a wallpaper |
+| Right-click the floor | Add File, Add Folder, Add Web Link, Add Command, Walk Around, Refresh |
+| Right-click an object | Open or Run, Edit or Rename Label, Remove from World, Copy Path/Address/Command, Show in Files |
+| Drop files or links | from Files or a browser, onto the floor |
+| Breadcrumb on the floor | click a segment to jump back; "World" goes straight back to the world |
+| Backspace / mouse back, the ↑ gateway | up one folder, past the pinned one through its real parents up to `/`, then back to the world |
+| Ctrl+L | go to any folder by path (`~/x`, `/etc`, or a uri); Tab completes folder names, a file opens its folder with it selected |
+| Enter, Delete, F2, F5 | open, remove (trash, in rooms), edit (rename, in rooms), refresh |
+| Ctrl+C, arrows, Esc | copy path, move selection, deselect |
+
+Launchers (`.desktop` files) show their app's icon on top.
+
+A folder opened from the world shows its real path in the breadcrumb
+(`World › Home › Projects`), and every room has a ↑ gateway at the start of
+its grid leading one folder up. Inside a room (a folder you flew into) it works as before, with Rename, Move to
+Trash and New Folder (Ctrl+Shift+N), plus Add to World to pin an entry, or the
+whole folder, into the world.
+
+A command can be anything you would type in a terminal, including aliases
+from your shell's rc file (it runs in an interactive shell). The terminal stays
+open after it ends, so you can read its output; press Enter to close it.
 
 ## Configuration
 
@@ -73,9 +127,16 @@ the journal: `journalctl --user -t gibson -f`. Remove it with `make uninstall`.
 
 ```ini
 [gibson]
-root=~/Desktop
+root=~/Desktop                   # what seeds the world on first run
 show-hidden=false
 max-items=2000
+telemetry=true                   # the live sky, obelisk, circuits, river and wall
+terminal=ptyxis --               # runs commands; default: the first of ptyxis, gnome-terminal, kgx, konsole found
+world=~/.config/gibson/world.ini # the placed objects
 ```
+
+`world.ini` is plain text, one `[object N]` group per object (type, name,
+target, command, cwd, x, z), and can be edited by hand while Gibson is not
+running.
 
 The light/dark look follows GNOME's style setting.

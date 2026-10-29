@@ -5,12 +5,21 @@
 // window below everything on all workspaces, restarts it if it exits, and
 // pauses it while it can't be seen (a maximized/fullscreen window covers the
 // primary monitor, or the screen is locked).
+//
+// It also stands in for the wallpaper: the overview's workspaces show a live
+// clone of Gibson instead of the wallpaper, and until Gibson's first frame (at
+// login, or while it restarts) a plain cover in its background color hides
+// the wallpaper so it never flashes. Gibson asks it, over D-Bus, to hide all
+// windows when its floor is clicked.
 
+import Clutter from 'gi://Clutter';
+import Cogl from 'gi://Cogl';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Meta from 'gi://Meta';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import {WorkspaceBackground} from 'resource:///org/gnome/shell/ui/workspace.js';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 
 const APP_ID = 'io.github.yuripourre.Gibson';
@@ -19,6 +28,20 @@ const MIN_RESTART_DELAY = 1;
 const MAX_RESTART_DELAY = 30;
 // A run this long counts as healthy and resets the restart backoff.
 const HEALTHY_RUN_SECONDS = 60;
+// Exported on the shell's own bus connection, so Gibson reaches it at
+// org.gnome.Shell with this path.
+const SHELL_PATH = '/io/github/yuripourre/Gibson/Shell';
+const SHELL_IFACE = `
+<node>
+  <interface name="io.github.yuripourre.Gibson.Shell">
+    <method name="ShowDesktop"/>
+  </interface>
+</node>`;
+// Gibson's background colors (src/Theme.h), for the cover.
+const DARK_BACKGROUND = '#1c1d20';
+const LIGHT_BACKGROUND = '#f2efe9';
+// Past this restart delay Gibson is crash-looping; let the wallpaper show.
+const COVER_MAX_RESTART_DELAY = 4;
 const WINDOW_SIGNALS = [
     'notify::maximized-horizontally',
     'notify::maximized-vertically',
@@ -45,11 +68,36 @@ export default class GibsonExtension extends Extension {
         ];
         this._workspaceSignal = global.workspace_manager.connect('active-workspace-changed',
             () => this._scheduleCheck());
-        this._monitorsSignal = Main.layoutManager.connect('monitors-changed', () => this._fitDesktop());
+        this._monitorsSignal = Main.layoutManager.connect('monitors-changed', () => {
+            this._fitDesktop();
+            this._fitCover();
+        });
         this._sessionSignal = Main.sessionMode.connect('updated', () => this._scheduleCheck());
 
         for (const actor of global.get_window_actors())
             this._track(actor.meta_window);
+
+        this._interfaceSettings = new Gio.Settings({schema_id: 'org.gnome.desktop.interface'});
+        this._schemeSignal = this._interfaceSettings.connect('changed::color-scheme', () => this._updateCovers());
+        this._cover = new Clutter.Actor({reactive: false});
+        Main.layoutManager._backgroundGroup.add_child(this._cover);
+        this._fitCover();
+
+        // Workspace backgrounds exist from startup; new ones appear with new workspaces.
+        this._layers = new Map();
+        this._overviewSignal = Main.overview.connect('showing', () => this._decorateOverview());
+        this._workspaceAddedSignal = global.workspace_manager.connect('workspace-added', () => {
+            GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
+                this._decorateOverview();
+                return GLib.SOURCE_REMOVE;
+            });
+        });
+        this._decorateOverview();
+
+        this._dbus = Gio.DBusExportedObject.wrapJSObject(SHELL_IFACE, {
+            ShowDesktop: () => this._showDesktop(),
+        });
+        this._dbus.export(Gio.DBus.session, SHELL_PATH);
 
         this._launch();
     }
@@ -66,6 +114,19 @@ export default class GibsonExtension extends Extension {
         global.workspace_manager.disconnect(this._workspaceSignal);
         Main.layoutManager.disconnect(this._monitorsSignal);
         Main.sessionMode.disconnect(this._sessionSignal);
+        Main.overview.disconnect(this._overviewSignal);
+        global.workspace_manager.disconnect(this._workspaceAddedSignal);
+        this._interfaceSettings.disconnect(this._schemeSignal);
+        this._interfaceSettings = null;
+        this._dbus.unexport();
+        this._dbus = null;
+        for (const [background, layer] of this._layers) {
+            background.disconnect(layer._gibsonDestroyId);
+            layer.destroy();
+        }
+        this._layers.clear();
+        this._cover.destroy();
+        this._cover = null;
         for (const [window, ids] of this._windows) {
             for (const id of ids)
                 window.disconnect(id);
@@ -90,6 +151,7 @@ export default class GibsonExtension extends Extension {
         const binary = this._binary();
         if (!binary) {
             console.error('Gibson: binary not found (run `make install`)');
+            this._updateCovers();
             return;
         }
         // Route the app's output to the journal under its own name.
@@ -102,9 +164,13 @@ export default class GibsonExtension extends Extension {
             this._process = this._client.spawnv(global.display, argv);
         } catch (e) {
             console.error(`Gibson: failed to start: ${e.message}`);
+            this._process = null;
+            this._client = null;
             this._scheduleRestart();
+            this._updateCovers();
             return;
         }
+        this._updateCovers();
 
         this._paused = null;
         const started = GLib.get_monotonic_time();
@@ -125,6 +191,7 @@ export default class GibsonExtension extends Extension {
             if ((GLib.get_monotonic_time() - started) / 1e6 > HEALTHY_RUN_SECONDS)
                 this._restartDelay = MIN_RESTART_DELAY;
             this._scheduleRestart();
+            this._updateCovers();
         });
     }
 
@@ -170,11 +237,13 @@ export default class GibsonExtension extends Extension {
         if (window.get_compositor_private()?.visible) {
             this._shownWindow = window;
             this._fitDesktop();
+            this._updateCovers();
         } else {
             const id = window.connect('shown', () => {
                 window.disconnect(id);
                 this._shownWindow = window;
                 this._fitDesktop();
+                this._updateCovers();
             });
         }
     }
@@ -185,6 +254,72 @@ export default class GibsonExtension extends Extension {
             return;
         const rect = global.display.get_monitor_geometry(global.display.get_primary_monitor());
         window.move_resize_frame(false, rect.x, rect.y, rect.width, rect.height);
+    }
+
+    // ----- Standing in for the wallpaper -----
+
+    _backgroundColor() {
+        const dark = this._interfaceSettings.get_string('color-scheme') === 'prefer-dark';
+        const [, color] = Cogl.Color.from_string(dark ? DARK_BACKGROUND : LIGHT_BACKGROUND);
+        return color;
+    }
+
+    _fitCover() {
+        this._cover?.set_position(0, 0);
+        this._cover?.set_size(global.stage.width, global.stage.height);
+    }
+
+    // The overview's workspaces each get a layer above their wallpaper: the
+    // cover color, with a live clone of Gibson's window once it is shown.
+    _decorateOverview() {
+        const visit = actor => {
+            if (actor instanceof WorkspaceBackground && !this._layers.has(actor)) {
+                const layer = new Clutter.Actor({
+                    layout_manager: new Clutter.BinLayout(),
+                    x_expand: true,
+                    y_expand: true,
+                });
+                layer.add_child(new Clutter.Clone({x_expand: true, y_expand: true}));
+                // Above the wallpaper, inside the clipping bin.
+                actor._bin.add_child(layer);
+                layer._gibsonDestroyId = actor.connect('destroy', () => this._layers.delete(actor));
+                this._layers.set(actor, layer);
+            }
+            for (const child of actor.get_children())
+                visit(child);
+        };
+        visit(Main.layoutManager.overviewGroup);
+        this._updateCovers();
+    }
+
+    // Covers show while Gibson runs (or is starting); its clone shows once its
+    // window is up. Without Gibson, the wallpaper shows as usual.
+    _updateCovers() {
+        if (!this._enabled)
+            return;
+        const running = Boolean(this._process) || (Boolean(this._restartId) && this._restartDelay <= COVER_MAX_RESTART_DELAY);
+        const actor = this._shownWindow?.get_compositor_private() ?? null;
+        const color = this._backgroundColor();
+        this._cover.background_color = color;
+        this._cover.visible = running;
+        for (const layer of this._layers.values()) {
+            layer.background_color = color;
+            layer.visible = running;
+            layer.get_first_child().source = actor;
+        }
+    }
+
+    // ----- Show desktop -----
+
+    // Minimizes every window on the active workspace, as a click on the
+    // wallpaper would on other desktops.
+    _showDesktop() {
+        const workspace = global.workspace_manager.get_active_workspace();
+        for (const window of workspace.list_windows()) {
+            if (window.get_window_type() === Meta.WindowType.NORMAL && !window.minimized &&
+                window.can_minimize() && window !== this._desktopWindow)
+                window.minimize();
+        }
     }
 
     // ----- Pausing -----

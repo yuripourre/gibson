@@ -49,6 +49,27 @@ namespace Gibson
         float color[4];
     };
 
+    // A strip lying on the floor from `segment` (x0, z0) to (x1, z1).
+    enum class FlowKind
+    {
+        // Ripples drifting along at `speed` units/s.
+        Water,
+        // A steady line.
+        Trace,
+        // A bright blob running the length once, from time `phase` for `speed` seconds.
+        Pulse,
+        // A dashed line.
+        Dashes,
+    };
+
+    struct FlowInstance
+    {
+        float segment[4];
+        // width, kind, speed (or duration), phase
+        float params[4];
+        float color[4];
+    };
+
     struct FrameParams
     {
         Mat4 viewProj;
@@ -56,6 +77,11 @@ namespace Gibson
         const Palette* palette;
         float fogStart;
         float fogEnd;
+        // The sky: the horizon color is also what the scene fades into.
+        Vec3 fogColor;
+        Vec3 skyTop;
+        // Seconds, for flowing water and pulses.
+        float time;
     };
 
     // All GL work. Setters only stage data; uploads happen inside Render(), where
@@ -76,6 +102,14 @@ namespace Gibson
         void SetTextAtlas(std::shared_ptr<TextImage> image);
         void SetThumbAtlas(std::shared_ptr<ThumbImage> image);
 
+        // The live landscape: its own blocks, floor strips and labels, replaced wholesale.
+        void SetLandBlocks(std::vector<BlockInstance> blocks);
+        void SetFlows(std::vector<FlowInstance> flows);
+        void SetLandText(std::vector<QuadInstance> quads);
+        // Standing signs in the land atlas, laid out for the current view.
+        void SetLandSigns(std::vector<QuadInstance> quads);
+        void SetLandAtlas(std::shared_ptr<TextImage> image);
+
         // Draws into the currently bound framebuffer (the GLArea's), `width` x
         // `height` device pixels.
         void Render(const FrameParams& frame, int width, int height);
@@ -90,6 +124,7 @@ namespace Gibson
             GLuint id{};
             GLint viewProj{-1}, eye{-1}, sunDir{-1}, skyDir{-1}, ground{-1}, fogColor{-1}, fog{-1};
             GLint floorColor{-1}, strength{-1}, mode{-1}, texture{-1};
+            GLint invViewProj{-1}, skyTop{-1}, time{-1};
         };
 
         GLuint Compile(const char* vertex, const char* fragment);
@@ -104,7 +139,7 @@ namespace Gibson
         bool m_profile{};
         bool m_realized{};
 
-        Program m_blockProgram, m_floorProgram, m_shadowProgram, m_quadProgram;
+        Program m_blockProgram, m_floorProgram, m_shadowProgram, m_quadProgram, m_skyProgram, m_flowProgram;
         GLuint m_emptyVao{};
         GLuint m_blockVao{}, m_meshVbo{}, m_meshIbo{}, m_blockVbo{};
         GLsizei m_meshIndexCount{};
@@ -112,6 +147,10 @@ namespace Gibson
         GLuint m_textVao{}, m_textVbo{};
         GLuint m_thumbVao{}, m_thumbVbo{};
         GLuint m_textTexture{}, m_thumbTexture{};
+        GLuint m_landVao{}, m_landVbo{};
+        GLuint m_flowVao{}, m_flowVbo{};
+        GLuint m_landTextVao{}, m_landTextVbo{}, m_landTextTexture{};
+        GLuint m_landSignVao{}, m_landSignVbo{};
         GLuint m_msaaFbo{}, m_msaaColor{}, m_msaaDepth{};
         int m_targetWidth{}, m_targetHeight{};
         float m_anisotropy{};
@@ -122,6 +161,13 @@ namespace Gibson
         std::vector<QuadInstance> m_thumbs;
         std::shared_ptr<TextImage> m_textImage;
         std::shared_ptr<ThumbImage> m_thumbImage;
+        std::vector<BlockInstance> m_landBlocks;
+        std::vector<FlowInstance> m_flows;
+        std::vector<QuadInstance> m_landText;
+        std::vector<QuadInstance> m_landSigns;
+        std::shared_ptr<TextImage> m_landImage;
+        bool m_landDirty{}, m_flowsDirty{}, m_landTextDirty{}, m_landSignsDirty{}, m_hasLandText{};
+        GLsizei m_landCount{}, m_flowCount{}, m_landTextCount{}, m_landSignCount{};
         bool m_blocksDirty{}, m_shadowsDirty{}, m_textDirty{}, m_thumbsDirty{};
         int m_blockDirtyFirst{-1}, m_blockDirtyLast{-1};
         bool m_hasText{}, m_hasThumbs{};
@@ -132,5 +178,7 @@ namespace Gibson
         bool m_timerPending{};
         double m_gpuMsTotal{};
         int m_gpuSamples{};
+        int m_frames{};
+        gint64 m_framesSince{};
     };
 }

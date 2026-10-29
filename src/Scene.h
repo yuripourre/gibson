@@ -5,6 +5,7 @@
 #include "TextAtlas.h"
 #include "Thumbs.h"
 
+#include <optional>
 #include <set>
 #include <string>
 #include <vector>
@@ -16,8 +17,10 @@ namespace Gibson
     class Scene
     {
     public:
-        // `appearing` lists entries that grow in instead of popping.
-        void SetEntries(std::vector<Entry> entries, const std::set<std::string>& appearingUris, bool allAppear);
+        // `appearing` lists entries that grow in instead of popping. Entries are
+        // laid out on the grid unless `placed` gives their positions.
+        void SetEntries(std::vector<Entry> entries, const std::set<std::string>& appearingUris, bool allAppear,
+            const Layout* placed = nullptr);
         void SetTheme(bool dark);
 
         const std::vector<Entry>& Entries() const { return m_entries; }
@@ -28,9 +31,9 @@ namespace Gibson
         int Hovered() const { return m_hovered; }
         int Selected() const { return m_selected; }
 
-        // Text for the atlas: one label per entry (or the "empty" note), then
+        // Text for the atlas: one label per entry (or the `emptyNote`), then
         // the breadcrumb segments, then the separator.
-        std::vector<TextRequest> TextRequests(const std::vector<std::string>& crumbs) const;
+        std::vector<TextRequest> TextRequests(const std::vector<std::string>& crumbs, const std::string& emptyNote) const;
         void SetTextRects(const TextImage& image, size_t crumbCount, GlRenderer& renderer);
         void SetThumbTiles(const ThumbImage& image, GlRenderer& renderer);
         std::vector<ThumbRequest> ThumbRequests() const;
@@ -40,7 +43,12 @@ namespace Gibson
         // Advances animations, updating only what moved. Returns true while busy.
         bool Step(float seconds, GlRenderer& renderer);
 
+        // Moves a placed entry (and its label, shadow and thumbnail).
+        void MoveEntry(int index, float x, float z, GlRenderer& renderer);
+
         int PickEntry(const Ray& ray) const;
+        // Where the ray meets the floor, if it does.
+        std::optional<Vec3> PickFloor(const Ray& ray) const;
         // Breadcrumb segment under the ray, or -1.
         int PickCrumb(const Ray& ray) const;
         // Where a hover card should point: the top center of the block.

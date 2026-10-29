@@ -4,12 +4,37 @@
 
 namespace Gibson
 {
+    namespace
+    {
+        std::string Expand(const char* path)
+        {
+            g_autofree char* expanded = path[0] == '~' ? g_build_filename(g_get_home_dir(), path + 1, nullptr) : g_strdup(path);
+            return expanded;
+        }
+
+        // The first terminal found that runs `-- argv` in a new window.
+        std::string DefaultTerminal()
+        {
+            for (const char* candidate : {"ptyxis", "gnome-terminal", "kgx", "konsole"})
+            {
+                if (g_autofree char* path = g_find_program_in_path(candidate))
+                {
+                    return g_str_equal(candidate, "konsole") ? "konsole -e" : std::string(candidate) + " --";
+                }
+            }
+            return "xterm -e";
+        }
+    }
+
     Config Config::Load()
     {
         Config config;
 
         const char* desktop = g_get_user_special_dir(G_USER_DIRECTORY_DESKTOP);
         config.root = desktop ? desktop : g_get_home_dir();
+        g_autofree char* world = g_build_filename(g_get_user_config_dir(), "gibson", "world.ini", nullptr);
+        config.world = world;
+        config.terminal = DefaultTerminal();
 
         g_autofree char* path = g_build_filename(g_get_user_config_dir(), "gibson", "gibson.conf", nullptr);
         g_autoptr(GKeyFile) file = g_key_file_new();
@@ -20,10 +45,21 @@ namespace Gibson
 
         if (g_autofree char* root = g_key_file_get_string(file, "gibson", "root", nullptr))
         {
-            g_autofree char* expanded = root[0] == '~' ? g_build_filename(g_get_home_dir(), root + 1, nullptr) : g_strdup(root);
-            if (g_file_test(expanded, G_FILE_TEST_IS_DIR))
+            const std::string expanded = Expand(root);
+            if (g_file_test(expanded.c_str(), G_FILE_TEST_IS_DIR))
             {
                 config.root = expanded;
+            }
+        }
+        if (g_autofree char* world = g_key_file_get_string(file, "gibson", "world", nullptr))
+        {
+            config.world = Expand(world);
+        }
+        if (g_autofree char* terminal = g_key_file_get_string(file, "gibson", "terminal", nullptr))
+        {
+            if (terminal[0] != '\0')
+            {
+                config.terminal = terminal;
             }
         }
 
@@ -39,6 +75,13 @@ namespace Gibson
         if (!error && maxItems > 0)
         {
             config.maxItems = maxItems;
+        }
+        g_clear_error(&error);
+
+        const gboolean telemetry = g_key_file_get_boolean(file, "gibson", "telemetry", &error);
+        if (!error)
+        {
+            config.telemetry = telemetry;
         }
 
         return config;

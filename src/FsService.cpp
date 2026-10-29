@@ -26,7 +26,9 @@ namespace Gibson
             G_FILE_ATTRIBUTE_STANDARD_IS_BACKUP ","
             G_FILE_ATTRIBUTE_TIME_MODIFIED ","
             G_FILE_ATTRIBUTE_THUMBNAIL_PATH ","
-            G_FILE_ATTRIBUTE_THUMBNAIL_IS_VALID;
+            G_FILE_ATTRIBUTE_THUMBNAIL_IS_VALID ","
+            G_FILE_ATTRIBUTE_STANDARD_IS_SYMLINK ","
+            G_FILE_ATTRIBUTE_STANDARD_SYMLINK_TARGET;
 
         bool StartsWith(std::string_view text, std::string_view prefix)
         {
@@ -141,6 +143,90 @@ namespace Gibson
             return {};
         }
 
+        // A launcher shows its app's icon: a file is used as is, a themed name is
+        // looked up later (the icon theme belongs to the main thread).
+        void AppIcon(Entry& entry, GFile* file)
+        {
+            g_autofree char* path = g_file_get_path(file);
+            if (path == nullptr)
+            {
+                return;
+            }
+            g_autoptr(GDesktopAppInfo) app = g_desktop_app_info_new_from_filename(path);
+            GIcon* icon = app ? g_app_info_get_icon(G_APP_INFO(app)) : nullptr;
+            if (icon == nullptr)
+            {
+                return;
+            }
+            if (G_IS_FILE_ICON(icon))
+            {
+                g_autofree char* iconPath = g_file_get_path(g_file_icon_get_file(G_FILE_ICON(icon)));
+                entry.thumb = iconPath ? iconPath : "";
+                return;
+            }
+            g_autofree char* serialized = g_icon_to_string(icon);
+            entry.icon = serialized ? serialized : "";
+        }
+
+        void FillEntry(Entry& entry, GFileInfo* info, GFile* file, bool showHidden)
+        {
+            g_autofree char* uri = g_file_get_uri(file);
+            g_autoptr(GDateTime) modified = g_file_info_get_modification_date_time(info);
+            entry.name = g_file_info_get_display_name(info);
+            g_autofree char* sortKey = g_utf8_collate_key_for_filename(entry.name.c_str(), -1);
+            entry.sortKey = sortKey;
+            entry.uri = uri;
+            entry.kind = KindOf(info, MimeType(info));
+            entry.size = static_cast<double>(g_file_info_get_size(info));
+            entry.mtime = modified ? static_cast<double>(g_date_time_to_unix(modified)) : 0;
+            if (g_file_info_get_is_symlink(info))
+            {
+                const char* target = g_file_info_get_symlink_target(info);
+                entry.symlinkTarget = target ? target : "";
+            }
+            if (entry.kind == Kind::Folder)
+            {
+                entry.childCount = CountChildren(file, showHidden);
+            }
+            else if (entry.kind == Kind::Image)
+            {
+                entry.thumb = Thumbnail(info, file);
+            }
+            else if (entry.kind == Kind::App)
+            {
+                AppIcon(entry, file);
+            }
+        }
+
+        struct StatJob
+        {
+            std::vector<std::string> uris;
+            std::vector<Entry> entries;
+            std::function<void(std::vector<Entry>)> done;
+        };
+
+        void StatInThread(GTask* task, gpointer, gpointer data, GCancellable* cancellable)
+        {
+            auto* job = static_cast<StatJob*>(data);
+            job->entries.resize(job->uris.size());
+            for (size_t i = 0; i < job->uris.size(); ++i)
+            {
+                Entry& entry = job->entries[i];
+                g_autoptr(GFile) file = g_file_new_for_uri(job->uris[i].c_str());
+                g_autoptr(GFileInfo) info = g_file_query_info(file, ListAttributes, G_FILE_QUERY_INFO_NONE, cancellable, nullptr);
+                if (info == nullptr)
+                {
+                    g_autofree char* name = g_file_get_basename(file);
+                    entry.name = name ? name : job->uris[i];
+                    entry.uri = job->uris[i];
+                    entry.missing = true;
+                    continue;
+                }
+                FillEntry(entry, info, file, false);
+            }
+            g_task_return_boolean(task, TRUE);
+        }
+
         struct ListJob
         {
             std::string uri;
@@ -192,25 +278,7 @@ namespace Gibson
                 }
 
                 g_autoptr(GFile) child = g_file_get_child(directory, g_file_info_get_name(info));
-                g_autofree char* childUri = g_file_get_uri(child);
-                g_autoptr(GDateTime) modified = g_file_info_get_modification_date_time(info);
-
-                Entry& entry = listing->entries.emplace_back();
-                entry.name = g_file_info_get_display_name(info);
-                g_autofree char* sortKey = g_utf8_collate_key_for_filename(entry.name.c_str(), -1);
-                entry.sortKey = sortKey;
-                entry.uri = childUri;
-                entry.kind = KindOf(info, MimeType(info));
-                entry.size = static_cast<double>(g_file_info_get_size(info));
-                entry.mtime = modified ? static_cast<double>(g_date_time_to_unix(modified)) : 0;
-                if (entry.kind == Kind::Folder)
-                {
-                    entry.childCount = CountChildren(child, job->showHidden);
-                }
-                else if (entry.kind == Kind::Image)
-                {
-                    entry.thumb = Thumbnail(info, child);
-                }
+                FillEntry(listing->entries.emplace_back(), info, child, job->showHidden);
             }
 
             g_task_return_pointer(task, listing, [](gpointer data) { delete static_cast<Listing*>(data); });
@@ -255,6 +323,21 @@ namespace Gibson
             job);
         g_task_set_task_data(task, job, nullptr);
         g_task_run_in_thread(task, ListInThread);
+        g_object_unref(task);
+    }
+
+    void FsService::Stat(std::vector<std::string> uris, std::function<void(std::vector<Entry> entries)> done)
+    {
+        auto* job = new StatJob{std::move(uris), {}, std::move(done)};
+        GTask* task = g_task_new(nullptr, nullptr,
+            [](GObject*, GAsyncResult*, gpointer data) {
+                auto* job = static_cast<StatJob*>(data);
+                job->done(std::move(job->entries));
+                delete job;
+            },
+            job);
+        g_task_set_task_data(task, job, nullptr);
+        g_task_run_in_thread(task, StatInThread);
         g_object_unref(task);
     }
 
@@ -362,6 +445,18 @@ namespace Gibson
         {
             g_signal_connect(m_monitor, "changed", G_CALLBACK(&FsService::OnMonitorChanged), this);
         }
+    }
+
+    void FsService::Unwatch()
+    {
+        if (m_debounce)
+        {
+            g_source_remove(m_debounce);
+            m_debounce = 0;
+        }
+        g_clear_object(&m_monitor);
+        m_watchedUri.clear();
+        m_changed = nullptr;
     }
 
     void FsService::OnMonitorChanged(GFileMonitor*, GFile*, GFile*, GFileMonitorEvent event, gpointer data)

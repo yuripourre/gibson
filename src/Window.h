@@ -4,6 +4,7 @@
 
 #include <functional>
 #include <string>
+#include <vector>
 
 namespace Gibson
 {
@@ -24,10 +25,18 @@ namespace Gibson
             std::function<void(double x, double y)> doubleClick;
             std::function<void(double x, double y)> contextMenu;
             std::function<void()> back;
-            // Pointer movement while a button is held (1 = left, 2 = middle).
-            std::function<void(int button, double dx, double dy)> drag;
+            // A drag starting at (x, y) (1 = left, 2 = middle), then pointer
+            // movement while the button is held, then the release.
+            std::function<void(int button, double x, double y)> dragBegin;
+            std::function<void(int button, double x, double y, double dx, double dy)> drag;
+            std::function<void(int button)> dragEnd;
             std::function<void(double steps)> scroll;
             std::function<bool(guint keyval, GdkModifierType state)> key;
+            std::function<void(guint keyval)> keyReleased;
+            // The window lost focus, so held keys will never see their release.
+            std::function<void()> focusLost;
+            // Files (as uris) or text dropped at (x, y); returns whether taken.
+            std::function<bool(double x, double y, const std::vector<std::string>& items)> drop;
         };
 
         Window(GtkApplication* app, bool windowed, Callbacks callbacks);

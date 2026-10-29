@@ -168,6 +168,103 @@ void main() {
 }
 )";
 
+        // A triangle covering the screen at the far plane; each pixel looks up
+        // its direction and shades a gradient from horizon to zenith.
+        const char* SkyVertex = R"(
+uniform mat4 uInvViewProj;
+out vec3 vFar;
+void main() {
+    vec2 ndc = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2)) * 2.0 - 1.0;
+    vec4 far = uInvViewProj * vec4(ndc, 1.0, 1.0);
+    vFar = far.xyz / far.w;
+    gl_Position = vec4(ndc, 1.0, 1.0);
+}
+)";
+
+        const char* SkyFragment = R"(
+in vec3 vFar;
+uniform vec3 uEye;
+uniform vec3 uFogColor;
+uniform vec3 uSkyTop;
+out vec4 fragColor;
+void main() {
+    vec3 dir = normalize(vFar - uEye);
+    float up = smoothstep(-0.02, 0.55, dir.y);
+    fragColor = vec4(mix(uFogColor, uSkyTop, up), 1.0);
+}
+)";
+
+        const char* FlowVertex = R"(
+layout(location = 0) in vec4 iSegment;
+layout(location = 1) in vec4 iParams;
+layout(location = 2) in vec4 iColor;
+uniform mat4 uViewProj;
+out vec2 vCoord;
+out vec3 vWorld;
+flat out vec4 vParams;
+flat out vec4 vColor;
+flat out float vLength;
+void main() {
+    vec2 corner = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1));
+    vec2 a = iSegment.xy;
+    vec2 d = iSegment.zw - a;
+    float len = max(length(d), 1e-4);
+    vec2 dir = d / len;
+    vec2 n = vec2(-dir.y, dir.x);
+    float across = corner.y * 2.0 - 1.0;
+    vec2 p = a + dir * (corner.x * len) + n * (across * iParams.x * 0.5);
+    // Pulses ride just above the line they travel.
+    float lift = iParams.y > 1.5 && iParams.y < 2.5 ? 0.012 : 0.006;
+    vWorld = vec3(p.x, lift, p.y);
+    vCoord = vec2(corner.x * len, across);
+    vParams = iParams;
+    vColor = iColor;
+    vLength = len;
+    gl_Position = uViewProj * vec4(vWorld, 1.0);
+}
+)";
+
+        const char* FlowFragment = R"(
+in vec2 vCoord;
+in vec3 vWorld;
+flat in vec4 vParams;
+flat in vec4 vColor;
+flat in float vLength;
+uniform float uTime;
+uniform vec3 uEye;
+uniform vec3 uFogColor;
+uniform vec2 uFog;
+out vec4 fragColor;
+void main() {
+    float s = vCoord.x;
+    float t = vCoord.y;
+    float edge = 1.0 - smoothstep(0.7, 1.0, abs(t));
+    vec3 color = vColor.rgb;
+    float alpha = vColor.a * edge;
+    if (vParams.y < 0.5) {
+        // Water: two layers of ripples drifting downstream.
+        float flow = s - uTime * vParams.z;
+        float wave = 0.5 + 0.5 * sin(flow * 1.9 + sin(t * 2.6 + flow * 0.6) * 1.4);
+        float wave2 = 0.5 + 0.5 * sin(flow * 3.7 - t * 1.3 + 1.7);
+        float glint = smoothstep(0.78, 1.0, wave) * 0.6 + smoothstep(0.85, 1.0, wave2) * 0.4;
+        color = mix(color, vec3(1.0), glint * 0.35);
+        alpha *= 0.78 + 0.22 * wave;
+    } else if (vParams.y > 1.5 && vParams.y < 2.5) {
+        float progress = (uTime - vParams.w) / max(vParams.z, 0.01);
+        float head = progress * vLength;
+        float d = (s - head);
+        float tail = d < 0.0 ? exp(d * 1.6) : exp(-d * d * 18.0);
+        float live = step(0.0, progress) * step(progress, 1.0);
+        alpha *= tail * live;
+        color = mix(color, vec3(1.0), 0.35 * tail);
+    } else if (vParams.y > 2.5) {
+        alpha *= step(0.45, fract(s * 2.2));
+    }
+    float fog = clamp((distance(uEye, vWorld) - uFog.x) / (uFog.y - uFog.x), 0.0, 1.0);
+    fragColor = vec4(mix(color, uFogColor, fog), alpha * (1.0 - fog * 0.6));
+}
+)";
+
         void InstanceAttribute(GLuint location, GLint size, GLsizei stride, size_t offset)
         {
             glEnableVertexAttribArray(location);
@@ -250,6 +347,9 @@ void main() {
         p.strength = glGetUniformLocation(p.id, "uStrength");
         p.mode = glGetUniformLocation(p.id, "uMode");
         p.texture = glGetUniformLocation(p.id, "uTexture");
+        p.invViewProj = glGetUniformLocation(p.id, "uInvViewProj");
+        p.skyTop = glGetUniformLocation(p.id, "uSkyTop");
+        p.time = glGetUniformLocation(p.id, "uTime");
         return p;
     }
 
@@ -264,6 +364,8 @@ void main() {
         m_floorProgram = MakeProgram(FloorVertex, FloorFragment);
         m_shadowProgram = MakeProgram(ShadowVertex, ShadowFragment);
         m_quadProgram = MakeProgram(QuadVertex, QuadFragment);
+        m_skyProgram = MakeProgram(SkyVertex, SkyFragment);
+        m_flowProgram = MakeProgram(FlowVertex, FlowFragment);
 
         glGenVertexArrays(1, &m_emptyVao);
 
@@ -289,6 +391,30 @@ void main() {
         InstanceAttribute(3, 3, blockStride, offsetof(BlockInstance, scale));
         InstanceAttribute(4, 3, blockStride, offsetof(BlockInstance, color));
 
+        // Landscape blocks share the mesh with their own instance buffer.
+        glGenVertexArrays(1, &m_landVao);
+        glGenBuffers(1, &m_landVbo);
+        glBindVertexArray(m_landVao);
+        glBindBuffer(GL_ARRAY_BUFFER, m_meshVbo);
+        glEnableVertexAttribArray(0);
+        glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(MeshVertex), reinterpret_cast<const void*>(offsetof(MeshVertex, position)));
+        glEnableVertexAttribArray(1);
+        glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(MeshVertex), reinterpret_cast<const void*>(offsetof(MeshVertex, normal)));
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, m_meshIbo);
+        glBindBuffer(GL_ARRAY_BUFFER, m_landVbo);
+        InstanceAttribute(2, 3, blockStride, offsetof(BlockInstance, position));
+        InstanceAttribute(3, 3, blockStride, offsetof(BlockInstance, scale));
+        InstanceAttribute(4, 3, blockStride, offsetof(BlockInstance, color));
+
+        glGenVertexArrays(1, &m_flowVao);
+        glGenBuffers(1, &m_flowVbo);
+        glBindVertexArray(m_flowVao);
+        glBindBuffer(GL_ARRAY_BUFFER, m_flowVbo);
+        constexpr GLsizei flowStride = sizeof(FlowInstance);
+        InstanceAttribute(0, 4, flowStride, offsetof(FlowInstance, segment));
+        InstanceAttribute(1, 4, flowStride, offsetof(FlowInstance, params));
+        InstanceAttribute(2, 4, flowStride, offsetof(FlowInstance, color));
+
         glGenVertexArrays(1, &m_shadowVao);
         glGenBuffers(1, &m_shadowVbo);
         glBindVertexArray(m_shadowVao);
@@ -306,10 +432,17 @@ void main() {
         glGenVertexArrays(1, &m_thumbVao);
         glGenBuffers(1, &m_thumbVbo);
         SetupQuadVao(m_thumbVao, m_thumbVbo);
+        glGenVertexArrays(1, &m_landTextVao);
+        glGenBuffers(1, &m_landTextVbo);
+        SetupQuadVao(m_landTextVao, m_landTextVbo);
+        glGenVertexArrays(1, &m_landSignVao);
+        glGenBuffers(1, &m_landSignVbo);
+        SetupQuadVao(m_landSignVao, m_landSignVbo);
         glBindVertexArray(0);
 
         glGenTextures(1, &m_textTexture);
         glGenTextures(1, &m_thumbTexture);
+        glGenTextures(1, &m_landTextTexture);
         if (!m_useEs ? epoxy_gl_version() >= 46 || epoxy_has_gl_extension("GL_ARB_texture_filter_anisotropic") ||
                            epoxy_has_gl_extension("GL_EXT_texture_filter_anisotropic")
                      : epoxy_has_gl_extension("GL_EXT_texture_filter_anisotropic"))
@@ -325,7 +458,8 @@ void main() {
 
         // Everything staged before realize (or after a context loss) goes up again.
         m_blocksDirty = m_shadowsDirty = m_textDirty = m_thumbsDirty = true;
-        m_hasText = m_hasThumbs = false;
+        m_landDirty = m_flowsDirty = m_landTextDirty = m_landSignsDirty = true;
+        m_hasText = m_hasThumbs = m_hasLandText = false;
         m_blockCapacity = 0;
         m_targetWidth = m_targetHeight = 0;
         m_realized = true;
@@ -337,16 +471,17 @@ void main() {
         {
             return;
         }
-        for (GLuint program : {m_blockProgram.id, m_floorProgram.id, m_shadowProgram.id, m_quadProgram.id})
+        for (GLuint program : {m_blockProgram.id, m_floorProgram.id, m_shadowProgram.id, m_quadProgram.id, m_skyProgram.id, m_flowProgram.id})
         {
             glDeleteProgram(program);
         }
-        const GLuint vaos[] = {m_emptyVao, m_blockVao, m_shadowVao, m_textVao, m_thumbVao};
-        glDeleteVertexArrays(5, vaos);
-        const GLuint buffers[] = {m_meshVbo, m_meshIbo, m_blockVbo, m_shadowVbo, m_textVbo, m_thumbVbo};
-        glDeleteBuffers(6, buffers);
-        const GLuint textures[] = {m_textTexture, m_thumbTexture};
-        glDeleteTextures(2, textures);
+        const GLuint vaos[] = {m_emptyVao, m_blockVao, m_shadowVao, m_textVao, m_thumbVao, m_landVao, m_flowVao, m_landTextVao, m_landSignVao};
+        glDeleteVertexArrays(G_N_ELEMENTS(vaos), vaos);
+        const GLuint buffers[] = {m_meshVbo, m_meshIbo, m_blockVbo, m_shadowVbo, m_textVbo, m_thumbVbo, m_landVbo, m_flowVbo, m_landTextVbo,
+            m_landSignVbo};
+        glDeleteBuffers(G_N_ELEMENTS(buffers), buffers);
+        const GLuint textures[] = {m_textTexture, m_thumbTexture, m_landTextTexture};
+        glDeleteTextures(G_N_ELEMENTS(textures), textures);
         glDeleteFramebuffers(1, &m_msaaFbo);
         const GLuint renderbuffers[] = {m_msaaColor, m_msaaDepth};
         glDeleteRenderbuffers(2, renderbuffers);
@@ -397,6 +532,35 @@ void main() {
     void GlRenderer::SetThumbAtlas(std::shared_ptr<ThumbImage> image)
     {
         m_thumbImage = std::move(image);
+    }
+
+    void GlRenderer::SetLandBlocks(std::vector<BlockInstance> blocks)
+    {
+        m_landBlocks = std::move(blocks);
+        m_landDirty = true;
+    }
+
+    void GlRenderer::SetFlows(std::vector<FlowInstance> flows)
+    {
+        m_flows = std::move(flows);
+        m_flowsDirty = true;
+    }
+
+    void GlRenderer::SetLandText(std::vector<QuadInstance> quads)
+    {
+        m_landText = std::move(quads);
+        m_landTextDirty = true;
+    }
+
+    void GlRenderer::SetLandSigns(std::vector<QuadInstance> quads)
+    {
+        m_landSigns = std::move(quads);
+        m_landSignsDirty = true;
+    }
+
+    void GlRenderer::SetLandAtlas(std::shared_ptr<TextImage> image)
+    {
+        m_landImage = std::move(image);
     }
 
     void GlRenderer::UploadTexture(GLuint texture, GLenum format, int width, int height, const void* pixels)
@@ -453,6 +617,36 @@ void main() {
             m_thumbCount = static_cast<GLsizei>(m_thumbs.size());
             m_thumbsDirty = false;
         }
+        if (m_landDirty)
+        {
+            Upload(m_landVbo, m_landBlocks);
+            m_landCount = static_cast<GLsizei>(m_landBlocks.size());
+            m_landDirty = false;
+        }
+        if (m_flowsDirty)
+        {
+            Upload(m_flowVbo, m_flows);
+            m_flowCount = static_cast<GLsizei>(m_flows.size());
+            m_flowsDirty = false;
+        }
+        if (m_landTextDirty)
+        {
+            Upload(m_landTextVbo, m_landText);
+            m_landTextCount = static_cast<GLsizei>(m_landText.size());
+            m_landTextDirty = false;
+        }
+        if (m_landSignsDirty)
+        {
+            Upload(m_landSignVbo, m_landSigns);
+            m_landSignCount = static_cast<GLsizei>(m_landSigns.size());
+            m_landSignsDirty = false;
+        }
+        if (m_landImage)
+        {
+            UploadTexture(m_landTextTexture, GL_RED, m_landImage->width, m_landImage->height, m_landImage->pixels.data());
+            m_landImage.reset();
+            m_hasLandText = true;
+        }
         if (m_textImage)
         {
             UploadTexture(m_textTexture, GL_RED, m_textImage->width, m_textImage->height, m_textImage->pixels.data());
@@ -504,7 +698,7 @@ void main() {
         glUseProgram(p.id);
         glUniformMatrix4fv(p.viewProj, 1, GL_FALSE, frame.viewProj.m);
         glUniform3f(p.eye, frame.eye.x, frame.eye.y, frame.eye.z);
-        const Vec3 fog = frame.palette->background;
+        const Vec3 fog = frame.fogColor;
         glUniform3f(p.fogColor, fog.x, fog.y, fog.z);
         glUniform2f(p.fog, frame.fogStart, frame.fogEnd);
     }
@@ -552,6 +746,18 @@ void main() {
             {
                 glBeginQuery(GL_TIME_ELAPSED, m_timer);
             }
+            // How often frames are drawn at all: idle should mean none.
+            const gint64 now = g_get_monotonic_time();
+            ++m_frames;
+            if (now - m_framesSince >= 10 * G_USEC_PER_SEC)
+            {
+                if (m_framesSince)
+                {
+                    std::cout << m_frames << " frames in the last " << (now - m_framesSince) / G_USEC_PER_SEC << " s" << std::endl;
+                }
+                m_frames = 0;
+                m_framesSince = now;
+            }
         }
 
         UploadPending();
@@ -560,12 +766,23 @@ void main() {
         glBindFramebuffer(GL_FRAMEBUFFER, m_msaaFbo);
         glViewport(0, 0, width, height);
         const Palette& palette = *frame.palette;
-        glClearColor(palette.background.x, palette.background.y, palette.background.z, 1);
+        glClearColor(frame.fogColor.x, frame.fogColor.y, frame.fogColor.z, 1);
         glDepthMask(GL_TRUE);
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+        glDisable(GL_BLEND);
+        glDisable(GL_CULL_FACE);
+
+        // Sky, behind everything.
+        glDisable(GL_DEPTH_TEST);
+        SetCommonUniforms(m_skyProgram, frame);
+        const Mat4 inverse = Inverse(frame.viewProj);
+        glUniformMatrix4fv(m_skyProgram.invViewProj, 1, GL_FALSE, inverse.m);
+        glUniform3f(m_skyProgram.skyTop, frame.skyTop.x, frame.skyTop.y, frame.skyTop.z);
+        glBindVertexArray(m_emptyVao);
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+
         glEnable(GL_DEPTH_TEST);
         glDepthFunc(GL_LEQUAL);
-        glDisable(GL_BLEND);
         glEnable(GL_CULL_FACE);
         glCullFace(GL_BACK);
         glFrontFace(GL_CCW);
@@ -578,16 +795,24 @@ void main() {
         glDisable(GL_CULL_FACE);
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 
-        // Blocks.
-        if (m_blockCount > 0)
+        // Blocks, then the landscape's.
+        if (m_blockCount > 0 || m_landCount > 0)
         {
             glEnable(GL_CULL_FACE);
             SetCommonUniforms(m_blockProgram, frame);
             glUniform3f(m_blockProgram.sunDir, sun.x, sun.y, sun.z);
             glUniform3f(m_blockProgram.skyDir, SkyDirection.x, SkyDirection.y, SkyDirection.z);
             glUniform3f(m_blockProgram.ground, palette.hemiGround.x, palette.hemiGround.y, palette.hemiGround.z);
-            glBindVertexArray(m_blockVao);
-            glDrawElementsInstanced(GL_TRIANGLES, m_meshIndexCount, GL_UNSIGNED_SHORT, nullptr, m_blockCount);
+            if (m_blockCount > 0)
+            {
+                glBindVertexArray(m_blockVao);
+                glDrawElementsInstanced(GL_TRIANGLES, m_meshIndexCount, GL_UNSIGNED_SHORT, nullptr, m_blockCount);
+            }
+            if (m_landCount > 0)
+            {
+                glBindVertexArray(m_landVao);
+                glDrawElementsInstanced(GL_TRIANGLES, m_meshIndexCount, GL_UNSIGNED_SHORT, nullptr, m_landCount);
+            }
             glDisable(GL_CULL_FACE);
         }
 
@@ -605,7 +830,15 @@ void main() {
             glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, m_shadowCount);
         }
 
-        if ((m_thumbCount > 0 && m_hasThumbs) || (m_textCount > 0 && m_hasText))
+        if (m_flowCount > 0)
+        {
+            SetCommonUniforms(m_flowProgram, frame);
+            glUniform1f(m_flowProgram.time, frame.time);
+            glBindVertexArray(m_flowVao);
+            glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, m_flowCount);
+        }
+
+        if ((m_thumbCount > 0 && m_hasThumbs) || (m_textCount > 0 && m_hasText) || ((m_landTextCount > 0 || m_landSignCount > 0) && m_hasLandText))
         {
             SetCommonUniforms(m_quadProgram, frame);
             glUniform1i(m_quadProgram.texture, 0);
@@ -623,6 +856,23 @@ void main() {
                 glBindTexture(GL_TEXTURE_2D, m_textTexture);
                 glBindVertexArray(m_textVao);
                 glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, m_textCount);
+            }
+            if (m_landTextCount > 0 && m_hasLandText)
+            {
+                glUniform1i(m_quadProgram.mode, 0);
+                glBindTexture(GL_TEXTURE_2D, m_landTextTexture);
+                glBindVertexArray(m_landTextVao);
+                glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, m_landTextCount);
+            }
+            if (m_landSignCount > 0 && m_hasLandText)
+            {
+                // Signs read through whatever stands in front of them.
+                glDisable(GL_DEPTH_TEST);
+                glUniform1i(m_quadProgram.mode, 0);
+                glBindTexture(GL_TEXTURE_2D, m_landTextTexture);
+                glBindVertexArray(m_landSignVao);
+                glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, m_landSignCount);
+                glEnable(GL_DEPTH_TEST);
             }
         }
 

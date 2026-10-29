@@ -165,21 +165,36 @@ namespace Gibson
         // Drags with any button; left orbits and middle pans.
         GtkGesture* drag = gtk_gesture_drag_new();
         gtk_gesture_single_set_button(GTK_GESTURE_SINGLE(drag), 0);
-        g_signal_connect(drag, "drag-begin", G_CALLBACK(+[](GtkGestureDrag* gesture, double, double, gpointer data) {
+        g_signal_connect(drag, "drag-begin", G_CALLBACK(+[](GtkGestureDrag* gesture, double x, double y, gpointer data) {
             auto* self = Self(data);
             self->m_dragX = self->m_dragY = 0;
             self->m_dragButton = static_cast<int>(gtk_gesture_single_get_current_button(GTK_GESTURE_SINGLE(gesture)));
+            if (self->m_dragButton == GDK_BUTTON_PRIMARY || self->m_dragButton == GDK_BUTTON_MIDDLE)
+            {
+                self->m_callbacks.dragBegin(self->m_dragButton == GDK_BUTTON_PRIMARY ? 1 : 2, x, y);
+            }
         }), this);
-        g_signal_connect(drag, "drag-update", G_CALLBACK(+[](GtkGestureDrag*, double x, double y, gpointer data) {
+        g_signal_connect(drag, "drag-update", G_CALLBACK(+[](GtkGestureDrag* gesture, double x, double y, gpointer data) {
             auto* self = Self(data);
             const double dx = x - self->m_dragX;
             const double dy = y - self->m_dragY;
             self->m_dragX = x;
             self->m_dragY = y;
+            double startX = 0;
+            double startY = 0;
+            gtk_gesture_drag_get_start_point(gesture, &startX, &startY);
             if (self->m_dragButton == GDK_BUTTON_PRIMARY || self->m_dragButton == GDK_BUTTON_MIDDLE)
             {
-                self->m_callbacks.drag(self->m_dragButton == GDK_BUTTON_PRIMARY ? 1 : 2, dx, dy);
+                self->m_callbacks.drag(self->m_dragButton == GDK_BUTTON_PRIMARY ? 1 : 2, startX + x, startY + y, dx, dy);
             }
+        }), this);
+        g_signal_connect(drag, "drag-end", G_CALLBACK(+[](GtkGestureDrag*, double, double, gpointer data) {
+            auto* self = Self(data);
+            if (self->m_dragButton == GDK_BUTTON_PRIMARY || self->m_dragButton == GDK_BUTTON_MIDDLE)
+            {
+                self->m_callbacks.dragEnd(self->m_dragButton == GDK_BUTTON_PRIMARY ? 1 : 2);
+            }
+            self->m_dragButton = 0;
         }), this);
         gtk_widget_add_controller(m_area, GTK_EVENT_CONTROLLER(drag));
 
@@ -194,7 +209,47 @@ namespace Gibson
         g_signal_connect(keys, "key-pressed", G_CALLBACK(+[](GtkEventControllerKey*, guint keyval, guint, GdkModifierType state, gpointer data) -> gboolean {
             return Self(data)->m_callbacks.key(keyval, state);
         }), this);
+        g_signal_connect(keys, "key-released", G_CALLBACK(+[](GtkEventControllerKey*, guint keyval, guint, GdkModifierType, gpointer data) {
+            Self(data)->m_callbacks.keyReleased(keyval);
+        }), this);
         gtk_widget_add_controller(m_window, keys);
+        g_signal_connect(m_window, "notify::is-active", G_CALLBACK(+[](GObject* window, GParamSpec*, gpointer data) {
+            if (!gtk_window_is_active(GTK_WINDOW(window)))
+            {
+                Self(data)->m_callbacks.focusLost();
+            }
+        }), this);
+
+        // Files from a file manager, or links and text from a browser.
+        GtkDropTarget* drop = gtk_drop_target_new(G_TYPE_INVALID, static_cast<GdkDragAction>(GDK_ACTION_COPY | GDK_ACTION_LINK));
+        GType types[] = {GDK_TYPE_FILE_LIST, G_TYPE_STRING};
+        gtk_drop_target_set_gtypes(drop, types, G_N_ELEMENTS(types));
+        g_signal_connect(drop, "drop", G_CALLBACK(+[](GtkDropTarget*, const GValue* value, double x, double y, gpointer data) -> gboolean {
+            std::vector<std::string> items;
+            if (G_VALUE_HOLDS(value, GDK_TYPE_FILE_LIST))
+            {
+                for (GSList* l = static_cast<GSList*>(g_value_get_boxed(value)); l; l = l->next)
+                {
+                    g_autofree char* uri = g_file_get_uri(G_FILE(l->data));
+                    items.emplace_back(uri);
+                }
+            }
+            else if (G_VALUE_HOLDS(value, G_TYPE_STRING))
+            {
+                // text/uri-list style: one item per line, '#' lines are comments.
+                g_auto(GStrv) lines = g_strsplit(g_value_get_string(value), "\n", -1);
+                for (char** line = lines; *line; ++line)
+                {
+                    g_strstrip(*line);
+                    if ((*line)[0] != '\0' && (*line)[0] != '#')
+                    {
+                        items.emplace_back(*line);
+                    }
+                }
+            }
+            return !items.empty() && Self(data)->m_callbacks.drop(x, y, items);
+        }), this);
+        gtk_widget_add_controller(m_area, GTK_EVENT_CONTROLLER(drop));
 
         // Hover card, laid over the scene and ignored by the pointer.
         m_card = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);

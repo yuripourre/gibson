@@ -14,6 +14,8 @@ namespace Gibson
         constexpr float HoverGlow = 0.12f;
         constexpr float SelectGlow = 0.2f;
         constexpr float PageLighten = 0.28f;
+        // How far a missing file's block fades toward the floor.
+        constexpr float MissingFade = 0.6f;
         // Exponential smoothing rate for lift/glow/appear (per second).
         constexpr float EaseRate = 14;
         constexpr float ThumbInset = 0.86f;
@@ -53,10 +55,11 @@ namespace Gibson
         }
     }
 
-    void Scene::SetEntries(std::vector<Entry> entries, const std::set<std::string>& appearingUris, bool allAppear)
+    void Scene::SetEntries(std::vector<Entry> entries, const std::set<std::string>& appearingUris, bool allAppear,
+        const Layout* placed)
     {
         m_entries = std::move(entries);
-        m_layout = ComputeLayout(m_entries);
+        m_layout = placed ? *placed : ComputeLayout(m_entries);
         m_hovered = m_selected = -1;
         m_thumbs.clear();
         m_textRects.clear();
@@ -127,15 +130,24 @@ namespace Gibson
     {
         const Item& item = m_layout.items[index];
         const Anim& anim = m_anims[index];
-        const Vec3 base = KindColor(m_entries[index].kind, m_dark);
+        const Entry& entry = m_entries[index];
+        Vec3 body = KindColor(entry.kind, m_dark);
+        Vec3 accent = AccentColor(entry.kind, m_dark);
+        if (entry.missing)
+        {
+            const Vec3 floor = PaletteFor(m_dark).floor;
+            body = Lerp(body, floor, MissingFade);
+            accent = Lerp(accent, floor, MissingFade);
+        }
         const float appear = EaseOutBack(anim.appear);
 
         for (int p = 0; p < item.partCount; ++p)
         {
             const Part& part = item.parts[p];
-            const float lighten = (part.page ? PageLighten : 0) + anim.glow;
+            const Vec3 base = part.style == PartStyle::Accent ? accent : body;
+            const float lighten = (part.style == PartStyle::Page ? PageLighten : 0) + anim.glow;
             BlockInstance& block = m_blocks[m_firstInstance[index] + p];
-            block = {{item.x, (part.y + anim.lift) * appear, item.z},
+            block = {{item.x + part.dx * appear, (part.y + anim.lift) * appear, item.z + part.dz * appear},
                 {part.width * appear, std::max(0.001f, part.height * appear), part.width * appear},
                 {base.x + (1 - base.x) * lighten, base.y + (1 - base.y) * lighten, base.z + (1 - base.z) * lighten}};
             if (renderer)
@@ -193,13 +205,13 @@ namespace Gibson
         return quads;
     }
 
-    std::vector<TextRequest> Scene::TextRequests(const std::vector<std::string>& crumbs) const
+    std::vector<TextRequest> Scene::TextRequests(const std::vector<std::string>& crumbs, const std::string& emptyNote) const
     {
         std::vector<TextRequest> requests;
         requests.reserve(m_entries.size() + crumbs.size() + 2);
         if (m_entries.empty())
         {
-            requests.push_back({"This folder is empty", LabelFontPx, false, 0});
+            requests.push_back({emptyNote, LabelFontPx, false, 0});
         }
         for (const Entry& entry : m_entries)
         {
@@ -229,7 +241,8 @@ namespace Gibson
         if (m_entries.empty())
         {
             const AtlasRect& r = m_textRects[0];
-            quads.push_back(FlatQuad(0, 0, TextLift, LabelHeight * r.w / r.h, LabelHeight, r, W, H, palette.subtext));
+            quads.push_back(FlatQuad(m_layout.centerX, m_layout.centerZ, TextLift, LabelHeight * r.w / r.h, LabelHeight, r, W, H,
+                palette.subtext));
         }
         for (const Item& item : m_layout.items)
         {
@@ -240,11 +253,11 @@ namespace Gibson
         }
 
         // Breadcrumb along the front edge, left-aligned with the grid.
-        m_crumbZ = m_layout.depth / 2 + 0.9f;
+        m_crumbZ = m_layout.centerZ + m_layout.depth / 2 + 0.9f;
         m_crumbHalfHeight = CrumbHeight / 2;
         const AtlasRect& separator = m_textRects.back();
         const float separatorWidth = CrumbHeight * separator.w / separator.h;
-        float x = -m_layout.width / 2 + 0.2f;
+        float x = m_layout.centerX - m_layout.width / 2 + 0.2f;
         for (size_t i = 0; i < m_crumbCount; ++i)
         {
             const AtlasRect& r = m_textRects[labelCount + i];
@@ -356,6 +369,41 @@ namespace Gibson
             }
         }
         return best;
+    }
+
+    void Scene::MoveEntry(int index, float x, float z, GlRenderer& renderer)
+    {
+        if (index < 0 || index >= static_cast<int>(m_layout.items.size()))
+        {
+            return;
+        }
+        Item& item = m_layout.items[index];
+        item.x = x;
+        item.z = z;
+        WriteBlocks(index, &renderer);
+        renderer.SetShadows(BuildShadows());
+        if (!m_entries[index].thumb.empty())
+        {
+            renderer.SetThumbs(BuildThumbQuads());
+        }
+        // The layout's bounds stay as they were, so the breadcrumb holds
+        // still while the label follows the block.
+        m_text = BuildText();
+        renderer.SetText(m_text);
+    }
+
+    std::optional<Vec3> Scene::PickFloor(const Ray& ray) const
+    {
+        if (std::fabs(ray.direction.y) < 1e-6f)
+        {
+            return std::nullopt;
+        }
+        const float t = -ray.origin.y / ray.direction.y;
+        if (t < 0)
+        {
+            return std::nullopt;
+        }
+        return ray.origin + ray.direction * t;
     }
 
     int Scene::PickCrumb(const Ray& ray) const

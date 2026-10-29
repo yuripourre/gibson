@@ -20,6 +20,9 @@ namespace Gibson
         Archive,
         App,
         Other,
+        // World-only kinds: a web address and a shell command.
+        Link,
+        Command,
     };
 
     struct Entry
@@ -36,6 +39,16 @@ namespace Gibson
         int childCount{};
         // An image to show on top of the block: a cached thumbnail or the file itself.
         std::string thumb;
+        // Launchers only: their app's themed icon (g_icon_to_string), when `thumb`
+        // is not already a file. Resolved against the icon theme on the main thread.
+        std::string icon;
+        // Where a symbolic link points (as written in the link), or empty.
+        std::string symlinkTarget;
+        // World objects only: the object's id, and whether its file is gone.
+        std::string id;
+        bool missing{};
+        // Rooms only: the doorway back up to the parent folder (or the world).
+        bool parentDoor{};
     };
 
     struct Listing
@@ -59,6 +72,9 @@ namespace Gibson
 
         // Runs on a worker thread.
         void List(const std::string& uri, bool showHidden, int maxItems, Listed done);
+        // Looks up each uri on a worker thread; entries come back in the same
+        // order, with `missing` set for those that no longer exist.
+        void Stat(std::vector<std::string> uris, std::function<void(std::vector<Entry> entries)> done);
 
         void Open(const std::string& uri, GAppLaunchContext* context, Done done);
         void Trash(const std::string& uri, Done done);
@@ -71,6 +87,7 @@ namespace Gibson
         // Watches one directory at a time; `changed` fires (debounced) after
         // entries are added, removed or renamed.
         void Watch(const std::string& uri, std::function<void(const std::string& uri)> changed);
+        void Unwatch();
 
     private:
         static void OnMonitorChanged(GFileMonitor* monitor, GFile* file, GFile* other, GFileMonitorEvent event, gpointer data);

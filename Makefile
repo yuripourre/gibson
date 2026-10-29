@@ -8,7 +8,7 @@ BIN_DIR     = $(PREFIX)/bin
 EXT_UUID    = gibson@yuripourre.github.com
 EXT_DIR     = $(HOME)/.local/share/gnome-shell/extensions/$(EXT_UUID)
 
-.PHONY: all deps-check configure build dev install uninstall clean
+.PHONY: all deps-check configure build test dev install uninstall clean
 
 all: build
 
@@ -21,7 +21,7 @@ deps-check:
 		command -v $$tool >/dev/null || missing="$$missing $$tool"; \
 	done; \
 	if [ -n "$$missing" ]; then echo "Missing:$$missing"; \
-		echo "Fedora: sudo dnf install gtk4-devel libepoxy-devel pango-devel gdk-pixbuf2-devel cmake ninja-build gcc-c++"; exit 1; \
+		echo "Fedora: sudo dnf install gtk4-devel libepoxy-devel pango-devel gdk-pixbuf2-devel gtest-devel cmake ninja-build gcc-c++"; exit 1; \
 	else echo "All build dependencies found."; fi
 
 $(BUILD_DIR)/build.ninja:
@@ -31,6 +31,9 @@ configure: $(BUILD_DIR)/build.ninja
 
 build: configure
 	cmake --build $(BUILD_DIR)
+
+test: build
+	ctest --test-dir $(BUILD_DIR) --output-on-failure
 
 dev: build
 	$(BUILD_DIR)/gibson --windowed $(ARGS)

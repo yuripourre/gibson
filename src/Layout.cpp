@@ -33,6 +33,61 @@ namespace Gibson
         {
             return childCount <= 0 ? 0 : std::min(MaxPages, 1 + static_cast<int>(std::floor(std::log2(childCount))));
         }
+
+        // The shape of one entry, centered on the origin.
+        Item Shape(const Entry& entry)
+        {
+            Item item{};
+            auto add = [&](Part part) {
+                item.parts[item.partCount++] = part;
+                item.top = std::max(item.top, part.y + part.height);
+            };
+            if (entry.parentDoor)
+            {
+                // A gateway back out: a threshold, two posts and a roof.
+                add({FolderWidth, 0.06f, 0, PartStyle::Accent});
+                add({0.16f, 1.1f, 0.06f, PartStyle::Body, -0.62f, 0});
+                add({0.16f, 1.1f, 0.06f, PartStyle::Body, 0.62f, 0});
+                add({1.5f, 0.1f, 1.16f, PartStyle::Accent});
+                item.footprint = FolderWidth;
+                return item;
+            }
+            switch (entry.kind)
+            {
+                case Kind::Folder:
+                    add({FolderWidth, FolderHeight, 0});
+                    for (int p = 0; p < PageCount(entry.childCount); ++p)
+                    {
+                        add({PageWidth, PageHeight, FolderHeight + PageGap + p * (PageHeight + PageGap), PartStyle::Page});
+                    }
+                    break;
+                case Kind::Link:
+                    // A slim pylon holding up a disc.
+                    add({0.62f, 0.08f, 0});
+                    add({0.2f, 0.95f, 0.08f});
+                    add({0.9f, 0.1f, 1.03f, PartStyle::Accent});
+                    break;
+                case Kind::Command:
+                    // A dark monolith with a lit screen along its top.
+                    add({0.95f, 1.55f, 0});
+                    add({0.75f, 0.05f, 1.55f, PartStyle::Accent});
+                    break;
+                default:
+                    add({FileWidth, FileHeight(entry.size), 0});
+                    break;
+            }
+            if (!entry.symlinkTarget.empty() && item.partCount < static_cast<int>(item.parts.size()))
+            {
+                // A small tag on top marks a link to somewhere else.
+                add({0.32f, 0.08f, item.top + 0.02f, PartStyle::Accent});
+            }
+            item.footprint = item.parts[0].width;
+            if (entry.kind == Kind::Link)
+            {
+                item.footprint = item.parts[2].width;
+            }
+            return item;
+        }
     }
 
     void SortEntries(std::vector<Entry>& entries)
@@ -60,30 +115,11 @@ namespace Gibson
         std::vector<float> rowTops(layout.rows, 0.0f);
         for (int index = 0; index < count; ++index)
         {
-            const Entry& entry = entries[index];
-            Item item{};
+            Item item = Shape(entries[index]);
             item.index = index;
             item.col = index % layout.cols;
             item.row = index / layout.cols;
             item.x = (item.col - (layout.cols - 1) / 2.0f) * Cell;
-
-            if (entry.kind == Kind::Folder)
-            {
-                item.parts[item.partCount++] = {FolderWidth, FolderHeight, 0, false};
-                item.top = FolderHeight;
-                for (int p = 0; p < PageCount(entry.childCount); ++p)
-                {
-                    const float y = FolderHeight + PageGap + p * (PageHeight + PageGap);
-                    item.parts[item.partCount++] = {PageWidth, PageHeight, y, true};
-                    item.top = y + PageHeight;
-                }
-            }
-            else
-            {
-                item.top = FileHeight(entry.size);
-                item.parts[item.partCount++] = {FileWidth, item.top, 0, false};
-            }
-            item.footprint = item.parts[0].width;
             rowTops[item.row] = std::max(rowTops[item.row], item.top);
             layout.items.push_back(item);
         }
@@ -102,6 +138,36 @@ namespace Gibson
 
         layout.width = layout.cols * Cell;
         layout.depth = span + Cell;
+        return layout;
+    }
+
+    Layout PlacedLayout(const std::vector<Entry>& entries, const std::vector<std::pair<float, float>>& positions)
+    {
+        Layout layout;
+        layout.items.reserve(entries.size());
+        float minX = 1e30f, maxX = -1e30f, minZ = 1e30f, maxZ = -1e30f;
+        for (size_t index = 0; index < entries.size(); ++index)
+        {
+            Item item = Shape(entries[index]);
+            item.index = static_cast<int>(index);
+            item.x = positions[index].first;
+            item.z = positions[index].second;
+            const float half = item.footprint / 2;
+            minX = std::min(minX, item.x - half);
+            maxX = std::max(maxX, item.x + half);
+            minZ = std::min(minZ, item.z - half);
+            maxZ = std::max(maxZ, item.z + half);
+            layout.items.push_back(item);
+        }
+        if (entries.empty())
+        {
+            minX = maxX = minZ = maxZ = 0;
+        }
+        layout.cols = layout.rows = 0;
+        layout.width = maxX - minX + Cell;
+        layout.depth = maxZ - minZ + Cell;
+        layout.centerX = (minX + maxX) / 2;
+        layout.centerZ = (minZ + maxZ) / 2;
         return layout;
     }
 }
