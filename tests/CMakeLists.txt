@@ -55,7 +55,8 @@ gibson_tests(render
     render/SceneTest.cpp
     USES gibson_formats)
 gibson_tests(landscape
-    landscape/LandscapeTest.cpp)
+    landscape/LandscapeTest.cpp
+    landscape/PartsTest.cpp)
 gibson_tests(ui
     ui/DescribeTest.cpp
     ui/KeymapTest.cpp

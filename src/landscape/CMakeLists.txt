@@ -11,6 +11,18 @@ gibson_package(landscape
         River.cpp
         Sky.cpp
         Wall.cpp
+        parts/AppsPart.cpp
+        parts/CircuitsPart.cpp
+        parts/CommandGaugesPart.cpp
+        parts/ContainersPart.cpp
+        parts/CpuPart.cpp
+        parts/LinksPart.cpp
+        parts/MemoryPart.cpp
+        parts/RiverPart.cpp
+        parts/SkyPart.cpp
+        parts/SocketsPart.cpp
+        parts/SymlinksPart.cpp
+        parts/WallPart.cpp
     DEPENDS
         gibson_render
         gibson_system)

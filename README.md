@@ -76,7 +76,7 @@ layering fails to compile. Lowest first:
 | `src/system` | util | reading the machine: one `Probe` per source under `probes/` (through `HostFiles`, which tests fake), parsers per source (`MemoryParsers`, `NetParsers`, `CgroupParsers`…), `Advance` turning two samples into a snapshot, and `SystemMonitor` running the `Sampler` once a second; running commands (`CommandLaunch`, `CommandRunner`) |
 | `src/world` | model | the placed objects (`World`, `WorldEntries`), config, the folder path (`Navigation`), and the file system: `EntryReader` (a file → an `Entry`), `DirectoryLister`, `EntryStat`, `FolderWatcher`, `FileOps`, `Thumbnails` |
 | `src/render` | model | layout and culling; the `Scene` (its parts under `scene/`: animation, blocks, shadows, labels, picking); the `Camera` (under `camera/`: inertia, glide, flights, walking); and the OpenGL `GlRenderer`, a list of passes under `passes/` (sky, floor, blocks, shadows, floor strips, textured quads) |
-| `src/landscape` | render, system | one builder per part of the live system (`Obelisk`, `MemoryTank`, `Circuits`, `Apps`, `ContainerYard`, `River`, `Wall`, `CommandGauges`, `Sky`) |
+| `src/landscape` | render, system | the live system as a list of `LandPart`s under `parts/` (sky, CPU, memory, circuits, apps, containers, sockets, river, links, wall, commands, symlinks), each quantizing its slice of a snapshot and drawing it with the builders beside them (`Obelisk`, `MemoryTank`, `River`…); `Landscape` runs them and decides when to redraw |
 | `src/ui` | everything | the window and the app's parts (`Navigator`, `Input`, `Highlights`, `FrameLoop`, `FileActions`, `WorldActions`, `LiveMarks`), wired by `App` |
 
 Logic lives in plain functions wherever it can (parsing, layout, picking,
@@ -122,6 +122,16 @@ the registry.
 3. Turn two samples into the snapshot's values in an `Advance…` step
    (`Advance.cpp`).
 4. Test the parsing, the probe (with `FakeFiles`) and the step.
+
+### A landscape part
+
+Show the new value with a `LandPart` under `src/landscape/parts/`:
+`Update` quantizes it from each snapshot (`Snap`, so jitter never redraws),
+`Build` adds its blocks, strips, labels and hover boxes, and `MotionAt` says
+whether it needs frames. Add it to the list in the `Landscape` constructor (or
+call `AddPart`); its blocks become a culling range of their own. Parts share a
+`LandContext`, so one can hand a value on to a later one (the river tells the
+wall where it ends).
 
 ## Build
 

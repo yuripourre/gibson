@@ -1,0 +1,73 @@
+#pragma once
+
+#include "Circuits.h"
+#include "CommandGauges.h"
+#include "LandParts.h"
+#include "SystemMonitor.h"
+
+#include <cstdint>
+#include <optional>
+#include <vector>
+
+namespace Gibson
+{
+    // What the parts share: where and when they are drawn, the latest
+    // snapshot, and what one part hands on to others.
+    struct LandContext
+    {
+        District district;
+        bool dark{true};
+        // A world to stand behind (inside a folder only the sky shows).
+        bool hasArea{};
+        // The landscape's clock (s) and the wall clock (µs).
+        float now{};
+        int64_t wallUs{};
+        // Null until the first snapshot.
+        const SystemSnapshot* snapshot{};
+        // The first snapshot: nothing is new yet, so nothing pulses.
+        bool firstSample{true};
+        Random* random{};
+
+        // Owned by the landscape; parts add pulses and read the commands.
+        std::vector<Pulse>* pulses{};
+        std::vector<LandCommand>* commands{};
+
+        // Handed on: the remote hosts (CircuitsPart), where the app that lost
+        // the most memory stands (AppsPart), the river's far edge (RiverPart).
+        std::vector<Remote> remotes;
+        std::optional<Vec3> memoryLoss;
+        float riverBack{};
+    };
+
+    // How much a part moves between samples.
+    enum class Motion
+    {
+        // Still: no frames needed.
+        None,
+        // A slow beat (a running command's heartbeat).
+        Heartbeat,
+        // Smooth (water, pulses, flashes).
+        Smooth,
+    };
+
+    // One part of the landscape (the obelisk, the river, the apps...). Parts
+    // run in order: Update on each snapshot, then Build into the geometry,
+    // so a part may use what an earlier one left in the context.
+    class LandPart
+    {
+    public:
+        virtual ~LandPart() = default;
+        // Quantizes what it shows from a new snapshot, so jitter never redraws.
+        virtual void Update(const SystemSnapshot& snapshot, LandContext& context) = 0;
+        // Adds its blocks, strips, labels and hover boxes.
+        virtual void Build(LandContext& context, LandGeometry& out) const = 0;
+        // Built only once there is a snapshot (most parts).
+        virtual bool NeedsSnapshot() const { return true; }
+        // Whether it needs frames, and how often.
+        virtual Motion MotionAt(const LandContext&, float /*now*/) const { return Motion::None; }
+        // Whether its geometry changes with time alone (so it is rebuilt every frame).
+        virtual bool ChangesOverTime(const LandContext&, float /*now*/) const { return false; }
+        // The landscape's clock moved back by `seconds`.
+        virtual void Rebase(float) {}
+    };
+}

@@ -1,77 +1,70 @@
 #include "Landscape.h"
 
-#include "Apps.h"
-#include "ContainerYard.h"
-#include "MemoryTank.h"
-#include "Obelisk.h"
-#include "Theme.h"
-#include "Wall.h"
+#include "parts/AppsPart.h"
+#include "parts/CircuitsPart.h"
+#include "parts/CommandGaugesPart.h"
+#include "parts/ContainersPart.h"
+#include "parts/CpuPart.h"
+#include "parts/LinksPart.h"
+#include "parts/MemoryPart.h"
+#include "parts/RiverPart.h"
+#include "parts/SocketsPart.h"
+#include "parts/WallPart.h"
 
 #include <glib.h>
 
 #include <algorithm>
-#include <cmath>
 #include <cstring>
-#include <map>
-#include <set>
 
 namespace Gibson
 {
     namespace
     {
-        constexpr size_t MaxRemotes = 24;
         constexpr unsigned SmoothMs = 33;
         constexpr unsigned HeartbeatMs = 83;
-        constexpr size_t MaxLinks = 8;
-        // How long a throttle keeps the cap burning, so it does not flicker (s).
-        constexpr float ThrottleHold = 30;
-        // How long the count of processes killed for memory stays up (µs).
-        constexpr int64_t KillMemory = 3600LL * 1'000'000;
-
-        // Apps or containers into their places: quantized for drawing, exact
-        // for the hover card; a place whose name changed starts over.
-        template <typename Shown, typename Running>
-        void Fill(std::vector<Shown>& shown, const std::vector<std::string>& slots, const std::vector<Running>& running)
-        {
-            shown.resize(slots.size());
-            for (size_t i = 0; i < slots.size(); ++i)
-            {
-                if (shown[i].name != slots[i])
-                {
-                    shown[i] = {};
-                    shown[i].name = slots[i];
-                }
-                for (const Running& item : running)
-                {
-                    if (item.name == shown[i].name)
-                    {
-                        shown[i].exact = item;
-                        Snap(shown[i].height, MemoryHeight(item.memory), 0.05f);
-                        Snap(shown[i].load, std::min(1.0f, item.cpu), 0.1f);
-                    }
-                }
-            }
-        }
     }
 
     Landscape::Landscape()
         : m_random{[]() { return g_random_double(); }}
     {
+        m_context.random = &m_random;
+        m_context.pulses = &m_pulses;
+        m_context.commands = &m_commands;
+
+        auto sky = std::make_unique<SkyPart>();
+        auto symlinks = std::make_unique<SymlinksPart>();
+        m_skyPart = sky.get();
+        m_symlinks = symlinks.get();
+        m_parts.push_back(std::move(sky));
+        m_parts.push_back(std::move(symlinks));
+        // Circuits hand the remote hosts on to the command gauges.
+        m_parts.push_back(std::make_unique<CircuitsPart>());
+        m_parts.push_back(std::make_unique<CommandGaugesPart>());
+        m_parts.push_back(std::make_unique<CpuPart>());
+        // Apps say which of them lost memory before the memory tank counts kills.
+        m_parts.push_back(std::make_unique<AppsPart>());
+        m_parts.push_back(std::make_unique<MemoryPart>());
+        m_parts.push_back(std::make_unique<SocketsPart>());
+        m_parts.push_back(std::make_unique<ContainersPart>());
+        // The river hands its far edge on to the wall.
+        m_parts.push_back(std::make_unique<RiverPart>());
+        m_parts.push_back(std::make_unique<LinksPart>());
+        m_parts.push_back(std::make_unique<WallPart>());
     }
 
     void Landscape::SetTheme(bool dark)
     {
-        m_dark = dark;
+        m_context.dark = dark;
         m_dirty = true;
-        m_sky = SkyFor(m_dark, m_mem, m_swap, m_pressure);
+        m_sky = m_skyPart->Colors(dark);
     }
 
     void Landscape::SetArea(const Layout* layout)
     {
-        m_hasArea = layout != nullptr;
+        m_context.hasArea = layout != nullptr;
         if (layout)
         {
-            m_district = DistrictBehind(layout->centerX, layout->centerZ, layout->width, layout->depth);
+            m_context.district = DistrictBehind(layout->centerX, layout->centerZ, layout->width, layout->depth);
         }
         else
         {
@@ -80,128 +73,22 @@ namespace Gibson
         m_dirty = true;
     }
 
+    void Landscape::Prepare(float now)
+    {
+        m_context.now = now;
+        m_context.wallUs = g_get_real_time();
+        m_context.snapshot = m_hasSnapshot ? &m_snapshot : nullptr;
+    }
+
     void Landscape::SetSnapshot(const SystemSnapshot& snapshot, float now)
     {
-        const bool first = !m_hasSnapshot;
+        m_context.firstSample = !m_hasSnapshot;
         m_snapshot = snapshot;
         m_hasSnapshot = true;
-
-        Snap(m_mem, snapshot.memTotal > 0 ? static_cast<float>(snapshot.memUsed / snapshot.memTotal) : 0, 0.01f);
-        Snap(m_swap, snapshot.swapTotal > 0 ? static_cast<float>(snapshot.swapUsed / snapshot.swapTotal) : 0, 0.01f);
-        Snap(m_pressure, static_cast<float>(std::min(1.0, snapshot.memPressure / 20)), 0.05f);
-        Snap(m_cpu, snapshot.cpu, 0.05f);
-        m_cores.resize(snapshot.cores.size());
-        for (size_t i = 0; i < snapshot.cores.size(); ++i)
+        Prepare(now);
+        for (const auto& part : m_parts)
         {
-            Snap(m_cores[i], snapshot.cores[i], 0.1f);
-        }
-        Snap(m_lanes.downWidth, LaneWidth(snapshot.rxRate), 0.1f);
-        Snap(m_lanes.upWidth, LaneWidth(snapshot.txRate), 0.1f);
-        m_lanes.downSpeed = LaneSpeed(snapshot.rxRate);
-        m_lanes.upSpeed = LaneSpeed(snapshot.txRate);
-        m_diskFill.resize(snapshot.disks.size());
-        m_diskIo.resize(snapshot.disks.size());
-        for (size_t i = 0; i < snapshot.disks.size(); ++i)
-        {
-            const Disk& disk = snapshot.disks[i];
-            Snap(m_diskFill[i], disk.total > 0 ? static_cast<float>(disk.used / disk.total) : 0, 0.005f);
-            Snap(m_diskIo[i], std::min(0.35f, static_cast<float>(std::log10(1 + disk.ioRate / 1e6)) * 0.15f), 0.07f);
-        }
-
-        Snap(m_celsius, static_cast<float>(snapshot.packageTemp), 5);
-        Snap(m_cpuStall, StallLevel(snapshot.cpuPressure), 0.05f);
-        Snap(m_ioStall, StallLevel(snapshot.ioPressure), 0.05f);
-        Snap(m_lanes.strain, RetransmitStrain(snapshot.retransmit), 0.1f);
-        if (snapshot.throttling)
-        {
-            m_throttledAt = now;
-        }
-        m_throttling = now - m_throttledAt < ThrottleHold;
-
-        // Processes killed for memory: sparks off the app that lost the most
-        // memory (or the obelisk), and a count that stays up for an hour.
-        const int64_t wall = g_get_real_time();
-        if (snapshot.oomKills > 0)
-        {
-            Vec3 from = MemoryPlace(m_district);
-            double drop = 0;
-            for (size_t i = 0; i < m_apps.size(); ++i)
-            {
-                double memory = 0;
-                for (const RunningApp& app : snapshot.apps)
-                {
-                    memory = app.name == m_apps[i].name ? app.memory : memory;
-                }
-                if (!m_apps[i].name.empty() && m_apps[i].exact.memory - memory > drop)
-                {
-                    drop = m_apps[i].exact.memory - memory;
-                    from = AppPlace(m_district, i);
-                }
-            }
-            if (m_hasArea)
-            {
-                for (int k = 0; k < 8; ++k)
-                {
-                    const float angle = Pi * static_cast<float>(k) / 4;
-                    AddPulse(m_pulses, from.x, from.z, from.x + std::cos(angle) * 1.8f, from.z + std::sin(angle) * 1.8f, now + 0.04f * static_cast<float>(k),
-                        SignalsFor(m_dark).hot, 0.2f);
-                }
-            }
-            m_killed += snapshot.oomKills;
-            m_killedAt = wall;
-        }
-        else if (m_killed > 0 && wall - m_killedAt > KillMemory)
-        {
-            m_killed = 0;
-        }
-
-        std::vector<std::string> ports;
-        for (int port : snapshot.listening)
-        {
-            ports.push_back(std::to_string(port));
-        }
-        AssignSlots(m_portSlots, ports, MaxListening);
-        m_exposed.clear();
-        for (int port : snapshot.exposed)
-        {
-            m_exposed.insert(std::to_string(port));
-        }
-        AssignSlots(m_appSlots, AppsWorthShowing(snapshot.apps, m_appSlots), MaxApps);
-        Fill(m_apps, m_appSlots, snapshot.apps);
-        std::vector<std::string> containers;
-        for (const RunningContainer& container : snapshot.containers)
-        {
-            containers.push_back(container.name);
-        }
-        AssignSlots(m_containerSlots, containers, MaxContainers);
-        Fill(m_containers, m_containerSlots, snapshot.containers);
-        std::vector<std::string> links;
-        for (const NetLink& link : snapshot.links)
-        {
-            links.push_back(link.name);
-        }
-        AssignSlots(m_linkSlots, links, MaxLinks);
-
-        // Which command owns each socket.
-        std::map<uint64_t, std::string> owners;
-        for (const LandCommand& command : m_commands)
-        {
-            for (uint64_t inode : command.state.sockets)
-            {
-                owners[inode] = command.mark.id;
-            }
-        }
-        std::set<std::string> known;
-        for (const Remote& remote : m_remotes)
-        {
-            known.insert(remote.address);
-        }
-        m_remotes = AggregateRemotes(snapshot.sockets, owners, MaxRemotes);
-
-        if (!first && m_hasArea)
-        {
-            SpawnConnectionPulses(m_pulses, m_district, m_remotes, known, snapshot, now, SignalsFor(m_dark), m_random);
-            SpawnCommandPulses(m_pulses, m_commands, m_district, m_remotes, now, m_dark);
+            part->Update(m_snapshot, m_context);
         }
         Refresh(now);
     }
@@ -213,7 +100,7 @@ namespace Gibson
         const auto flows = m_geometry.flows;
         const std::string labels = LabelsKey();
         const SkyColors sky = m_sky;
-        m_sky = SkyFor(m_dark, m_mem, m_swap, m_pressure);
+        m_sky = m_skyPart->Colors(m_context.dark);
         Rebuild(now);
         auto same = [](const auto& a, const auto& b) {
             return a.size() == b.size() && (a.empty() || std::memcmp(a.data(), b.data(), a.size() * sizeof(a[0])) == 0);
@@ -260,20 +147,23 @@ namespace Gibson
 
     void Landscape::SetLinks(std::vector<LinkMark> links)
     {
-        m_links = std::move(links);
+        m_symlinks->Set(std::move(links));
         m_dirty = true;
     }
 
-    bool Landscape::Animating(float now) const
+    bool Landscape::ChangesOverTime(float now) const
     {
-        for (const LandCommand& command : m_commands)
+        return std::any_of(m_parts.begin(), m_parts.end(), [&](const auto& part) { return part->ChangesOverTime(m_context, now); });
+    }
+
+    Motion Landscape::MotionAt(float now) const
+    {
+        Motion motion = m_context.hasArea && !m_pulses.empty() ? Motion::Smooth : Motion::None;
+        for (const auto& part : m_parts)
         {
-            if (Live(command.state) || now - command.stoppedAt < FlashSeconds)
-            {
-                return true;
-            }
+            motion = std::max(motion, part->MotionAt(m_context, now));
         }
-        return false;
+        return motion;
     }
 
     bool Landscape::Step(float now, GlRenderer& renderer)
@@ -284,7 +174,7 @@ namespace Gibson
         {
             m_dirty = true;
         }
-        if (Animating(now) || m_dirty)
+        if (ChangesOverTime(now) || m_dirty)
         {
             Rebuild(now);
             Upload(renderer);
@@ -299,27 +189,12 @@ namespace Gibson
         {
             return true;
         }
-        if (!m_hasArea)
-        {
-            return false;
-        }
-        return m_lanes.downSpeed > 0 || m_lanes.upSpeed > 0 || !m_pulses.empty() || Animating(now);
+        return m_context.hasArea && MotionAt(now) != Motion::None;
     }
 
     unsigned Landscape::FrameIntervalMs(float now) const
     {
-        if (m_hasArea && (m_lanes.downSpeed > 0 || m_lanes.upSpeed > 0 || !m_pulses.empty()))
-        {
-            return SmoothMs;
-        }
-        for (const LandCommand& command : m_commands)
-        {
-            if (now - command.stoppedAt < FlashSeconds)
-            {
-                return SmoothMs;
-            }
-        }
-        return HeartbeatMs;
+        return MotionAt(now) == Motion::Smooth ? SmoothMs : HeartbeatMs;
     }
 
     void Landscape::Rebase(float seconds)
@@ -332,47 +207,32 @@ namespace Gibson
         {
             command.stoppedAt -= seconds;
         }
-        m_throttledAt -= seconds;
+        for (const auto& part : m_parts)
+        {
+            part->Rebase(seconds);
+        }
         m_dirty = true;
     }
 
     void Landscape::Rebuild(float now)
     {
         m_geometry = {};
-        if (!m_hasArea)
+        if (!m_context.hasArea)
         {
             return;
         }
-
-        // Symlinks point at their targets with a dashed line.
-        for (const LinkMark& link : m_links)
+        Prepare(now);
+        for (const auto& part : m_parts)
         {
-            m_geometry.flows.push_back(
-                Flow(link.x0, link.z0, link.x1, link.z1, 0.06f, FlowKind::Dashes, 0, 0, MarkerColor(m_dark), 0.7f));
-        }
-        // Each part's blocks become one range, so parts out of view are not drawn.
-        const auto part = [this](auto build) {
+            if (part->NeedsSnapshot() && !m_hasSnapshot)
+            {
+                continue;
+            }
+            // Each part's blocks become one range, so parts out of view are not drawn.
             const size_t first = m_geometry.blocks.size();
-            build();
+            part->Build(m_context, m_geometry);
             MarkPart(m_geometry, first);
-        };
-        part([&] { BuildCommandGauges(m_district, m_commands, m_remotes, m_snapshot.memTotal, now, g_get_real_time(), m_dark, m_geometry); });
-        if (!m_hasSnapshot)
-        {
-            return;
         }
-        const ObeliskState obelisk{m_cores, m_cpu, static_cast<int>(m_celsius), m_cpuStall, m_throttling};
-        part([&] { BuildObelisk(m_district, obelisk, m_snapshot, m_dark, m_geometry); });
-        part([&] { BuildMemory(m_district, {m_mem, m_killed}, m_snapshot, m_dark, m_geometry); });
-        part([&] { BuildSockets(m_district, m_portSlots, m_exposed, m_dark, m_geometry); });
-        part([&] { BuildApps(m_district, m_apps, m_dark, m_geometry); });
-        part([&] { BuildContainers(m_district, m_containers, m_dark, m_geometry); });
-        part([&] { BuildCircuits(m_district, m_remotes, m_pulses, m_dark, m_geometry); });
-        const float riverBack = BuildRiver(m_district, m_lanes, m_snapshot, m_remotes.size(), m_dark, m_geometry);
-        part([&] { BuildLinks(m_district, m_linkSlots, m_snapshot.links, m_dark, m_geometry); });
-        part([&] {
-            BuildWall(m_district, riverBack, m_snapshot.disks, m_diskFill, m_diskIo, m_ioStall, m_snapshot.ioPressure, m_dark, m_geometry);
-        });
     }
 
     void Landscape::Upload(GlRenderer& renderer)

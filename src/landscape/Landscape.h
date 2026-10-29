@@ -1,8 +1,6 @@
 #pragma once
 
-#include "Apps.h"
 #include "Circuits.h"
-#include "ContainerYard.h"
 #include "CommandGauges.h"
 #include "CommandRunner.h"
 #include "GlRenderer.h"
@@ -10,21 +8,19 @@
 #include "Layout.h"
 #include "River.h"
 #include "Sky.h"
+#include "parts/LandPart.h"
+#include "parts/SkyPart.h"
+#include "parts/SymlinksPart.h"
 #include "SystemMonitor.h"
 #include "TextAtlas.h"
 
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
 
 namespace Gibson
 {
-    // A symlink in the world and the object it points at.
-    struct LinkMark
-    {
-        float x0, z0, x1, z1;
-    };
-
     // The live system, built around the world:
     //
     //   sky       memory in use (calm → amber → red), swap as haze, pressure darkens it
@@ -45,15 +41,19 @@ namespace Gibson
     //             stalls, saying when a filling disk will be full
     //   commands  memory and CPU gauges, a heartbeat while running, a flash on exit
     //
-    // Each part is built by its own function (Obelisk, MemoryTank, Circuits, Apps, ContainerYard, River, Wall,
-    // CommandGauges, Sky); this class keeps the state between samples. Values
-    // step once per sample, quantized so that jitter does not redraw; only
-    // water, pulses and running commands animate. Nothing moves (and no frames
-    // are needed) while the system is quiet.
+    // Each part is a LandPart under parts/ (SkyPart, CpuPart, MemoryPart,
+    // CircuitsPart, AppsPart, ...), drawing with the builders beside this
+    // file (Obelisk, River, ...); this class keeps them in order, shares a
+    // LandContext between them, and decides when to redraw. Values step once
+    // per sample, quantized so that jitter does not redraw; only water,
+    // pulses and running commands animate. Nothing moves (and no frames are
+    // needed) while the system is quiet.
     class Landscape
     {
     public:
         Landscape();
+        Landscape(const Landscape&) = delete;
+        Landscape& operator=(const Landscape&) = delete;
 
         void SetTheme(bool dark);
         // The world's layout, or nullptr inside a folder, where only the sky shows.
@@ -61,6 +61,8 @@ namespace Gibson
         void SetSnapshot(const SystemSnapshot& snapshot, float now);
         void SetCommands(std::vector<CommandMark> marks, const CommandRunner& runner, float now);
         void SetLinks(std::vector<LinkMark> links);
+        // Adds a part after the built-in ones (a new signal, or a test's).
+        void AddPart(std::unique_ptr<LandPart> part) { m_parts.push_back(std::move(part)); }
         // Where pulses pick their hosts and sparks their angles (tests fix it).
         void SetRandom(Random random) { m_random = std::move(random); }
 
@@ -92,42 +94,22 @@ namespace Gibson
         void Rebuild(float now);
         // Rebuilds and marks dirty if anything visible differs.
         void Refresh(float now);
-        bool Animating(float now) const;
+        // Points the context at this sample's time.
+        void Prepare(float now);
+        bool ChangesOverTime(float now) const;
+        Motion MotionAt(float now) const;
 
-        bool m_dark{true};
-        bool m_hasArea{};
-        District m_district;
         Random m_random;
-
         bool m_hasSnapshot{};
         SystemSnapshot m_snapshot;
-        // Quantized per sample, so jitter below a step never redraws.
-        float m_mem{}, m_swap{}, m_pressure{}, m_cpu{};
-        // The package's temperature in 5 °C steps.
-        float m_celsius{};
-        float m_cpuStall{}, m_ioStall{};
-        bool m_throttling{};
-        // When (landscape clock) the package last throttled.
-        float m_throttledAt{-1e9f};
-        // Processes killed for memory lately, and when the last was (wall clock, µs).
-        int m_killed{};
-        int64_t m_killedAt{};
-        std::vector<float> m_cores;
-        RiverLanes m_lanes{};
-        std::vector<float> m_diskFill;
-        std::vector<float> m_diskIo;
-        // Ports and apps by place (AssignSlots), so they keep their spots.
-        std::vector<std::string> m_portSlots;
-        std::set<std::string> m_exposed;
-        std::vector<std::string> m_appSlots;
-        std::vector<LandApp> m_apps;
-        std::vector<std::string> m_containerSlots;
-        std::vector<LandContainer> m_containers;
-        std::vector<std::string> m_linkSlots;
-        std::vector<Remote> m_remotes;
         std::vector<Pulse> m_pulses;
         std::vector<LandCommand> m_commands;
-        std::vector<LinkMark> m_links;
+        LandContext m_context;
+
+        // In order: each may use what earlier ones left in the context.
+        std::vector<std::unique_ptr<LandPart>> m_parts;
+        SkyPart* m_skyPart{};
+        SymlinksPart* m_symlinks{};
 
         SkyColors m_sky{};
         LandGeometry m_geometry;

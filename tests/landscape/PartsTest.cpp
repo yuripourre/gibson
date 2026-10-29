@@ -1,0 +1,285 @@
+#include "Landscape.h"
+#include "parts/AppsPart.h"
+#include "parts/CircuitsPart.h"
+#include "parts/CommandGaugesPart.h"
+#include "parts/ContainersPart.h"
+#include "parts/CpuPart.h"
+#include "parts/LinksPart.h"
+#include "parts/MemoryPart.h"
+#include "parts/RiverPart.h"
+#include "parts/SkyPart.h"
+#include "parts/SocketsPart.h"
+#include "parts/SymlinksPart.h"
+#include "parts/WallPart.h"
+
+#include <gtest/gtest.h>
+
+namespace Gibson
+{
+    namespace
+    {
+        // A context with somewhere to stand and its own pulses and commands.
+        struct Fixture
+        {
+            std::vector<Pulse> pulses;
+            std::vector<LandCommand> commands;
+            Random random = [] { return 0.5; };
+            SystemSnapshot snapshot;
+            LandContext context;
+
+            Fixture()
+            {
+                context.district = {0, -10, 20};
+                context.hasArea = true;
+                context.pulses = &pulses;
+                context.commands = &commands;
+                context.random = &random;
+                context.snapshot = &snapshot;
+            }
+
+            void Update(LandPart& part, const SystemSnapshot& next)
+            {
+                snapshot = next;
+                part.Update(snapshot, context);
+                context.firstSample = false;
+            }
+
+            LandGeometry Build(const LandPart& part)
+            {
+                LandGeometry out;
+                part.Build(context, out);
+                return out;
+            }
+        };
+
+        // Counts what the landscape asks of it.
+        class CountingPart : public LandPart
+        {
+        public:
+            int updates{}, builds{};
+            Motion motion{Motion::None};
+            bool changing{};
+            void Update(const SystemSnapshot&, LandContext&) override { ++updates; }
+            void Build(LandContext&, LandGeometry& out) const override
+            {
+                ++const_cast<CountingPart*>(this)->builds;
+                out.blocks.push_back(Block(0, 0, 0, 1, 1, 1, {}));
+            }
+            Motion MotionAt(const LandContext&, float) const override { return motion; }
+            bool ChangesOverTime(const LandContext&, float) const override { return changing; }
+        };
+    }
+
+    TEST(SkyPart, WarmsWithMemoryInUse)
+    {
+        Fixture f;
+        SkyPart sky;
+        const SkyColors calm = sky.Colors(true);
+        SystemSnapshot s;
+        s.memTotal = 100;
+        s.memUsed = 95;
+        f.Update(sky, s);
+        EXPECT_NE(sky.Colors(true).horizon.x, calm.horizon.x);
+        EXPECT_TRUE(f.Build(sky).blocks.empty());
+    }
+
+    TEST(SymlinksPart, DrawsADashedLinePerLinkWithoutASnapshot)
+    {
+        Fixture f;
+        SymlinksPart part;
+        part.Set({{0, 0, 3, 4}, {1, 1, 2, 2}});
+        EXPECT_FALSE(part.NeedsSnapshot());
+        const LandGeometry out = f.Build(part);
+        ASSERT_EQ(out.flows.size(), 2u);
+        EXPECT_EQ(out.flows[0].params[1], static_cast<float>(FlowKind::Dashes));
+    }
+
+    TEST(CircuitsPart, HandsTheRemotesOnAndPulsesForNewOnes)
+    {
+        Fixture f;
+        CircuitsPart part;
+        SystemSnapshot s;
+        Socket socket;
+        socket.remote = "1.2.3.4";
+        socket.remotePort = 443;
+        socket.established = true;
+        socket.outgoing = true;
+        s.sockets = {socket};
+        f.Update(part, s);
+        ASSERT_EQ(f.context.remotes.size(), 1u);
+        // The first sample has nothing to compare with.
+        EXPECT_TRUE(f.pulses.empty());
+        socket.remote = "5.6.7.8";
+        s.sockets.push_back(socket);
+        f.Update(part, s);
+        EXPECT_EQ(f.context.remotes.size(), 2u);
+        EXPECT_FALSE(f.pulses.empty());
+        EXPECT_FALSE(f.Build(part).blocks.empty());
+    }
+
+    TEST(CommandGaugesPart, MovesWhileACommandRunsAndFlashesWhenItStops)
+    {
+        Fixture f;
+        CommandGaugesPart part;
+        EXPECT_EQ(part.MotionAt(f.context, 0), Motion::None);
+        LandCommand command;
+        command.mark = {"1", 0, 0};
+        command.state.unit = "gibson-cmd-1";
+        command.state.status = CommandState::Status::Running;
+        f.commands.push_back(command);
+        EXPECT_EQ(part.MotionAt(f.context, 0), Motion::Heartbeat);
+        EXPECT_TRUE(part.ChangesOverTime(f.context, 0));
+        f.commands[0].state.status = CommandState::Status::Exited;
+        f.commands[0].stoppedAt = 10;
+        EXPECT_EQ(part.MotionAt(f.context, 11), Motion::Smooth);
+        EXPECT_EQ(part.MotionAt(f.context, 10 + FlashSeconds + 1), Motion::None);
+    }
+
+    TEST(CpuPart, HoldsTheThrottlingRingForAWhile)
+    {
+        Fixture f;
+        CpuPart part;
+        SystemSnapshot s;
+        s.cores = {0.5f};
+        s.cpu = 0.5f;
+        s.packageTemp = 81;
+        s.throttling = true;
+        f.context.now = 100;
+        f.Update(part, s);
+        s.throttling = false;
+        f.context.now = 100 + CpuPart::ThrottleHold / 2;
+        f.Update(part, s);
+        EXPECT_EQ(f.Build(part).flows.size(), 4u);
+        f.context.now = 100 + CpuPart::ThrottleHold + 1;
+        f.Update(part, s);
+        EXPECT_TRUE(f.Build(part).flows.empty());
+        // The label shows the temperature in 5 °C steps.
+        EXPECT_EQ(f.Build(part).labels[0].text, "CPU 50%  ·  80 °C");
+    }
+
+    TEST(AppsAndMemoryParts, AKillSparksOffTheAppThatLostTheMemory)
+    {
+        Fixture f;
+        AppsPart apps;
+        MemoryPart memory;
+        SystemSnapshot s;
+        s.memTotal = 16e9;
+        s.memUsed = 8e9;
+        s.apps = {{"Browser", 4e9, 0, 10}, {"Editor", 1e9, 0, 3}};
+        f.Update(apps, s);
+        f.Update(memory, s);
+        EXPECT_FALSE(f.context.memoryLoss);
+        s.apps[0].memory = 0.5e9;
+        s.oomKills = 1;
+        f.Update(apps, s);
+        ASSERT_TRUE(f.context.memoryLoss);
+        EXPECT_FLOAT_EQ(f.context.memoryLoss->x, AppPlace(f.context.district, 0).x);
+        f.Update(memory, s);
+        EXPECT_EQ(f.pulses.size(), 8u);
+        EXPECT_EQ(f.pulses[0].x0, f.context.memoryLoss->x);
+        const LandGeometry tank = f.Build(memory);
+        EXPECT_EQ(tank.labels.back().text, "1 process killed for memory");
+    }
+
+    TEST(MemoryPart, ForgetsKillsAfterAnHour)
+    {
+        Fixture f;
+        MemoryPart memory;
+        SystemSnapshot s;
+        s.oomKills = 2;
+        f.context.wallUs = 0;
+        f.Update(memory, s);
+        s.oomKills = 0;
+        f.context.wallUs = MemoryPart::KillMemory / 2;
+        f.Update(memory, s);
+        EXPECT_EQ(f.Build(memory).labels.size(), 2u);
+        f.context.wallUs = MemoryPart::KillMemory + 1;
+        f.Update(memory, s);
+        EXPECT_EQ(f.Build(memory).labels.size(), 1u);
+    }
+
+    TEST(SocketsPart, KeepsPortsInPlaceAndMarksExposedOnes)
+    {
+        Fixture f;
+        SocketsPart part;
+        SystemSnapshot s;
+        s.listening = {22, 8080};
+        s.exposed = {8080};
+        f.Update(part, s);
+        const LandGeometry out = f.Build(part);
+        ASSERT_EQ(out.labels.size(), 2u);
+        EXPECT_NE(out.labels[0].color.x, out.labels[1].color.x);
+    }
+
+    TEST(ContainersPart, ShowsEveryContainer)
+    {
+        Fixture f;
+        ContainersPart part;
+        SystemSnapshot s;
+        s.containers = {{"web", "nginx", "docker", 64e6, 0.2f, 3}, {"db", "", "podman", 1e6, 0, 1}};
+        f.Update(part, s);
+        EXPECT_EQ(f.Build(part).blocks.size(), 4u);
+    }
+
+    TEST(RiverPart, FlowsWithTrafficAndHandsOnItsEdge)
+    {
+        Fixture f;
+        RiverPart part;
+        SystemSnapshot s;
+        f.Update(part, s);
+        EXPECT_EQ(part.MotionAt(f.context, 0), Motion::None);
+        s.rxRate = 5e6;
+        f.Update(part, s);
+        EXPECT_EQ(part.MotionAt(f.context, 0), Motion::Smooth);
+        f.Build(part);
+        EXPECT_LT(f.context.riverBack, f.context.district.oz);
+        f.context.hasArea = false;
+        EXPECT_EQ(part.MotionAt(f.context, 0), Motion::None);
+    }
+
+    TEST(LinksAndWallParts, StandWhereTheirSamplesSay)
+    {
+        Fixture f;
+        LinksPart links;
+        WallPart wall;
+        SystemSnapshot s;
+        s.links = {{"wlan0", true, false, 0, 0}};
+        s.disks = {{"/", 100e9, 50e9, 0}};
+        f.Update(links, s);
+        f.Update(wall, s);
+        EXPECT_EQ(f.Build(links).labels[0].text, "wlan0");
+        f.context.riverBack = -40;
+        const LandGeometry out = f.Build(wall);
+        ASSERT_FALSE(out.blocks.empty());
+        EXPECT_LT(out.blocks[0].position[2], -40);
+    }
+
+    TEST(Landscape, RunsAddedPartsAndPacesFramesByTheirMotion)
+    {
+        Landscape landscape;
+        auto owned = std::make_unique<CountingPart>();
+        CountingPart* part = owned.get();
+        landscape.AddPart(std::move(owned));
+        Layout layout;
+        landscape.SetArea(&layout);
+        landscape.SetSnapshot({}, 0);
+        EXPECT_EQ(part->updates, 1);
+        EXPECT_GE(part->builds, 1);
+        GlRenderer sink;
+        landscape.Step(0, sink);
+        EXPECT_FALSE(landscape.NeedsFrames(0));
+        part->motion = Motion::Heartbeat;
+        EXPECT_TRUE(landscape.NeedsFrames(0));
+        EXPECT_EQ(landscape.FrameIntervalMs(0), 83u);
+        part->motion = Motion::Smooth;
+        EXPECT_EQ(landscape.FrameIntervalMs(0), 33u);
+        // A part that changes with time is rebuilt every step.
+        part->changing = true;
+        const int before = part->builds;
+        landscape.Step(1, sink);
+        landscape.Step(2, sink);
+        EXPECT_EQ(part->builds, before + 2);
+        // Its blocks are a culling range of their own.
+        EXPECT_EQ(landscape.Geometry().blockRanges.back().count, 1u);
+    }
+}

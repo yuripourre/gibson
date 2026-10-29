@@ -1,0 +1,45 @@
+#pragma once
+
+#include "Apps.h"
+#include "LandPart.h"
+
+namespace Gibson
+{
+    // A building per running app, each keeping its place; hands on where the
+    // app that lost the most memory since the last sample stands.
+    class AppsPart : public LandPart
+    {
+    public:
+        void Update(const SystemSnapshot& snapshot, LandContext& context) override;
+        void Build(LandContext& context, LandGeometry& out) const override;
+
+    private:
+        std::vector<std::string> m_slots;
+        std::vector<LandApp> m_apps;
+    };
+
+    // Apps or containers into their places: quantized for drawing, exact for
+    // the hover card; a place whose name changed starts over.
+    template <typename Shown, typename Running>
+    void FillPlaces(std::vector<Shown>& shown, const std::vector<std::string>& slots, const std::vector<Running>& running)
+    {
+        shown.resize(slots.size());
+        for (size_t i = 0; i < slots.size(); ++i)
+        {
+            if (shown[i].name != slots[i])
+            {
+                shown[i] = {};
+                shown[i].name = slots[i];
+            }
+            for (const Running& item : running)
+            {
+                if (item.name == shown[i].name)
+                {
+                    shown[i].exact = item;
+                    Snap(shown[i].height, MemoryHeight(item.memory), 0.05f);
+                    Snap(shown[i].load, std::min(1.0f, item.cpu), 0.1f);
+                }
+            }
+        }
+    }
+}
