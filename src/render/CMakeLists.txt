@@ -9,6 +9,14 @@ gibson_package(render
         Scene.cpp
         Shaders.cpp
         TextAtlas.cpp
+        passes/BlockPass.cpp
+        passes/FloorPass.cpp
+        passes/FlowPass.cpp
+        passes/GlCommon.cpp
+        passes/MsaaTarget.cpp
+        passes/QuadPass.cpp
+        passes/ShadowPass.cpp
+        passes/SkyPass.cpp
         Thumbs.cpp
         scene/BlockWriter.cpp
         scene/CullRanges.cpp
