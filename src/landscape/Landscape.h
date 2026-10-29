@@ -15,6 +15,7 @@
 #include "SystemMonitor.h"
 #include "TextAtlas.h"
 
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -91,6 +92,13 @@ namespace Gibson
         std::string LabelsKey() const;
         void SetLabelRects(const TextImage& image, const std::string& key, GlRenderer& renderer);
 
+        // The apps whose icons the buildings show, once each, and a key that
+        // changes with them. Tiles for them (entry = position in AppIcons())
+        // come back from the thumbnail loader.
+        std::vector<std::string> AppIcons() const;
+        std::string IconsKey() const;
+        void SetIconTiles(const ThumbImage& image, GlRenderer& renderer);
+
         std::optional<LandPick> Pick(const Ray& ray) const;
 
     private:
@@ -118,6 +126,8 @@ namespace Gibson
         SkyColors m_sky{};
         LandGeometry m_geometry;
         bool m_dirty{true};
+
+        std::map<std::string, ThumbImage::Tile> m_iconTiles;
 
         std::string m_rectsKey;
         std::vector<AtlasRect> m_rects;

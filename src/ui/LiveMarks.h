@@ -19,8 +19,14 @@ namespace Gibson
         void UpdateMarks();
         // Rasterizes the landscape's labels when they changed.
         void SyncLandLabels();
-        // A new GL context needs the labels again.
-        void ForgetLabels() { m_landKeyRequested.clear(); }
+        // Loads the pictures of the apps the landscape shows when those changed.
+        void SyncLandIcons();
+        // A new GL context needs the labels and icons again.
+        void ForgetLabels()
+        {
+            m_landKeyRequested.clear();
+            m_iconsKeyRequested.clear();
+        }
         // Samples commands once a second, only while one is active.
         void CommandTimer();
         void StopCommandTimer();
@@ -30,6 +36,7 @@ namespace Gibson
     private:
         AppContext& m_app;
         std::string m_landKeyRequested;
+        std::string m_iconsKeyRequested;
         guint m_commandTimer{};
     };
 }

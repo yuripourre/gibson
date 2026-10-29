@@ -85,6 +85,7 @@ namespace Gibson
             m_app.realized = true;
             m_marks->ForgetLabels();
             m_marks->SyncLandLabels();
+            m_marks->SyncLandIcons();
         };
         callbacks.unrealize = [this]() {
             m_app.realized = false;

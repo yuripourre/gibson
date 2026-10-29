@@ -24,8 +24,33 @@ namespace Gibson
                 context.memoryLoss = AppPlace(context.district, i);
             }
         }
-        AssignSlots(m_slots, AppsWorthShowing(s.apps, m_slots), MaxApps);
-        FillPlaces(m_apps, m_slots, s.apps);
+        std::vector<std::string> held;
+        for (const std::string& key : m_slots)
+        {
+            held.push_back(AppKeyApp(key));
+        }
+        AssignSlots(m_slots, AppPlaceKeys(AppsWorthShowing(s.apps, held), s.apps, m_windows), MaxApps);
+        // A place per window, so FillPlaces' match by name is by app here.
+        m_apps.resize(m_slots.size());
+        for (size_t i = 0; i < m_slots.size(); ++i)
+        {
+            if (m_apps[i].key != m_slots[i])
+            {
+                m_apps[i] = {};
+                m_apps[i].key = m_slots[i];
+                m_apps[i].name = AppKeyApp(m_slots[i]);
+                m_apps[i].windowId = AppKeyWindow(m_slots[i]);
+            }
+            for (const RunningApp& app : s.apps)
+            {
+                if (app.name == m_apps[i].name)
+                {
+                    m_apps[i].exact = app;
+                    Snap(m_apps[i].height, MemoryHeight(app.memory), 0.05f);
+                    Snap(m_apps[i].load, std::min(1.0f, app.cpu), 0.1f);
+                }
+            }
+        }
     }
 
     void AppsPart::Build(LandContext& context, LandGeometry& out) const

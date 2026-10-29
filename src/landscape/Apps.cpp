@@ -18,9 +18,11 @@ namespace Gibson
         constexpr float RowStep = 1.25f;
         constexpr float Footprint = 0.5f;
         constexpr float LabelHeight = 0.15f;
-        constexpr float PaneWidth = 0.42f;
-        constexpr float PaneHeight = 0.06f;
-        constexpr float PaneGap = 0.07f;
+        constexpr float CapHeight = 0.06f;
+        constexpr float CapGap = 0.03f;
+        constexpr float IconSize = 0.4f;
+        constexpr float IconLift = 0.05f;
+        constexpr char KeySeparator = '\x1f';
     }
 
     Vec3 AppPlace(const District& district, size_t slot)
@@ -28,6 +30,48 @@ namespace Gibson
         // Front row first, filling outward from the obelisk.
         return {district.ox + FirstColumn + static_cast<float>(slot / 2) * ColumnStep, 0,
             district.oz + FrontRow - static_cast<float>(slot % 2) * RowStep};
+    }
+
+    std::string AppKey(const std::string& app, uint64_t windowId)
+    {
+        return windowId == 0 ? app : app + KeySeparator + std::to_string(windowId);
+    }
+
+    std::string AppKeyApp(const std::string& key)
+    {
+        return key.substr(0, key.find(KeySeparator));
+    }
+
+    uint64_t AppKeyWindow(const std::string& key)
+    {
+        const size_t at = key.find(KeySeparator);
+        return at == std::string::npos ? 0 : std::stoull(key.substr(at + 1));
+    }
+
+    std::vector<std::string> AppPlaceKeys(const std::vector<std::string>& names, const std::vector<RunningApp>& apps,
+        const std::vector<OpenWindow>& windows)
+    {
+        std::vector<std::string> keys;
+        for (const std::string& name : names)
+        {
+            std::vector<const OpenWindow*> own;
+            for (const RunningApp& app : apps)
+            {
+                if (app.name == name)
+                {
+                    own = WindowsOf(windows, app.desktopId);
+                }
+            }
+            for (const OpenWindow* window : own)
+            {
+                keys.push_back(AppKey(name, window->id));
+            }
+            if (own.empty())
+            {
+                keys.push_back(AppKey(name, 0));
+            }
+        }
+        return keys;
     }
 
     std::vector<std::string> AppsWorthShowing(const std::vector<RunningApp>& apps, const std::vector<std::string>& slots)
@@ -68,35 +112,36 @@ namespace Gibson
             const Vec3 place = AppPlace(district, slot);
             const float x = place.x, z = place.z;
             out.blocks.push_back(Block(x, 0, z, Footprint, app.height, Footprint, LoadColor(signals, app.load)));
-            out.labels.push_back({ShortLabel(app.name), x, z + Footprint / 2 + 0.2f, LabelHeight, palette.subtext, 1});
-
             const RunningApp& exact = app.exact;
-            const std::vector<const OpenWindow*> own = WindowsOf(windows, exact.desktopId);
+            const OpenWindow* window = nullptr;
+            for (const OpenWindow& candidate : windows)
+            {
+                window = candidate.id == app.windowId && app.windowId != 0 ? &candidate : window;
+            }
+            const size_t count = WindowsOf(windows, exact.desktopId).size();
             std::string detail = FormatSize(exact.memory) + " · " + Percent(exact.cpu) + " CPU · " + std::to_string(exact.processes) +
                 (exact.processes == 1 ? " process" : " processes");
-            if (!own.empty())
+            if (window)
             {
-                detail += "\n" + std::to_string(own.size()) + (own.size() == 1 ? " window" : " windows") + " · click to focus the latest";
+                detail += std::string("\n") + app.name + (count > 1 ? " · " + std::to_string(count) + " windows" : "") +
+                    (window->focused ? " · focused" : window->minimized ? " · minimized" : "") + "\nClick to focus it";
             }
-            out.boxes.push_back({{x - Footprint / 2, 0, z - Footprint / 2}, {x + Footprint / 2, app.height, z + Footprint / 2},
-                {app.name, detail, {x, app.height, z}, own.empty() ? 0 : own.front()->id}});
-
-            // Its windows as panes stacked above it, the latest at the bottom.
-            for (size_t i = 0; i < std::min(own.size(), MaxPanes); ++i)
+            const std::string title = window && !window->title.empty() ? window->title : app.name;
+            out.labels.push_back({ShortLabel(title), x, z + Footprint / 2 + 0.2f, LabelHeight, palette.subtext, 1});
+            if (window)
             {
-                const OpenWindow& window = *own[i];
-                const float y = app.height + PaneGap + static_cast<float>(i) * (PaneHeight + PaneGap);
-                const Vec3 color = window.focused ? signals.ok : window.minimized ? signals.stone : Lighten(signals.trace, 0.25f);
-                out.blocks.push_back(Block(x, y, z, PaneWidth, PaneHeight, PaneWidth, color));
-                std::string about = app.name + (window.focused ? " · focused" : window.minimized ? " · minimized" : "") + "\nClick to focus it";
-                if (i + 1 == MaxPanes && own.size() > MaxPanes)
-                {
-                    about += "\n" + std::to_string(own.size() - MaxPanes) + " more not shown";
-                }
-                // Easier to hit than to see: the box covers the gap above.
-                out.boxes.push_back({{x - PaneWidth / 2, y, z - PaneWidth / 2}, {x + PaneWidth / 2, y + PaneHeight + PaneGap, z + PaneWidth / 2},
-                    {window.title.empty() ? app.name : window.title, about, {x, y + PaneHeight, z}, window.id}});
+                const Vec3 color = window->focused ? signals.ok : window->minimized ? signals.stone : Lighten(signals.trace, 0.25f);
+                out.blocks.push_back(Block(x, app.height + CapGap, z, Footprint, CapHeight, Footprint, color));
             }
+            if (!exact.desktopId.empty())
+            {
+                // Standing on the building's top, facing the front.
+                const float top = app.height + (window ? CapGap + CapHeight : 0) + IconLift;
+                out.icons.push_back({exact.desktopId, x, top + IconSize / 2, z, IconSize});
+            }
+            out.boxes.push_back({{x - Footprint / 2, 0, z - Footprint / 2},
+                {x + Footprint / 2, app.height + (window ? CapGap + CapHeight : 0), z + Footprint / 2},
+                {title, detail, {x, app.height, z}, window ? window->id : 0}});
         }
     }
 }

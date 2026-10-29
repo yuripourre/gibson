@@ -5,12 +5,12 @@
 
 namespace Gibson
 {
-    // A building per running app, each keeping its place; hands on where the
+    // A building per running app, or per window for an app with some, each keeping its place; hands on where the
     // app that lost the most memory since the last sample stands.
     class AppsPart : public LandPart
     {
     public:
-        // The desktop's open windows, shown as panes on their apps' buildings.
+        // The desktop's open windows, shown as a building each.
         void SetWindows(std::vector<OpenWindow> windows) { m_windows = std::move(windows); }
 
         void Update(const SystemSnapshot& snapshot, LandContext& context) override;

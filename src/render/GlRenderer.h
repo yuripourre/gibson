@@ -58,6 +58,8 @@ namespace Gibson
         void SetLandBlocks(std::vector<BlockInstance> blocks, std::vector<InstanceRange> ranges = {}) { m_blocks.SetLandBlocks(std::move(blocks), std::move(ranges)); }
         void SetFlows(std::vector<FlowInstance> flows) { m_flows.SetFlows(std::move(flows)); }
         void SetLandText(std::vector<QuadInstance> quads) { m_quads.SetLandText(std::move(quads)); }
+        void SetLandIcons(std::vector<QuadInstance> quads) { m_quads.SetLandIcons(std::move(quads)); }
+        void SetLandIconAtlas(std::shared_ptr<ThumbImage> image) { m_quads.SetLandIconAtlas(std::move(image)); }
         void SetLandAtlas(std::shared_ptr<TextImage> image) { m_quads.SetLandAtlas(std::move(image)); }
 
         // Draws into the currently bound framebuffer (the GLArea's), `width` x

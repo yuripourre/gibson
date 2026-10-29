@@ -9,7 +9,7 @@ namespace Gibson
     void QuadPass::Realize(bool useEs)
     {
         m_program = Link(QuadShader, useEs);
-        for (InstanceBuffer<QuadInstance>* quads : {&m_text, &m_thumbs, &m_landText})
+        for (InstanceBuffer<QuadInstance>* quads : {&m_text, &m_thumbs, &m_landText, &m_landIcons})
         {
             quads->Realize(QuadAttributes);
         }
@@ -18,7 +18,8 @@ namespace Gibson
         glGenTextures(1, &m_textAtlas.texture);
         glGenTextures(1, &m_thumbAtlas.texture);
         glGenTextures(1, &m_landAtlas.texture);
-        m_textAtlas.ready = m_thumbAtlas.ready = m_landAtlas.ready = false;
+        glGenTextures(1, &m_iconAtlas.texture);
+        m_textAtlas.ready = m_thumbAtlas.ready = m_landAtlas.ready = m_iconAtlas.ready = false;
         m_anisotropy = 0;
         if (!useEs ? epoxy_gl_version() >= 46 || epoxy_has_gl_extension("GL_ARB_texture_filter_anisotropic") ||
                          epoxy_has_gl_extension("GL_EXT_texture_filter_anisotropic")
@@ -32,12 +33,12 @@ namespace Gibson
     void QuadPass::Unrealize()
     {
         glDeleteProgram(m_program.id);
-        for (InstanceBuffer<QuadInstance>* quads : {&m_text, &m_thumbs, &m_landText})
+        for (InstanceBuffer<QuadInstance>* quads : {&m_text, &m_thumbs, &m_landText, &m_landIcons})
         {
             quads->Unrealize();
         }
-        const GLuint textures[] = {m_textAtlas.texture, m_thumbAtlas.texture, m_landAtlas.texture};
-        glDeleteTextures(3, textures);
+        const GLuint textures[] = {m_textAtlas.texture, m_thumbAtlas.texture, m_landAtlas.texture, m_iconAtlas.texture};
+        glDeleteTextures(4, textures);
     }
 
     void QuadPass::UploadTexture(GLuint texture, GLenum format, int width, int height, const void* pixels)
@@ -61,6 +62,7 @@ namespace Gibson
         m_text.Upload();
         m_thumbs.Upload();
         m_landText.Upload();
+        m_landIcons.Upload();
         for (AtlasTexture<TextImage>* atlas : {&m_landAtlas, &m_textAtlas})
         {
             if (atlas->pending)
@@ -70,12 +72,14 @@ namespace Gibson
                 atlas->ready = true;
             }
         }
-        if (m_thumbAtlas.pending)
+        for (AtlasTexture<ThumbImage>* atlas : {&m_thumbAtlas, &m_iconAtlas})
         {
-            UploadTexture(m_thumbAtlas.texture, GL_RGBA, m_thumbAtlas.pending->width, m_thumbAtlas.pending->height,
-                m_thumbAtlas.pending->rgba.data());
-            m_thumbAtlas.pending.reset();
-            m_thumbAtlas.ready = true;
+            if (atlas->pending)
+            {
+                UploadTexture(atlas->texture, GL_RGBA, atlas->pending->width, atlas->pending->height, atlas->pending->rgba.data());
+                atlas->pending.reset();
+                atlas->ready = true;
+            }
         }
     }
 
@@ -92,7 +96,8 @@ namespace Gibson
         const bool thumbs = m_thumbs.Count() > 0 && m_thumbAtlas.ready;
         const bool text = m_text.Count() > 0 && m_textAtlas.ready;
         const bool landText = m_landText.Count() > 0 && m_landAtlas.ready;
-        if (!thumbs && !text && !landText)
+        const bool icons = m_landIcons.Count() > 0 && m_iconAtlas.ready;
+        if (!thumbs && !text && !landText && !icons)
         {
             return;
         }
@@ -111,6 +116,10 @@ namespace Gibson
         if (landText)
         {
             DrawQuads(m_landText, m_landAtlas.texture, 0);
+        }
+        if (icons)
+        {
+            DrawQuads(m_landIcons, m_iconAtlas.texture, 1);
         }
     }
 }

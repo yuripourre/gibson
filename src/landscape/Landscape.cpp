@@ -255,6 +255,7 @@ namespace Gibson
         {
             renderer.SetLandText({});
         }
+        renderer.SetLandIcons(QuadsForIcons(m_geometry.icons, m_iconTiles));
     }
 
     std::vector<TextRequest> Landscape::LabelRequests() const
@@ -286,6 +287,44 @@ namespace Gibson
         m_atlasWidth = image.width;
         m_atlasHeight = image.height;
         Upload(renderer);
+    }
+
+    std::vector<std::string> Landscape::AppIcons() const
+    {
+        std::vector<std::string> ids;
+        for (const LandIcon& icon : m_geometry.icons)
+        {
+            if (std::find(ids.begin(), ids.end(), icon.appId) == ids.end())
+            {
+                ids.push_back(icon.appId);
+            }
+        }
+        return ids;
+    }
+
+    std::string Landscape::IconsKey() const
+    {
+        std::string key;
+        for (const std::string& id : AppIcons())
+        {
+            key += id;
+            key += '\n';
+        }
+        return key;
+    }
+
+    void Landscape::SetIconTiles(const ThumbImage& image, GlRenderer& renderer)
+    {
+        const std::vector<std::string> ids = AppIcons();
+        m_iconTiles.clear();
+        for (const ThumbImage::Tile& tile : image.tiles)
+        {
+            if (tile.entry >= 0 && static_cast<size_t>(tile.entry) < ids.size())
+            {
+                m_iconTiles[ids[static_cast<size_t>(tile.entry)]] = tile;
+            }
+        }
+        renderer.SetLandIcons(QuadsForIcons(m_geometry.icons, m_iconTiles));
     }
 
     std::optional<LandPick> Landscape::Pick(const Ray& ray) const

@@ -102,6 +102,7 @@ namespace Gibson
         const float now = self->Clock();
         const bool more = self->m_app.landscape.Step(now, self->m_app.renderer);
         self->m_app.marks->SyncLandLabels();
+        self->m_app.marks->SyncLandIcons();
         self->Invalidate();
         if (!more || self->m_app.landscape.FrameIntervalMs(now) != self->m_ambientInterval)
         {

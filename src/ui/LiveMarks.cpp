@@ -1,5 +1,6 @@
 #include "LiveMarks.h"
 
+#include "AppIcons.h"
 #include "FrameLoop.h"
 #include "Navigator.h"
 
@@ -77,6 +78,39 @@ namespace Gibson
             {
                 m_app.landscape.SetLabelRects(*image, key, m_app.renderer);
                 m_app.renderer.SetLandAtlas(std::move(image));
+                m_app.frames->Invalidate();
+            }
+        });
+    }
+
+    void LiveMarks::SyncLandIcons()
+    {
+        const std::string key = m_app.landscape.IconsKey();
+        if (key == m_iconsKeyRequested || !m_app.realized)
+        {
+            return;
+        }
+        m_iconsKeyRequested = key;
+        std::vector<ThumbRequest> requests;
+        const std::vector<std::string> ids = m_app.landscape.AppIcons();
+        for (size_t i = 0; i < ids.size(); ++i)
+        {
+            const std::string path = DesktopIconFile(ids[i], gtk_widget_get_display(m_app.window->Area()));
+            if (!path.empty())
+            {
+                requests.push_back({static_cast<int>(i), path});
+            }
+        }
+        if (requests.empty())
+        {
+            return;
+        }
+        LoadThumbnails(std::move(requests), [this, key](std::shared_ptr<ThumbImage> image) {
+            // The apps may have changed meanwhile, which would shift the tiles' entries.
+            if (image && key == m_app.landscape.IconsKey())
+            {
+                m_app.landscape.SetIconTiles(*image, m_app.renderer);
+                m_app.renderer.SetLandIconAtlas(std::move(image));
                 m_app.frames->Invalidate();
             }
         });
