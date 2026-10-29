@@ -116,4 +116,16 @@ namespace Gibson
         camera.SetWalking(true);
         EXPECT_NEAR(camera.walk.eye.z, 0.1f, 1e-4f);
     }
+
+    TEST(ObstaclesFor, CoversEachItem)
+    {
+        Entry entry;
+        entry.name = "a";
+        const Layout layout = PlacedLayout({entry}, {{2, 3}});
+        const auto obstacles = ObstaclesFor(layout);
+        ASSERT_EQ(obstacles.size(), 1u);
+        EXPECT_FLOAT_EQ(obstacles[0].x, 2);
+        EXPECT_FLOAT_EQ(obstacles[0].half, layout.items[0].footprint / 2);
+        EXPECT_FLOAT_EQ(obstacles[0].top, layout.items[0].top);
+    }
 }

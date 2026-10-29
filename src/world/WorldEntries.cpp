@@ -4,11 +4,19 @@
 
 #include <gio/gio.h>
 
+#include <cmath>
+
 namespace Gibson
 {
     std::string CommandUri(const std::string& id)
     {
         return CommandScheme + id;
+    }
+
+    float SnapToGrid(float coordinate)
+    {
+        constexpr float GridStep = 0.25f;
+        return std::round(coordinate / GridStep) * GridStep;
     }
 
     std::string ObjectUri(const WorldObject& object)

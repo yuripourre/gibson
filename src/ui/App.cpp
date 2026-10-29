@@ -1,7 +1,11 @@
 #include "App.h"
 
+#include "Describe.h"
 #include "Format.h"
+#include "Keymap.h"
 #include "Popups.h"
+#include "ScreenMath.h"
+#include "Selection.h"
 #include "Signs.h"
 #include "Uris.h"
 #include "WorldEntries.h"
@@ -21,8 +25,6 @@ namespace Gibson
         constexpr guint CardDelayMs = 350;
         // The landscape's clock is rebased every hour to keep float precision.
         constexpr double ClockSpan = 3600;
-        // Placed objects snap to this grid.
-        constexpr float GridStep = 0.25f;
         // A simulated movement key is held this long.
         constexpr guint SimulatedHoldMs = 500;
         // The GNOME Shell extension's interface (extension/extension.js).
@@ -33,26 +35,6 @@ namespace Gibson
         constexpr double MoveThreshold = 5;
         // Launcher icons are looked up at the thumbnail tile size.
         constexpr int IconSize = 128;
-
-        bool IsMovementKey(guint lower)
-        {
-            switch (lower)
-            {
-                case GDK_KEY_w:
-                case GDK_KEY_a:
-                case GDK_KEY_s:
-                case GDK_KEY_d:
-                case GDK_KEY_q:
-                case GDK_KEY_e:
-                case GDK_KEY_space:
-                case GDK_KEY_c:
-                case GDK_KEY_Shift_L:
-                case GDK_KEY_Shift_R:
-                    return true;
-                default:
-                    return false;
-            }
-        }
 
         App* Self(gpointer data)
         {
@@ -342,18 +324,7 @@ namespace Gibson
         std::string selectedUri = focusUri;
         if (mode == Mode::Refresh)
         {
-            std::set<std::string> previous;
-            for (const Entry& entry : m_scene.Entries())
-            {
-                previous.insert(entry.uri);
-            }
-            for (const Entry& entry : entries)
-            {
-                if (!previous.count(entry.uri))
-                {
-                    appearing.insert(entry.uri);
-                }
-            }
+            appearing = AppearingUris(m_scene.Entries(), entries);
             if (selectedUri.empty())
             {
                 selectedUri = SelectedUri();
@@ -389,12 +360,7 @@ namespace Gibson
         m_scene.SetHighlight(-1, m_scene.IndexOf(selectedUri));
         m_scene.Upload(m_renderer);
 
-        std::vector<Obstacle> obstacles;
-        for (const Item& item : m_scene.GetLayout().items)
-        {
-            obstacles.push_back({item.x, item.z, item.footprint / 2, item.top});
-        }
-        m_camera.SetObstacles(std::move(obstacles));
+        m_camera.SetObstacles(ObstaclesFor(m_scene.GetLayout()));
         m_landscape.SetArea(InWorld() ? &m_scene.GetLayout() : nullptr);
         UpdateMarks();
 
@@ -709,12 +675,12 @@ namespace Gibson
 
     Ray App::RayAt(double x, double y) const
     {
-        const float nx = static_cast<float>(2 * x / std::max(1, m_window->Width()) - 1);
-        const float ny = static_cast<float>(1 - 2 * y / std::max(1, m_window->Height()));
-        const Mat4 inverse = Inverse(ViewProjection());
-        const Vec3 nearPoint = inverse.Project({nx, ny, -1});
-        const Vec3 farPoint = inverse.Project({nx, ny, 1});
-        return {nearPoint, Normalize(farPoint - nearPoint)};
+        return RayThrough(ViewProjection(), x, y, m_window->Width(), m_window->Height());
+    }
+
+    WindowPoint App::ScreenPoint(Vec3 world) const
+    {
+        return ToWindow(ViewProjection().Project(world), m_window->Width(), m_window->Height());
     }
 
     // ----- Hover, selection, card -----
@@ -759,9 +725,8 @@ namespace Gibson
                 self->m_cardTimer = 0;
                 if (self->m_landHover && !self->m_busy)
                 {
-                    const Vec3 ndc = self->ViewProjection().Project(self->m_landHover->anchor + Vec3{0, 0.25f, 0});
-                    self->m_window->ShowCard(self->m_landHover->title, self->m_landHover->detail, (ndc.x * 0.5 + 0.5) * self->m_window->Width(),
-                        (0.5 - ndc.y * 0.5) * self->m_window->Height());
+                    const WindowPoint at = self->ScreenPoint(self->m_landHover->anchor + Vec3{0, 0.25f, 0});
+                    self->m_window->ShowCard(self->m_landHover->title, self->m_landHover->detail, at.x, at.y);
                 }
             }, this);
         }
@@ -769,72 +734,9 @@ namespace Gibson
 
     std::string App::Describe(const Entry& entry) const
     {
-        if (entry.parentDoor)
-        {
-            if (entry.uri == WorldUri)
-            {
-                return "Back to the world";
-            }
-            g_autoptr(GFile) file = g_file_new_for_uri(entry.uri.c_str());
-            g_autofree char* name = g_file_get_parse_name(file);
-            return std::string("Up to ") + name;
-        }
-        if (entry.kind == Kind::Link)
-        {
-            return entry.uri;
-        }
-        if (entry.kind == Kind::Command)
-        {
-            const WorldObject* object = m_world.Find(entry.id);
-            std::string text = object ? object->command : "";
-            const CommandState* state = m_commands.State(entry.id);
-            if (state == nullptr)
-            {
-                return text + "\nDouble-click to run it in a terminal";
-            }
-            const double now = g_get_real_time() / 1e6;
-            switch (state->status)
-            {
-                case CommandState::Status::Starting:
-                    text += "\nStarting in a terminal…";
-                    break;
-                case CommandState::Status::Running:
-                    text += "\nRunning for " + FormatDuration(now - state->startedAt / 1e6) + " · " + FormatSize(state->memoryBytes) + " · " +
-                        std::to_string(static_cast<int>(state->cpuPercent)) + "% CPU · " + std::to_string(state->processes) +
-                        (state->processes == 1 ? " process" : " processes");
-                    break;
-                case CommandState::Status::Exited:
-                    text += "\nExited with " + std::to_string(state->exitCode) + ", " + FormatDuration(now - state->endedAt / 1e6) + " ago";
-                    break;
-                case CommandState::Status::Closed:
-                    text += "\nTerminal closed " + FormatDuration(now - state->endedAt / 1e6) + " ago";
-                    break;
-            }
-            return text;
-        }
-        if (entry.missing)
-        {
-            g_autoptr(GFile) file = g_file_new_for_uri(entry.uri.c_str());
-            g_autofree char* path = g_file_get_path(file);
-            return std::string("Missing: ") + (path ? path : entry.uri.c_str());
-        }
-
-        std::string head;
-        if (entry.kind == Kind::Folder)
-        {
-            head = entry.childCount >= 100 ? "100+ items" : std::to_string(entry.childCount) + (entry.childCount == 1 ? " item" : " items");
-        }
-        else
-        {
-            head = FormatSize(entry.size);
-        }
-        const std::string when = entry.mtime > 0 ? FormatDate(entry.mtime, static_cast<double>(g_get_real_time()) / G_USEC_PER_SEC) : "";
-        std::string text = when.empty() ? head : head + "  ·  " + when;
-        if (!entry.symlinkTarget.empty())
-        {
-            text += "\nLinks to " + entry.symlinkTarget;
-        }
-        return text;
+        const WorldObject* object = entry.kind == Kind::Command ? m_world.Find(entry.id) : nullptr;
+        return DescribeEntry(entry, object ? object->command : "", m_commands.State(entry.id),
+            static_cast<double>(g_get_real_time()) / G_USEC_PER_SEC);
     }
 
     void App::ShowCard(int index)
@@ -843,12 +745,9 @@ namespace Gibson
         {
             return;
         }
-        const Vec3 anchor = m_scene.Anchor(index) + Vec3{0, 0.25f, 0};
-        const Vec3 ndc = ViewProjection().Project(anchor);
-        const double x = (ndc.x * 0.5 + 0.5) * m_window->Width();
-        const double y = (0.5 - ndc.y * 0.5) * m_window->Height();
+        const WindowPoint at = ScreenPoint(m_scene.Anchor(index) + Vec3{0, 0.25f, 0});
         const Entry& entry = m_scene.Entries()[index];
-        m_window->ShowCard(entry.name, Describe(entry), x, y);
+        m_window->ShowCard(entry.name, Describe(entry), at.x, at.y);
     }
 
     void App::CancelCard()
@@ -976,30 +875,25 @@ namespace Gibson
 
     bool App::OnKey(guint keyval, GdkModifierType state)
     {
-        const bool ctrl = state & GDK_CONTROL_MASK;
-        const bool shift = state & GDK_SHIFT_MASK;
         const std::string selected = SelectedUri();
-        const guint lower = gdk_keyval_to_lower(keyval);
-        if (!ctrl && !(state & GDK_ALT_MASK) && IsMovementKey(lower))
+        switch (CommandForKey(keyval, state))
         {
-            m_held.insert(lower);
-            UpdateGlide();
-            return true;
-        }
-        switch (keyval)
-        {
-            case GDK_KEY_Tab:
+            case KeyCommand::None:
+                return false;
+            case KeyCommand::Move:
+                m_held.insert(gdk_keyval_to_lower(keyval));
+                UpdateGlide();
+                break;
+            case KeyCommand::ToggleWalk:
                 ToggleWalk();
-                return true;
-            case GDK_KEY_BackSpace:
-            case GDK_KEY_Back:
+                break;
+            case KeyCommand::Up:
                 Up();
-                return true;
-            case GDK_KEY_Return:
-            case GDK_KEY_KP_Enter:
+                break;
+            case KeyCommand::Activate:
                 Activate(m_scene.Selected());
-                return true;
-            case GDK_KEY_Delete:
+                break;
+            case KeyCommand::Delete:
                 if (!selected.empty())
                 {
                     if (InWorld())
@@ -1011,8 +905,8 @@ namespace Gibson
                         TrashEntry(selected);
                     }
                 }
-                return true;
-            case GDK_KEY_F2:
+                break;
+            case KeyCommand::Edit:
                 if (!selected.empty())
                 {
                     if (InWorld())
@@ -1024,11 +918,11 @@ namespace Gibson
                         RenameEntry(selected);
                     }
                 }
-                return true;
-            case GDK_KEY_F5:
+                break;
+            case KeyCommand::Refresh:
                 Refresh();
-                return true;
-            case GDK_KEY_Escape:
+                break;
+            case KeyCommand::Escape:
                 if (m_camera.Walking())
                 {
                     ToggleWalk();
@@ -1037,32 +931,30 @@ namespace Gibson
                 {
                     Select(-1);
                 }
-                return true;
-            case GDK_KEY_Left:
-            case GDK_KEY_Right:
-            case GDK_KEY_Up:
-            case GDK_KEY_Down:
-                MoveSelection(keyval);
-                return true;
-            default:
+                break;
+            case KeyCommand::SelectLeft:
+                MoveSelection(-1, 0);
+                break;
+            case KeyCommand::SelectRight:
+                MoveSelection(1, 0);
+                break;
+            case KeyCommand::SelectUp:
+                MoveSelection(0, -1);
+                break;
+            case KeyCommand::SelectDown:
+                MoveSelection(0, 1);
+                break;
+            case KeyCommand::NewFolder:
+                NewFolder();
+                break;
+            case KeyCommand::CopyPath:
+                CopyPath(selected);
+                break;
+            case KeyCommand::GoTo:
+                GoToLocation();
                 break;
         }
-        if (ctrl && shift && lower == GDK_KEY_n)
-        {
-            NewFolder();
-            return true;
-        }
-        if (ctrl && !shift && lower == GDK_KEY_c)
-        {
-            CopyPath(selected);
-            return true;
-        }
-        if (ctrl && !shift && lower == GDK_KEY_l)
-        {
-            GoToLocation();
-            return true;
-        }
-        return false;
+        return true;
     }
 
     void App::OnKeyReleased(guint keyval)
@@ -1101,55 +993,12 @@ namespace Gibson
         Animate();
     }
 
-    void App::MoveSelection(guint keyval)
+    void App::MoveSelection(int dx, int dz)
     {
-        const int count = static_cast<int>(m_scene.Entries().size());
-        if (count == 0)
+        const int next = NextSelection(m_scene.GetLayout(), m_scene.Selected(), dx, dz);
+        if (next >= 0)
         {
-            return;
-        }
-        const int selected = m_scene.Selected();
-        if (selected < 0)
-        {
-            Select(0);
-            return;
-        }
-        const Layout& layout = m_scene.GetLayout();
-        if (layout.cols > 0)
-        {
-            const int cols = layout.cols;
-            const int step = keyval == GDK_KEY_Left ? -1 : keyval == GDK_KEY_Right ? 1 : keyval == GDK_KEY_Up ? -cols : cols;
-            const int next = selected + step;
-            if (next >= 0 && next < count)
-            {
-                Select(next);
-            }
-            return;
-        }
-        // Placed objects: the nearest one that way, favoring straight lines.
-        const float dx = keyval == GDK_KEY_Left ? -1.0f : keyval == GDK_KEY_Right ? 1.0f : 0.0f;
-        const float dz = keyval == GDK_KEY_Up ? -1.0f : keyval == GDK_KEY_Down ? 1.0f : 0.0f;
-        const Item& from = layout.items[selected];
-        int best = -1;
-        float bestScore = 1e30f;
-        for (const Item& item : layout.items)
-        {
-            const float ox = item.x - from.x, oz = item.z - from.z;
-            const float along = ox * dx + oz * dz;
-            if (item.index == selected || along <= 0.1f)
-            {
-                continue;
-            }
-            const float score = along + std::fabs(ox * dz - oz * dx) * 2.5f;
-            if (score < bestScore)
-            {
-                bestScore = score;
-                best = item.index;
-            }
-        }
-        if (best >= 0)
-        {
-            Select(best);
+            Select(next);
         }
     }
 
@@ -1228,16 +1077,11 @@ namespace Gibson
         if (m_dragIndex >= 0 && m_dragMoved)
         {
             const Item& item = m_scene.GetLayout().items[m_dragIndex];
-            const float x = std::round(item.x / GridStep) * GridStep;
-            const float z = std::round(item.z / GridStep) * GridStep;
+            const float x = SnapToGrid(item.x);
+            const float z = SnapToGrid(item.z);
             m_scene.MoveEntry(m_dragIndex, x, z, m_renderer);
             m_world.Move(m_scene.Entries()[m_dragIndex].id, x, z);
-            std::vector<Obstacle> obstacles;
-            for (const Item& placed : m_scene.GetLayout().items)
-            {
-                obstacles.push_back({placed.x, placed.z, placed.footprint / 2, placed.top});
-            }
-            m_camera.SetObstacles(std::move(obstacles));
+            m_camera.SetObstacles(ObstaclesFor(m_scene.GetLayout()));
             UpdateMarks();
             Invalidate();
             // The release that ends a move must not also count as a click.
@@ -1407,7 +1251,7 @@ namespace Gibson
                 focus = existing->target;
                 continue;
             }
-            std::tie(object.x, object.z) = m_world.FreeSpot(std::round(x / GridStep) * GridStep, std::round(z / GridStep) * GridStep);
+            std::tie(object.x, object.z) = m_world.FreeSpot(SnapToGrid(x), SnapToGrid(z));
             const std::string target = object.target;
             const std::string id = m_world.Add(std::move(object));
             focus = target.empty() ? CommandUri(id) : target;
@@ -1602,9 +1446,8 @@ namespace Gibson
         if (index >= 0)
         {
             CancelCard();
-            const Vec3 ndc = ViewProjection().Project(m_scene.Anchor(index) + Vec3{0, 0.25f, 0});
-            m_window->ShowCard(object->name, error == "already running" ? "Already running in a terminal" : "Cannot run: " + error,
-                (ndc.x * 0.5 + 0.5) * m_window->Width(), (0.5 - ndc.y * 0.5) * m_window->Height());
+            const WindowPoint at = ScreenPoint(m_scene.Anchor(index) + Vec3{0, 0.25f, 0});
+            m_window->ShowCard(object->name, error == "already running" ? "Already running in a terminal" : "Cannot run: " + error, at.x, at.y);
         }
     }
 

@@ -55,6 +55,24 @@ namespace Gibson
         }
     }
 
+    std::set<std::string> AppearingUris(const std::vector<Entry>& previous, const std::vector<Entry>& next)
+    {
+        std::set<std::string> before;
+        for (const Entry& entry : previous)
+        {
+            before.insert(entry.uri);
+        }
+        std::set<std::string> appearing;
+        for (const Entry& entry : next)
+        {
+            if (!before.count(entry.uri))
+            {
+                appearing.insert(entry.uri);
+            }
+        }
+        return appearing;
+    }
+
     void Scene::SetEntries(std::vector<Entry> entries, const std::set<std::string>& appearingUris, bool allAppear,
         const Layout* placed)
     {

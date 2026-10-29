@@ -12,6 +12,9 @@
 
 namespace Gibson
 {
+    // The uris in `next` that `previous` did not have: what grows in on a refresh.
+    std::set<std::string> AppearingUris(const std::vector<Entry>& previous, const std::vector<Entry>& next);
+
     // The current folder as blocks: entries, layout, per-entry animation and
     // the GPU instance data derived from them. Pure CPU; GlRenderer uploads.
     class Scene

@@ -7,6 +7,7 @@
 #include "GlRenderer.h"
 #include "Landscape.h"
 #include "Navigation.h"
+#include "ScreenMath.h"
 #include "Scene.h"
 #include "SystemMonitor.h"
 #include "Window.h"
@@ -86,6 +87,8 @@ namespace Gibson
 
         Mat4 ViewProjection() const;
         Ray RayAt(double x, double y) const;
+        // Where a point in the world appears in the window.
+        WindowPoint ScreenPoint(Vec3 world) const;
         void SetHover(int index);
         void SetLandHover(std::optional<LandPick> pick);
         void ShowCard(int index);
@@ -99,7 +102,7 @@ namespace Gibson
         void OnKeyReleased(guint keyval);
         void UpdateGlide();
         void ToggleWalk();
-        void MoveSelection(guint keyval);
+        void MoveSelection(int dx, int dz);
         void OnDragBegin(int button, double x, double y);
         void OnDrag(int button, double x, double y, double dx, double dy);
         void OnDragEnd();

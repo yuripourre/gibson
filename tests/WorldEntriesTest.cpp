@@ -103,4 +103,11 @@ namespace Gibson
         EXPECT_EQ(KindForMime("text/x-c++src", false), Kind::Code);
         EXPECT_EQ(KindForMime("application/octet-stream", false), Kind::Other);
     }
+
+    TEST(SnapToGrid, RoundsToQuarters)
+    {
+        EXPECT_FLOAT_EQ(SnapToGrid(1.13f), 1.25f);
+        EXPECT_FLOAT_EQ(SnapToGrid(-0.1f), 0);
+        EXPECT_FLOAT_EQ(SnapToGrid(2.6f), 2.5f);
+    }
 }

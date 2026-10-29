@@ -153,4 +153,10 @@ namespace Gibson
         scene.MoveEntry(0, 30, -4, renderer);
         EXPECT_EQ(scene.PickEntry(Down(30, -4)), 0);
     }
+
+    TEST(AppearingUris, ListsWhatIsNew)
+    {
+        const auto appearing = AppearingUris({MakeEntry("a"), MakeEntry("b")}, {MakeEntry("b"), MakeEntry("c")});
+        EXPECT_EQ(appearing, (std::set<std::string>{"file:///test/c"}));
+    }
 }

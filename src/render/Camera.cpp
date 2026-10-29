@@ -339,6 +339,17 @@ namespace Gibson
         pose.radius = std::clamp(pose.radius, MinRadius, MaxRadius);
     }
 
+    std::vector<Obstacle> ObstaclesFor(const Layout& layout)
+    {
+        std::vector<Obstacle> obstacles;
+        obstacles.reserve(layout.items.size());
+        for (const Item& item : layout.items)
+        {
+            obstacles.push_back({item.x, item.z, item.footprint / 2, item.top});
+        }
+        return obstacles;
+    }
+
     CameraPose Camera::HomePose(const Layout& layout)
     {
         const float span = std::max(layout.width, layout.depth * 1.3f);

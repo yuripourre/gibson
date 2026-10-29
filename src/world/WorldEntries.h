@@ -16,6 +16,8 @@ namespace Gibson
     constexpr const char* CommandScheme = "gibson-command:";
 
     std::string CommandUri(const std::string& id);
+    // Placed objects stand on a quarter-unit grid.
+    float SnapToGrid(float coordinate);
     // What an object is known by in the scene: its file, its address or its command uri.
     std::string ObjectUri(const WorldObject& object);
 

@@ -32,6 +32,9 @@ namespace Gibson
         float x, z, half, top;
     };
 
+    // Every item of a layout, as something to walk around.
+    std::vector<Obstacle> ObstaclesFor(const Layout& layout);
+
     // Orbit camera looking down at the grid: left drag orbits, middle drag pans,
     // the wheel zooms, all with inertia. `alpha` is the angle around Y (π/2 puts
     // the camera on +z), `beta` the angle from straight up.
