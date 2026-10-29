@@ -1,5 +1,7 @@
 #include "CommandRunner.h"
 
+#include "Text.h"
+
 #include <glib/gstdio.h>
 
 #include <cstdlib>
@@ -15,44 +17,6 @@ namespace Gibson
     {
         // A command whose scope never shows up has failed to start.
         constexpr gint64 StartTimeoutUs = 20 * G_USEC_PER_SEC;
-
-        std::string ReadText(const std::string& path)
-        {
-            g_autofree char* contents = nullptr;
-            if (!g_file_get_contents(path.c_str(), &contents, nullptr, nullptr))
-            {
-                return {};
-            }
-            return contents;
-        }
-
-        uint64_t ReadNumber(const std::string& path)
-        {
-            const std::string text = ReadText(path);
-            return text.empty() ? 0 : std::strtoull(text.c_str(), nullptr, 10);
-        }
-
-        // "key value" lines, as in memory.stat and cpu.stat.
-        uint64_t ReadKey(const std::string& path, std::string_view key)
-        {
-            const std::string text = ReadText(path);
-            size_t at = 0;
-            while (at < text.size())
-            {
-                const size_t end = text.find('\n', at);
-                const std::string_view line(text.data() + at, (end == std::string::npos ? text.size() : end) - at);
-                if (line.size() > key.size() && line.substr(0, key.size()) == key && line[key.size()] == ' ')
-                {
-                    return std::strtoull(line.data() + key.size() + 1, nullptr, 10);
-                }
-                if (end == std::string::npos)
-                {
-                    break;
-                }
-                at = end + 1;
-            }
-            return 0;
-        }
 
         // Scopes made with `systemd-run --user` land in the user manager's
         // app.slice, next to (not under) Gibson's own cgroup.
@@ -285,10 +249,10 @@ namespace Gibson
             state.status = CommandState::Status::Running;
             // Anonymous memory is what the processes themselves hold; page cache
             // would make anything that reads files look huge.
-            state.memoryBytes = static_cast<double>(ReadKey(cgroup + "memory.stat", "anon"));
-            state.processes = static_cast<int>(ReadNumber(cgroup + "pids.current"));
+            state.memoryBytes = static_cast<double>(ValueOf(ReadText(cgroup + "memory.stat"), "anon"));
+            state.processes = static_cast<int>(ToNumber(ReadText(cgroup + "pids.current")));
 
-            const uint64_t usage = ReadKey(cgroup + "cpu.stat", "usage_usec");
+            const uint64_t usage = ValueOf(ReadText(cgroup + "cpu.stat"), "usage_usec");
             auto [last, lastTime] = m_cpu.count(state.unit) ? m_cpu[state.unit] : std::pair<uint64_t, gint64>{usage, now};
             state.cpuPercent = now > lastTime ? 100.0 * static_cast<double>(usage - last) / static_cast<double>(now - lastTime) : 0;
             m_cpu[state.unit] = {usage, now};

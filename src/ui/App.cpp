@@ -3,6 +3,7 @@
 #include "Format.h"
 #include "Popups.h"
 #include "Signs.h"
+#include "Uris.h"
 
 #include <algorithm>
 #include <cmath>
@@ -33,47 +34,6 @@ namespace Gibson
         constexpr double MoveThreshold = 5;
         // Launcher icons are looked up at the thumbnail tile size.
         constexpr int IconSize = 128;
-
-        std::string FormatDate(double seconds)
-        {
-            g_autoptr(GDateTime) when = g_date_time_new_from_unix_local(static_cast<gint64>(seconds));
-            g_autoptr(GDateTime) now = g_date_time_new_now_local();
-            if (when == nullptr)
-            {
-                return {};
-            }
-            const bool sameYear = g_date_time_get_year(when) == g_date_time_get_year(now);
-            const bool today = sameYear && g_date_time_get_day_of_year(when) == g_date_time_get_day_of_year(now);
-            g_autofree char* text = g_date_time_format(when, today ? "Today %H:%M" : sameYear ? "%b %-d, %H:%M" : "%b %-d, %Y");
-            return text ? text : "";
-        }
-
-        std::string HostOf(const std::string& url)
-        {
-            g_autoptr(GUri) uri = g_uri_parse(url.c_str(), G_URI_FLAGS_NONE, nullptr);
-            const char* host = uri ? g_uri_get_host(uri) : nullptr;
-            if (host == nullptr || host[0] == '\0')
-            {
-                return url;
-            }
-            return g_str_has_prefix(host, "www.") ? host + 4 : host;
-        }
-
-        // "example.com" → "https://example.com"; anything with a scheme stays.
-        std::string NormalizeUrl(const std::string& text)
-        {
-            return text.find("://") == std::string::npos && !g_str_has_prefix(text.c_str(), "mailto:") ? "https://" + text : text;
-        }
-
-        std::string ExpandHome(const std::string& path)
-        {
-            if (path.empty() || path[0] != '~')
-            {
-                return path;
-            }
-            g_autofree char* expanded = g_build_filename(g_get_home_dir(), path.c_str() + 1, nullptr);
-            return expanded;
-        }
 
         bool IsMovementKey(guint lower)
         {
@@ -905,7 +865,7 @@ namespace Gibson
         {
             head = FormatSize(entry.size);
         }
-        const std::string when = entry.mtime > 0 ? FormatDate(entry.mtime) : "";
+        const std::string when = entry.mtime > 0 ? FormatDate(entry.mtime, static_cast<double>(g_get_real_time()) / G_USEC_PER_SEC) : "";
         std::string text = when.empty() ? head : head + "  ·  " + when;
         if (!entry.symlinkTarget.empty())
         {

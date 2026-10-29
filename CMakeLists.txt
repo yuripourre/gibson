@@ -12,31 +12,37 @@ endif()
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(GIBSON_DEPS REQUIRED IMPORTED_TARGET gtk4 epoxy pangocairo gio-unix-2.0 gdk-pixbuf-2.0)
 
-# Everything but main(), shared by the app and the tests.
+# Everything but main(), shared by the app and the tests. Layers, lowest first:
+# util (no dependencies), system and world (Gio), render (GL), landscape, ui (GTK).
+set(GIBSON_LAYERS util system world render landscape ui)
 add_library(gibson_core STATIC
-    src/App.cpp
-    src/Camera.cpp
-    src/CommandRunner.cpp
-    src/Config.cpp
-    src/FsService.cpp
-    src/Geometry.cpp
-    src/GlRenderer.cpp
-    src/Landscape.cpp
-    src/Layout.cpp
-    src/Navigation.cpp
-    src/Popups.cpp
-    src/Scene.cpp
-    src/Signs.cpp
-    src/SystemMonitor.cpp
-    src/TextAtlas.cpp
-    src/Thumbs.cpp
-    src/Window.cpp
-    src/World.cpp)
-target_include_directories(gibson_core PUBLIC src)
+    src/util/Format.cpp
+    src/util/Text.cpp
+    src/util/Uris.cpp
+    src/system/CommandRunner.cpp
+    src/system/SystemMonitor.cpp
+    src/world/Config.cpp
+    src/world/FsService.cpp
+    src/world/Navigation.cpp
+    src/world/World.cpp
+    src/render/Camera.cpp
+    src/render/Geometry.cpp
+    src/render/GlRenderer.cpp
+    src/render/Layout.cpp
+    src/render/Scene.cpp
+    src/render/Signs.cpp
+    src/render/TextAtlas.cpp
+    src/render/Thumbs.cpp
+    src/landscape/Landscape.cpp
+    src/ui/App.cpp
+    src/ui/Popups.cpp
+    src/ui/Window.cpp)
+list(TRANSFORM GIBSON_LAYERS PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/src/" OUTPUT_VARIABLE GIBSON_INCLUDE_DIRS)
+target_include_directories(gibson_core PUBLIC ${GIBSON_INCLUDE_DIRS})
 target_compile_options(gibson_core PRIVATE -Wall -Wextra)
 target_link_libraries(gibson_core PUBLIC PkgConfig::GIBSON_DEPS)
 
-add_executable(gibson src/main.cpp)
+add_executable(gibson src/ui/main.cpp)
 target_compile_options(gibson PRIVATE -Wall -Wextra)
 target_link_libraries(gibson PRIVATE gibson_core)
 
@@ -53,7 +59,9 @@ if(GIBSON_TESTS)
             tests/MathTest.cpp
             tests/NavigationTest.cpp
             tests/SceneTest.cpp
-            tests/SignsTest.cpp)
+            tests/SignsTest.cpp
+            tests/TextTest.cpp
+            tests/UrisTest.cpp)
         target_compile_options(gibson_tests PRIVATE -Wall -Wextra)
         target_compile_definitions(gibson_tests PRIVATE GIBSON_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")
         target_link_libraries(gibson_tests PRIVATE gibson_core GTest::gtest_main)

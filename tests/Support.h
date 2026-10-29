@@ -9,7 +9,7 @@
 #include <cstdlib>
 #include <string>
 
-namespace Gibson::Test
+namespace Gibson::TestSupport
 {
     // A scratch directory, removed with everything in it afterwards.
     class TempDir

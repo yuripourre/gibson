@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cmath>
 #include <cstdio>
 #include <string>
 
@@ -31,6 +32,16 @@ namespace Gibson
     {
         return FormatSize(bytesPerSecond) + "/s";
     }
+
+    // "42%".
+    inline std::string Percent(double fraction)
+    {
+        return std::to_string(static_cast<int>(std::round(fraction * 100))) + "%";
+    }
+
+    // "Today 14:05", "Mar 3, 09:12" this year, "Mar 3, 2021" before, in local
+    // time. Both are seconds since the epoch.
+    std::string FormatDate(double seconds, double now);
 
     // "45s", "12m", "3h 5m".
     inline std::string FormatDuration(double seconds)

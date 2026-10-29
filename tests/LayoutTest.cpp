@@ -6,7 +6,7 @@
 
 namespace Gibson
 {
-    using Test::MakeEntry;
+    using TestSupport::MakeEntry;
 
     TEST(SortEntries, PutsFoldersFirstThenByName)
     {

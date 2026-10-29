@@ -115,10 +115,6 @@ namespace Gibson
             }
         }
 
-        std::string Percent(double fraction)
-        {
-            return std::to_string(static_cast<int>(std::round(fraction * 100))) + "%";
-        }
     }
 
     void Landscape::SetTheme(bool dark)

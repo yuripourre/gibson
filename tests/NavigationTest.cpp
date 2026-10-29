@@ -25,7 +25,7 @@ namespace Gibson
         }
     }
 
-    using Test::TempDir;
+    using TestSupport::TempDir;
 
     TEST(AncestorChain, StartsAtHomeForFoldersUnderIt)
     {

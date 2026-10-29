@@ -1,5 +1,7 @@
 #include "SystemMonitor.h"
 
+#include "Text.h"
+
 #include <gio/gio.h>
 
 #include <arpa/inet.h>
@@ -11,7 +13,6 @@
 #include <cstring>
 #include <map>
 #include <set>
-#include <sstream>
 
 namespace Gibson
 {
@@ -40,38 +41,6 @@ namespace Gibson
     {
         constexpr size_t MaxSockets = 512;
         constexpr size_t MaxDisks = 6;
-
-        std::string ReadText(const char* path)
-        {
-            g_autofree char* contents = nullptr;
-            if (!g_file_get_contents(path, &contents, nullptr, nullptr))
-            {
-                return {};
-            }
-            return contents;
-        }
-
-        std::vector<std::string> Lines(const std::string& text)
-        {
-            std::vector<std::string> lines;
-            std::istringstream stream(text);
-            for (std::string line; std::getline(stream, line);)
-            {
-                lines.push_back(std::move(line));
-            }
-            return lines;
-        }
-
-        std::vector<std::string> Words(const std::string& line)
-        {
-            std::vector<std::string> words;
-            std::istringstream stream(line);
-            for (std::string word; stream >> word;)
-            {
-                words.push_back(std::move(word));
-            }
-            return words;
-        }
 
         void ReadMemory(SystemMonitor::Raw& raw)
         {
