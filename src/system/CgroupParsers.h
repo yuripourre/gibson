@@ -32,4 +32,10 @@ namespace Gibson
     // "dbus-:1.2-org.gnome.Shell.CalendarServer@0.service" → "Shell.CalendarServer",
     // "app-gnome\x2dsession\x2dmanager.slice" → "gnome-session-manager".
     std::string AppName(std::string_view unit);
+
+    // The desktop id (without ".desktop") of an app a launcher started:
+    // "app-gnome-org.gnome.Software-3110.scope" → "org.gnome.Software",
+    // "app-org.gnome.Terminal.slice" → "org.gnome.Terminal". Empty for
+    // services, which have no window to bring forward.
+    std::string AppDesktopId(std::string_view unit);
 }

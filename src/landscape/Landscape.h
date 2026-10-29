@@ -9,6 +9,7 @@
 #include "River.h"
 #include "Sky.h"
 #include "parts/LandPart.h"
+#include "parts/AppsPart.h"
 #include "parts/SkyPart.h"
 #include "parts/SymlinksPart.h"
 #include "SystemMonitor.h"
@@ -61,6 +62,8 @@ namespace Gibson
         void SetSnapshot(const SystemSnapshot& snapshot, float now);
         void SetCommands(std::vector<CommandMark> marks, const CommandRunner& runner, float now);
         void SetLinks(std::vector<LinkMark> links);
+        // The desktop's open windows, for the apps' buildings.
+        void SetWindows(std::vector<OpenWindow> windows);
         // Adds a part after the built-in ones (a new signal, or a test's).
         void AddPart(std::unique_ptr<LandPart> part) { m_parts.push_back(std::move(part)); }
         // Where pulses pick their hosts and sparks their angles (tests fix it).
@@ -110,6 +113,7 @@ namespace Gibson
         std::vector<std::unique_ptr<LandPart>> m_parts;
         SkyPart* m_skyPart{};
         SymlinksPart* m_symlinks{};
+        AppsPart* m_appsPart{};
 
         SkyColors m_sky{};
         LandGeometry m_geometry;

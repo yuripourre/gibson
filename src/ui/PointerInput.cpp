@@ -1,46 +1,18 @@
 #include "PointerInput.h"
 
+#include "ContextMenu.h"
 #include "FileActions.h"
 #include "FrameLoop.h"
 #include "Highlights.h"
 #include "Menus.h"
 #include "Navigator.h"
-#include "ContextMenu.h"
+#include "ShellBridge.h"
 #include "WorldActions.h"
 #include "WorldEntries.h"
 
-#include <iostream>
 
 namespace Gibson
 {
-    namespace
-    {
-        // The GNOME Shell extension's interface (extension/extension.js).
-        constexpr const char* ShellBusName = "org.gnome.Shell";
-        constexpr const char* ShellPath = "/io/github/yuripourre/Gibson/Shell";
-        constexpr const char* ShellInterface = "io.github.yuripourre.Gibson.Shell";
-    }
-
-    void ShowDesktop()
-    {
-        g_autoptr(GDBusConnection) bus = g_bus_get_sync(G_BUS_TYPE_SESSION, nullptr, nullptr);
-        if (bus == nullptr)
-        {
-            return;
-        }
-        g_dbus_connection_call(bus, ShellBusName, ShellPath, ShellInterface, "ShowDesktop", nullptr, nullptr, G_DBUS_CALL_FLAGS_NO_AUTO_START, -1,
-            nullptr,
-            [](GObject* source, GAsyncResult* result, gpointer) {
-                g_autoptr(GError) error = nullptr;
-                g_autoptr(GVariant) ret = g_dbus_connection_call_finish(G_DBUS_CONNECTION(source), result, &error);
-                if (error)
-                {
-                    std::cerr << "show desktop failed (is the extension enabled?): " << error->message << std::endl;
-                }
-            },
-            nullptr);
-    }
-
     void PointerInput::OnMotion(double x, double y)
     {
         if (m_app.navigator->Busy() || m_drag.Holding())
@@ -75,7 +47,18 @@ namespace Gibson
         }
         const int index = m_app.scene.PickEntry(ray);
         m_app.highlights->Select(index);
-        if (index < 0 && !m_app.options.windowed)
+        if (index >= 0)
+        {
+            return;
+        }
+        // An app's building (or one of its window panes) focuses that window;
+        // anything else in the landscape is only there to look at.
+        if (const auto pick = m_app.navigator->InWorld() ? m_app.landscape.Pick(ray) : std::nullopt)
+        {
+            FocusWindow(pick->windowId);
+            return;
+        }
+        if (!m_app.options.windowed)
         {
             ShowDesktop();
         }

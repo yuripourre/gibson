@@ -30,6 +30,6 @@ namespace Gibson
 
     void AppsPart::Build(LandContext& context, LandGeometry& out) const
     {
-        BuildApps(context.district, m_apps, context.dark, out);
+        BuildApps(context.district, m_apps, m_windows, context.dark, out);
     }
 }

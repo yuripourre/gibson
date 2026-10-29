@@ -118,6 +118,18 @@ namespace Gibson
         EXPECT_FLOAT_EQ(s.containers[1].cpu, 0);
     }
 
+    TEST(Advance, AppsKnowTheirDesktopId)
+    {
+        SystemSample before, after;
+        after.time = 1'000'000;
+        after.units = {{"app-gnome-org.gnome.Software-3110.scope", 0, 10, 1}, {"pipewire.service", 0, 10, 1}};
+        const SystemSnapshot s = Advance(before, after);
+        ASSERT_EQ(s.apps.size(), 2u);
+        EXPECT_EQ(s.apps[0].name, "Software");
+        EXPECT_EQ(s.apps[0].desktopId, "org.gnome.Software");
+        EXPECT_EQ(s.apps[1].desktopId, "");
+    }
+
     TEST(Advance, NeverDividesByATinyInterval)
     {
         SystemSample before, after;

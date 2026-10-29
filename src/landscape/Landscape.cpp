@@ -42,7 +42,9 @@ namespace Gibson
         m_parts.push_back(std::make_unique<CommandGaugesPart>());
         m_parts.push_back(std::make_unique<CpuPart>());
         // Apps say which of them lost memory before the memory tank counts kills.
-        m_parts.push_back(std::make_unique<AppsPart>());
+        auto apps = std::make_unique<AppsPart>();
+        m_appsPart = apps.get();
+        m_parts.push_back(std::move(apps));
         m_parts.push_back(std::make_unique<MemoryPart>());
         m_parts.push_back(std::make_unique<SocketsPart>());
         m_parts.push_back(std::make_unique<ContainersPart>());
@@ -148,6 +150,12 @@ namespace Gibson
     void Landscape::SetLinks(std::vector<LinkMark> links)
     {
         m_symlinks->Set(std::move(links));
+        m_dirty = true;
+    }
+
+    void Landscape::SetWindows(std::vector<OpenWindow> windows)
+    {
+        m_appsPart->SetWindows(std::move(windows));
         m_dirty = true;
     }
 

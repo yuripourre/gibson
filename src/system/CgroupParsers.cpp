@@ -85,71 +85,95 @@ namespace Gibson
         return Names(json, "\"id\":\"", "\"names\":[\"", "\\\"image-name\\\":\\\"");
     }
 
-    std::string AppName(std::string_view unit)
+    namespace
     {
-        std::string name(unit);
-        const bool scope = name.ends_with(".scope");
-        for (std::string_view suffix : {".scope", ".service", ".slice"})
+        // What a unit runs, as the launcher named it: its id unescaped,
+        // without the launcher's prefix, the pid or the instance; and
+        // whether a launcher started it as an app (an "app-" unit).
+        struct UnitApp
         {
-            if (name.ends_with(suffix))
+            std::string id;
+            bool launched{};
+        };
+
+        UnitApp ReadUnit(std::string_view unit)
+        {
+            std::string name(unit);
+            const bool scope = name.ends_with(".scope");
+            for (std::string_view suffix : {".scope", ".service", ".slice"})
             {
-                name.resize(name.size() - suffix.size());
-                break;
-            }
-        }
-        if (const size_t at = name.find('@'); at != std::string::npos)
-        {
-            name.resize(at);
-        }
-        // A scope ends in the pid that started it.
-        if (const size_t dash = name.rfind('-'); scope && dash != std::string::npos && dash + 1 < name.size() &&
-            std::all_of(name.begin() + static_cast<long>(dash) + 1, name.end(), [](char c) { return c >= '0' && c <= '9'; }))
-        {
-            name.resize(dash);
-        }
-        // Escaped dashes (\x2d) are part of the name, plain ones separate
-        // the launcher's prefixes from it.
-        if (name.starts_with("app-"))
-        {
-            name.erase(0, 4);
-            for (std::string_view launcher : {"gnome-", "flatpak-"})
-            {
-                if (name.starts_with(launcher))
+                if (name.ends_with(suffix))
                 {
-                    name.erase(0, launcher.size());
+                    name.resize(name.size() - suffix.size());
                     break;
                 }
             }
-        }
-        else if (name.starts_with("dbus-"))
-        {
-            // "dbus-:1.2-org.example.Service"
-            const size_t dash = name.find('-', 5);
-            name.erase(0, dash == std::string::npos ? 5 : dash + 1);
-        }
-
-        std::string plain;
-        for (size_t i = 0; i < name.size(); ++i)
-        {
-            if (name[i] == '\\' && i + 3 < name.size() && name[i + 1] == 'x')
+            if (const size_t at = name.find('@'); at != std::string::npos)
             {
-                plain += static_cast<char>(std::strtol(name.substr(i + 2, 2).c_str(), nullptr, 16));
-                i += 3;
+                name.resize(at);
             }
-            else
+            // A scope ends in the pid that started it.
+            if (const size_t dash = name.rfind('-'); scope && dash != std::string::npos && dash + 1 < name.size() &&
+                std::all_of(name.begin() + static_cast<long>(dash) + 1, name.end(), [](char c) { return c >= '0' && c <= '9'; }))
             {
-                plain += name[i];
+                name.resize(dash);
             }
-        }
+            // Escaped dashes (\x2d) are part of the name, plain ones separate
+            // the launcher's prefixes from it.
+            const bool launched = name.starts_with("app-");
+            if (launched)
+            {
+                name.erase(0, 4);
+                for (std::string_view launcher : {"gnome-", "flatpak-"})
+                {
+                    if (name.starts_with(launcher))
+                    {
+                        name.erase(0, launcher.size());
+                        break;
+                    }
+                }
+            }
+            else if (name.starts_with("dbus-"))
+            {
+                // "dbus-:1.2-org.example.Service"
+                const size_t dash = name.find('-', 5);
+                name.erase(0, dash == std::string::npos ? 5 : dash + 1);
+            }
 
+            std::string plain;
+            for (size_t i = 0; i < name.size(); ++i)
+            {
+                if (name[i] == '\\' && i + 3 < name.size() && name[i + 1] == 'x')
+                {
+                    plain += static_cast<char>(std::strtol(name.substr(i + 2, 2).c_str(), nullptr, 16));
+                    i += 3;
+                }
+                else
+                {
+                    plain += name[i];
+                }
+            }
+            return {plain, launched};
+        }
+    }
+
+    std::string AppName(std::string_view unit)
+    {
+        std::string name = ReadUnit(unit).id;
         // Reverse-DNS ids drop their domain: "org.mozilla.firefox" → "firefox".
-        const size_t first = plain.find('.');
-        const size_t second = first == std::string::npos ? first : plain.find('.', first + 1);
-        if (second != std::string::npos && second + 1 < plain.size() && first >= 2 && first <= 3 &&
-            std::all_of(plain.begin(), plain.begin() + static_cast<long>(first), [](char c) { return c >= 'a' && c <= 'z'; }))
+        const size_t first = name.find('.');
+        const size_t second = first == std::string::npos ? first : name.find('.', first + 1);
+        if (second != std::string::npos && second + 1 < name.size() && first >= 2 && first <= 3 &&
+            std::all_of(name.begin(), name.begin() + static_cast<long>(first), [](char c) { return c >= 'a' && c <= 'z'; }))
         {
-            plain.erase(0, second + 1);
+            name.erase(0, second + 1);
         }
-        return plain;
+        return name;
+    }
+
+    std::string AppDesktopId(std::string_view unit)
+    {
+        UnitApp app = ReadUnit(unit);
+        return app.launched ? std::move(app.id) : std::string{};
     }
 }

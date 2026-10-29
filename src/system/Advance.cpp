@@ -119,6 +119,10 @@ namespace Gibson
         for (const SystemSample::Unit& unit : current.units)
         {
             RunningApp& app = apps[AppName(unit.name)];
+            if (app.desktopId.empty())
+            {
+                app.desktopId = AppDesktopId(unit.name);
+            }
             app.cpu += CpuShare(unit.cpuUsec, before, unit.name, seconds);
             app.memory += unit.memory;
             app.processes += unit.processes;

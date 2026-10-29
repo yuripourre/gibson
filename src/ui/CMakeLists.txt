@@ -23,6 +23,7 @@ gibson_package(ui
         PointerInput.cpp
         Presenter.cpp
         Selection.cpp
+        ShellBridge.cpp
         Walking.cpp
         Window.cpp
         WorldActions.cpp

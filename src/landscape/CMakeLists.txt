@@ -8,6 +8,7 @@ gibson_package(landscape
         Landscape.cpp
         MemoryTank.cpp
         Obelisk.cpp
+        OpenWindows.cpp
         River.cpp
         Sky.cpp
         Wall.cpp

@@ -57,6 +57,9 @@ namespace Gibson
         // Cores' worth busy (1 = one core flat out).
         float cpu{};
         int processes{};
+        // Its desktop id when a launcher started it as an app (it has
+        // windows to bring forward); empty for services.
+        std::string desktopId{};
     };
 
     // A Docker or podman container, from its cgroup.

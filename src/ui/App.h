@@ -1,6 +1,7 @@
 #pragma once
 
 #include "AppContext.h"
+#include "ShellBridge.h"
 
 #include <gtk/gtk.h>
 
@@ -47,6 +48,8 @@ namespace Gibson
 
     private:
         bool IsDark() const;
+        // Asks the shell for the open windows and shows them on the apps.
+        void RefreshWindows();
         static void OnColorSchemeChanged(GSettings* settings, const char* key, gpointer data);
 
         AppContext m_app;
@@ -59,5 +62,6 @@ namespace Gibson
         std::unique_ptr<PointerInput> m_pointer;
         std::unique_ptr<KeyboardInput> m_keyboard;
         GSettings* m_interfaceSettings{};
+        WindowWatch m_windows;
     };
 }

@@ -10,12 +10,16 @@ namespace Gibson
     class AppsPart : public LandPart
     {
     public:
+        // The desktop's open windows, shown as panes on their apps' buildings.
+        void SetWindows(std::vector<OpenWindow> windows) { m_windows = std::move(windows); }
+
         void Update(const SystemSnapshot& snapshot, LandContext& context) override;
         void Build(LandContext& context, LandGeometry& out) const override;
 
     private:
         std::vector<std::string> m_slots;
         std::vector<LandApp> m_apps;
+        std::vector<OpenWindow> m_windows;
     };
 
     // Apps or containers into their places: quantized for drawing, exact for

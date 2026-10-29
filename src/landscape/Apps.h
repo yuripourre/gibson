@@ -1,6 +1,7 @@
 #pragma once
 
 #include "LandParts.h"
+#include "OpenWindows.h"
 #include "SystemMonitor.h"
 
 #include <string>
@@ -27,11 +28,18 @@ namespace Gibson
     // places do not flicker around the threshold.
     std::vector<std::string> AppsWorthShowing(const std::vector<RunningApp>& apps, const std::vector<std::string>& slots);
 
-    // A building per app in two rows to the right of the obelisk: as tall as
-    // its memory (MemoryHeight), hotter with CPU, its name on the floor in
-    // front. Each place stands still while others come and go.
     // Where the app in `slot` stands.
     Vec3 AppPlace(const District& district, size_t slot);
 
-    void BuildApps(const District& district, const std::vector<LandApp>& apps, bool dark, LandGeometry& out);
+    // Window panes shown above one app's building, at most.
+    constexpr size_t MaxPanes = 4;
+
+    // A building per app in two rows to the right of the obelisk: as tall as
+    // its memory (MemoryHeight), hotter with CPU, its name on the floor in
+    // front, and a thin pane stacked above it for each of its open `windows`
+    // (lit for the focused one, dim when minimized). Clicking a pane focuses
+    // its window; clicking the building focuses the app's latest window.
+    // Each place stands still while others come and go.
+    void BuildApps(const District& district, const std::vector<LandApp>& apps, const std::vector<OpenWindow>& windows, bool dark,
+        LandGeometry& out);
 }

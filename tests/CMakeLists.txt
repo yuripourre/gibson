@@ -63,4 +63,5 @@ gibson_tests(ui
     ui/KeymapTest.cpp
     ui/MenusTest.cpp
     ui/ScreenMathTest.cpp
+    ui/ShellBridgeTest.cpp
     ui/SelectionTest.cpp)

@@ -19,6 +19,9 @@ namespace Gibson
         std::string title;
         std::string detail;
         Vec3 anchor;
+        // Clicking it focuses this window (an OpenWindow id); 0 when there
+        // is nothing to focus.
+        uint64_t windowId{};
     };
 
     struct LandLabel

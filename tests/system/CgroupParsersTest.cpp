@@ -19,6 +19,19 @@ namespace Gibson
         EXPECT_EQ(AppName("localsearch-3.service"), "localsearch-3");
     }
 
+    TEST(AppDesktopId, KeepsTheWholeIdOfLaunchedApps)
+    {
+        EXPECT_EQ(AppDesktopId("app-gnome-org.gnome.Software-3110.scope"), "org.gnome.Software");
+        EXPECT_EQ(AppDesktopId("app-flatpak-org.mozilla.firefox-12.scope"), "org.mozilla.firefox");
+        EXPECT_EQ(AppDesktopId("app-gnome-firefox-4242.scope"), "firefox");
+        EXPECT_EQ(AppDesktopId("app-org.gnome.Terminal.slice"), "org.gnome.Terminal");
+        EXPECT_EQ(AppDesktopId("app-gnome-org.gnome.Evolution\\x2dalarm\\x2dnotify-3101.scope"), "org.gnome.Evolution-alarm-notify");
+        // Services have no window to bring forward.
+        EXPECT_EQ(AppDesktopId("dbus-:1.2-org.gnome.Shell.CalendarServer@0.service"), "");
+        EXPECT_EQ(AppDesktopId("pipewire.service"), "");
+        EXPECT_EQ(AppDesktopId("org.gnome.Shell@wayland.service"), "");
+    }
+
     TEST(ContainerScope, FindsDockerAndPodman)
     {
         EXPECT_EQ(ContainerScope("docker-0123abcd.scope"), (std::pair<std::string, std::string>{"docker", "0123abcd"}));

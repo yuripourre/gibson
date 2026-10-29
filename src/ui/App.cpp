@@ -6,6 +6,7 @@
 #include "Highlights.h"
 #include "KeyboardInput.h"
 #include "PointerInput.h"
+#include "ShellBridge.h"
 #include "Walking.h"
 #include "LiveMarks.h"
 #include "Navigator.h"
@@ -154,6 +155,9 @@ namespace Gibson
                 m_app.landscape.SetSnapshot(snapshot, m_frames->Clock());
                 m_frames->Ambient();
             });
+            // The apps' open windows, asked for again whenever they change.
+            m_windows.Start([this]() { RefreshWindows(); });
+            RefreshWindows();
         }
 
         m_navigator->Start();
@@ -230,6 +234,17 @@ namespace Gibson
     void App::Capture(const std::string& path)
     {
         m_frames->Capture(path);
+    }
+
+    void App::RefreshWindows()
+    {
+        ListWindows([this](std::optional<std::vector<OpenWindow>> windows) {
+            if (windows)
+            {
+                m_app.landscape.SetWindows(std::move(*windows));
+                m_frames->Ambient();
+            }
+        });
     }
 
     void App::SimulateKey(const std::string& name)

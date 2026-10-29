@@ -9,7 +9,8 @@
 namespace Gibson
 {
     // The pointer: hovering (entries and the landscape), clicks and double
-    // clicks, the breadcrumb, the context menu (from the entry's format view,
+    // clicks (an app's building or window pane focuses that window),
+    // the breadcrumb, the context menu (from the entry's format view,
     // or the floor's), the wheel, drags (moving objects via ObjectDrag, else
     // orbiting, panning or looking around) and drops into the world.
     class PointerInput
@@ -36,9 +37,4 @@ namespace Gibson
         AppContext& m_app;
         ObjectDrag m_drag;
     };
-
-    // Clicking the bare floor clears the way, like clicking a wallpaper: the
-    // GNOME Shell extension minimizes the workspace's windows (a Wayland
-    // client cannot do that itself).
-    void ShowDesktop();
 }

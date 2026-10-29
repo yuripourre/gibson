@@ -453,6 +453,55 @@ namespace Gibson
         EXPECT_EQ(out.boxes[2].pick.detail.substr(0, 9), "Up · VPN");
     }
 
+    TEST(BuildApps, ShowsEachAppsWindowsAndFocusesThemOnClick)
+    {
+        std::vector<LandApp> apps(2);
+        apps[0] = {"Terminal", 1.0f, 0, {"Terminal", 2e8, 0, 3, "org.gnome.Terminal"}};
+        apps[1] = {"pipewire", 0.5f, 0, {"pipewire", 2e7, 0, 3, ""}};
+        const std::vector<OpenWindow> windows{{11, "~/git", "org.gnome.Terminal", true, false}, {12, "Notes", "org.gnome.TextEditor", false, false},
+            {13, "build", "org.gnome.Terminal", false, true}};
+        LandGeometry out;
+        BuildApps(Here, apps, windows, true, out);
+        // The terminal's building and two panes; pipewire's building alone.
+        ASSERT_EQ(out.blocks.size(), 4u);
+        EXPECT_GT(out.blocks[2].position[1], out.blocks[1].position[1]);
+        EXPECT_GT(out.blocks[1].position[1], out.blocks[0].scale[1]);
+        // The focused window is lit, the minimized one dim.
+        EXPECT_FLOAT_EQ(out.blocks[1].color[0], SignalsFor(true).ok.x);
+        EXPECT_FLOAT_EQ(out.blocks[2].color[0], SignalsFor(true).stone.x);
+        ASSERT_EQ(out.boxes.size(), 4u);
+        // The building focuses the latest window; each pane its own.
+        EXPECT_EQ(out.boxes[0].pick.windowId, 11u);
+        EXPECT_NE(out.boxes[0].pick.detail.find("2 windows"), std::string::npos);
+        EXPECT_EQ(out.boxes[1].pick.title, "~/git");
+        EXPECT_EQ(out.boxes[1].pick.windowId, 11u);
+        EXPECT_EQ(out.boxes[2].pick.windowId, 13u);
+        EXPECT_NE(out.boxes[2].pick.detail.find("minimized"), std::string::npos);
+        // A service has no window: clicking it does nothing.
+        EXPECT_EQ(out.boxes[3].pick.windowId, 0u);
+        // Picking from above hits the top pane first.
+        const auto pick = PickBox(out.boxes, {{out.blocks[2].position[0], 10, out.blocks[2].position[2]}, {0, -1, 0}});
+        ASSERT_TRUE(pick);
+        EXPECT_EQ(pick->windowId, 13u);
+    }
+
+    TEST(BuildApps, ShowsAtMostFourPanes)
+    {
+        std::vector<LandApp> apps(1);
+        apps[0] = {"Terminal", 1.0f, 0, {"Terminal", 2e8, 0, 3, "org.gnome.Terminal"}};
+        std::vector<OpenWindow> windows;
+        for (uint64_t id = 1; id <= 6; ++id)
+        {
+            windows.push_back({id, "tab " + std::to_string(id), "org.gnome.Terminal", false, false});
+        }
+        LandGeometry out;
+        BuildApps(Here, apps, windows, true, out);
+        EXPECT_EQ(out.blocks.size(), 1 + MaxPanes);
+        EXPECT_NE(out.boxes.back().pick.detail.find("2 more not shown"), std::string::npos);
+        EXPECT_EQ(WindowsOf(windows, "org.gnome.Terminal").size(), 6u);
+        EXPECT_TRUE(WindowsOf(windows, "").empty());
+    }
+
     TEST(BuildContainers, StandsOnTheOtherSide)
     {
         std::vector<LandContainer> containers(3);
@@ -662,7 +711,7 @@ namespace Gibson
         apps[0] = {"Terminal", 1.5f, 0.2f, {"Terminal", 7e9, 0.2f, 446}};
         apps[3] = {"An app with a very long name", 0.6f, 0, {"An app with a very long name", 30e6, 0, 1}};
         LandGeometry out;
-        BuildApps(Here, apps, true, out);
+        BuildApps(Here, apps, {}, true, out);
         ASSERT_EQ(out.blocks.size(), 2u);
         EXPECT_FLOAT_EQ(out.blocks[0].scale[1], 1.5f);
         // Right of the obelisk, the second place behind the first.

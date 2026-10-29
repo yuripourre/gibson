@@ -17,6 +17,7 @@ import Cogl from 'gi://Cogl';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Meta from 'gi://Meta';
+import Shell from 'gi://Shell';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {WorkspaceBackground} from 'resource:///org/gnome/shell/ui/workspace.js';
@@ -35,6 +36,13 @@ const SHELL_IFACE = `
 <node>
   <interface name="io.github.yuripourre.Gibson.Shell">
     <method name="ShowDesktop"/>
+    <method name="ListWindows">
+      <arg type="a(tssbb)" name="windows" direction="out"/>
+    </method>
+    <method name="FocusWindow">
+      <arg type="t" name="id" direction="in"/>
+    </method>
+    <signal name="WindowsChanged"/>
   </interface>
 </node>`;
 // Gibson's background colors (src/Theme.h), for the cover.
@@ -57,6 +65,7 @@ export default class GibsonExtension extends Extension {
         this._paused = null;
         this._checkId = 0;
         this._restartId = 0;
+        this._windowsChangedId = 0;
         this._restartDelay = MIN_RESTART_DELAY;
         this._windows = new Map();
         this._desktopWindow = null;
@@ -64,7 +73,10 @@ export default class GibsonExtension extends Extension {
 
         this._displaySignals = [
             global.display.connect('window-created', (_display, window) => this._onWindowCreated(window)),
-            global.display.connect('notify::focus-window', () => this._scheduleCheck()),
+            global.display.connect('notify::focus-window', () => {
+                this._scheduleCheck();
+                this._scheduleWindowsChanged();
+            }),
         ];
         this._workspaceSignal = global.workspace_manager.connect('active-workspace-changed',
             () => this._scheduleCheck());
@@ -96,6 +108,8 @@ export default class GibsonExtension extends Extension {
 
         this._dbus = Gio.DBusExportedObject.wrapJSObject(SHELL_IFACE, {
             ShowDesktop: () => this._showDesktop(),
+            ListWindows: () => this._listWindows(),
+            FocusWindow: id => this._focusWindow(id),
         });
         this._dbus.export(Gio.DBus.session, SHELL_PATH);
 
@@ -104,11 +118,11 @@ export default class GibsonExtension extends Extension {
 
     disable() {
         this._enabled = false;
-        for (const id of [this._checkId, this._restartId]) {
+        for (const id of [this._checkId, this._restartId, this._windowsChangedId]) {
             if (id)
                 GLib.source_remove(id);
         }
-        this._checkId = this._restartId = 0;
+        this._checkId = this._restartId = this._windowsChangedId = 0;
         for (const id of this._displaySignals)
             global.display.disconnect(id);
         global.workspace_manager.disconnect(this._workspaceSignal);
@@ -225,6 +239,7 @@ export default class GibsonExtension extends Extension {
         }
         this._track(window);
         this._scheduleCheck();
+        this._scheduleWindowsChanged();
     }
 
     _pin(window) {
@@ -313,6 +328,39 @@ export default class GibsonExtension extends Extension {
 
     // Minimizes every window on the active workspace, as a click on the
     // wallpaper would on other desktops.
+    // The open windows, most recently used first, as Gibson shows them on its
+    // app buildings: id, title, the app's desktop id, focused, minimized.
+    _listWindows() {
+        const tracker = Shell.WindowTracker.get_default();
+        return global.display.get_tab_list(Meta.TabList.NORMAL_ALL, null)
+            .filter(window => window !== this._desktopWindow)
+            .map(window => {
+                const appId = tracker.get_window_app(window)?.get_id() ?? '';
+                return [window.get_id(), window.get_title() ?? '', appId.replace(/\.desktop$/, ''),
+                    window.has_focus(), window.minimized];
+            });
+    }
+
+    // Raises and focuses one window (unminimizing it, switching workspace if
+    // need be); never opens anything.
+    _focusWindow(id) {
+        const window = global.display.get_tab_list(Meta.TabList.NORMAL_ALL, null).find(w => w.get_id() === id);
+        if (!window)
+            throw new Error(`No window ${id}`);
+        Main.activateWindow(window);
+    }
+
+    // Tells Gibson the window list changed, once things settle.
+    _scheduleWindowsChanged() {
+        if (this._windowsChangedId || !this._dbus)
+            return;
+        this._windowsChangedId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 150, () => {
+            this._windowsChangedId = 0;
+            this._dbus?.emit_signal('WindowsChanged', null);
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
     _showDesktop() {
         const workspace = global.workspace_manager.get_active_workspace();
         for (const window of workspace.list_windows()) {
@@ -329,11 +377,14 @@ export default class GibsonExtension extends Extension {
             return;
 
         const ids = WINDOW_SIGNALS.map(signal => window.connect(signal, () => this._scheduleCheck()));
+        for (const signal of ['notify::title', 'notify::minimized'])
+            ids.push(window.connect(signal, () => this._scheduleWindowsChanged()));
         ids.push(window.connect('unmanaged', () => {
             for (const id of this._windows.get(window) ?? [])
                 window.disconnect(id);
             this._windows.delete(window);
             this._scheduleCheck();
+            this._scheduleWindowsChanged();
         }));
         this._windows.set(window, ids);
     }
