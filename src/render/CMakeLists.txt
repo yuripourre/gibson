@@ -10,6 +10,13 @@ gibson_package(render
         Shaders.cpp
         TextAtlas.cpp
         Thumbs.cpp
+        scene/BlockWriter.cpp
+        scene/CullRanges.cpp
+        scene/EntryAnimations.cpp
+        scene/SceneLabels.cpp
+        scene/ScenePicker.cpp
+        scene/Shadows.cpp
+        scene/ThumbQuads.cpp
     DEPENDS
         gibson_model
         gibson_util

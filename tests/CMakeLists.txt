@@ -50,6 +50,7 @@ gibson_tests(render
     render/GeometryTest.cpp
     render/GlBatchTest.cpp
     render/LayoutTest.cpp
+    render/ScenePartsTest.cpp
     render/SceneTest.cpp
     USES gibson_formats)
 gibson_tests(landscape

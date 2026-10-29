@@ -4,6 +4,11 @@
 #include "Layout.h"
 #include "TextAtlas.h"
 #include "Thumbs.h"
+#include "scene/BlockWriter.h"
+#include "scene/CullRanges.h"
+#include "scene/EntryAnimations.h"
+#include "scene/SceneLabels.h"
+#include "scene/ThumbQuads.h"
 
 #include <optional>
 #include <set>
@@ -15,14 +20,18 @@ namespace Gibson
     // The uris in `next` that `previous` did not have: what grows in on a refresh.
     std::set<std::string> AppearingUris(const std::vector<Entry>& previous, const std::vector<Entry>& next);
 
-    // The current folder as blocks: entries, layout, per-entry animation and
-    // the GPU instance data derived from them. Pure CPU; GlRenderer uploads.
+    // The current folder (or the world) as blocks: entries, their layout and
+    // animation, and the GPU instance data derived from them, kept in step and
+    // pushed to the renderer. The work is done by the parts under scene/:
+    // EntryAnimations, BlockWriter, BuildShadows, BuildThumbQuads,
+    // SceneLabels, the pickers and BuildCullRanges. Pure CPU; GlRenderer uploads.
     class Scene
     {
     public:
         // Entries take their shapes and colors from `formats`, which must outlive the scene.
         explicit Scene(const FormatRegistry& formats)
             : m_formats{formats}
+            , m_writer{formats}
         {
         }
 
@@ -36,12 +45,12 @@ namespace Gibson
         const Layout& GetLayout() const { return m_layout; }
         // Boxes around runs of blocks, for culling: a row of the grid, or
         // each placed entry on its own.
-        const std::vector<InstanceRange>& Ranges() const { return m_ranges; }
+        const std::vector<InstanceRange>& Ranges() const { return m_cull.ranges; }
         int IndexOf(const std::string& uri) const;
 
-        void SetHighlight(int hovered, int selected);
-        int Hovered() const { return m_hovered; }
-        int Selected() const { return m_selected; }
+        void SetHighlight(int hovered, int selected) { m_anims.SetHighlight(hovered, selected); }
+        int Hovered() const { return m_anims.Hovered(); }
+        int Selected() const { return m_anims.Selected(); }
 
         // Text for the atlas: one label per entry (or the `emptyNote`), then
         // the breadcrumb segments, then the separator.
@@ -67,51 +76,21 @@ namespace Gibson
         Vec3 Anchor(int index) const;
 
     private:
-        struct Anim
-        {
-            float lift{}, liftTarget{};
-            float glow{}, glowTarget{};
-            float appear{1};
-        };
-
-        struct Thumb
-        {
-            int entry;
-            float u0, v0, u1, v1;
-            float aspect;
-        };
-
-        void WriteBlocks(int index, GlRenderer* renderer);
-        // The box an entry's blocks stay inside, lifted, hovered or growing in.
-        InstanceRange ItemRange(const Item& item) const;
-        std::vector<ShadowInstance> BuildShadows() const;
-        std::vector<QuadInstance> BuildThumbQuads() const;
-        std::vector<QuadInstance> BuildText();
+        void WriteBlocks(size_t index, GlRenderer* renderer);
+        void RebuildText() { m_text = m_labels.Build(m_layout, m_entries.size(), m_dark); }
 
         const FormatRegistry& m_formats;
+        BlockWriter m_writer;
         std::vector<Entry> m_entries;
         Layout m_layout;
-        std::vector<Anim> m_anims;
+        EntryAnimations m_anims;
+        // Where each entry's instances start in m_blocks.
         std::vector<int> m_firstInstance;
-        std::vector<InstanceRange> m_ranges;
-        // Which range holds each entry.
-        std::vector<int> m_rangeOf;
         std::vector<BlockInstance> m_blocks;
+        CullRanges m_cull;
         std::vector<Thumb> m_thumbs;
-        bool m_dark{true};
-        int m_hovered{-1};
-        int m_selected{-1};
-
-        // Atlas rects from the last rasterized text, in TextRequests() order.
-        std::vector<AtlasRect> m_textRects;
-        int m_textWidth{1}, m_textHeight{1};
-        size_t m_crumbCount{};
+        SceneLabels m_labels;
         std::vector<QuadInstance> m_text;
-        struct CrumbRange
-        {
-            float x0, x1;
-        };
-        std::vector<CrumbRange> m_crumbRanges;
-        float m_crumbZ{}, m_crumbHalfHeight{};
+        bool m_dark{true};
     };
 }
