@@ -5,6 +5,7 @@
 #include "Highlights.h"
 #include "Keymap.h"
 #include "LiveMarks.h"
+#include "Menus.h"
 #include "Navigator.h"
 #include "Popups.h"
 #include "Selection.h"
@@ -131,23 +132,19 @@ namespace Gibson
         const int index = m_app.scene.PickEntry(ray);
         m_app.highlights->Select(index);
         m_app.menuPoint = m_app.scene.PickFloor(ray);
-        MenuContext context{index >= 0, false, m_app.navigator->Stack().size() > 1};
-        context.inWorld = m_app.navigator->InWorld();
-        context.walking = m_app.camera.Walking();
+        Menu menu;
         if (index >= 0)
         {
             const Entry& entry = m_app.scene.Entries()[index];
             m_app.menuUri = entry.uri;
-            context.isFolder = entry.kind == Kind::Folder;
-            context.isUrl = entry.kind == Kind::Link;
-            context.isCommand = entry.kind == Kind::Command;
-            context.isDoor = entry.parentDoor;
+            menu = EntryMenu(m_app.formats, entry, m_app.navigator->InWorld() ? Place::World : Place::Room);
         }
         else
         {
             m_app.menuUri = m_app.navigator->Stack().back().uri;
+            menu = FloorMenu({m_app.navigator->InWorld(), m_app.camera.Walking(), m_app.navigator->Stack().size() > 1});
         }
-        ShowContextMenu(m_app.window->Area(), x, y, context);
+        ShowContextMenu(m_app.window->Area(), x, y, menu);
     }
 
     bool Input::OnKey(guint keyval, GdkModifierType state)
@@ -292,7 +289,7 @@ namespace Gibson
         const int index = m_app.scene.PickEntry(ray);
         const auto floor = m_app.scene.PickFloor(ray);
         // The gateway out is not an object of the world; it stays put.
-        if (index >= 0 && floor && !m_app.scene.Entries()[index].parentDoor)
+        if (index >= 0 && floor && m_app.formats.RoleOf(m_app.scene.Entries()[index]) != Role::Gateway)
         {
             const Item& item = m_app.scene.GetLayout().items[index];
             m_dragIndex = index;
@@ -326,7 +323,7 @@ namespace Gibson
                 m_dragMoved = true;
                 m_app.scene.MoveEntry(m_dragIndex, floor->x + m_dragOffsetX, floor->z + m_dragOffsetZ, m_app.renderer);
                 const Entry& entry = m_app.scene.Entries()[m_dragIndex];
-                if (entry.kind == Kind::Command || !entry.symlinkTarget.empty())
+                if (m_app.formats.RoleOf(entry) == Role::Command || !entry.symlinkTarget.empty())
                 {
                     m_app.marks->UpdateMarks();
                 }

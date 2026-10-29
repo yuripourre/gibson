@@ -1,6 +1,5 @@
 #pragma once
 
-#include "Entry.h"
 #include "math.h"
 
 #include <cmath>
@@ -37,42 +36,17 @@ namespace Gibson
         return dark ? DarkPalette : LightPalette;
     }
 
-    inline Vec3 KindColor(Kind kind, bool dark)
+    // Small highlight parts, when a format has none of its own: a symlink's
+    // tag, the dashed line from a symlink to its target.
+    inline Vec3 MarkerColor(bool dark)
     {
-        struct Pair
-        {
-            uint32_t light, dark;
-        };
-        static constexpr Pair colors[] = {
-            {0x8fb0e6, 0x7c9bd0}, // folder
-            {0xf2a6b5, 0xd98e9c}, // image
-            {0xc2a5ec, 0xa98fd4}, // video
-            {0xf5c58c, 0xdcae78}, // audio
-            {0xa6d9b6, 0x8dc29d}, // document
-            {0x99d3dc, 0x80bcc5}, // code
-            {0xe6d08c, 0xcbb878}, // archive
-            {0xb7c2f2, 0x9ca8dc}, // app
-            {0xd2cdc5, 0xaaa59e}, // other
-            {0xc9d4dc, 0x9aa6b0}, // link (the pylon)
-            {0x4a4d55, 0x4a4e57}, // command (the monolith)
-        };
-        const Pair& pair = colors[static_cast<int>(kind)];
-        return Hex(dark ? pair.dark : pair.light);
+        return Hex(dark ? 0xe0c06a : 0xe8c870);
     }
 
-    // Small highlight parts: a link's globe, a command's screen cap, a
-    // symlink's tag.
-    inline Vec3 AccentColor(Kind kind, bool dark)
+    // What belongs to a running command: its screen, gauges and traces.
+    inline Vec3 CommandColor(bool dark)
     {
-        switch (kind)
-        {
-            case Kind::Link:
-                return Hex(dark ? 0x6fb8d9 : 0x7cc4e4);
-            case Kind::Command:
-                return Hex(dark ? 0x7fd6a0 : 0x6cc48f);
-            default:
-                return Hex(dark ? 0xe0c06a : 0xe8c870);
-        }
+        return Hex(dark ? 0x7fd6a0 : 0x6cc48f);
     }
 
     // Live-system colors, shared by the sky, the obelisk, the river and the

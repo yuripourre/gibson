@@ -6,6 +6,7 @@
 
 namespace Gibson
 {
+    using TestSupport::TestFormats;
     namespace
     {
         WorldObject Object(ObjectType type, const std::string& id, const std::string& target, float x = 0, float z = 0)
@@ -40,14 +41,14 @@ namespace Gibson
         std::vector<WorldObject> objects{Object(ObjectType::Url, "1", "https://www.example.com/x", 1, 2),
             Object(ObjectType::Path, "2", "file:///a", 3, 4), Object(ObjectType::Command, "3", "", 5, 6)};
         objects[2].name = "Deploy";
-        Entry stat = TestSupport::MakeEntry("a", Kind::Document);
+        Entry stat = TestSupport::MakeEntry("a", "document");
         stat.uri = "file:///a";
-        const WorldEntries world = EntriesForObjects(objects, {stat});
+        const WorldEntries world = EntriesForObjects(objects, {stat}, TestFormats());
         ASSERT_EQ(world.entries.size(), 3u);
         EXPECT_EQ(world.entries[0].name, "example.com");
-        EXPECT_EQ(world.entries[0].kind, Kind::Link);
+        EXPECT_EQ(TestFormats().Of(world.entries[0]).name, "link");
         EXPECT_EQ(world.entries[1].name, "a");
-        EXPECT_EQ(world.entries[1].kind, Kind::Document);
+        EXPECT_EQ(TestFormats().Of(world.entries[1]).name, "document");
         EXPECT_EQ(world.entries[1].id, "2");
         EXPECT_EQ(world.entries[2].name, "Deploy");
         EXPECT_EQ(world.entries[2].uri, "gibson-command:3");
@@ -57,12 +58,11 @@ namespace Gibson
     TEST(AddGateway, StandsInFrontOfTheFrontRowAtItsLeft)
     {
         WorldEntries world;
-        world.entries = {TestSupport::MakeEntry("a", Kind::Document), TestSupport::MakeEntry("b", Kind::Folder)};
+        world.entries = {TestSupport::MakeEntry("a", "document"), TestSupport::MakeEntry("b", "folder")};
         world.positions = {{1, 2}, {-3, -4}};
-        AddGateway(world, "file:///home", "home");
+        AddGateway(world, "file:///home", "home", TestFormats());
         ASSERT_EQ(world.entries.size(), 3u);
-        EXPECT_TRUE(world.entries[0].parentDoor);
-        EXPECT_EQ(world.entries[0].kind, Kind::Folder);
+        EXPECT_EQ(TestFormats().Of(world.entries[0]).name, "gateway");
         EXPECT_EQ(world.entries[0].name, "↑ home");
         EXPECT_EQ(world.entries[0].uri, "file:///home");
         EXPECT_EQ(world.positions[0].first, -3);
@@ -73,7 +73,7 @@ namespace Gibson
     TEST(AddGateway, StandsAtTheOriginOfAnEmptyWorld)
     {
         WorldEntries world;
-        AddGateway(world, "file:///home", "home");
+        AddGateway(world, "file:///home", "home", TestFormats());
         ASSERT_EQ(world.positions.size(), 1u);
         EXPECT_EQ(world.positions[0], (std::pair<float, float>{0, 0}));
     }
@@ -81,11 +81,11 @@ namespace Gibson
     TEST(AddGateway, LeavesAPlacedFolderAlone)
     {
         WorldEntries world;
-        Entry home = TestSupport::MakeEntry("home", Kind::Folder);
+        Entry home = TestSupport::MakeEntry("home", "folder");
         home.uri = "file:///home";
         world.entries = {home};
         world.positions = {{0, 0}};
-        AddGateway(world, "file:///home", "home");
+        AddGateway(world, "file:///home", "home", TestFormats());
         EXPECT_EQ(world.entries.size(), 1u);
     }
 
@@ -93,7 +93,7 @@ namespace Gibson
     {
         std::vector<WorldObject> objects{Object(ObjectType::Path, "1", "file:///a")};
         objects[0].name = "Taxes";
-        const WorldEntries world = EntriesForObjects(objects, {TestSupport::MakeEntry("a")});
+        const WorldEntries world = EntriesForObjects(objects, {TestSupport::MakeEntry("a")}, TestFormats());
         EXPECT_EQ(world.entries[0].name, "Taxes");
         // The uri is the object's target, whatever the lookup said.
         EXPECT_EQ(world.entries[0].uri, "file:///a");
@@ -123,20 +123,6 @@ namespace Gibson
         EXPECT_EQ(objects[1].type, ObjectType::Path);
         EXPECT_EQ(objects[1].target, "file:///home/b%20c.txt");
         EXPECT_EQ(objects[2].type, ObjectType::Url);
-    }
-
-    TEST(KindForMime, SortsFilesIntoKinds)
-    {
-        EXPECT_EQ(KindForMime("", true), Kind::Folder);
-        EXPECT_EQ(KindForMime("application/x-desktop", false), Kind::App);
-        EXPECT_EQ(KindForMime("image/png", false), Kind::Image);
-        EXPECT_EQ(KindForMime("video/mp4", false), Kind::Video);
-        EXPECT_EQ(KindForMime("audio/flac", false), Kind::Audio);
-        EXPECT_EQ(KindForMime("application/zip", false), Kind::Archive);
-        EXPECT_EQ(KindForMime("application/pdf", false), Kind::Document);
-        EXPECT_EQ(KindForMime("application/vnd.oasis.opendocument.text", false), Kind::Document);
-        EXPECT_EQ(KindForMime("text/x-c++src", false), Kind::Code);
-        EXPECT_EQ(KindForMime("application/octet-stream", false), Kind::Other);
     }
 
     TEST(SnapToGrid, RoundsToQuarters)

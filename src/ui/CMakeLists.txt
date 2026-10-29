@@ -8,12 +8,14 @@ gibson_package(ui
         Input.cpp
         Keymap.cpp
         LiveMarks.cpp
+        Menus.cpp
         Navigator.cpp
         Popups.cpp
         Selection.cpp
         Window.cpp
         WorldActions.cpp
     DEPENDS
+        gibson_formats
         gibson_landscape
         gibson_world
         PkgConfig::GTK)

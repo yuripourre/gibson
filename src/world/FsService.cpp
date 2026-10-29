@@ -30,23 +30,6 @@ namespace Gibson
             G_FILE_ATTRIBUTE_STANDARD_IS_SYMLINK ","
             G_FILE_ATTRIBUTE_STANDARD_SYMLINK_TARGET;
 
-        bool StartsWith(std::string_view text, std::string_view prefix)
-        {
-            return text.substr(0, prefix.size()) == prefix;
-        }
-
-        bool OneOf(std::string_view text, std::initializer_list<std::string_view> options)
-        {
-            for (auto option : options)
-            {
-                if (text == option)
-                {
-                    return true;
-                }
-            }
-            return false;
-        }
-
         std::string MimeType(GFileInfo* info)
         {
             const char* raw = g_file_info_get_content_type(info);
@@ -119,7 +102,7 @@ namespace Gibson
             entry.icon = serialized ? serialized : "";
         }
 
-        void FillEntry(Entry& entry, GFileInfo* info, GFile* file, bool showHidden)
+        void FillEntry(Entry& entry, GFileInfo* info, GFile* file, bool showHidden, const FormatRegistry& formats)
         {
             g_autofree char* uri = g_file_get_uri(file);
             g_autoptr(GDateTime) modified = g_file_info_get_modification_date_time(info);
@@ -127,7 +110,8 @@ namespace Gibson
             g_autofree char* sortKey = g_utf8_collate_key_for_filename(entry.name.c_str(), -1);
             entry.sortKey = sortKey;
             entry.uri = uri;
-            entry.kind = KindForMime(MimeType(info), g_file_info_get_file_type(info) == G_FILE_TYPE_DIRECTORY);
+            const std::string mime = MimeType(info);
+            entry.format = formats.Match({mime, entry.name, g_file_info_get_file_type(info) == G_FILE_TYPE_DIRECTORY});
             entry.size = static_cast<double>(g_file_info_get_size(info));
             entry.mtime = modified ? static_cast<double>(g_date_time_to_unix(modified)) : 0;
             if (g_file_info_get_is_symlink(info))
@@ -135,15 +119,17 @@ namespace Gibson
                 const char* target = g_file_info_get_symlink_target(info);
                 entry.symlinkTarget = target ? target : "";
             }
-            if (entry.kind == Kind::Folder)
+            // Only what the format shows is fetched.
+            const FormatTraits& traits = formats.Of(entry).traits;
+            if (traits.role == Role::Container)
             {
                 entry.childCount = CountChildren(file, showHidden);
             }
-            else if (entry.kind == Kind::Image)
+            if (traits.thumbnail)
             {
                 entry.thumb = Thumbnail(info, file);
             }
-            else if (entry.kind == Kind::App)
+            if (traits.appIcon)
             {
                 AppIcon(entry, file);
             }
@@ -154,6 +140,7 @@ namespace Gibson
             std::vector<std::string> uris;
             std::vector<Entry> entries;
             std::function<void(std::vector<Entry>)> done;
+            const FormatRegistry* formats;
         };
 
         void StatInThread(GTask* task, gpointer, gpointer data, GCancellable* cancellable)
@@ -173,7 +160,7 @@ namespace Gibson
                     entry.missing = true;
                     continue;
                 }
-                FillEntry(entry, info, file, false);
+                FillEntry(entry, info, file, false, *job->formats);
             }
             g_task_return_boolean(task, TRUE);
         }
@@ -184,6 +171,7 @@ namespace Gibson
             bool showHidden;
             int maxItems;
             FsService::Listed done;
+            const FormatRegistry* formats;
         };
 
         void ListInThread(GTask* task, gpointer, gpointer data, GCancellable* cancellable)
@@ -229,7 +217,7 @@ namespace Gibson
                 }
 
                 g_autoptr(GFile) child = g_file_get_child(directory, g_file_info_get_name(info));
-                FillEntry(listing->entries.emplace_back(), info, child, job->showHidden);
+                FillEntry(listing->entries.emplace_back(), info, child, job->showHidden, *job->formats);
             }
 
             g_task_return_pointer(task, listing, [](gpointer data) { delete static_cast<Listing*>(data); });
@@ -251,55 +239,6 @@ namespace Gibson
         };
     }
 
-    Kind KindForMime(std::string_view type, bool directory)
-    {
-        if (directory)
-        {
-            return Kind::Folder;
-        }
-        if (type == "application/x-desktop")
-        {
-            return Kind::App;
-        }
-        if (StartsWith(type, "image/"))
-        {
-            return Kind::Image;
-        }
-        if (StartsWith(type, "video/"))
-        {
-            return Kind::Video;
-        }
-        if (StartsWith(type, "audio/"))
-        {
-            return Kind::Audio;
-        }
-        if (OneOf(type, {"application/zip", "application/x-tar", "application/gzip", "application/x-compressed-tar",
-                "application/x-7z-compressed", "application/vnd.rar", "application/x-rar", "application/x-xz",
-                "application/x-bzip2", "application/x-bzip2-compressed-tar", "application/x-xz-compressed-tar",
-                "application/zstd", "application/x-zstd-compressed-tar", "application/x-cd-image",
-                "application/x-rpm", "application/vnd.debian.binary-package", "application/java-archive",
-                "application/vnd.flatpak.ref", "application/vnd.appimage"}))
-        {
-            return Kind::Archive;
-        }
-        if (OneOf(type, {"application/pdf", "text/plain", "text/markdown", "application/rtf", "application/epub+zip",
-                "text/csv", "application/msword"}) ||
-            StartsWith(type, "application/vnd.oasis.opendocument") ||
-            StartsWith(type, "application/vnd.openxmlformats-officedocument") ||
-            StartsWith(type, "application/vnd.ms-"))
-        {
-            return Kind::Document;
-        }
-        if (OneOf(type, {"application/json", "application/javascript", "text/javascript", "application/x-shellscript",
-                "text/html", "text/css", "application/xml", "text/xml", "application/x-yaml", "application/toml",
-                "application/x-executable", "application/x-sharedlib", "application/sql", "application/x-php"}) ||
-            StartsWith(type, "text/x-"))
-        {
-            return Kind::Code;
-        }
-        return Kind::Other;
-    }
-
     FsService::~FsService()
     {
         if (m_debounce)
@@ -311,7 +250,7 @@ namespace Gibson
 
     void FsService::List(const std::string& uri, bool showHidden, int maxItems, Listed done)
     {
-        auto* job = new ListJob{uri, showHidden, maxItems, std::move(done)};
+        auto* job = new ListJob{uri, showHidden, maxItems, std::move(done), &m_formats};
         GTask* task = g_task_new(nullptr, nullptr,
             [](GObject*, GAsyncResult* result, gpointer data) {
                 auto* job = static_cast<ListJob*>(data);
@@ -328,7 +267,7 @@ namespace Gibson
 
     void FsService::Stat(std::vector<std::string> uris, std::function<void(std::vector<Entry> entries)> done)
     {
-        auto* job = new StatJob{std::move(uris), {}, std::move(done)};
+        auto* job = new StatJob{std::move(uris), {}, std::move(done), &m_formats};
         GTask* task = g_task_new(nullptr, nullptr,
             [](GObject*, GAsyncResult*, gpointer data) {
                 auto* job = static_cast<StatJob*>(data);

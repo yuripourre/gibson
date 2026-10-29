@@ -2,25 +2,16 @@
 
 // What everything shows: an entry in the world or a room, as plain data.
 
+#include <cstdint>
 #include <string>
 
 namespace Gibson
 {
-    enum class Kind
-    {
-        Folder,
-        Image,
-        Video,
-        Audio,
-        Document,
-        Code,
-        Archive,
-        App,
-        Other,
-        // World-only kinds: a web address and a shell command.
-        Link,
-        Command,
-    };
+    // A format in a FormatRegistry; 0 is always its fallback.
+    using FormatId = uint16_t;
+
+    // The world's place in the breadcrumb (a gateway out of a top-level room leads here).
+    constexpr const char* WorldUri = "gibson:world";
 
     struct Entry
     {
@@ -28,11 +19,12 @@ namespace Gibson
         // Collation key (natural order, like the file manager), built off the main thread.
         std::string sortKey;
         std::string uri;
-        Kind kind{Kind::Other};
+        // What it is: a file format, a web link, a command or a gateway.
+        FormatId format{};
         double size{};
         // Seconds since the epoch.
         double mtime{};
-        // Folders only, capped at 100.
+        // Containers (folders) only, capped at 100.
         int childCount{};
         // An image to show on top of the block: a cached thumbnail or the file itself.
         std::string thumb;
@@ -44,7 +36,5 @@ namespace Gibson
         // World objects only: the object's id, and whether its file is gone.
         std::string id;
         bool missing{};
-        // Rooms only: the doorway back up to the parent folder (or the world).
-        bool parentDoor{};
     };
 }

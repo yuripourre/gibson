@@ -1,5 +1,7 @@
 #pragma once
 
+#include "FileFormat.h"
+
 #include <gtk/gtk.h>
 
 #include <functional>
@@ -9,23 +11,9 @@
 
 namespace Gibson
 {
-    struct MenuContext
-    {
-        bool onItem;
-        bool isFolder;
-        bool canGoUp;
-        // In the world (rather than inside a folder), and what the item is there.
-        bool inWorld{};
-        bool isUrl{};
-        bool isCommand{};
-        bool walking{};
-        // A room's doorway back up.
-        bool isDoor{};
-    };
-
-    // A native popover menu at (x, y) in `parent`'s coordinates. Items activate
-    // "scene.*" actions, which the window provides.
-    void ShowContextMenu(GtkWidget* parent, double x, double y, const MenuContext& context);
+    // A native popover menu at (x, y) in `parent`'s coordinates, a section
+    // per group. Items activate "scene.<action>", which the window provides.
+    void ShowContextMenu(GtkWidget* parent, double x, double y, const Menu& menu);
 
     // Asks for a file name. `selectStem` preselects the text before the
     // extension, as file managers do on rename. `done` gets nullopt on cancel.

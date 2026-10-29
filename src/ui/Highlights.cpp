@@ -73,8 +73,8 @@ namespace Gibson
 
     std::string Highlights::Describe(const Entry& entry) const
     {
-        const WorldObject* object = entry.kind == Kind::Command ? m_app.world.Find(entry.id) : nullptr;
-        return DescribeEntry(entry, object ? object->command : "", m_app.commands.State(entry.id),
+        const WorldObject* object = m_app.formats.RoleOf(entry) == Role::Command ? m_app.world.Find(entry.id) : nullptr;
+        return DescribeEntry(m_app.formats, entry, object ? object->command : "", m_app.commands.State(entry.id),
             static_cast<double>(g_get_real_time()) / G_USEC_PER_SEC);
     }
 

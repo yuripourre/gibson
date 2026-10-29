@@ -1,9 +1,12 @@
 #include "Camera.h"
 
+#include "Entries.h"
+
 #include <gtest/gtest.h>
 
 namespace Gibson
 {
+    using TestSupport::TestFormats;
     TEST(Camera, HomePoseFramesTheLayout)
     {
         Layout layout;
@@ -121,7 +124,7 @@ namespace Gibson
     {
         Entry entry;
         entry.name = "a";
-        const Layout layout = PlacedLayout({entry}, {{2, 3}});
+        const Layout layout = PlacedLayout({entry}, {{2, 3}}, TestFormats());
         const auto obstacles = ObstaclesFor(layout);
         ASSERT_EQ(obstacles.size(), 1u);
         EXPECT_FLOAT_EQ(obstacles[0].x, 2);

@@ -151,7 +151,7 @@ namespace Gibson
             const Vec3 node = NodePosition(district, remote.address);
             const Route r = RouteTo(district, node);
             const bool pending = remote.established == 0;
-            const Vec3 color = pending ? AccentColor(Kind::Other, dark) : remote.incoming ? signals.up : signals.trace;
+            const Vec3 color = pending ? MarkerColor(dark) : remote.incoming ? signals.up : signals.trace;
             const float alpha = std::min(0.95f, 0.45f + 0.08f * static_cast<float>(remote.count));
             const FlowKind kind = pending ? FlowKind::Dashes : FlowKind::Trace;
             out.flows.push_back(Flow(r.sx, r.sz, r.cx, r.cz, 0.07f, kind, 0, 0, color, alpha));

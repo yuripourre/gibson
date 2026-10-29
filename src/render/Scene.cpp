@@ -79,7 +79,7 @@ namespace Gibson
         const Layout* placed)
     {
         m_entries = std::move(entries);
-        m_layout = placed ? *placed : ComputeLayout(m_entries);
+        m_layout = placed ? *placed : ComputeLayout(m_entries, m_formats);
         m_hovered = m_selected = -1;
         m_thumbs.clear();
         m_textRects.clear();
@@ -182,8 +182,9 @@ namespace Gibson
         const Item& item = m_layout.items[index];
         const Anim& anim = m_anims[index];
         const Entry& entry = m_entries[index];
-        Vec3 body = KindColor(entry.kind, m_dark);
-        Vec3 accent = AccentColor(entry.kind, m_dark);
+        const FormatColors colors = m_formats.Of(entry).model->Colors(m_dark);
+        Vec3 body = colors.body;
+        Vec3 accent = colors.accent;
         if (entry.missing)
         {
             const Vec3 floor = PaletteFor(m_dark).floor;

@@ -20,6 +20,12 @@ namespace Gibson
     class Scene
     {
     public:
+        // Entries take their shapes and colors from `formats`, which must outlive the scene.
+        explicit Scene(const FormatRegistry& formats)
+            : m_formats{formats}
+        {
+        }
+
         // `appearing` lists entries that grow in instead of popping. Entries are
         // laid out on the grid unless `placed` gives their positions.
         void SetEntries(std::vector<Entry> entries, const std::set<std::string>& appearingUris, bool allAppear,
@@ -82,6 +88,7 @@ namespace Gibson
         std::vector<QuadInstance> BuildThumbQuads() const;
         std::vector<QuadInstance> BuildText();
 
+        const FormatRegistry& m_formats;
         std::vector<Entry> m_entries;
         Layout m_layout;
         std::vector<Anim> m_anims;

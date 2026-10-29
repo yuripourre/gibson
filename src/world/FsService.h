@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Entry.h"
+#include "FormatRegistry.h"
 
 #include <gio/gio.h>
 
@@ -12,8 +13,6 @@
 
 namespace Gibson
 {
-    // What a file is, from its mime type.
-    Kind KindForMime(std::string_view type, bool directory);
 
     struct Listing
     {
@@ -31,7 +30,11 @@ namespace Gibson
         using Done = std::function<void(const std::string& error)>;
         using Listed = std::function<void(std::shared_ptr<Listing> listing, const std::string& error)>;
 
-        FsService() = default;
+        // Entries get their format from `formats`, which must outlive the service.
+        explicit FsService(const FormatRegistry& formats)
+            : m_formats{formats}
+        {
+        }
         ~FsService();
 
         // Runs on a worker thread.
@@ -57,6 +60,7 @@ namespace Gibson
         static void OnMonitorChanged(GFileMonitor* monitor, GFile* file, GFile* other, GFileMonitorEvent event, gpointer data);
         static gboolean OnDebounce(gpointer data);
 
+        const FormatRegistry& m_formats;
         GFileMonitor* m_monitor{};
         std::string m_watchedUri;
         std::function<void(const std::string&)> m_changed;

@@ -47,8 +47,8 @@ namespace Gibson
             if (listing)
             {
                 std::vector<Entry> entries = std::move(listing->entries);
-                SortEntries(entries);
-                const Layout layout = ComputeLayout(entries);
+                SortEntries(entries, m_app.formats);
+                const Layout layout = ComputeLayout(entries, m_app.formats);
                 for (const Item& item : layout.items)
                 {
                     WorldObject object;
@@ -107,14 +107,13 @@ namespace Gibson
             }
 
             std::vector<Entry> entries = std::move(listing->entries);
-            SortEntries(entries);
+            SortEntries(entries, m_app.formats);
             // The way back out stands first, at the start of the grid.
             const std::vector<Folder> up = ParentStack(m_stack, g_get_home_dir());
             Entry door;
             door.name = "↑ " + up.back().name;
             door.uri = up.back().uri;
-            door.kind = Kind::Folder;
-            door.parentDoor = true;
+            door.format = m_app.formats.ByName(FormatNames::Gateway);
             entries.insert(entries.begin(), std::move(door));
             Present(std::move(entries), nullptr, mode, focusUri, generation);
 
@@ -139,16 +138,16 @@ namespace Gibson
             {
                 return;
             }
-            WorldEntries world = EntriesForObjects(objects, std::move(stats));
+            WorldEntries world = EntriesForObjects(objects, std::move(stats), m_app.formats);
             // The way up: the folder above the one the world was made from.
             g_autoptr(GFile) root = g_file_new_for_path(m_app.config.root.c_str());
             if (g_autoptr(GFile) parent = g_file_get_parent(root))
             {
                 g_autofree char* parentUri = g_file_get_uri(parent);
                 const std::vector<Folder> chain = AncestorChain(parentUri, {}, g_get_home_dir());
-                AddGateway(world, parentUri, chain.back().name);
+                AddGateway(world, parentUri, chain.back().name, m_app.formats);
             }
-            const Layout layout = PlacedLayout(world.entries, world.positions);
+            const Layout layout = PlacedLayout(world.entries, world.positions, m_app.formats);
             Present(std::move(world.entries), &layout, mode, focusUri, generation);
         });
     }
@@ -246,11 +245,16 @@ namespace Gibson
     void Navigator::Enter(int index)
     {
         const auto& entries = m_app.scene.Entries();
-        if (m_busy || index < 0 || index >= static_cast<int>(entries.size()) || entries[index].kind != Kind::Folder)
+        if (m_busy || index < 0 || index >= static_cast<int>(entries.size()))
         {
             return;
         }
-        if (entries[index].parentDoor && !InWorld())
+        const Role role = m_app.formats.RoleOf(entries[index]);
+        if (role != Role::Container && role != Role::Gateway)
+        {
+            return;
+        }
+        if (role == Role::Gateway && !InWorld())
         {
             Up();
             return;
@@ -262,7 +266,7 @@ namespace Gibson
         if (InWorld())
         {
             // The world's gateway is named for the way, not the folder.
-            next = StackFor(entries[index].uri, entries[index].parentDoor ? std::string{} : entries[index].name);
+            next = StackFor(entries[index].uri, role == Role::Gateway ? std::string{} : entries[index].name);
         }
         else
         {
@@ -361,7 +365,7 @@ namespace Gibson
                     // A file opens its folder with the file selected.
                     std::string folderUri = target;
                     std::string focus;
-                    if (entries.front().kind != Kind::Folder)
+                    if (m_app.formats.RoleOf(entries.front()) != Role::Container)
                     {
                         g_autoptr(GFile) file = g_file_new_for_uri(target.c_str());
                         g_autoptr(GFile) parent = g_file_get_parent(file);
@@ -381,7 +385,7 @@ namespace Gibson
     bool Navigator::IsDoor(const std::string& uri) const
     {
         const int index = m_app.scene.IndexOf(uri);
-        return index >= 0 && m_app.scene.Entries()[index].parentDoor;
+        return index >= 0 && m_app.formats.RoleOf(m_app.scene.Entries()[index]) == Role::Gateway;
     }
 
     void Navigator::Refresh()

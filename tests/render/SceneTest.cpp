@@ -6,6 +6,7 @@
 
 namespace Gibson
 {
+    using TestSupport::TestFormats;
     using TestSupport::MakeEntry;
 
     namespace
@@ -43,7 +44,7 @@ namespace Gibson
         {
             entries.push_back(MakeEntry("f" + std::to_string(i) + ".txt"));
         }
-        Scene scene;
+        Scene scene{TestFormats()};
         scene.SetEntries(entries, {}, false);
         const Layout& layout = scene.GetLayout();
         ASSERT_EQ(scene.Ranges().size(), static_cast<size_t>(layout.rows));
@@ -68,8 +69,8 @@ namespace Gibson
     TEST(Scene, AMovedEntryTakesItsRangeAlong)
     {
         const std::vector<Entry> entries = ThreeFiles();
-        const Layout placed = PlacedLayout(entries, {{0, 0}, {3, 0}, {6, 0}});
-        Scene scene;
+        const Layout placed = PlacedLayout(entries, {{0, 0}, {3, 0}, {6, 0}}, TestFormats());
+        Scene scene{TestFormats()};
         scene.SetEntries(entries, {}, false, &placed);
         ASSERT_EQ(scene.Ranges().size(), 3u);
         GlRenderer sink;
@@ -83,7 +84,7 @@ namespace Gibson
 
     TEST(Scene, FindsEntriesByUri)
     {
-        Scene scene;
+        Scene scene{TestFormats()};
         scene.SetEntries(ThreeFiles(), {}, false);
         EXPECT_EQ(scene.IndexOf("file:///test/b.txt"), 1);
         EXPECT_EQ(scene.IndexOf("file:///test/missing"), -1);
@@ -91,7 +92,7 @@ namespace Gibson
 
     TEST(Scene, PicksTheBlockUnderTheRay)
     {
-        Scene scene;
+        Scene scene{TestFormats()};
         scene.SetEntries(ThreeFiles(), {}, false);
         const Item& item = scene.GetLayout().items[2];
         EXPECT_EQ(scene.PickEntry(Down(item.x, item.z)), 2);
@@ -100,7 +101,7 @@ namespace Gibson
 
     TEST(Scene, AppearingEntriesCannotBePickedYet)
     {
-        Scene scene;
+        Scene scene{TestFormats()};
         scene.SetEntries(ThreeFiles(), {}, true);
         const Item& item = scene.GetLayout().items[0];
         EXPECT_EQ(scene.PickEntry(Down(item.x, item.z)), -1);
@@ -108,7 +109,7 @@ namespace Gibson
 
     TEST(Scene, PicksTheFloor)
     {
-        Scene scene;
+        Scene scene{TestFormats()};
         const auto hit = scene.PickFloor({{1, 10, 1}, Normalize({1, -1, 0})});
         ASSERT_TRUE(hit.has_value());
         EXPECT_NEAR(hit->x, 11, 1e-4f);
@@ -118,7 +119,7 @@ namespace Gibson
 
     TEST(Scene, HighlightTracksHoverAndSelection)
     {
-        Scene scene;
+        Scene scene{TestFormats()};
         scene.SetEntries(ThreeFiles(), {}, false);
         scene.SetHighlight(1, 2);
         EXPECT_EQ(scene.Hovered(), 1);
@@ -131,7 +132,7 @@ namespace Gibson
 
     TEST(Scene, AnchorIsTheTopOfTheBlock)
     {
-        Scene scene;
+        Scene scene{TestFormats()};
         scene.SetEntries(ThreeFiles(), {}, false);
         const Item& item = scene.GetLayout().items[1];
         const Vec3 anchor = scene.Anchor(1);
@@ -142,7 +143,7 @@ namespace Gibson
 
     TEST(Scene, TextRequestsListLabelsThenCrumbs)
     {
-        Scene scene;
+        Scene scene{TestFormats()};
         scene.SetEntries(ThreeFiles(), {}, false);
         const auto requests = scene.TextRequests({"World", "Home"}, "empty");
         ASSERT_EQ(requests.size(), 3u + 2 + 1);
@@ -155,7 +156,7 @@ namespace Gibson
 
     TEST(Scene, AnEmptyFolderShowsItsNote)
     {
-        Scene scene;
+        Scene scene{TestFormats()};
         scene.SetEntries({}, {}, false);
         const auto requests = scene.TextRequests({"World"}, "Nothing here");
         EXPECT_EQ(requests[0].text, "Nothing here");
@@ -163,7 +164,7 @@ namespace Gibson
 
     TEST(Scene, PicksBreadcrumbSegments)
     {
-        Scene scene;
+        Scene scene{TestFormats()};
         GlRenderer renderer;
         scene.SetEntries(ThreeFiles(), {}, false);
         scene.SetTextRects(FakeText(3, 2), 2, renderer);
@@ -181,7 +182,7 @@ namespace Gibson
     {
         auto entries = ThreeFiles();
         entries[1].thumb = "/tmp/b.png";
-        Scene scene;
+        Scene scene{TestFormats()};
         scene.SetEntries(entries, {}, false);
         const auto requests = scene.ThumbRequests();
         ASSERT_EQ(requests.size(), 1u);
@@ -191,7 +192,7 @@ namespace Gibson
 
     TEST(Scene, MovingAnEntryMovesItsBlock)
     {
-        Scene scene;
+        Scene scene{TestFormats()};
         GlRenderer renderer;
         scene.SetEntries(ThreeFiles(), {}, false);
         scene.Upload(renderer);

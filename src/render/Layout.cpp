@@ -13,88 +13,37 @@ namespace Gibson
         constexpr float RowBase = 2.0f;
         constexpr float RowPerHeight = 1.35f;
         constexpr float MinRow = 2.4f;
-        constexpr float FolderWidth = 1.6f;
-        constexpr float FolderHeight = 0.3f;
-        constexpr float FileWidth = 1.05f;
-        constexpr float PageWidth = 1.36f;
-        constexpr float PageHeight = 0.06f;
-        constexpr float PageGap = 0.035f;
-        constexpr int MaxPages = 4;
+    }
 
-        // Heights grow with the log of the size, so a 1 GB file is about twice
-        // as tall as a 1 KB one rather than a skyscraper.
-        float FileHeight(double size)
+    Shape ShapeOf(const Entry& entry, const FormatRegistry& formats)
+    {
+        Shape shape;
+        formats.Of(entry).model->Build(entry, shape);
+        if (!entry.symlinkTarget.empty())
         {
-            return 0.3f + static_cast<float>(std::log10(std::max(0.0, size) + 1)) * 0.22f;
+            const float footprint = shape.footprint;
+            shape.Add({0.32f, 0.08f, shape.top + 0.02f, PartStyle::Accent});
+            shape.footprint = footprint;
         }
+        return shape;
+    }
 
-        // Folders get a stack of thin "pages" hinting at how full they are.
-        int PageCount(int childCount)
+    namespace
+    {
+        Item ItemFor(const Entry& entry, int index, const FormatRegistry& formats)
         {
-            return childCount <= 0 ? 0 : std::min(MaxPages, 1 + static_cast<int>(std::floor(std::log2(childCount))));
-        }
-
-        // The shape of one entry, centered on the origin.
-        Item Shape(const Entry& entry)
-        {
-            Item item{};
-            auto add = [&](Part part) {
-                item.parts[item.partCount++] = part;
-                item.top = std::max(item.top, part.y + part.height);
-            };
-            if (entry.parentDoor)
-            {
-                // A gateway back out: a threshold, two posts and a roof.
-                add({FolderWidth, 0.06f, 0, PartStyle::Accent});
-                add({0.16f, 1.1f, 0.06f, PartStyle::Body, -0.62f, 0});
-                add({0.16f, 1.1f, 0.06f, PartStyle::Body, 0.62f, 0});
-                add({1.5f, 0.1f, 1.16f, PartStyle::Accent});
-                item.footprint = FolderWidth;
-                return item;
-            }
-            switch (entry.kind)
-            {
-                case Kind::Folder:
-                    add({FolderWidth, FolderHeight, 0});
-                    for (int p = 0; p < PageCount(entry.childCount); ++p)
-                    {
-                        add({PageWidth, PageHeight, FolderHeight + PageGap + p * (PageHeight + PageGap), PartStyle::Page});
-                    }
-                    break;
-                case Kind::Link:
-                    // A slim pylon holding up a disc.
-                    add({0.62f, 0.08f, 0});
-                    add({0.2f, 0.95f, 0.08f});
-                    add({0.9f, 0.1f, 1.03f, PartStyle::Accent});
-                    break;
-                case Kind::Command:
-                    // A dark monolith with a lit screen along its top.
-                    add({0.95f, 1.55f, 0});
-                    add({0.75f, 0.05f, 1.55f, PartStyle::Accent});
-                    break;
-                default:
-                    add({FileWidth, FileHeight(entry.size), 0});
-                    break;
-            }
-            if (!entry.symlinkTarget.empty() && item.partCount < static_cast<int>(item.parts.size()))
-            {
-                // A small tag on top marks a link to somewhere else.
-                add({0.32f, 0.08f, item.top + 0.02f, PartStyle::Accent});
-            }
-            item.footprint = item.parts[0].width;
-            if (entry.kind == Kind::Link)
-            {
-                item.footprint = item.parts[2].width;
-            }
+            Item item;
+            static_cast<Shape&>(item) = ShapeOf(entry, formats);
+            item.index = index;
             return item;
         }
     }
 
-    void SortEntries(std::vector<Entry>& entries)
+    void SortEntries(std::vector<Entry>& entries, const FormatRegistry& formats)
     {
-        std::stable_sort(entries.begin(), entries.end(), [](const Entry& a, const Entry& b) {
-            const bool folderA = a.kind == Kind::Folder;
-            const bool folderB = b.kind == Kind::Folder;
+        std::stable_sort(entries.begin(), entries.end(), [&](const Entry& a, const Entry& b) {
+            const bool folderA = formats.RoleOf(a) == Role::Container;
+            const bool folderB = formats.RoleOf(b) == Role::Container;
             if (folderA != folderB)
             {
                 return folderA;
@@ -103,7 +52,7 @@ namespace Gibson
         });
     }
 
-    Layout ComputeLayout(const std::vector<Entry>& entries)
+    Layout ComputeLayout(const std::vector<Entry>& entries, const FormatRegistry& formats)
     {
         Layout layout;
         const int count = static_cast<int>(entries.size());
@@ -115,8 +64,7 @@ namespace Gibson
         std::vector<float> rowTops(layout.rows, 0.0f);
         for (int index = 0; index < count; ++index)
         {
-            Item item = Shape(entries[index]);
-            item.index = index;
+            Item item = ItemFor(entries[index], index, formats);
             item.col = index % layout.cols;
             item.row = index / layout.cols;
             item.x = (item.col - (layout.cols - 1) / 2.0f) * Cell;
@@ -141,15 +89,14 @@ namespace Gibson
         return layout;
     }
 
-    Layout PlacedLayout(const std::vector<Entry>& entries, const std::vector<std::pair<float, float>>& positions)
+    Layout PlacedLayout(const std::vector<Entry>& entries, const std::vector<std::pair<float, float>>& positions, const FormatRegistry& formats)
     {
         Layout layout;
         layout.items.reserve(entries.size());
         float minX = 1e30f, maxX = -1e30f, minZ = 1e30f, maxZ = -1e30f;
         for (size_t index = 0; index < entries.size(); ++index)
         {
-            Item item = Shape(entries[index]);
-            item.index = static_cast<int>(index);
+            Item item = ItemFor(entries[index], static_cast<int>(index), formats);
             item.x = positions[index].first;
             item.z = positions[index].second;
             const float half = item.footprint / 2;

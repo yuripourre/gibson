@@ -71,7 +71,8 @@ layering fails to compile. Lowest first:
 | Package | Uses | |
 |---|---|---|
 | `src/util` | | text, uri and number formatting helpers, vector math |
-| `src/model` | util | what is shown, as plain data: entries, the parts of a 3D model, the theme |
+| `src/model` | util | what is shown, as plain data: entries, the parts of a 3D model, the theme, and the file format interfaces with their `FormatRegistry` |
+| `src/formats` | model | the built-in file formats, each a matcher, a 3D model and a view (`builtin/`, from the pieces in `models/` and `views/`) |
 | `src/system` | util | reading `/proc`, sysfs and cgroups (`ProcParsers` parse, `SystemMonitor` reads), running commands (`CommandLaunch`, `CommandRunner`) |
 | `src/world` | model | the placed objects (`World`, `WorldEntries`), config, file listing (`FsService`), the folder path (`Navigation`) |
 | `src/render` | model | layout, scene, camera, culling, and the OpenGL renderer (`GlRenderer`, `GlBatch`, `Shaders`) |
@@ -83,6 +84,33 @@ what the landscape draws, what a key means, hover-card text), so the tests run
 without a display or a GL context: `make test`. Each package has its own test
 program under `tests/<package>/` (`build/tests/gibson_<package>_tests`),
 linking only that package.
+
+## Extending
+
+### A file format
+
+Every kind of entry (folder, image, web link, command, the gateway out) is a
+`FileFormat` made of three parts:
+
+| | |
+|---|---|
+| `FormatMatcher` | how a file is recognized: a score from its mime type, name or being a folder; the highest score wins |
+| `FormatModel` | what it looks like: its 3D shape (up to five blocks) and colors in both themes |
+| `FormatView` | how it shows itself: the hover card's text and the context menu |
+
+and `FormatTraits` (a role such as `Container` or `Command`, and whether to
+fetch a thumbnail or an app icon). To add one, say STL models:
+
+1. Write `src/formats/builtin/Stl.cpp` returning a `FileFormat`: a
+   `MimeMatcher` for `model/stl` and the `stl` extension, a model (reuse
+   `BlockModel` with a new `Tint`, or write a new one under `models/`), and a
+   view (reuse `FileView`, or derive from it).
+2. Declare it in `BuiltinFormats.h` and add it in `MakeBuiltinFormats`.
+3. Add its sources to `src/formats/CMakeLists.txt`, and a test under
+   `tests/formats/`.
+
+Nothing else changes: the lister, layout, scene, hover card and menus all ask
+the registry.
 
 ## Build
 

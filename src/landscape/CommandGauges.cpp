@@ -57,7 +57,7 @@ namespace Gibson
     {
         const Palette& palette = PaletteFor(dark);
         const Signals& signals = SignalsFor(dark);
-        const Vec3 accent = AccentColor(Kind::Command, dark);
+        const Vec3 accent = CommandColor(dark);
         for (const LandCommand& command : commands)
         {
             const float x = command.mark.x, z = command.mark.z;
@@ -117,7 +117,7 @@ namespace Gibson
     void SpawnCommandPulses(std::vector<Pulse>& pulses, std::vector<LandCommand>& commands, const District& district,
         const std::vector<Remote>& remotes, float now, bool dark)
     {
-        const Vec3 accent = AccentColor(Kind::Command, dark);
+        const Vec3 accent = CommandColor(dark);
         for (LandCommand& command : commands)
         {
             int count = 0;

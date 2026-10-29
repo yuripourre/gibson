@@ -40,74 +40,18 @@ namespace Gibson
         }
     }
 
-    void ShowContextMenu(GtkWidget* parent, double x, double y, const MenuContext& context)
+    void ShowContextMenu(GtkWidget* parent, double x, double y, const Menu& items)
     {
         g_autoptr(GMenu) menu = g_menu_new();
-        g_autoptr(GMenu) first = g_menu_new();
-        g_autoptr(GMenu) second = g_menu_new();
-        g_autoptr(GMenu) third = g_menu_new();
-
-        if (context.isDoor)
+        for (const MenuSection& group : items)
         {
-            g_menu_append(first, "_Open", "scene.open");
-        }
-        else if (context.inWorld && context.onItem)
-        {
-            g_menu_append(first, context.isCommand ? "_Run" : "_Open", "scene.open");
-            if (context.isFolder)
+            g_autoptr(GMenu) section = g_menu_new();
+            for (const MenuItem& item : group)
             {
-                g_menu_append(first, "Open in _Files", "scene.show-in-files");
+                g_menu_append(section, item.label.c_str(), ("scene." + item.action).c_str());
             }
-            g_menu_append(second, context.isUrl || context.isCommand ? "_Edit…" : "Rena_me Label…", "scene.edit");
-            g_menu_append(second, "_Remove from World", "scene.remove");
-            g_menu_append(third, context.isUrl ? "_Copy Address" : context.isCommand ? "_Copy Command" : "_Copy Path", "scene.copy-path");
-            if (!context.isFolder && !context.isUrl && !context.isCommand)
-            {
-                g_menu_append(third, "Show in _Files", "scene.show-in-files");
-            }
+            g_menu_append_section(menu, nullptr, G_MENU_MODEL(section));
         }
-        else if (context.inWorld)
-        {
-            g_menu_append(first, "Add _File…", "scene.add-file");
-            g_menu_append(first, "Add F_older…", "scene.add-folder");
-            g_menu_append(first, "Add _Web Link…", "scene.add-url");
-            g_menu_append(first, "Add _Command…", "scene.add-command");
-            g_menu_append(second, "_Go to Folder…", "scene.go-to");
-            g_menu_append(second, context.walking ? "Stop _Walking" : "_Walk Around", "scene.walk");
-            g_menu_append(third, "_Refresh", "scene.refresh");
-        }
-        else if (context.onItem)
-        {
-            g_menu_append(first, "_Open", "scene.open");
-            if (context.isFolder)
-            {
-                g_menu_append(first, "Open in _Files", "scene.show-in-files");
-            }
-            g_menu_append(first, "Add to _World", "scene.add-to-world");
-            g_menu_append(second, "Rena_me…", "scene.rename");
-            g_menu_append(second, "Move to _Trash", "scene.trash");
-            g_menu_append(third, "_Copy Path", "scene.copy-path");
-            if (!context.isFolder)
-            {
-                g_menu_append(third, "Show in _Files", "scene.show-in-files");
-            }
-        }
-        else
-        {
-            g_menu_append(first, "New _Folder…", "scene.new-folder");
-            g_menu_append(first, "Add This Folder to _World", "scene.add-to-world");
-            g_menu_append(second, "_Go to Folder…", "scene.go-to");
-            g_menu_append(second, "Open in _Files", "scene.show-in-files");
-            g_menu_append(second, "_Copy Path", "scene.copy-path");
-            if (context.canGoUp)
-            {
-                g_menu_append(third, "_Up", "scene.up");
-            }
-            g_menu_append(third, "_Refresh", "scene.refresh");
-        }
-        g_menu_append_section(menu, nullptr, G_MENU_MODEL(first));
-        g_menu_append_section(menu, nullptr, G_MENU_MODEL(second));
-        g_menu_append_section(menu, nullptr, G_MENU_MODEL(third));
 
         GtkWidget* popover = gtk_popover_menu_new_from_model(G_MENU_MODEL(menu));
         gtk_widget_set_parent(popover, parent);

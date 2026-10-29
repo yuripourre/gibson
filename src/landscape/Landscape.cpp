@@ -348,7 +348,7 @@ namespace Gibson
         for (const LinkMark& link : m_links)
         {
             m_geometry.flows.push_back(
-                Flow(link.x0, link.z0, link.x1, link.z1, 0.06f, FlowKind::Dashes, 0, 0, AccentColor(Kind::Other, m_dark), 0.7f));
+                Flow(link.x0, link.z0, link.x1, link.z1, 0.06f, FlowKind::Dashes, 0, 0, MarkerColor(m_dark), 0.7f));
         }
         // Each part's blocks become one range, so parts out of view are not drawn.
         const auto part = [this](auto build) {

@@ -6,12 +6,13 @@
 
 namespace Gibson
 {
+    using TestSupport::TestFormats;
     using TestSupport::MakeEntry;
 
     TEST(SortEntries, PutsFoldersFirstThenByName)
     {
-        std::vector<Entry> entries{MakeEntry("b.txt"), MakeEntry("Zeta", Kind::Folder), MakeEntry("a.txt"), MakeEntry("Alpha", Kind::Folder)};
-        SortEntries(entries);
+        std::vector<Entry> entries{MakeEntry("b.txt"), MakeEntry("Zeta", "folder"), MakeEntry("a.txt"), MakeEntry("Alpha", "folder")};
+        SortEntries(entries, TestFormats());
         std::vector<std::string> names;
         for (const Entry& entry : entries)
         {
@@ -27,7 +28,7 @@ namespace Gibson
         {
             entries.push_back(MakeEntry("f" + std::to_string(i)));
         }
-        const Layout layout = ComputeLayout(entries);
+        const Layout layout = ComputeLayout(entries, TestFormats());
         EXPECT_EQ(layout.cols, 3);
         EXPECT_EQ(layout.rows, 2);
         ASSERT_EQ(layout.items.size(), 6u);
@@ -41,7 +42,7 @@ namespace Gibson
         {
             entries.push_back(MakeEntry("f" + std::to_string(i)));
         }
-        const Layout layout = ComputeLayout(entries);
+        const Layout layout = ComputeLayout(entries, TestFormats());
         ASSERT_EQ(layout.cols, 3);
         // Centered columns, one cell apart.
         EXPECT_FLOAT_EQ(layout.items[0].x, -Cell);
@@ -63,27 +64,26 @@ namespace Gibson
         std::vector<Entry> tall = flat;
         tall[3].size = 1e12;
         // A tall block in the front row needs more floor before it, so its name stays visible.
-        EXPECT_GT(ComputeLayout(tall).depth, ComputeLayout(flat).depth);
+        EXPECT_GT(ComputeLayout(tall, TestFormats()).depth, ComputeLayout(flat, TestFormats()).depth);
     }
 
     TEST(ComputeLayout, BiggerFilesAreTaller)
     {
-        const Layout layout = ComputeLayout({MakeEntry("small", Kind::Other, 1000), MakeEntry("big", Kind::Other, 1e9)});
+        const Layout layout = ComputeLayout({MakeEntry("small", "other", 1000), MakeEntry("big", "other", 1e9)}, TestFormats());
         EXPECT_GT(layout.items[1].top, layout.items[0].top);
     }
 
     TEST(ComputeLayout, FoldersGetPagesForTheirContents)
     {
-        const Layout layout = ComputeLayout({MakeEntry("empty", Kind::Folder, 0, 0), MakeEntry("full", Kind::Folder, 0, 50)});
+        const Layout layout = ComputeLayout({MakeEntry("empty", "folder", 0, 0), MakeEntry("full", "folder", 0, 50)}, TestFormats());
         EXPECT_EQ(layout.items[0].partCount, 1);
         EXPECT_GT(layout.items[1].partCount, 1);
     }
 
     TEST(ComputeLayout, TheParentDoorIsAGateway)
     {
-        Entry door = MakeEntry("↑ Home", Kind::Folder);
-        door.parentDoor = true;
-        const Layout layout = ComputeLayout({door});
+        Entry door = MakeEntry("↑ Home", "gateway");
+        const Layout layout = ComputeLayout({door}, TestFormats());
         const Item& item = layout.items[0];
         EXPECT_EQ(item.partCount, 4);
         // Posts on both sides, taller than a folder.
@@ -94,7 +94,7 @@ namespace Gibson
 
     TEST(PlacedLayout, StandsItemsWhereTheyWerePut)
     {
-        const Layout layout = PlacedLayout({MakeEntry("a"), MakeEntry("b")}, {{-3, 1}, {5, -2}});
+        const Layout layout = PlacedLayout({MakeEntry("a"), MakeEntry("b")}, {{-3, 1}, {5, -2}}, TestFormats());
         ASSERT_EQ(layout.items.size(), 2u);
         EXPECT_FLOAT_EQ(layout.items[0].x, -3);
         EXPECT_FLOAT_EQ(layout.items[1].z, -2);
@@ -106,7 +106,7 @@ namespace Gibson
 
     TEST(PlacedLayout, EmptyIsCenteredOnTheOrigin)
     {
-        const Layout layout = PlacedLayout({}, {});
+        const Layout layout = PlacedLayout({}, {}, TestFormats());
         EXPECT_FLOAT_EQ(layout.centerX, 0);
         EXPECT_FLOAT_EQ(layout.centerZ, 0);
         EXPECT_FLOAT_EQ(layout.width, Cell);

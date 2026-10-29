@@ -3,6 +3,7 @@
 #include "Camera.h"
 #include "CommandRunner.h"
 #include "Config.h"
+#include "FormatRegistry.h"
 #include "FsService.h"
 #include "GlRenderer.h"
 #include "Landscape.h"
@@ -39,6 +40,9 @@ namespace Gibson
 
         Options options;
         Config config;
+        // Every kind of entry, and how each looks and behaves. Made first:
+        // the scene and the file service use it.
+        FormatRegistry formats;
         // Made after the parts exist, since its callbacks reach them.
         std::unique_ptr<Window> window;
         GlRenderer renderer;

@@ -35,7 +35,7 @@ namespace Gibson
             for (const Item& item : layout.items)
             {
                 const Entry& entry = entries[item.index];
-                if (entry.kind == Kind::Command)
+                if (m_app.formats.RoleOf(entry) == Role::Command)
                 {
                     marks.push_back({entry.id, item.x, item.z});
                 }

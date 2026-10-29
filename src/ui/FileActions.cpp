@@ -21,7 +21,8 @@ namespace Gibson
         {
             return;
         }
-        if (entries[index].kind == Kind::Folder)
+        const Role role = m_app.formats.RoleOf(entries[index]);
+        if (role == Role::Container || role == Role::Gateway)
         {
             m_app.navigator->Enter(index);
         }
@@ -34,12 +35,13 @@ namespace Gibson
     void FileActions::OpenEntry(const std::string& uri)
     {
         const int index = m_app.scene.IndexOf(uri);
-        if (index >= 0 && m_app.scene.Entries()[index].kind == Kind::Folder)
+        const Role role = index >= 0 ? m_app.formats.RoleOf(m_app.scene.Entries()[index]) : Role::File;
+        if (role == Role::Container || role == Role::Gateway)
         {
             m_app.navigator->Enter(index);
             return;
         }
-        if (index >= 0 && m_app.scene.Entries()[index].kind == Kind::Command)
+        if (role == Role::Command)
         {
             m_app.worldActions->RunCommand(m_app.scene.Entries()[index].id);
             return;
@@ -76,12 +78,12 @@ namespace Gibson
     void FileActions::RenameEntry(const std::string& uri)
     {
         const int index = m_app.scene.IndexOf(uri);
-        if (index < 0 || m_app.navigator->InWorld() || m_app.scene.Entries()[index].parentDoor)
+        if (index < 0 || m_app.navigator->InWorld() || m_app.formats.RoleOf(m_app.scene.Entries()[index]) == Role::Gateway)
         {
             return;
         }
         const Entry& entry = m_app.scene.Entries()[index];
-        const bool folder = entry.kind == Kind::Folder;
+        const bool folder = m_app.formats.RoleOf(entry) == Role::Container;
         AskForName(m_app.window->Gtk(), folder ? "Rename Folder" : "Rename File", "_Rename", entry.name, !folder,
             [this, uri](std::optional<std::string> name) {
                 if (!name)

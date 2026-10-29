@@ -1,5 +1,6 @@
 #include "App.h"
 
+#include "BuiltinFormats.h"
 #include "FileActions.h"
 #include "FrameLoop.h"
 #include "Highlights.h"
@@ -25,6 +26,9 @@ namespace Gibson
     AppContext::AppContext(Options options)
         : options{std::move(options)}
         , config{Config::Load()}
+        , formats{MakeBuiltinFormats()}
+        , scene{formats}
+        , fs{formats}
         , world{config.world}
         , commands{config.terminal}
     {
@@ -109,7 +113,7 @@ namespace Gibson
             {"show-in-files", +[](GSimpleAction*, GVariant*, gpointer data) {
                 auto* self = Self(data);
                 const int index = self->m_app.scene.IndexOf(self->m_app.menuUri);
-                const bool folder = index < 0 || self->m_app.scene.Entries()[index].kind == Kind::Folder;
+                const bool folder = index < 0 || self->m_app.formats.RoleOf(self->m_app.scene.Entries()[index]) == Role::Container;
                 self->m_files->ShowInFiles(self->m_app.menuUri, folder);
             }, nullptr, nullptr, nullptr, {}},
             {"new-folder", +[](GSimpleAction*, GVariant*, gpointer data) { Self(data)->m_files->NewFolder(); }, nullptr, nullptr, nullptr, {}},
@@ -134,7 +138,7 @@ namespace Gibson
             m_marks->UpdateMarks();
             m_marks->CommandTimer();
             const int hovered = m_app.scene.Hovered();
-            if (hovered >= 0 && m_app.scene.Entries()[hovered].kind == Kind::Command && !m_highlights->CardPending())
+            if (hovered >= 0 && m_app.formats.RoleOf(m_app.scene.Entries()[hovered]) == Role::Command && !m_highlights->CardPending())
             {
                 m_highlights->ShowCard(hovered);
             }

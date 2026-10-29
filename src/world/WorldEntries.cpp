@@ -38,7 +38,7 @@ namespace Gibson
         return uris;
     }
 
-    WorldEntries EntriesForObjects(const std::vector<WorldObject>& objects, std::vector<Entry> stats)
+    WorldEntries EntriesForObjects(const std::vector<WorldObject>& objects, std::vector<Entry> stats, const FormatRegistry& formats)
     {
         WorldEntries world;
         size_t next = 0;
@@ -56,10 +56,10 @@ namespace Gibson
                     break;
                 case ObjectType::Url:
                     entry.name = HostOf(object.target);
-                    entry.kind = Kind::Link;
+                    entry.format = formats.ByName(FormatNames::Link);
                     break;
                 case ObjectType::Command:
-                    entry.kind = Kind::Command;
+                    entry.format = formats.ByName(FormatNames::Command);
                     break;
             }
             entry.uri = ObjectUri(object);
@@ -74,7 +74,7 @@ namespace Gibson
         return world;
     }
 
-    void AddGateway(WorldEntries& world, const std::string& uri, const std::string& name)
+    void AddGateway(WorldEntries& world, const std::string& uri, const std::string& name, const FormatRegistry& formats)
     {
         // A folder placed in the world is already its own way in.
         if (std::any_of(world.entries.begin(), world.entries.end(), [&](const Entry& entry) { return entry.uri == uri; }))
@@ -98,8 +98,7 @@ namespace Gibson
         Entry door;
         door.name = "↑ " + name;
         door.uri = uri;
-        door.kind = Kind::Folder;
-        door.parentDoor = true;
+        door.format = formats.ByName(FormatNames::Gateway);
         world.entries.insert(world.entries.begin(), std::move(door));
         world.positions.insert(world.positions.begin(), {SnapToGrid(x), SnapToGrid(z)});
     }

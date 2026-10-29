@@ -6,6 +6,7 @@
 
 namespace Gibson
 {
+    using TestSupport::TestFormats;
     using TestSupport::MakeEntry;
 
     namespace
@@ -17,7 +18,7 @@ namespace Gibson
             {
                 entries.push_back(MakeEntry("f" + std::to_string(i)));
             }
-            return ComputeLayout(entries);
+            return ComputeLayout(entries, TestFormats());
         }
     }
 
@@ -44,7 +45,7 @@ namespace Gibson
     {
         const std::vector<Entry> entries{MakeEntry("a"), MakeEntry("b"), MakeEntry("c"), MakeEntry("d")};
         // b straight right, c further right but nearer diagonally, d left.
-        const Layout layout = PlacedLayout(entries, {{0, 0}, {4, 0}, {3, 2.5f}, {-3, 0}});
+        const Layout layout = PlacedLayout(entries, {{0, 0}, {4, 0}, {3, 2.5f}, {-3, 0}}, TestFormats());
         EXPECT_EQ(NextSelection(layout, 0, 1, 0), 1);
         EXPECT_EQ(NextSelection(layout, 0, -1, 0), 3);
         EXPECT_EQ(NextSelection(layout, 0, 0, 1), 2);

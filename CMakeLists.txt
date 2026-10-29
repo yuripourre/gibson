@@ -21,7 +21,8 @@ pkg_check_modules(GTK REQUIRED IMPORTED_TARGET gtk4)
 #
 # Packages, lowest first (each uses only those before it):
 #   util       math, text, formatting, uris
-#   model      entries, shapes and the theme: plain data, no I/O
+#   model      entries, shapes, the theme and the format interfaces: no I/O
+#   formats    the built-in file formats: how each is matched, modelled, shown
 #   system     /proc, sysfs and cgroups; running commands
 #   world      the placed objects, config and the file system (Gio)
 #   render     layout, scene, camera and the OpenGL renderer
@@ -43,6 +44,7 @@ endfunction()
 
 add_subdirectory(src/util)
 add_subdirectory(src/model)
+add_subdirectory(src/formats)
 add_subdirectory(src/system)
 add_subdirectory(src/world)
 add_subdirectory(src/render)
