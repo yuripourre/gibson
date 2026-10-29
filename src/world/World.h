@@ -45,6 +45,9 @@ namespace Gibson
         bool Load();
         void Save();
         void SaveNow();
+        // The world.ini text: what Load reads and SaveNow writes.
+        bool LoadFromData(const std::string& data);
+        std::string ToData() const;
 
         const std::vector<WorldObject>& Objects() const { return m_objects; }
         const WorldObject* Find(const std::string& id) const;

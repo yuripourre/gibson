@@ -27,6 +27,7 @@ add_library(gibson_core STATIC
     src/world/FsService.cpp
     src/world/Navigation.cpp
     src/world/World.cpp
+    src/world/WorldEntries.cpp
     src/render/Camera.cpp
     src/render/Geometry.cpp
     src/render/GlRenderer.cpp
@@ -56,6 +57,7 @@ if(GIBSON_TESTS)
         add_executable(gibson_tests
             tests/CameraTest.cpp
             tests/CommandLaunchTest.cpp
+            tests/ConfigTest.cpp
             tests/FormatTest.cpp
             tests/GeometryTest.cpp
             tests/LayoutTest.cpp
@@ -65,7 +67,9 @@ if(GIBSON_TESTS)
             tests/SceneTest.cpp
             tests/SignsTest.cpp
             tests/TextTest.cpp
-            tests/UrisTest.cpp)
+            tests/UrisTest.cpp
+            tests/WorldEntriesTest.cpp
+            tests/WorldTest.cpp)
         target_compile_options(gibson_tests PRIVATE -Wall -Wextra)
         target_compile_definitions(gibson_tests PRIVATE GIBSON_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")
         target_link_libraries(gibson_tests PRIVATE gibson_core GTest::gtest_main)

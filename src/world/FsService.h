@@ -5,6 +5,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace Gibson
@@ -50,6 +51,9 @@ namespace Gibson
         // Rooms only: the doorway back up to the parent folder (or the world).
         bool parentDoor{};
     };
+
+    // What a file is, from its mime type.
+    Kind KindForMime(std::string_view type, bool directory);
 
     struct Listing
     {

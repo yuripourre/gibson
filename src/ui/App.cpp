@@ -4,6 +4,7 @@
 #include "Popups.h"
 #include "Signs.h"
 #include "Uris.h"
+#include "WorldEntries.h"
 
 #include <algorithm>
 #include <cmath>
@@ -18,8 +19,6 @@ namespace Gibson
     {
         constexpr const char* InterfaceSchema = "org.gnome.desktop.interface";
         constexpr guint CardDelayMs = 350;
-        constexpr const char* WorldUri = "gibson:world";
-        constexpr const char* CommandScheme = "gibson-command:";
         // The landscape's clock is rebased every hour to keep float precision.
         constexpr double ClockSpan = 3600;
         // Placed objects snap to this grid.
@@ -326,53 +325,17 @@ namespace Gibson
         m_fs.Unwatch();
 
         std::vector<WorldObject> objects = m_world.Objects();
-        std::vector<std::string> uris;
-        for (const WorldObject& object : objects)
-        {
-            if (object.type == ObjectType::Path)
-            {
-                uris.push_back(object.target);
-            }
-        }
+        std::vector<std::string> uris = PathTargets(objects);
         m_fs.Stat(std::move(uris), [this, generation, mode, focusUri, objects = std::move(objects)](std::vector<Entry> stats) {
             if (generation != m_generation || !InWorld())
             {
                 return;
             }
-            std::vector<Entry> entries;
-            std::vector<std::pair<float, float>> positions;
-            size_t next = 0;
-            for (const WorldObject& object : objects)
-            {
-                Entry entry;
-                switch (object.type)
-                {
-                    case ObjectType::Path:
-                        entry = std::move(stats[next++]);
-                        break;
-                    case ObjectType::Url:
-                        entry.name = HostOf(object.target);
-                        entry.kind = Kind::Link;
-                        break;
-                    case ObjectType::Command:
-                        entry.kind = Kind::Command;
-                        break;
-                }
-                // Objects are known by what they point at: the file or the address.
-                entry.uri = object.type == ObjectType::Command ? CommandScheme + object.id : object.target;
-                entry.id = object.id;
-                if (!object.name.empty())
-                {
-                    entry.name = object.name;
-                }
-                entries.push_back(std::move(entry));
-                positions.emplace_back(object.x, object.z);
-            }
-            const Layout layout = PlacedLayout(entries, positions);
-            Present(std::move(entries), &layout, mode, focusUri, generation);
+            WorldEntries world = EntriesForObjects(objects, std::move(stats));
+            const Layout layout = PlacedLayout(world.entries, world.positions);
+            Present(std::move(world.entries), &layout, mode, focusUri, generation);
         });
     }
-
     void App::Present(std::vector<Entry> entries, const Layout* placed, Mode mode, const std::string& focusUri, unsigned generation)
     {
         std::set<std::string> appearing;
@@ -1293,31 +1256,7 @@ namespace Gibson
         {
             return false;
         }
-        std::vector<WorldObject> objects;
-        for (const std::string& item : items)
-        {
-            WorldObject object;
-            if (g_str_has_prefix(item.c_str(), "file://"))
-            {
-                object.target = item;
-            }
-            else if (g_path_is_absolute(item.c_str()))
-            {
-                g_autoptr(GFile) file = g_file_new_for_path(item.c_str());
-                g_autofree char* uri = g_file_get_uri(file);
-                object.target = uri;
-            }
-            else if (item.find("://") != std::string::npos)
-            {
-                object.type = ObjectType::Url;
-                object.target = item;
-            }
-            else
-            {
-                continue;
-            }
-            objects.push_back(std::move(object));
-        }
+        std::vector<WorldObject> objects = ObjectsForDrop(items);
         if (objects.empty())
         {
             return false;
@@ -1471,7 +1410,7 @@ namespace Gibson
             std::tie(object.x, object.z) = m_world.FreeSpot(std::round(x / Snap) * Snap, std::round(z / Snap) * Snap);
             const std::string target = object.target;
             const std::string id = m_world.Add(std::move(object));
-            focus = target.empty() ? CommandScheme + id : target;
+            focus = target.empty() ? CommandUri(id) : target;
         }
         if (InWorld())
         {
@@ -1572,7 +1511,7 @@ namespace Gibson
         const std::string shown = index >= 0 ? m_scene.Entries()[index].name : object.name;
         auto save = [this](const WorldObject& edited) {
             m_world.Update(edited);
-            Show(Mode::Refresh, edited.type == ObjectType::Command ? CommandScheme + edited.id : edited.target);
+            Show(Mode::Refresh, ObjectUri(edited));
         };
         switch (object.type)
         {
@@ -1659,7 +1598,7 @@ namespace Gibson
             return;
         }
         std::cerr << "cannot run " << object->name << ": " << error << std::endl;
-        const int index = m_scene.IndexOf(CommandScheme + id);
+        const int index = m_scene.IndexOf(CommandUri(id));
         if (index >= 0)
         {
             CancelCard();
@@ -1878,30 +1817,9 @@ namespace Gibson
 
     void App::AddToWorld(const std::string& spec)
     {
-        g_auto(GStrv) parts = g_strsplit(spec.c_str(), "|", 4);
-        const guint count = g_strv_length(parts);
-        WorldObject object;
-        if (count >= 3 && g_str_equal(parts[0], "url"))
+        if (std::optional<WorldObject> object = ParseWorldSpec(spec))
         {
-            object.type = ObjectType::Url;
-            object.name = parts[1];
-            object.target = NormalizeUrl(parts[2]);
+            AddObjects({std::move(*object)}, std::nullopt);
         }
-        else if (count >= 3 && g_str_equal(parts[0], "command"))
-        {
-            object.type = ObjectType::Command;
-            object.name = parts[1];
-            object.command = parts[2];
-            object.cwd = count >= 4 ? parts[3] : "";
-        }
-        else if (count >= 2 && g_str_equal(parts[0], "path"))
-        {
-            object.target = parts[1];
-        }
-        else
-        {
-            return;
-        }
-        AddObjects({std::move(object)}, std::nullopt);
     }
 }

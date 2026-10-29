@@ -1,17 +1,14 @@
 #include "Config.h"
 
+#include "Text.h"
+#include "Uris.h"
+
 #include <glib.h>
 
 namespace Gibson
 {
     namespace
     {
-        std::string Expand(const char* path)
-        {
-            g_autofree char* expanded = path[0] == '~' ? g_build_filename(g_get_home_dir(), path + 1, nullptr) : g_strdup(path);
-            return expanded;
-        }
-
         // The first terminal found that runs `-- argv` in a new window.
         std::string DefaultTerminal()
         {
@@ -26,26 +23,34 @@ namespace Gibson
         }
     }
 
-    Config Config::Load()
+    Config Config::Defaults()
     {
         Config config;
-
         const char* desktop = g_get_user_special_dir(G_USER_DIRECTORY_DESKTOP);
         config.root = desktop ? desktop : g_get_home_dir();
         g_autofree char* world = g_build_filename(g_get_user_config_dir(), "gibson", "world.ini", nullptr);
         config.world = world;
         config.terminal = DefaultTerminal();
+        return config;
+    }
 
+    Config Config::Load()
+    {
         g_autofree char* path = g_build_filename(g_get_user_config_dir(), "gibson", "gibson.conf", nullptr);
+        return Parse(ReadText(path), Defaults(), g_get_home_dir());
+    }
+
+    Config Config::Parse(const std::string& data, Config config, const std::string& home)
+    {
         g_autoptr(GKeyFile) file = g_key_file_new();
-        if (!g_key_file_load_from_file(file, path, G_KEY_FILE_NONE, nullptr))
+        if (data.empty() || !g_key_file_load_from_data(file, data.c_str(), data.size(), G_KEY_FILE_NONE, nullptr))
         {
             return config;
         }
 
         if (g_autofree char* root = g_key_file_get_string(file, "gibson", "root", nullptr))
         {
-            const std::string expanded = Expand(root);
+            const std::string expanded = ExpandHome(root, home);
             if (g_file_test(expanded.c_str(), G_FILE_TEST_IS_DIR))
             {
                 config.root = expanded;
@@ -53,7 +58,7 @@ namespace Gibson
         }
         if (g_autofree char* world = g_key_file_get_string(file, "gibson", "world", nullptr))
         {
-            config.world = Expand(world);
+            config.world = ExpandHome(world, home);
         }
         if (g_autofree char* terminal = g_key_file_get_string(file, "gibson", "terminal", nullptr))
         {

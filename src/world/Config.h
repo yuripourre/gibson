@@ -23,5 +23,11 @@ namespace Gibson
         std::string world;
 
         static Config Load();
+        // Where things go when gibson.conf does not say: the desktop folder, the
+        // config folder, the first terminal installed.
+        static Config Defaults();
+        // gibson.conf's text applied over `defaults`; "~" expands to `home`, and a
+        // root that is not a folder is ignored.
+        static Config Parse(const std::string& data, Config defaults, const std::string& home);
     };
 }

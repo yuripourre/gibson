@@ -54,55 +54,6 @@ namespace Gibson
             return mime ? mime : "";
         }
 
-        Kind KindOf(GFileInfo* info, std::string_view type)
-        {
-            if (g_file_info_get_file_type(info) == G_FILE_TYPE_DIRECTORY)
-            {
-                return Kind::Folder;
-            }
-            if (type == "application/x-desktop")
-            {
-                return Kind::App;
-            }
-            if (StartsWith(type, "image/"))
-            {
-                return Kind::Image;
-            }
-            if (StartsWith(type, "video/"))
-            {
-                return Kind::Video;
-            }
-            if (StartsWith(type, "audio/"))
-            {
-                return Kind::Audio;
-            }
-            if (OneOf(type, {"application/zip", "application/x-tar", "application/gzip", "application/x-compressed-tar",
-                    "application/x-7z-compressed", "application/vnd.rar", "application/x-rar", "application/x-xz",
-                    "application/x-bzip2", "application/x-bzip2-compressed-tar", "application/x-xz-compressed-tar",
-                    "application/zstd", "application/x-zstd-compressed-tar", "application/x-cd-image",
-                    "application/x-rpm", "application/vnd.debian.binary-package", "application/java-archive",
-                    "application/vnd.flatpak.ref", "application/vnd.appimage"}))
-            {
-                return Kind::Archive;
-            }
-            if (OneOf(type, {"application/pdf", "text/plain", "text/markdown", "application/rtf", "application/epub+zip",
-                    "text/csv", "application/msword"}) ||
-                StartsWith(type, "application/vnd.oasis.opendocument") ||
-                StartsWith(type, "application/vnd.openxmlformats-officedocument") ||
-                StartsWith(type, "application/vnd.ms-"))
-            {
-                return Kind::Document;
-            }
-            if (OneOf(type, {"application/json", "application/javascript", "text/javascript", "application/x-shellscript",
-                    "text/html", "text/css", "application/xml", "text/xml", "application/x-yaml", "application/toml",
-                    "application/x-executable", "application/x-sharedlib", "application/sql", "application/x-php"}) ||
-                StartsWith(type, "text/x-"))
-            {
-                return Kind::Code;
-            }
-            return Kind::Other;
-        }
-
         int CountChildren(GFile* directory, bool showHidden)
         {
             g_autoptr(GFileEnumerator) enumerator = g_file_enumerate_children(directory,
@@ -176,7 +127,7 @@ namespace Gibson
             g_autofree char* sortKey = g_utf8_collate_key_for_filename(entry.name.c_str(), -1);
             entry.sortKey = sortKey;
             entry.uri = uri;
-            entry.kind = KindOf(info, MimeType(info));
+            entry.kind = KindForMime(MimeType(info), g_file_info_get_file_type(info) == G_FILE_TYPE_DIRECTORY);
             entry.size = static_cast<double>(g_file_info_get_size(info));
             entry.mtime = modified ? static_cast<double>(g_date_time_to_unix(modified)) : 0;
             if (g_file_info_get_is_symlink(info))
@@ -298,6 +249,55 @@ namespace Gibson
                 delete pending;
             }
         };
+    }
+
+    Kind KindForMime(std::string_view type, bool directory)
+    {
+        if (directory)
+        {
+            return Kind::Folder;
+        }
+        if (type == "application/x-desktop")
+        {
+            return Kind::App;
+        }
+        if (StartsWith(type, "image/"))
+        {
+            return Kind::Image;
+        }
+        if (StartsWith(type, "video/"))
+        {
+            return Kind::Video;
+        }
+        if (StartsWith(type, "audio/"))
+        {
+            return Kind::Audio;
+        }
+        if (OneOf(type, {"application/zip", "application/x-tar", "application/gzip", "application/x-compressed-tar",
+                "application/x-7z-compressed", "application/vnd.rar", "application/x-rar", "application/x-xz",
+                "application/x-bzip2", "application/x-bzip2-compressed-tar", "application/x-xz-compressed-tar",
+                "application/zstd", "application/x-zstd-compressed-tar", "application/x-cd-image",
+                "application/x-rpm", "application/vnd.debian.binary-package", "application/java-archive",
+                "application/vnd.flatpak.ref", "application/vnd.appimage"}))
+        {
+            return Kind::Archive;
+        }
+        if (OneOf(type, {"application/pdf", "text/plain", "text/markdown", "application/rtf", "application/epub+zip",
+                "text/csv", "application/msword"}) ||
+            StartsWith(type, "application/vnd.oasis.opendocument") ||
+            StartsWith(type, "application/vnd.openxmlformats-officedocument") ||
+            StartsWith(type, "application/vnd.ms-"))
+        {
+            return Kind::Document;
+        }
+        if (OneOf(type, {"application/json", "application/javascript", "text/javascript", "application/x-shellscript",
+                "text/html", "text/css", "application/xml", "text/xml", "application/x-yaml", "application/toml",
+                "application/x-executable", "application/x-sharedlib", "application/sql", "application/x-php"}) ||
+            StartsWith(type, "text/x-"))
+        {
+            return Kind::Code;
+        }
+        return Kind::Other;
     }
 
     FsService::~FsService()

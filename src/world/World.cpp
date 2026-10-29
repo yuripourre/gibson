@@ -74,8 +74,19 @@ namespace Gibson
 
     bool World::Load()
     {
+        g_autofree char* data = nullptr;
+        gsize length = 0;
+        if (!g_file_get_contents(m_path.c_str(), &data, &length, nullptr))
+        {
+            return false;
+        }
+        return LoadFromData(std::string(data, length));
+    }
+
+    bool World::LoadFromData(const std::string& data)
+    {
         g_autoptr(GKeyFile) file = g_key_file_new();
-        if (!g_key_file_load_from_file(file, m_path.c_str(), G_KEY_FILE_NONE, nullptr))
+        if (!g_key_file_load_from_data(file, data.c_str(), data.size(), G_KEY_FILE_NONE, nullptr))
         {
             return false;
         }
@@ -123,6 +134,18 @@ namespace Gibson
 
     void World::SaveNow()
     {
+        const std::string data = ToData();
+        g_autofree char* directory = g_path_get_dirname(m_path.c_str());
+        g_mkdir_with_parents(directory, 0700);
+        g_autoptr(GError) error = nullptr;
+        if (!g_file_set_contents(m_path.c_str(), data.c_str(), static_cast<gssize>(data.size()), &error))
+        {
+            std::cerr << "cannot save " << m_path << ": " << error->message << std::endl;
+        }
+    }
+
+    std::string World::ToData() const
+    {
         g_autoptr(GKeyFile) file = g_key_file_new();
         for (const WorldObject& object : m_objects)
         {
@@ -150,14 +173,9 @@ namespace Gibson
             g_key_file_set_value(file, g, "x", g_ascii_formatd(number, sizeof(number), "%.2f", object.x));
             g_key_file_set_value(file, g, "z", g_ascii_formatd(number, sizeof(number), "%.2f", object.z));
         }
-
-        g_autofree char* directory = g_path_get_dirname(m_path.c_str());
-        g_mkdir_with_parents(directory, 0700);
-        g_autoptr(GError) error = nullptr;
-        if (!g_key_file_save_to_file(file, m_path.c_str(), &error))
-        {
-            std::cerr << "cannot save " << m_path << ": " << error->message << std::endl;
-        }
+        gsize length = 0;
+        g_autofree char* data = g_key_file_to_data(file, &length, nullptr);
+        return data ? std::string(data, length) : std::string{};
     }
 
     const WorldObject* World::Find(const std::string& id) const
