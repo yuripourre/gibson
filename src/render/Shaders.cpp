@@ -1,0 +1,320 @@
+#include "Shaders.h"
+
+#include <iostream>
+#include <string>
+
+namespace Gibson
+{
+    namespace
+    {
+        const char* BlockVertex = R"(
+layout(location = 0) in vec3 aPosition;
+layout(location = 1) in vec3 aNormal;
+layout(location = 2) in vec3 iPosition;
+layout(location = 3) in vec3 iScale;
+layout(location = 4) in vec3 iColor;
+uniform mat4 uViewProj;
+out vec3 vWorld;
+out vec3 vNormal;
+out vec3 vColor;
+void main() {
+    vWorld = iPosition + aPosition * iScale;
+    vNormal = aNormal;
+    vColor = iColor;
+    gl_Position = uViewProj * vec4(vWorld, 1.0);
+}
+)";
+
+        const char* BlockFragment = R"(
+in vec3 vWorld;
+in vec3 vNormal;
+in vec3 vColor;
+uniform vec3 uEye;
+uniform vec3 uSunDir;
+uniform vec3 uSkyDir;
+uniform vec3 uGround;
+uniform vec3 uFogColor;
+uniform vec2 uFog;
+out vec4 fragColor;
+void main() {
+    vec3 n = normalize(vNormal);
+    vec3 ambient = mix(uGround, vec3(1.0), 0.5 + 0.5 * dot(n, uSkyDir)) * 0.7;
+    float sun = max(dot(n, uSunDir), 0.0) * 0.4;
+    vec3 toEye = normalize(uEye - vWorld);
+    float spec = pow(max(dot(n, normalize(uSunDir + toEye)), 0.0), 32.0) * 0.05;
+    // Cheap contact darkening where blocks meet the floor.
+    float ao = mix(0.78, 1.0, clamp(vWorld.y * 3.0, 0.0, 1.0));
+    vec3 color = vColor * (ambient + sun) * ao + spec;
+    float fog = clamp((distance(uEye, vWorld) - uFog.x) / (uFog.y - uFog.x), 0.0, 1.0);
+    fragColor = vec4(mix(color, uFogColor, fog), 1.0);
+}
+)";
+
+        const char* FloorVertex = R"(
+uniform mat4 uViewProj;
+out vec3 vWorld;
+void main() {
+    vec2 corner = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1)) * 2.0 - 1.0;
+    vWorld = vec3(corner.x * 400.0, 0.0, corner.y * 400.0);
+    gl_Position = uViewProj * vec4(vWorld, 1.0);
+}
+)";
+
+        const char* FloorFragment = R"(
+in vec3 vWorld;
+uniform vec3 uEye;
+uniform vec3 uFloor;
+uniform vec3 uFogColor;
+uniform vec2 uFog;
+out vec4 fragColor;
+void main() {
+    float fog = clamp((distance(uEye, vWorld) - uFog.x) / (uFog.y - uFog.x), 0.0, 1.0);
+    fragColor = vec4(mix(uFloor, uFogColor, fog), 1.0);
+}
+)";
+
+        const char* ShadowVertex = R"(
+layout(location = 0) in vec2 iCenter;
+layout(location = 1) in vec2 iHalf;
+layout(location = 2) in float iRadius;
+layout(location = 3) in float iOpacity;
+layout(location = 4) in float iBlur;
+uniform mat4 uViewProj;
+out vec2 vLocal;
+out vec3 vWorld;
+flat out vec2 vHalf;
+flat out float vRadius;
+flat out float vOpacity;
+flat out float vBlur;
+void main() {
+    vec2 corner = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1)) * 2.0 - 1.0;
+    vLocal = corner * (iHalf + iBlur);
+    vWorld = vec3(iCenter.x + vLocal.x, 0.003, iCenter.y + vLocal.y);
+    vHalf = iHalf;
+    vRadius = iRadius;
+    vOpacity = iOpacity;
+    vBlur = iBlur;
+    gl_Position = uViewProj * vec4(vWorld, 1.0);
+}
+)";
+
+        const char* ShadowFragment = R"(
+in vec2 vLocal;
+in vec3 vWorld;
+flat in vec2 vHalf;
+flat in float vRadius;
+flat in float vOpacity;
+flat in float vBlur;
+uniform vec3 uEye;
+uniform vec2 uFog;
+uniform float uStrength;
+out vec4 fragColor;
+void main() {
+    // Signed distance to a rounded rectangle, softened by the blur radius.
+    vec2 q = abs(vLocal) - (vHalf - vRadius);
+    float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - vRadius;
+    float alpha = vOpacity * (1.0 - smoothstep(-vBlur * 0.5, vBlur, d));
+    float fog = clamp((distance(uEye, vWorld) - uFog.x) / (uFog.y - uFog.x), 0.0, 1.0);
+    fragColor = vec4(0.0, 0.0, 0.0, alpha * uStrength * (1.0 - fog));
+}
+)";
+
+        const char* QuadVertex = R"(
+layout(location = 0) in vec3 iCenter;
+layout(location = 1) in vec3 iAxisU;
+layout(location = 2) in vec3 iAxisV;
+layout(location = 3) in vec4 iUv;
+layout(location = 4) in vec4 iColor;
+uniform mat4 uViewProj;
+out vec2 vUv;
+out vec4 vColor;
+out vec3 vWorld;
+void main() {
+    vec2 corner = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1)) * 2.0 - 1.0;
+    vWorld = iCenter + iAxisU * corner.x + iAxisV * corner.y;
+    // Texture rows run top-down; +axisV is the top edge.
+    vUv = vec2(mix(iUv.x, iUv.z, corner.x * 0.5 + 0.5), mix(iUv.w, iUv.y, corner.y * 0.5 + 0.5));
+    vColor = iColor;
+    gl_Position = uViewProj * vec4(vWorld, 1.0);
+}
+)";
+
+        const char* QuadFragment = R"(
+in vec2 vUv;
+in vec4 vColor;
+in vec3 vWorld;
+uniform sampler2D uTexture;
+uniform int uMode;
+uniform vec3 uEye;
+uniform vec3 uFogColor;
+uniform vec2 uFog;
+out vec4 fragColor;
+void main() {
+    vec4 texel = texture(uTexture, vUv);
+    // Mode 0: coverage-only text tinted by the instance color. Mode 1: image.
+    vec4 color = uMode == 0 ? vec4(vColor.rgb, texel.r * vColor.a) : vec4(texel.rgb, texel.a * vColor.a);
+    float fog = clamp((distance(uEye, vWorld) - uFog.x) / (uFog.y - uFog.x), 0.0, 1.0);
+    fragColor = vec4(mix(color.rgb, uFogColor, fog), color.a);
+}
+)";
+
+        // A triangle covering the screen at the far plane; each pixel looks up
+        // its direction and shades a gradient from horizon to zenith.
+        const char* SkyVertex = R"(
+uniform mat4 uInvViewProj;
+out vec3 vFar;
+void main() {
+    vec2 ndc = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2)) * 2.0 - 1.0;
+    vec4 far = uInvViewProj * vec4(ndc, 1.0, 1.0);
+    vFar = far.xyz / far.w;
+    gl_Position = vec4(ndc, 1.0, 1.0);
+}
+)";
+
+        const char* SkyFragment = R"(
+in vec3 vFar;
+uniform vec3 uEye;
+uniform vec3 uFogColor;
+uniform vec3 uSkyTop;
+out vec4 fragColor;
+void main() {
+    vec3 dir = normalize(vFar - uEye);
+    float up = smoothstep(-0.02, 0.55, dir.y);
+    fragColor = vec4(mix(uFogColor, uSkyTop, up), 1.0);
+}
+)";
+
+        const char* FlowVertex = R"(
+layout(location = 0) in vec4 iSegment;
+layout(location = 1) in vec4 iParams;
+layout(location = 2) in vec4 iColor;
+uniform mat4 uViewProj;
+out vec2 vCoord;
+out vec3 vWorld;
+flat out vec4 vParams;
+flat out vec4 vColor;
+flat out float vLength;
+void main() {
+    vec2 corner = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1));
+    vec2 a = iSegment.xy;
+    vec2 d = iSegment.zw - a;
+    float len = max(length(d), 1e-4);
+    vec2 dir = d / len;
+    vec2 n = vec2(-dir.y, dir.x);
+    float across = corner.y * 2.0 - 1.0;
+    vec2 p = a + dir * (corner.x * len) + n * (across * iParams.x * 0.5);
+    // Pulses ride just above the line they travel.
+    float lift = iParams.y > 1.5 && iParams.y < 2.5 ? 0.012 : 0.006;
+    vWorld = vec3(p.x, lift, p.y);
+    vCoord = vec2(corner.x * len, across);
+    vParams = iParams;
+    vColor = iColor;
+    vLength = len;
+    gl_Position = uViewProj * vec4(vWorld, 1.0);
+}
+)";
+
+        const char* FlowFragment = R"(
+in vec2 vCoord;
+in vec3 vWorld;
+flat in vec4 vParams;
+flat in vec4 vColor;
+flat in float vLength;
+uniform float uTime;
+uniform vec3 uEye;
+uniform vec3 uFogColor;
+uniform vec2 uFog;
+out vec4 fragColor;
+void main() {
+    float s = vCoord.x;
+    float t = vCoord.y;
+    float edge = 1.0 - smoothstep(0.7, 1.0, abs(t));
+    vec3 color = vColor.rgb;
+    float alpha = vColor.a * edge;
+    if (vParams.y < 0.5) {
+        // Water: two layers of ripples drifting downstream.
+        float flow = s - uTime * vParams.z;
+        float wave = 0.5 + 0.5 * sin(flow * 1.9 + sin(t * 2.6 + flow * 0.6) * 1.4);
+        float wave2 = 0.5 + 0.5 * sin(flow * 3.7 - t * 1.3 + 1.7);
+        float glint = smoothstep(0.78, 1.0, wave) * 0.6 + smoothstep(0.85, 1.0, wave2) * 0.4;
+        color = mix(color, vec3(1.0), glint * 0.35);
+        alpha *= 0.78 + 0.22 * wave;
+    } else if (vParams.y > 1.5 && vParams.y < 2.5) {
+        float progress = (uTime - vParams.w) / max(vParams.z, 0.01);
+        float head = progress * vLength;
+        float d = (s - head);
+        float tail = d < 0.0 ? exp(d * 1.6) : exp(-d * d * 18.0);
+        float live = step(0.0, progress) * step(progress, 1.0);
+        alpha *= tail * live;
+        color = mix(color, vec3(1.0), 0.35 * tail);
+    } else if (vParams.y > 2.5) {
+        alpha *= step(0.45, fract(s * 2.2));
+    }
+    float fog = clamp((distance(uEye, vWorld) - uFog.x) / (uFog.y - uFog.x), 0.0, 1.0);
+    fragColor = vec4(mix(color, uFogColor, fog), alpha * (1.0 - fog * 0.6));
+}
+)";
+
+        GLuint CompileStage(GLenum type, const std::string& header, const char* body)
+        {
+            const std::string source = header + body;
+            const char* text = source.c_str();
+            GLuint shader = glCreateShader(type);
+            glShaderSource(shader, 1, &text, nullptr);
+            glCompileShader(shader);
+            GLint ok = 0;
+            glGetShaderiv(shader, GL_COMPILE_STATUS, &ok);
+            if (!ok)
+            {
+                char log[2048];
+                glGetShaderInfoLog(shader, sizeof(log), nullptr, log);
+                std::cerr << "shader compile failed: " << log << std::endl;
+            }
+            return shader;
+        }
+    }
+
+    const ShaderSource BlockShader{BlockVertex, BlockFragment};
+    const ShaderSource FloorShader{FloorVertex, FloorFragment};
+    const ShaderSource ShadowShader{ShadowVertex, ShadowFragment};
+    const ShaderSource QuadShader{QuadVertex, QuadFragment};
+    const ShaderSource SkyShader{SkyVertex, SkyFragment};
+    const ShaderSource FlowShader{FlowVertex, FlowFragment};
+
+    GlProgram Link(const ShaderSource& source, bool useEs)
+    {
+        const std::string header = useEs ? "#version 300 es\nprecision highp float;\nprecision highp int;\n" : "#version 330 core\n";
+        GLuint vs = CompileStage(GL_VERTEX_SHADER, header, source.vertex);
+        GLuint fs = CompileStage(GL_FRAGMENT_SHADER, header, source.fragment);
+        GlProgram p;
+        p.id = glCreateProgram();
+        glAttachShader(p.id, vs);
+        glAttachShader(p.id, fs);
+        glLinkProgram(p.id);
+        glDeleteShader(vs);
+        glDeleteShader(fs);
+        GLint ok = 0;
+        glGetProgramiv(p.id, GL_LINK_STATUS, &ok);
+        if (!ok)
+        {
+            char log[2048];
+            glGetProgramInfoLog(p.id, sizeof(log), nullptr, log);
+            std::cerr << "program link failed: " << log << std::endl;
+        }
+        p.viewProj = glGetUniformLocation(p.id, "uViewProj");
+        p.eye = glGetUniformLocation(p.id, "uEye");
+        p.sunDir = glGetUniformLocation(p.id, "uSunDir");
+        p.skyDir = glGetUniformLocation(p.id, "uSkyDir");
+        p.ground = glGetUniformLocation(p.id, "uGround");
+        p.fogColor = glGetUniformLocation(p.id, "uFogColor");
+        p.fog = glGetUniformLocation(p.id, "uFog");
+        p.floorColor = glGetUniformLocation(p.id, "uFloor");
+        p.strength = glGetUniformLocation(p.id, "uStrength");
+        p.mode = glGetUniformLocation(p.id, "uMode");
+        p.texture = glGetUniformLocation(p.id, "uTexture");
+        p.invViewProj = glGetUniformLocation(p.id, "uInvViewProj");
+        p.skyTop = glGetUniformLocation(p.id, "uSkyTop");
+        p.time = glGetUniformLocation(p.id, "uTime");
+        return p;
+    }
+}

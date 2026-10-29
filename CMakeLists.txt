@@ -31,8 +31,10 @@ add_library(gibson_core STATIC
     src/render/Camera.cpp
     src/render/Geometry.cpp
     src/render/GlRenderer.cpp
+    src/render/GpuTimer.cpp
     src/render/Layout.cpp
     src/render/Scene.cpp
+    src/render/Shaders.cpp
     src/render/Signs.cpp
     src/render/TextAtlas.cpp
     src/render/Thumbs.cpp
@@ -59,6 +61,7 @@ if(GIBSON_TESTS)
             tests/CommandLaunchTest.cpp
             tests/ConfigTest.cpp
             tests/FormatTest.cpp
+            tests/GlBatchTest.cpp
             tests/GeometryTest.cpp
             tests/LayoutTest.cpp
             tests/MathTest.cpp

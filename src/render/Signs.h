@@ -1,6 +1,6 @@
 #pragma once
 
-#include "GlRenderer.h"
+#include "Instances.h"
 #include "math.h"
 
 #include <vector>
