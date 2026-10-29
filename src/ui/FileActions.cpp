@@ -1,7 +1,8 @@
 #include "FileActions.h"
 
 #include "Navigator.h"
-#include "Popups.h"
+#include "Clipboard.h"
+#include "NameDialog.h"
 #include "WorldActions.h"
 #include "WorldEntries.h"
 

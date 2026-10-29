@@ -31,7 +31,6 @@ namespace Gibson
     class FileActions;
     class FrameLoop;
     class Highlights;
-    class Input;
     class LiveMarks;
     class Navigator;
     class WorldActions;
@@ -79,6 +78,5 @@ namespace Gibson
         LiveMarks* marks{};
         FileActions* files{};
         WorldActions* worldActions{};
-        Input* input{};
     };
 }

@@ -1,7 +1,10 @@
 #pragma once
 
 #include "AppContext.h"
+#include "Arrival.h"
+#include "LocationPrompt.h"
 #include "Navigation.h"
+#include "Presenter.h"
 
 #include <string>
 #include <vector>
@@ -9,18 +12,13 @@
 namespace Gibson
 {
     // Where we are: the world at the bottom of the folder stack, then the
-    // folders opened from it as rooms. Lists them, lays them out, and flies
-    // the camera in and out.
+    // folders opened from it as rooms. Decides where to go and when; what a
+    // room or the world shows comes from Places, putting it on screen from
+    // the Presenter, and Go to Folder from the LocationPrompt.
     class Navigator
     {
     public:
-        enum class Mode
-        {
-            Start,
-            Enter,
-            Up,
-            Refresh,
-        };
+        using Mode = Arrival;
 
         explicit Navigator(AppContext& app);
 
@@ -42,14 +40,18 @@ namespace Gibson
 
     private:
         void ShowWorld(Mode mode, const std::string& focusUri);
-        void Present(std::vector<Entry> entries, const Layout* placed, Mode mode, const std::string& focusUri, unsigned generation);
+        void ShowRoom(Mode mode, const std::string& focusUri);
+        void Present(Scenery scenery, Mode mode, const std::string& focusUri, unsigned generation);
         void SeedWorld();
         // Flies out (Mode::Up) or in, then shows the top of `stack`, selecting `focusUri`.
         void GoTo(std::vector<Folder> stack, Mode mode, const std::string& focusUri);
         // The world followed by the folders from Home (or the root) down to `uri`.
         std::vector<Folder> StackFor(const std::string& uri, const std::string& name = {}) const;
+        std::vector<std::string> Crumbs() const;
 
         AppContext& m_app;
+        Presenter m_presenter;
+        LocationPrompt m_prompt;
         std::vector<Folder> m_stack;
         // Bumped per listing, so late results for a folder we left are dropped.
         unsigned m_generation{};

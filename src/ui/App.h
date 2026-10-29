@@ -17,10 +17,14 @@ namespace Gibson
     //   LiveMarks     the landscape's view of the world, and running commands
     //   FileActions   opening things, and files in rooms
     //   WorldActions  building the world
-    //   Input         pointer and keyboard
+    //   PointerInput  hovering, clicks, menus, drags and drops
+    //   KeyboardInput key commands and held movement keys
     //
     // and keeps what belongs to the app as a whole: the theme, pausing, and
     // the development hooks.
+    class KeyboardInput;
+    class PointerInput;
+
     class App
     {
     public:
@@ -52,7 +56,8 @@ namespace Gibson
         std::unique_ptr<LiveMarks> m_marks;
         std::unique_ptr<FileActions> m_files;
         std::unique_ptr<WorldActions> m_worldActions;
-        std::unique_ptr<Input> m_input;
+        std::unique_ptr<PointerInput> m_pointer;
+        std::unique_ptr<KeyboardInput> m_keyboard;
         GSettings* m_interfaceSettings{};
     };
 }

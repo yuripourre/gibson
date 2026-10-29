@@ -3,24 +3,18 @@
 #include "FrameLoop.h"
 #include "Highlights.h"
 #include "LiveMarks.h"
-#include "Popups.h"
-#include "Uris.h"
+#include "Places.h"
 #include "WorldEntries.h"
 
 #include <algorithm>
 #include <iostream>
-#include <set>
 
 namespace Gibson
 {
-    namespace
-    {
-        // Launcher icons are looked up at the thumbnail tile size.
-        constexpr int IconSize = 128;
-    }
-
     Navigator::Navigator(AppContext& app)
         : m_app{app}
+        , m_presenter{app}
+        , m_prompt{app}
     {
     }
 
@@ -74,12 +68,27 @@ namespace Gibson
         if (InWorld())
         {
             ShowWorld(mode, focusUri);
-            return;
         }
+        else
+        {
+            ShowRoom(mode, focusUri);
+        }
+    }
 
+    std::vector<std::string> Navigator::Crumbs() const
+    {
+        std::vector<std::string> crumbs;
+        for (const Folder& folder : m_stack)
+        {
+            crumbs.push_back(folder.name);
+        }
+        return crumbs;
+    }
+
+    void Navigator::ShowRoom(Mode mode, const std::string& focusUri)
+    {
         const unsigned generation = ++m_generation;
         const std::string uri = m_stack.back().uri;
-
         m_app.lister.List(uri, m_app.config.showHidden, m_app.config.maxItems, [this, generation, mode, focusUri, uri](std::shared_ptr<Listing> listing, const std::string& error) {
             if (generation != m_generation)
             {
@@ -105,18 +114,9 @@ namespace Gibson
             {
                 std::cerr << uri << ": showing the first " << listing->entries.size() << " entries" << std::endl;
             }
-
-            std::vector<Entry> entries = std::move(listing->entries);
-            SortEntries(entries, m_app.formats);
-            // The way back out stands first, at the start of the grid.
-            const std::vector<Folder> up = ParentStack(m_stack, g_get_home_dir());
-            Entry door;
-            door.name = "↑ " + up.back().name;
-            door.uri = up.back().uri;
-            door.format = m_app.formats.ByName(FormatNames::Gateway);
-            entries.insert(entries.begin(), std::move(door));
-            Present(std::move(entries), nullptr, mode, focusUri, generation);
-
+            const Folder up = ParentStack(m_stack, g_get_home_dir()).back();
+            Present({RoomEntries(std::move(listing->entries), up, m_app.formats), std::nullopt, Crumbs(), "This folder is empty", false}, mode,
+                focusUri, generation);
             m_app.watcher.Watch(uri, [this](const std::string& changed) {
                 if (!m_busy && changed == m_stack.back().uri)
                 {
@@ -130,7 +130,6 @@ namespace Gibson
     {
         const unsigned generation = ++m_generation;
         m_app.watcher.Unwatch();
-
         std::vector<WorldObject> objects = m_app.world.Objects();
         std::vector<std::string> uris = PathTargets(objects);
         m_app.stats.Stat(std::move(uris), [this, generation, mode, focusUri, objects = std::move(objects)](std::vector<Entry> stats) {
@@ -138,108 +137,16 @@ namespace Gibson
             {
                 return;
             }
-            WorldEntries world = EntriesForObjects(objects, std::move(stats), m_app.formats);
-            // The way up: the folder above the one the world was made from.
-            g_autoptr(GFile) root = g_file_new_for_path(m_app.config.root.c_str());
-            if (g_autoptr(GFile) parent = g_file_get_parent(root))
-            {
-                g_autofree char* parentUri = g_file_get_uri(parent);
-                const std::vector<Folder> chain = AncestorChain(parentUri, {}, g_get_home_dir());
-                AddGateway(world, parentUri, chain.back().name, m_app.formats);
-            }
-            const Layout layout = PlacedLayout(world.entries, world.positions, m_app.formats);
-            Present(std::move(world.entries), &layout, mode, focusUri, generation);
+            WorldEntries world = WorldScene(objects, std::move(stats), m_app.config.root, m_app.formats);
+            Layout layout = PlacedLayout(world.entries, world.positions, m_app.formats);
+            Present({std::move(world.entries), std::move(layout), Crumbs(), "Right-click the floor to add files, links and commands", true}, mode,
+                focusUri, generation);
         });
     }
 
-    void Navigator::Present(std::vector<Entry> entries, const Layout* placed, Mode mode, const std::string& focusUri, unsigned generation)
+    void Navigator::Present(Scenery scenery, Mode mode, const std::string& focusUri, unsigned generation)
     {
-        std::set<std::string> appearing;
-        std::string selectedUri = focusUri;
-        if (mode == Mode::Refresh)
-        {
-            appearing = AppearingUris(m_app.scene.Entries(), entries);
-            if (selectedUri.empty())
-            {
-                selectedUri = m_app.highlights->SelectedUri();
-            }
-        }
-
-        // Launchers' themed icons become files the thumbnail loader can read.
-        GtkIconTheme* theme = gtk_icon_theme_get_for_display(gtk_widget_get_display(m_app.window->Area()));
-        for (Entry& entry : entries)
-        {
-            if (!entry.thumb.empty() || entry.icon.empty())
-            {
-                continue;
-            }
-            g_autoptr(GIcon) icon = g_icon_new_for_string(entry.icon.c_str(), nullptr);
-            if (icon == nullptr)
-            {
-                continue;
-            }
-            g_autoptr(GtkIconPaintable) paintable =
-                gtk_icon_theme_lookup_by_gicon(theme, icon, IconSize, 1, GTK_TEXT_DIR_NONE, static_cast<GtkIconLookupFlags>(0));
-            g_autoptr(GFile) file = paintable ? gtk_icon_paintable_get_file(paintable) : nullptr;
-            g_autofree char* path = file ? g_file_get_path(file) : nullptr;
-            if (path != nullptr)
-            {
-                entry.thumb = path;
-            }
-        }
-
-        m_app.highlights->CancelCard();
-        m_app.scene.SetEntries(std::move(entries), appearing, mode != Mode::Refresh, placed);
-        m_app.scene.SetTheme(m_app.dark);
-        m_app.scene.SetHighlight(-1, m_app.scene.IndexOf(selectedUri));
-        m_app.scene.Upload(m_app.renderer);
-
-        m_app.camera.SetObstacles(ObstaclesFor(m_app.scene.GetLayout()));
-        m_app.landscape.SetArea(InWorld() ? &m_app.scene.GetLayout() : nullptr);
-        m_app.marks->UpdateMarks();
-
-        std::vector<std::string> crumbs;
-        for (const Folder& folder : m_stack)
-        {
-            crumbs.push_back(folder.name);
-        }
-        const std::string note = InWorld() ? "Right-click the floor to add files, links and commands" : "This folder is empty";
-        RasterizeText(m_app.scene.TextRequests(crumbs, note), [this, generation, count = crumbs.size()](std::shared_ptr<TextImage> image) {
-            if (generation == m_generation && image)
-            {
-                m_app.scene.SetTextRects(*image, count, m_app.renderer);
-                m_app.renderer.SetTextAtlas(std::move(image));
-                m_app.frames->Invalidate();
-            }
-        });
-        auto thumbs = m_app.scene.ThumbRequests();
-        if (!thumbs.empty())
-        {
-            LoadThumbnails(std::move(thumbs), [this, generation](std::shared_ptr<ThumbImage> image) {
-                if (generation == m_generation && image)
-                {
-                    m_app.scene.SetThumbTiles(*image, m_app.renderer);
-                    m_app.renderer.SetThumbAtlas(std::move(image));
-                    m_app.frames->Invalidate();
-                }
-            });
-        }
-
-        if (mode != Mode::Refresh)
-        {
-            const CameraPose home = Camera::HomePose(m_app.scene.GetLayout());
-            CameraPose start = home;
-            start.radius *= mode == Mode::Start ? 1.25f : mode == Mode::Enter ? 0.6f : 1.45f;
-            m_app.camera.pose = start;
-            if (m_app.camera.Walking())
-            {
-                m_app.camera.PlaceWalker(m_app.scene.GetLayout());
-            }
-            m_app.camera.FlyTo(home, mode == Mode::Start ? 0.9f : 0.42f, [this]() { m_busy = false; });
-        }
-        m_app.frames->Animate();
-        m_app.frames->Ambient();
-        m_app.frames->Invalidate();
+        m_presenter.Present(std::move(scenery), mode, focusUri, [this, generation] { return generation == m_generation; }, [this] { m_busy = false; });
     }
 
     void Navigator::Enter(int index)
@@ -329,57 +236,12 @@ namespace Gibson
 
     void Navigator::GoToLocation(const std::string& retry)
     {
-        // Relative paths start from where we are: the folder, or Home in the world.
-        g_autoptr(GFile) here = InWorld() ? g_file_new_for_path(g_get_home_dir()) : g_file_new_for_uri(m_stack.back().uri.c_str());
-        g_autofree char* herePath = g_file_get_path(here);
-        const std::string cwd = herePath ? herePath : g_get_home_dir();
-        std::string initial = retry;
-        if (initial.empty())
-        {
-            g_autofree char* parseName = g_file_get_parse_name(here);
-            initial = parseName;
-            if (initial.empty() || initial.back() != '/')
+        m_prompt.Ask(InWorld() ? std::string{} : m_stack.back().uri, retry, [this](const std::string& folderUri, const std::string& focusUri) {
+            if (!m_busy)
             {
-                initial += '/';
+                GoTo(StackFor(folderUri), Mode::Enter, focusUri);
             }
-        }
-        AskForLocation(m_app.window->Gtk(), retry.empty() ? "Go to Folder" : "No Such Folder", initial, cwd,
-            [this, cwd](std::optional<std::string> typed) {
-                if (!typed || m_busy)
-                {
-                    return;
-                }
-                g_autoptr(GFile) file = g_file_new_for_commandline_arg_and_cwd(ExpandHome(*typed).c_str(), cwd.c_str());
-                g_autofree char* uri = g_file_get_uri(file);
-                m_app.stats.Stat({uri}, [this, typed = *typed, target = std::string(uri)](std::vector<Entry> entries) {
-                    if (entries.empty() || entries.front().missing)
-                    {
-                        std::cerr << "no such folder: " << typed << std::endl;
-                        GoToLocation(typed);
-                        return;
-                    }
-                    if (m_busy)
-                    {
-                        return;
-                    }
-                    // A file opens its folder with the file selected.
-                    std::string folderUri = target;
-                    std::string focus;
-                    if (m_app.formats.RoleOf(entries.front()) != Role::Container)
-                    {
-                        g_autoptr(GFile) file = g_file_new_for_uri(target.c_str());
-                        g_autoptr(GFile) parent = g_file_get_parent(file);
-                        g_autofree char* parentUri = parent ? g_file_get_uri(parent) : nullptr;
-                        if (parentUri == nullptr)
-                        {
-                            return;
-                        }
-                        folderUri = parentUri;
-                        focus = target;
-                    }
-                    GoTo(StackFor(folderUri), Mode::Enter, focus);
-                });
-            });
+        });
     }
 
     bool Navigator::IsDoor(const std::string& uri) const

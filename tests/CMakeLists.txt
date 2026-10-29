@@ -59,6 +59,7 @@ gibson_tests(landscape
     landscape/PartsTest.cpp)
 gibson_tests(ui
     ui/DescribeTest.cpp
+    ui/InputAndPlacesTest.cpp
     ui/KeymapTest.cpp
     ui/MenusTest.cpp
     ui/ScreenMathTest.cpp

@@ -3,7 +3,8 @@
 #include "FrameLoop.h"
 #include "Highlights.h"
 #include "Navigator.h"
-#include "Popups.h"
+#include "FormDialog.h"
+#include "NameDialog.h"
 #include "Uris.h"
 #include "WorldEntries.h"
 

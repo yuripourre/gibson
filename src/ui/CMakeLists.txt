@@ -1,17 +1,29 @@
 gibson_package(ui
     SOURCES
         App.cpp
+        AppIcons.cpp
+        Arrival.cpp
+        Clipboard.cpp
+        ContextMenu.cpp
         Describe.cpp
         FileActions.cpp
+        FormDialog.cpp
         FrameLoop.cpp
         Highlights.cpp
-        Input.cpp
+        HeldKeys.cpp
+        KeyboardInput.cpp
         Keymap.cpp
         LiveMarks.cpp
+        LocationPrompt.cpp
         Menus.cpp
+        NameDialog.cpp
         Navigator.cpp
-        Popups.cpp
+        ObjectDrag.cpp
+        Places.cpp
+        PointerInput.cpp
+        Presenter.cpp
         Selection.cpp
+        Walking.cpp
         Window.cpp
         WorldActions.cpp
     DEPENDS

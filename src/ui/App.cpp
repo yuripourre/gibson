@@ -4,7 +4,9 @@
 #include "FileActions.h"
 #include "FrameLoop.h"
 #include "Highlights.h"
-#include "Input.h"
+#include "KeyboardInput.h"
+#include "PointerInput.h"
+#include "Walking.h"
 #include "LiveMarks.h"
 #include "Navigator.h"
 #include "WorldActions.h"
@@ -48,7 +50,8 @@ namespace Gibson
         , m_marks{std::make_unique<LiveMarks>(m_app)}
         , m_files{std::make_unique<FileActions>(m_app)}
         , m_worldActions{std::make_unique<WorldActions>(m_app)}
-        , m_input{std::make_unique<Input>(m_app)}
+        , m_pointer{std::make_unique<PointerInput>(m_app)}
+        , m_keyboard{std::make_unique<KeyboardInput>(m_app)}
     {
         m_app.frames = m_frames.get();
         m_app.highlights = m_highlights.get();
@@ -56,7 +59,6 @@ namespace Gibson
         m_app.marks = m_marks.get();
         m_app.files = m_files.get();
         m_app.worldActions = m_worldActions.get();
-        m_app.input = m_input.get();
 
         if (GSettingsSchemaSource* source = g_settings_schema_source_get_default())
         {
@@ -72,7 +74,8 @@ namespace Gibson
         m_app.dark = IsDark();
         m_app.landscape.SetTheme(m_app.dark);
 
-        Input& input = *m_input;
+        PointerInput& pointer = *m_pointer;
+        KeyboardInput& keyboard = *m_keyboard;
         Window::Callbacks callbacks;
         callbacks.realize = [this](bool useEs) {
             m_app.renderer.Realize(useEs, m_app.options.windowed);
@@ -88,20 +91,20 @@ namespace Gibson
         };
         callbacks.resize = [this](int, int) { m_frames->Invalidate(); };
         callbacks.render = [this](int width, int height) { m_frames->Render(width, height); };
-        callbacks.motion = [&input](double x, double y) { input.OnMotion(x, y); };
-        callbacks.leave = [&input]() { input.OnLeave(); };
-        callbacks.click = [&input](double x, double y) { input.OnClick(x, y); };
-        callbacks.doubleClick = [&input](double x, double y) { input.OnDoubleClick(x, y); };
-        callbacks.contextMenu = [&input](double x, double y) { input.OnContextMenu(x, y); };
+        callbacks.motion = [&pointer](double x, double y) { pointer.OnMotion(x, y); };
+        callbacks.leave = [&pointer]() { pointer.OnLeave(); };
+        callbacks.click = [&pointer](double x, double y) { pointer.OnClick(x, y); };
+        callbacks.doubleClick = [&pointer](double x, double y) { pointer.OnDoubleClick(x, y); };
+        callbacks.contextMenu = [&pointer](double x, double y) { pointer.OnContextMenu(x, y); };
         callbacks.back = [this]() { m_navigator->Up(); };
-        callbacks.dragBegin = [&input](int button, double x, double y) { input.OnDragBegin(button, x, y); };
-        callbacks.drag = [&input](int button, double x, double y, double dx, double dy) { input.OnDrag(button, x, y, dx, dy); };
-        callbacks.dragEnd = [&input](int) { input.OnDragEnd(); };
-        callbacks.scroll = [&input](double steps) { input.OnScroll(steps); };
-        callbacks.key = [&input](guint keyval, GdkModifierType state) { return input.OnKey(keyval, state); };
-        callbacks.keyReleased = [&input](guint keyval) { input.OnKeyReleased(keyval); };
-        callbacks.focusLost = [&input]() { input.ReleaseKeys(); };
-        callbacks.drop = [&input](double x, double y, const std::vector<std::string>& items) { return input.OnDrop(x, y, items); };
+        callbacks.dragBegin = [&pointer](int button, double x, double y) { pointer.OnDragBegin(button, x, y); };
+        callbacks.drag = [&pointer](int button, double x, double y, double dx, double dy) { pointer.OnDrag(button, x, y, dx, dy); };
+        callbacks.dragEnd = [&pointer](int) { pointer.OnDragEnd(); };
+        callbacks.scroll = [&pointer](double steps) { pointer.OnScroll(steps); };
+        callbacks.key = [&keyboard](guint keyval, GdkModifierType state) { return keyboard.OnKey(keyval, state); };
+        callbacks.keyReleased = [&keyboard](guint keyval) { keyboard.OnKeyReleased(keyval); };
+        callbacks.focusLost = [&keyboard]() { keyboard.ReleaseKeys(); };
+        callbacks.drop = [&pointer](double x, double y, const std::vector<std::string>& items) { return pointer.OnDrop(x, y, items); };
 
         m_app.window = std::make_unique<Window>(application, m_app.options.windowed, std::move(callbacks));
         m_app.window->SetDark(m_app.dark);
@@ -128,7 +131,7 @@ namespace Gibson
             {"add-url", +[](GSimpleAction*, GVariant*, gpointer data) { Self(data)->m_worldActions->AddUrl(); }, nullptr, nullptr, nullptr, {}},
             {"add-command", +[](GSimpleAction*, GVariant*, gpointer data) { Self(data)->m_worldActions->AddCommand(); }, nullptr, nullptr, nullptr, {}},
             {"add-to-world", +[](GSimpleAction*, GVariant*, gpointer data) { Self(data)->m_worldActions->PinToWorld(Self(data)->m_app.menuUri); }, nullptr, nullptr, nullptr, {}},
-            {"walk", +[](GSimpleAction*, GVariant*, gpointer data) { Self(data)->m_input->ToggleWalk(); }, nullptr, nullptr, nullptr, {}},
+            {"walk", +[](GSimpleAction*, GVariant*, gpointer data) { ToggleWalk(Self(data)->m_app); }, nullptr, nullptr, nullptr, {}},
             {"go-to", +[](GSimpleAction*, GVariant*, gpointer data) { Self(data)->m_navigator->GoToLocation(); }, nullptr, nullptr, nullptr, {}},
         };
         GSimpleActionGroup* group = g_simple_action_group_new();
@@ -185,7 +188,7 @@ namespace Gibson
         if (paused)
         {
             m_highlights->CancelCard();
-            m_input->ReleaseKeys();
+            m_keyboard->ReleaseKeys();
             m_frames->Stop();
             m_marks->StopCommandTimer();
         }
@@ -231,7 +234,7 @@ namespace Gibson
 
     void App::SimulateKey(const std::string& name)
     {
-        m_input->SimulateKey(name);
+        m_keyboard->SimulateKey(name);
     }
 
     void App::Hover(int index)
