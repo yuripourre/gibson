@@ -19,7 +19,9 @@ add_library(gibson_core STATIC
     src/util/Format.cpp
     src/util/Text.cpp
     src/util/Uris.cpp
+    src/system/CommandLaunch.cpp
     src/system/CommandRunner.cpp
+    src/system/ProcParsers.cpp
     src/system/SystemMonitor.cpp
     src/world/Config.cpp
     src/world/FsService.cpp
@@ -53,11 +55,13 @@ if(GIBSON_TESTS)
         enable_testing()
         add_executable(gibson_tests
             tests/CameraTest.cpp
+            tests/CommandLaunchTest.cpp
             tests/FormatTest.cpp
             tests/GeometryTest.cpp
             tests/LayoutTest.cpp
             tests/MathTest.cpp
             tests/NavigationTest.cpp
+            tests/ProcParsersTest.cpp
             tests/SceneTest.cpp
             tests/SignsTest.cpp
             tests/TextTest.cpp

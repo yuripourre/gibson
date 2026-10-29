@@ -30,7 +30,9 @@ namespace Gibson
         double ioRate{};
     };
 
-    // One second of the machine, from /proc and /sys only.
+    struct SystemSample;
+
+    // One second of the machine, from /proc only.
     struct SystemSnapshot
     {
         double memTotal{};
@@ -72,19 +74,17 @@ namespace Gibson
         void SetRunning(bool running);
         const SystemSnapshot* Latest() const { return m_hasSnapshot ? &m_snapshot : nullptr; }
 
-        struct Raw;
-
     private:
         static gboolean OnTimer(gpointer data);
         void Sample();
-        void Ingest(std::shared_ptr<Raw> raw);
+        void Ingest(std::shared_ptr<SystemSample> sample);
 
         std::function<void(const SystemSnapshot&)> m_changed;
         guint m_timer{};
         bool m_running{};
         bool m_inFlight{};
         std::shared_ptr<SystemMonitor*> m_token{std::make_shared<SystemMonitor*>(this)};
-        std::shared_ptr<Raw> m_previous;
+        std::shared_ptr<SystemSample> m_previous;
         SystemSnapshot m_snapshot;
         bool m_hasSnapshot{};
     };

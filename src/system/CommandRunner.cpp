@@ -1,5 +1,6 @@
 #include "CommandRunner.h"
 
+#include "CommandLaunch.h"
 #include "Text.h"
 
 #include <glib/gstdio.h>
@@ -17,51 +18,11 @@ namespace Gibson
     {
         // A command whose scope never shows up has failed to start.
         constexpr gint64 StartTimeoutUs = 20 * G_USEC_PER_SEC;
-
-        // Scopes made with `systemd-run --user` land in the user manager's
-        // app.slice, next to (not under) Gibson's own cgroup.
-        std::string CgroupBase()
-        {
-            const std::string self = ReadText("/proc/self/cgroup");
-            const size_t path = self.find("0::");
-            if (path != std::string::npos)
-            {
-                const std::string line = self.substr(path + 3, self.find('\n', path) - path - 3);
-                const size_t user = line.find("/user@");
-                const size_t service = user == std::string::npos ? user : line.find(".service", user);
-                if (service != std::string::npos)
-                {
-                    return "/sys/fs/cgroup" + line.substr(0, service + 8) + "/app.slice/";
-                }
-            }
-            const unsigned uid = getuid();
-            return "/sys/fs/cgroup/user.slice/user-" + std::to_string(uid) + ".slice/user@" + std::to_string(uid) +
-                ".service/app.slice/";
-        }
-
-        // Bash or zsh run the command (so aliases from the rc file work);
-        // anything else falls back to bash, since the wrapper is POSIX shell.
-        std::string Shell()
-        {
-            const char* shell = g_getenv("SHELL");
-            g_autofree char* base = shell ? g_path_get_basename(shell) : nullptr;
-            if (base && (g_str_equal(base, "bash") || g_str_equal(base, "zsh")))
-            {
-                return shell;
-            }
-            return "/bin/bash";
-        }
-
-        std::string Quote(const std::string& text)
-        {
-            g_autofree char* quoted = g_shell_quote(text.c_str());
-            return quoted;
-        }
     }
 
     CommandRunner::CommandRunner(std::string terminal)
         : m_terminal{std::move(terminal)}
-        , m_cgroupBase{CgroupBase()}
+        , m_cgroupBase{CgroupBase(ReadText("/proc/self/cgroup"), getuid())}
     {
         g_autofree char* dir = g_build_filename(g_get_user_runtime_dir(), "gibson", nullptr);
         m_exitDir = dir;
@@ -109,27 +70,20 @@ namespace Gibson
         const std::string exitPath = m_exitDir + "/" + unit + ".exit";
         const std::string directory = cwd.empty() ? g_get_home_dir() : cwd;
 
-        // Keep the window open after the command ends, so its output can be read.
-        const std::string script = "cd " + Quote(directory) + " 2>/dev/null; " + command + "\n" +
-            "status=$?; echo $status > " + Quote(exitPath) + "; " +
-            "printf '\\n\\033[2m[%s exited with %d. Press Enter to close.]\\033[0m' " + Quote(name) + " $status; read -r _";
-
-        gint argc = 0;
-        g_auto(GStrv) prefix = nullptr;
-        g_autoptr(GError) error = nullptr;
-        if (!g_shell_parse_argv(m_terminal.c_str(), &argc, &prefix, &error))
+        const std::string script = CommandScript(directory, command, exitPath, name);
+        std::string parseError;
+        const auto args = LaunchArgv(m_terminal, unit, ChooseShell(g_getenv("SHELL")), script, parseError);
+        if (!args)
         {
-            return std::string("bad terminal setting: ") + error->message;
+            return "bad terminal setting: " + parseError;
         }
-        std::vector<const char*> argv(prefix, prefix + argc);
-        const std::string unitArg = "--unit=" + unit;
-        const std::string shell = Shell();
-        for (const char* arg : {"systemd-run", "--user", "--scope", "--quiet", "--collect", unitArg.c_str(), "--", shell.c_str(), "-ic",
-                 script.c_str()})
+        std::vector<const char*> argv;
+        for (const std::string& arg : *args)
         {
-            argv.push_back(arg);
+            argv.push_back(arg.c_str());
         }
         argv.push_back(nullptr);
+        g_autoptr(GError) error = nullptr;
 
         g_autoptr(GSubprocessLauncher) launcher = g_subprocess_launcher_new(G_SUBPROCESS_FLAGS_NONE);
         g_subprocess_launcher_set_cwd(launcher, directory.c_str());
@@ -184,12 +138,12 @@ namespace Gibson
     bool CommandRunner::ReadExit(CommandState& state)
     {
         const std::string path = m_exitDir + "/" + state.unit + ".exit";
-        const std::string text = ReadText(path);
-        if (text.empty() || text.back() != '\n')
+        const std::optional<int> code = ParseExitCode(ReadText(path));
+        if (!code)
         {
             return false;
         }
-        state.exitCode = std::atoi(text.c_str());
+        state.exitCode = *code;
         state.status = CommandState::Status::Exited;
         state.endedAt = g_get_real_time();
         g_unlink(path.c_str());
@@ -254,7 +208,7 @@ namespace Gibson
 
             const uint64_t usage = ValueOf(ReadText(cgroup + "cpu.stat"), "usage_usec");
             auto [last, lastTime] = m_cpu.count(state.unit) ? m_cpu[state.unit] : std::pair<uint64_t, gint64>{usage, now};
-            state.cpuPercent = now > lastTime ? 100.0 * static_cast<double>(usage - last) / static_cast<double>(now - lastTime) : 0;
+            state.cpuPercent = CpuPercent(usage, last, now, lastTime);
             m_cpu[state.unit] = {usage, now};
 
             state.sockets.clear();
@@ -271,9 +225,9 @@ namespace Gibson
                 {
                     const std::string link = fdDir + "/" + fd;
                     g_autofree char* target = g_file_read_link(link.c_str(), nullptr);
-                    if (target && g_str_has_prefix(target, "socket:["))
+                    if (const auto inode = target ? SocketInode(target) : std::nullopt)
                     {
-                        state.sockets.insert(std::strtoull(target + 8, nullptr, 10));
+                        state.sockets.insert(*inode);
                     }
                 }
                 g_dir_close(fds);
