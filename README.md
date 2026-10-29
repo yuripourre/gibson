@@ -54,6 +54,21 @@ Commands run as
   command starts, and its exit code comes back through $XDG_RUNTIME_DIR/gibson.
 ```
 
+The sources are in layers, each using only those above it:
+
+| | |
+|---|---|
+| `src/util` | text, uri and number formatting helpers |
+| `src/system` | reading `/proc` (`ProcParsers` parse, `SystemMonitor` reads), running commands (`CommandLaunch`, `CommandRunner`) |
+| `src/world` | the placed objects (`World`, `WorldEntries`), config, file listing (`FsService`), the folder path (`Navigation`) |
+| `src/render` | layout, scene, camera, signs, and the OpenGL renderer (`GlRenderer`, `GlBatch`, `Shaders`) |
+| `src/landscape` | one builder per part of the live system (`Obelisk`, `Circuits`, `River`, `Wall`, `CommandGauges`, `Sky`) |
+| `src/ui` | the window and the app's parts (`Navigator`, `Input`, `Highlights`, `FrameLoop`, `FileActions`, `WorldActions`, `LiveMarks`), wired by `App` |
+
+Logic lives in plain functions wherever it can (parsing, layout, picking,
+what the landscape draws, what a key means, hover-card text), so the tests in
+`tests/` run without a display or a GL context: `make test`.
+
 ## Build
 
 Fedora:
