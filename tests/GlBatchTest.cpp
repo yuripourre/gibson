@@ -40,6 +40,19 @@ namespace Gibson
         EXPECT_EQ(staged.Drawn(), 6u);
     }
 
+    TEST(StagedInstances, IgnoresUpdatesPastTheEnd)
+    {
+        StagedInstances<int> staged;
+        // Spare capacity keeps the unchecked write of the past harmless here.
+        std::vector<int> items{1, 2};
+        items.reserve(16);
+        staged.Set(std::move(items));
+        staged.Take();
+        staged.Update(10, 7);
+        EXPECT_EQ(staged.Take().what, Pending::What::Nothing);
+        EXPECT_EQ(staged.Items().size(), 2u);
+    }
+
     TEST(StagedInstances, SetWinsOverUpdates)
     {
         StagedInstances<int> staged;

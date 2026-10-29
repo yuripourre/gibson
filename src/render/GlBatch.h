@@ -36,9 +36,14 @@ namespace Gibson
             m_first = m_last = -1;
         }
 
-        // Replaces one instance.
+        // Replaces one instance; one that is not there (the instances were
+        // replaced meanwhile) is ignored.
         void Update(size_t index, const T& item)
         {
+            if (index >= m_items.size())
+            {
+                return;
+            }
             m_items[index] = item;
             const auto i = static_cast<long>(index);
             m_first = m_first < 0 ? i : std::min(m_first, i);
