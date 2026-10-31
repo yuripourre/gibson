@@ -148,16 +148,27 @@ namespace Gibson
         }
     }
 
-    SystemSnapshot Advance(const SystemSample& previous, const SystemSample& current)
+    const std::vector<AdvanceStep>& BuiltinAdvanceSteps()
     {
-        const double seconds = SecondsBetween(previous, current);
+        static const std::vector<AdvanceStep> steps{
+            [](const AdvanceInput& in, SystemSnapshot& s) { AdvanceMemory(in.previous, in.current, s); },
+            [](const AdvanceInput& in, SystemSnapshot& s) { AdvanceCpu(in.previous, in.current, s); },
+            [](const AdvanceInput& in, SystemSnapshot& s) { AdvanceNetwork(in.previous, in.current, in.seconds, s); },
+            [](const AdvanceInput& in, SystemSnapshot& s) { AdvanceDisks(in.previous, in.current, in.seconds, s); },
+            [](const AdvanceInput& in, SystemSnapshot& s) { AdvanceApps(in.previous, in.current, in.seconds, s); },
+            [](const AdvanceInput& in, SystemSnapshot& s) { AdvanceContainers(in.previous, in.current, in.seconds, s); },
+        };
+        return steps;
+    }
+
+    SystemSnapshot Advance(const SystemSample& previous, const SystemSample& current, const std::vector<AdvanceStep>& steps)
+    {
+        const AdvanceInput input{previous, current, SecondsBetween(previous, current)};
         SystemSnapshot snapshot;
-        AdvanceMemory(previous, current, snapshot);
-        AdvanceCpu(previous, current, snapshot);
-        AdvanceNetwork(previous, current, seconds, snapshot);
-        AdvanceDisks(previous, current, seconds, snapshot);
-        AdvanceApps(previous, current, seconds, snapshot);
-        AdvanceContainers(previous, current, seconds, snapshot);
+        for (const AdvanceStep step : steps)
+        {
+            step(input, snapshot);
+        }
         return snapshot;
     }
 }

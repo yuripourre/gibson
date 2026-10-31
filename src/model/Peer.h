@@ -58,6 +58,8 @@ namespace Gibson
     {
         std::string fingerprint;
         std::string name;
+        // Where it was last heard from (IPv4), empty before that.
+        std::string address;
         PeerState state{PeerState::Unpaired};
         bool self{};
         bool paired{};

@@ -1,6 +1,7 @@
 #include "App.h"
 
 #include "BuiltinFormats.h"
+#include "actions/ActionGroup.h"
 #include "FileActions.h"
 #include "FrameLoop.h"
 #include "Highlights.h"
@@ -17,24 +18,12 @@
 
 namespace Gibson
 {
-    namespace
-    {
-        constexpr const char* InterfaceSchema = "org.gnome.desktop.interface";
-
-        App* Self(gpointer data)
-        {
-            return static_cast<App*>(data);
-        }
-    }
-
     AppContext::AppContext(Options options)
         : options{std::move(options)}
         , config{Config::Load()}
         , formats{MakeBuiltinFormats()}
         , scene{formats}
-        , reader{formats}
-        , lister{reader}
-        , stats{reader}
+        , fs{formats}
         , world{config.world}
         , models{config.models}
         , commands{config.terminal}
@@ -55,6 +44,8 @@ namespace Gibson
         , m_worldActions{std::make_unique<WorldActions>(m_app)}
         , m_pointer{std::make_unique<PointerInput>(m_app)}
         , m_keyboard{std::make_unique<KeyboardInput>(m_app)}
+        , m_theme{[this](bool dark) { OnThemeChanged(dark); }}
+        , m_pause{m_app, [this]() { m_keyboard->ReleaseKeys(); }}
         , m_sharing{std::make_unique<Sharing>(m_app)}
     {
         m_app.frames = m_frames.get();
@@ -65,18 +56,7 @@ namespace Gibson
         m_app.worldActions = m_worldActions.get();
         m_app.sharing = m_sharing.get();
 
-        if (GSettingsSchemaSource* source = g_settings_schema_source_get_default())
-        {
-            if (g_autoptr(GSettingsSchema) schema = g_settings_schema_source_lookup(source, InterfaceSchema, TRUE))
-            {
-                if (g_settings_schema_has_key(schema, "color-scheme"))
-                {
-                    m_interfaceSettings = g_settings_new(InterfaceSchema);
-                    g_signal_connect(m_interfaceSettings, "changed::color-scheme", G_CALLBACK(&App::OnColorSchemeChanged), this);
-                }
-            }
-        }
-        m_app.dark = IsDark();
+        m_app.dark = m_theme.IsDark();
         m_app.landscape.SetTheme(m_app.dark);
 
         PointerInput& pointer = *m_pointer;
@@ -117,52 +97,19 @@ namespace Gibson
         m_app.window = std::make_unique<Window>(application, m_app.options.windowed, std::move(callbacks));
         m_app.window->SetDark(m_app.dark);
 
-        // Context-menu actions ("scene.open", ...), on whatever the menu was opened on.
-        static const GActionEntry actions[] = {
-            {"open", +[](GSimpleAction*, GVariant*, gpointer data) { Self(data)->m_files->OpenEntry(Self(data)->m_app.menuUri); }, nullptr, nullptr, nullptr, {}},
-            {"rename", +[](GSimpleAction*, GVariant*, gpointer data) { Self(data)->m_files->RenameEntry(Self(data)->m_app.menuUri); }, nullptr, nullptr, nullptr, {}},
-            {"trash", +[](GSimpleAction*, GVariant*, gpointer data) { Self(data)->m_files->TrashEntry(Self(data)->m_app.menuUri); }, nullptr, nullptr, nullptr, {}},
-            {"copy-path", +[](GSimpleAction*, GVariant*, gpointer data) { Self(data)->m_files->CopyPath(Self(data)->m_app.menuUri); }, nullptr, nullptr, nullptr, {}},
-            {"show-in-files", +[](GSimpleAction*, GVariant*, gpointer data) {
-                auto* self = Self(data);
-                const int index = self->m_app.scene.IndexOf(self->m_app.menuUri);
-                const bool folder = index < 0 || self->m_app.formats.RoleOf(self->m_app.scene.Entries()[index]) == Role::Container;
-                self->m_files->ShowInFiles(self->m_app.menuUri, folder);
-            }, nullptr, nullptr, nullptr, {}},
-            {"new-folder", +[](GSimpleAction*, GVariant*, gpointer data) { Self(data)->m_files->NewFolder(); }, nullptr, nullptr, nullptr, {}},
-            {"up", +[](GSimpleAction*, GVariant*, gpointer data) { Self(data)->m_navigator->Up(); }, nullptr, nullptr, nullptr, {}},
-            {"refresh", +[](GSimpleAction*, GVariant*, gpointer data) { Self(data)->m_navigator->Refresh(); }, nullptr, nullptr, nullptr, {}},
-            {"edit", +[](GSimpleAction*, GVariant*, gpointer data) { Self(data)->m_worldActions->EditObject(Self(data)->m_app.menuUri); }, nullptr, nullptr, nullptr, {}},
-            {"remove", +[](GSimpleAction*, GVariant*, gpointer data) { Self(data)->m_worldActions->RemoveObject(Self(data)->m_app.menuUri); }, nullptr, nullptr, nullptr, {}},
-            {"add-file", +[](GSimpleAction*, GVariant*, gpointer data) { Self(data)->m_worldActions->AddFiles(false); }, nullptr, nullptr, nullptr, {}},
-            {"add-folder", +[](GSimpleAction*, GVariant*, gpointer data) { Self(data)->m_worldActions->AddFiles(true); }, nullptr, nullptr, nullptr, {}},
-            {"add-url", +[](GSimpleAction*, GVariant*, gpointer data) { Self(data)->m_worldActions->AddUrl(); }, nullptr, nullptr, nullptr, {}},
-            {"add-command", +[](GSimpleAction*, GVariant*, gpointer data) { Self(data)->m_worldActions->AddCommand(); }, nullptr, nullptr, nullptr, {}},
-            {"add-to-world", +[](GSimpleAction*, GVariant*, gpointer data) { Self(data)->m_worldActions->PinToWorld(Self(data)->m_app.menuUri); }, nullptr, nullptr, nullptr, {}},
-            {"peer-open", +[](GSimpleAction*, GVariant*, gpointer data) { Self(data)->m_sharing->OpenDoor(Self(data)->m_app.menuUri); }, nullptr, nullptr, nullptr, {}},
-            {"peer-pair", +[](GSimpleAction*, GVariant*, gpointer data) { Self(data)->m_sharing->OpenDoor(Self(data)->m_app.menuUri); }, nullptr, nullptr, nullptr, {}},
-            {"peer-forget", +[](GSimpleAction*, GVariant*, gpointer data) { Self(data)->m_sharing->ForgetDoor(Self(data)->m_app.menuUri); }, nullptr, nullptr, nullptr, {}},
-            {"peer-block", +[](GSimpleAction*, GVariant*, gpointer data) { Self(data)->m_sharing->BlockDoor(Self(data)->m_app.menuUri); }, nullptr, nullptr, nullptr, {}},
-            {"save-to-public", +[](GSimpleAction*, GVariant*, gpointer data) { Self(data)->m_sharing->SaveToPublic(Self(data)->m_app.menuUri); }, nullptr, nullptr, nullptr, {}},
-            {"walk", +[](GSimpleAction*, GVariant*, gpointer data) { ToggleWalk(Self(data)->m_app); }, nullptr, nullptr, nullptr, {}},
-            {"go-to", +[](GSimpleAction*, GVariant*, gpointer data) { Self(data)->m_navigator->GoToLocation(); }, nullptr, nullptr, nullptr, {}},
-            {"assign-file", +[](GSimpleAction*, GVariant*, gpointer data) { Self(data)->m_worldActions->AssignFile(Self(data)->m_app.menuUri, false); }, nullptr, nullptr, nullptr, {}},
-            {"assign-folder", +[](GSimpleAction*, GVariant*, gpointer data) { Self(data)->m_worldActions->AssignFile(Self(data)->m_app.menuUri, true); }, nullptr, nullptr, nullptr, {}},
-            {"assign-url", +[](GSimpleAction*, GVariant*, gpointer data) { Self(data)->m_worldActions->AssignUrl(Self(data)->m_app.menuUri); }, nullptr, nullptr, nullptr, {}},
-            {"assign-command", +[](GSimpleAction*, GVariant*, gpointer data) { Self(data)->m_worldActions->AssignCommand(Self(data)->m_app.menuUri); }, nullptr, nullptr, nullptr, {}},
-            {"change-look", +[](GSimpleAction*, GVariant*, gpointer data) { Self(data)->m_worldActions->ChangeLook(Self(data)->m_app.menuUri); }, nullptr, nullptr, nullptr, {}},
-            {"default-look", +[](GSimpleAction*, GVariant*, gpointer data) { Self(data)->m_worldActions->DefaultLook(Self(data)->m_app.menuUri); }, nullptr, nullptr, nullptr, {}},
-        };
-        GSimpleActionGroup* group = g_simple_action_group_new();
-        g_action_map_add_action_entries(G_ACTION_MAP(group), actions, G_N_ELEMENTS(actions), this);
-        gtk_widget_insert_action_group(GTK_WIDGET(m_app.window->Gtk()), "scene", G_ACTION_GROUP(group));
-        g_object_unref(group);
+        // Menu actions ("scene.open", ...): each feature registers its own.
+        m_files->Register(m_actions);
+        m_navigator->Register(m_actions);
+        m_worldActions->Register(m_actions);
+        m_sharing->Register(m_actions);
+        RegisterWalkAction(m_actions, m_app);
+        InstallActions(GTK_WIDGET(m_app.window->Gtk()), m_actions, [this]() { return m_app.menuUri; });
 
         m_app.commands.SetChanged([this](const std::string&) {
             m_marks->UpdateMarks();
             m_marks->CommandTimer();
             const int hovered = m_app.scene.Hovered();
-            if (hovered >= 0 && m_app.formats.RoleOf(m_app.scene.Entries()[hovered]) == Role::Command && !m_highlights->CardPending())
+            if (hovered >= 0 && m_app.formats.Runs(m_app.scene.Entries()[hovered]) && !m_highlights->CardPending())
             {
                 m_highlights->ShowCard(hovered);
             }
@@ -190,11 +137,6 @@ namespace Gibson
         m_highlights->CancelCard();
         m_frames->Stop();
         m_marks->StopCommandTimer();
-        if (m_interfaceSettings)
-        {
-            g_signal_handlers_disconnect_by_data(m_interfaceSettings, this);
-            g_object_unref(m_interfaceSettings);
-        }
         m_app.window.reset();
     }
 
@@ -205,51 +147,18 @@ namespace Gibson
 
     void App::SetPaused(bool paused)
     {
-        if (paused == m_app.paused)
-        {
-            return;
-        }
-        m_app.paused = paused;
-        std::cout << (paused ? "paused" : "resumed") << std::endl;
-        if (paused)
-        {
-            m_highlights->CancelCard();
-            m_keyboard->ReleaseKeys();
-            m_frames->Stop();
-            m_marks->StopCommandTimer();
-        }
-        m_sharing->SetWatching(!paused);
-        m_marks->ApplyRunning();
-        if (!paused)
-        {
-            m_marks->CommandTimer();
-            m_frames->Animate();
-            m_frames->Ambient();
-            m_frames->Invalidate();
-        }
+        m_pause.SetPaused(paused);
     }
 
-    bool App::IsDark() const
+    void App::OnThemeChanged(bool dark)
     {
-        if (m_interfaceSettings == nullptr)
-        {
-            return true;
-        }
-        g_autofree char* scheme = g_settings_get_string(m_interfaceSettings, "color-scheme");
-        return g_strcmp0(scheme, "prefer-light") != 0 && g_strcmp0(scheme, "default") != 0;
-    }
-
-    void App::OnColorSchemeChanged(GSettings*, const char*, gpointer data)
-    {
-        auto* self = Self(data);
-        AppContext& app = self->m_app;
-        app.dark = self->IsDark();
-        app.window->SetDark(app.dark);
-        app.scene.SetTheme(app.dark);
-        app.scene.Upload(app.renderer);
-        app.landscape.SetTheme(app.dark);
-        self->m_frames->Ambient();
-        self->m_frames->Invalidate();
+        m_app.dark = dark;
+        m_app.window->SetDark(dark);
+        m_app.scene.SetTheme(dark);
+        m_app.scene.Upload(m_app.renderer);
+        m_app.landscape.SetTheme(dark);
+        m_frames->Ambient();
+        m_frames->Invalidate();
     }
 
     // ----- Development hooks -----

@@ -8,11 +8,10 @@
 #include "Layout.h"
 #include "River.h"
 #include "Sky.h"
+#include "LandAtlas.h"
+#include "RedrawTracker.h"
+#include "parts/BuiltinParts.h"
 #include "parts/LandPart.h"
-#include "parts/AppsPart.h"
-#include "parts/PeersPart.h"
-#include "parts/SkyPart.h"
-#include "parts/SymlinksPart.h"
 #include "SystemMonitor.h"
 #include "TextAtlas.h"
 
@@ -48,8 +47,10 @@ namespace Gibson
     //
     // Each part is a LandPart under parts/ (SkyPart, CpuPart, MemoryPart,
     // CircuitsPart, AppsPart, ...), drawing with the builders beside this
-    // file (Obelisk, River, ...); this class keeps them in order, shares a
-    // LandContext between them, and decides when to redraw. Values step once
+    // file (Obelisk, River, ...); this class keeps them in order (from
+    // MakeBuiltinParts), shares a LandContext between them, and decides when
+    // to redraw (with a RedrawTracker). A LandAtlas holds the label and icon
+    // pictures. Values step once
     // per sample, quantized so that jitter does not redraw; only water,
     // pulses and running commands animate. Nothing moves (and no frames are
     // needed) while the system is quiet.
@@ -139,11 +140,8 @@ namespace Gibson
         LandGeometry m_geometry;
         bool m_dirty{true};
 
-        std::map<std::string, ThumbImage::Tile> m_iconTiles;
-
-        std::string m_rectsKey;
-        std::vector<AtlasRect> m_rects;
-        int m_atlasWidth{1}, m_atlasHeight{1};
+        RedrawTracker m_redraw;
+        LandAtlas m_atlas;
         std::optional<PadRect> m_padBorder;
         bool m_padAccent{};
     };

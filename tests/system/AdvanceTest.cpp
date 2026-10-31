@@ -139,3 +139,27 @@ namespace Gibson
         EXPECT_DOUBLE_EQ(Advance(before, after).rxRate, 1000 / 0.05);
     }
 }
+
+namespace Gibson
+{
+    TEST(Advance, RunsTheStepsItIsGivenInOrder)
+    {
+        SystemSample before, after;
+        before.time = 0;
+        after.time = 2'000'000;
+        const std::vector<AdvanceStep> steps{
+            [](const AdvanceInput& in, SystemSnapshot& s) { s.rxRate = in.seconds; },
+            [](const AdvanceInput&, SystemSnapshot& s) { s.txRate = s.rxRate * 2; },
+        };
+        const SystemSnapshot snapshot = Advance(before, after, steps);
+        EXPECT_DOUBLE_EQ(snapshot.rxRate, 2.0);
+        EXPECT_DOUBLE_EQ(snapshot.txRate, 4.0);
+        // Nothing else is filled in without its step.
+        EXPECT_EQ(snapshot.memTotal, 0);
+    }
+
+    TEST(Advance, TheBuiltinStepsCoverEveryConcern)
+    {
+        EXPECT_EQ(BuiltinAdvanceSteps().size(), 6u);
+    }
+}

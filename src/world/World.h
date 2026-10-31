@@ -1,6 +1,11 @@
 #pragma once
 
-#include <glib.h>
+#include "SaveDebounce.h"
+#include "WorldFile.h"
+#include "WorldObject.h"
+#include "WorldPlacement.h"
+#include "WorldStore.h"
+#include "kinds/ObjectKindRegistry.h"
 
 #include <string>
 #include <utility>
@@ -8,41 +13,16 @@
 
 namespace Gibson
 {
-    enum class ObjectType
-    {
-        // A file, folder or symlink anywhere on disk (a shortcut, not a copy).
-        Path,
-        // A web address.
-        Url,
-        // A shell command line, run in a terminal.
-        Command,
-        // A 3D model icon with nothing assigned yet.
-        Unassigned,
-    };
-
-    struct WorldObject
-    {
-        std::string id;
-        ObjectType type{ObjectType::Path};
-        // Label; empty for paths, which show the file's own name.
-        std::string name;
-        // File uri for paths, the address for urls.
-        std::string target;
-        // Commands only.
-        std::string command;
-        std::string cwd;
-        // Cache key for a custom 3D look (see ModelStore).
-        std::string model;
-        float x{};
-        float z{};
-    };
-
     // The hand-built world: placed objects, kept in ~/.config/gibson/world.ini
     // as one "[object <id>]" group each. Saves are debounced.
+    //
+    // This is the facade; the objects live in a WorldStore, the file is a
+    // WorldFile, free spots come from WorldPlacement, and what each kind of
+    // object is comes from the ObjectKindRegistry.
     class World
     {
     public:
-        explicit World(std::string path);
+        explicit World(std::string path, const ObjectKindRegistry& kinds = BuiltinKinds());
         ~World();
 
         // False when there is no saved world yet (first run).
@@ -53,10 +33,11 @@ namespace Gibson
         bool LoadFromData(const std::string& data);
         std::string ToData() const;
 
-        const std::vector<WorldObject>& Objects() const { return m_objects; }
-        const WorldObject* Find(const std::string& id) const;
+        const ObjectKindRegistry& Kinds() const { return m_kinds; }
+        const std::vector<WorldObject>& Objects() const { return m_store.Objects(); }
+        const WorldObject* Find(const std::string& id) const { return m_store.Find(id); }
         // The object pointing at `target` (paths and urls), if any.
-        const WorldObject* FindTarget(const std::string& target) const;
+        const WorldObject* FindTarget(const std::string& target) const { return m_store.FindTarget(target); }
 
         // Assigns an id and returns it.
         std::string Add(WorldObject object);
@@ -65,20 +46,21 @@ namespace Gibson
         void Move(const std::string& id, float x, float z);
 
         // The free spot nearest (x, z), searching outward on a ring of cells.
-        std::pair<float, float> FreeSpot(float x, float z) const;
-
+        std::pair<float, float> FreeSpot(float x, float z) const { return Placement().FreeSpot(x, z); }
         // Where new things go when no point was given: in front of everything.
-        std::pair<float, float> Frontier() const;
-
+        std::pair<float, float> Frontier() const { return Placement().Frontier(); }
         // Like FreeSpot, but never inside the folder pad rectangle.
-        std::pair<float, float> FreeSpotOutside(float x, float z, float padMinX, float padMaxX, float padMinZ, float padMaxZ) const;
+        std::pair<float, float> FreeSpotOutside(float x, float z, float padMinX, float padMaxX, float padMinZ, float padMaxZ) const
+        {
+            return Placement().FreeSpotOutside(x, z, padMinX, padMaxX, padMinZ, padMaxZ);
+        }
 
     private:
-        static gboolean OnSave(gpointer data);
+        WorldPlacement Placement() const { return WorldPlacement(m_store.Objects()); }
 
-        std::string m_path;
-        std::vector<WorldObject> m_objects;
-        int m_nextId{1};
-        guint m_saveTimer{};
+        const ObjectKindRegistry& m_kinds;
+        WorldStore m_store;
+        WorldFile m_file;
+        SaveDebounce m_saves;
     };
 }

@@ -85,3 +85,28 @@ namespace Gibson
         EXPECT_EQ(formats.RoleOf(entry), Role::File);
     }
 }
+
+namespace Gibson
+{
+    TEST(FormatTraits, BehaviourFollowsTheRole)
+    {
+        const FormatTraits file{Role::File};
+        EXPECT_FALSE(file.OpensAsRoom());
+        EXPECT_FALSE(file.IsFolder());
+        EXPECT_FALSE(file.Runs());
+        EXPECT_TRUE(file.Draggable());
+
+        const FormatTraits folder{Role::Container};
+        EXPECT_TRUE(folder.OpensAsRoom());
+        EXPECT_TRUE(folder.IsFolder());
+
+        const FormatTraits gateway{Role::Gateway};
+        EXPECT_TRUE(gateway.OpensAsRoom());
+        EXPECT_FALSE(gateway.IsFolder());
+        EXPECT_FALSE(gateway.Draggable());
+        EXPECT_FALSE(gateway.ChangeableLook());
+
+        EXPECT_TRUE(FormatTraits{Role::Command}.Runs());
+        EXPECT_TRUE(FormatTraits{Role::Unassigned}.AwaitsAssignment());
+    }
+}

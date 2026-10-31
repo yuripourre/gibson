@@ -6,14 +6,16 @@ namespace Gibson
     {
         if (!context.firstSample && context.hasArea)
         {
-            SpawnCommandPulses(*context.pulses, *context.commands, context.district, context.remotes, context.now, context.dark);
+            SpawnCommandPulses(*context.pulses, *context.commands, context.district, context.remotes, context.now, context.dark,
+                context.peerWireAnchors);
         }
     }
 
     void CommandGaugesPart::Build(LandContext& context, LandGeometry& out) const
     {
         const double memTotal = context.snapshot ? context.snapshot->memTotal : 0;
-        BuildCommandGauges(context.district, *context.commands, context.remotes, memTotal, context.now, context.wallUs, context.dark, out);
+        BuildCommandGauges(context.district, *context.commands, context.remotes, memTotal, context.now, context.wallUs, context.dark, out,
+            context.peerWireAnchors);
     }
 
     Motion CommandGaugesPart::MotionAt(const LandContext& context, float now) const

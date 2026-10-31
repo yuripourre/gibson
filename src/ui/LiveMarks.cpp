@@ -43,7 +43,7 @@ namespace Gibson
                     continue;
                 }
                 const Entry& entry = entries[static_cast<size_t>(item.index)];
-                if (m_app.formats.RoleOf(entry) == Role::Command)
+                if (m_app.formats.Runs(entry))
                 {
                     marks.push_back({entry.id, item.x, item.z});
                 }

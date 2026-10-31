@@ -9,10 +9,10 @@ namespace Gibson
     using TestSupport::TestFormats;
     namespace
     {
-        WorldObject Object(ObjectType type, const std::string& id, const std::string& target, float x = 0, float z = 0)
+        WorldObject Object(const char* type, const std::string& id, const std::string& target, float x = 0, float z = 0)
         {
             WorldObject object;
-            object.type = type;
+            object.kind = type;
             object.id = id;
             object.target = target;
             object.x = x;
@@ -23,24 +23,24 @@ namespace Gibson
 
     TEST(WorldEntries, KnowsObjectsByWhatTheyPointAt)
     {
-        EXPECT_EQ(ObjectUri(Object(ObjectType::Path, "1", "file:///a")), "file:///a");
-        EXPECT_EQ(ObjectUri(Object(ObjectType::Url, "2", "https://x.org")), "https://x.org");
-        EXPECT_EQ(ObjectUri(Object(ObjectType::Command, "3", "")), "gibson-command:3");
-        EXPECT_EQ(ObjectUri(Object(ObjectType::Unassigned, "5", "")), "gibson-unassigned:5");
+        EXPECT_EQ(ObjectUri(Object(ObjectKinds::Path, "1", "file:///a")), "file:///a");
+        EXPECT_EQ(ObjectUri(Object(ObjectKinds::Url, "2", "https://x.org")), "https://x.org");
+        EXPECT_EQ(ObjectUri(Object(ObjectKinds::Command, "3", "")), "gibson-command:3");
+        EXPECT_EQ(ObjectUri(Object(ObjectKinds::Unassigned, "5", "")), "gibson-unassigned:5");
         EXPECT_EQ(CommandUri("9"), "gibson-command:9");
     }
 
     TEST(WorldEntries, LooksUpOnlyPaths)
     {
-        const std::vector<WorldObject> objects{Object(ObjectType::Url, "1", "https://x.org"), Object(ObjectType::Path, "2", "file:///a"),
-            Object(ObjectType::Command, "3", ""), Object(ObjectType::Path, "4", "file:///b")};
+        const std::vector<WorldObject> objects{Object(ObjectKinds::Url, "1", "https://x.org"), Object(ObjectKinds::Path, "2", "file:///a"),
+            Object(ObjectKinds::Command, "3", ""), Object(ObjectKinds::Path, "4", "file:///b")};
         EXPECT_EQ(PathTargets(objects), (std::vector<std::string>{"file:///a", "file:///b"}));
     }
 
     TEST(WorldEntries, BuildsEntriesInOrder)
     {
-        std::vector<WorldObject> objects{Object(ObjectType::Url, "1", "https://www.example.com/x", 1, 2),
-            Object(ObjectType::Path, "2", "file:///a", 3, 4), Object(ObjectType::Command, "3", "", 5, 6)};
+        std::vector<WorldObject> objects{Object(ObjectKinds::Url, "1", "https://www.example.com/x", 1, 2),
+            Object(ObjectKinds::Path, "2", "file:///a", 3, 4), Object(ObjectKinds::Command, "3", "", 5, 6)};
         objects[2].name = "Deploy";
         Entry stat = TestSupport::MakeEntry("a", "document");
         stat.uri = "file:///a";
@@ -92,7 +92,7 @@ namespace Gibson
 
     TEST(WorldEntries, ALabelWinsOverTheFileName)
     {
-        std::vector<WorldObject> objects{Object(ObjectType::Path, "1", "file:///a")};
+        std::vector<WorldObject> objects{Object(ObjectKinds::Path, "1", "file:///a")};
         objects[0].name = "Taxes";
         const WorldEntries world = EntriesForObjects(objects, {TestSupport::MakeEntry("a")}, TestFormats());
         EXPECT_EQ(world.entries[0].name, "Taxes");
@@ -104,7 +104,7 @@ namespace Gibson
     {
         const auto url = ParseWorldSpec("url|News|news.ycombinator.com");
         ASSERT_TRUE(url);
-        EXPECT_EQ(url->type, ObjectType::Url);
+        EXPECT_EQ(url->kind, ObjectKinds::Url);
         EXPECT_EQ(url->target, "https://news.ycombinator.com");
         const auto command = ParseWorldSpec("command|Top|htop -d 5|/tmp");
         ASSERT_TRUE(command);
@@ -121,9 +121,9 @@ namespace Gibson
         const auto objects = ObjectsForDrop({"file:///home/a.txt", "/home/b c.txt", "https://example.com", "just text"});
         ASSERT_EQ(objects.size(), 3u);
         EXPECT_EQ(objects[0].target, "file:///home/a.txt");
-        EXPECT_EQ(objects[1].type, ObjectType::Path);
+        EXPECT_EQ(objects[1].kind, ObjectKinds::Path);
         EXPECT_EQ(objects[1].target, "file:///home/b%20c.txt");
-        EXPECT_EQ(objects[2].type, ObjectType::Url);
+        EXPECT_EQ(objects[2].kind, ObjectKinds::Url);
     }
 
     TEST(SnapToGrid, RoundsToQuarters)

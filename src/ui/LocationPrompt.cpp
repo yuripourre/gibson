@@ -31,14 +31,14 @@ namespace Gibson
                 }
                 g_autoptr(GFile) file = g_file_new_for_commandline_arg_and_cwd(ExpandHome(*typed).c_str(), cwd.c_str());
                 g_autofree char* uri = g_file_get_uri(file);
-                m_app.stats.Stat({uri}, [this, here, chosen, typed = *typed, target = std::string(uri)](std::vector<Entry> entries) {
+                m_app.fs.stats.Stat({uri}, [this, here, chosen, typed = *typed, target = std::string(uri)](std::vector<Entry> entries) {
                     if (entries.empty() || entries.front().missing)
                     {
                         std::cerr << "no such folder: " << typed << std::endl;
                         Ask(here, typed, chosen);
                         return;
                     }
-                    const Destination destination = DestinationFor(target, m_app.formats.RoleOf(entries.front()));
+                    const Destination destination = DestinationFor(target, m_app.formats.TraitsOf(entries.front()));
                     if (destination.valid)
                     {
                         chosen(destination.folderUri, destination.focusUri);

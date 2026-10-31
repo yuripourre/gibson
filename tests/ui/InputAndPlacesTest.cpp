@@ -62,7 +62,7 @@ namespace Gibson
     {
         WorldObject link;
         link.id = "1";
-        link.type = ObjectType::Url;
+        link.kind = ObjectKinds::Url;
         link.target = "https://example.com";
         const WorldEntries world = WorldScene({link}, {}, "/tmp/somewhere/Desktop", TestFormats());
         ASSERT_EQ(world.entries.size(), 2u);
@@ -75,15 +75,15 @@ namespace Gibson
 
     TEST(DestinationFor, AFolderOpensAFileOpensItsFolder)
     {
-        const Destination folder = DestinationFor("file:///home/me/Pictures", Role::Container);
+        const Destination folder = DestinationFor("file:///home/me/Pictures", FormatTraits{Role::Container});
         EXPECT_TRUE(folder.valid);
         EXPECT_EQ(folder.folderUri, "file:///home/me/Pictures");
         EXPECT_TRUE(folder.focusUri.empty());
-        const Destination file = DestinationFor("file:///home/me/notes.txt", Role::File);
+        const Destination file = DestinationFor("file:///home/me/notes.txt", FormatTraits{});
         EXPECT_TRUE(file.valid);
         EXPECT_EQ(file.folderUri, "file:///home/me");
         EXPECT_EQ(file.focusUri, "file:///home/me/notes.txt");
-        EXPECT_FALSE(DestinationFor("file:///", Role::File).valid);
+        EXPECT_FALSE(DestinationFor("file:///", FormatTraits{}).valid);
     }
 
     TEST(FilterListedForPad, SkipsPathsAlreadyInTheWorld)

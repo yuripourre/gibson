@@ -22,7 +22,7 @@ namespace Gibson
     // a gateway up to the folder above `root`, the folder the world was made
     // from (none when `root` has no parent).
     WorldEntries WorldScene(const std::vector<WorldObject>& objects, std::vector<Entry> stats, const std::string& root,
-        const FormatRegistry& formats);
+        const FormatRegistry& formats, const ObjectKindRegistry& kinds = BuiltinKinds());
 
     // Where going to `uri` leads: a folder opens as is; a file opens its
     // folder with the file selected.
@@ -32,10 +32,11 @@ namespace Gibson
         std::string focusUri;
         bool valid{};
     };
-    Destination DestinationFor(const std::string& uri, Role role);
+    Destination DestinationFor(const std::string& uri, const FormatTraits& traits);
 
     // Drops listed files that already have a world object (not the up gateway).
-    std::vector<Entry> FilterListedForPad(std::vector<Entry> listed, const std::vector<WorldObject>& objects);
+    std::vector<Entry> FilterListedForPad(std::vector<Entry> listed, const std::vector<WorldObject>& objects,
+        const ObjectKindRegistry& kinds = BuiltinKinds());
 
     // World objects plus a folder grid on the pad in front of them.
     struct BrowseScene
@@ -49,5 +50,5 @@ namespace Gibson
         PadRect pad{};
     };
     BrowseScene ComposeBrowseScene(WorldEntries world, std::vector<Entry> listed, const Folder& up, float padCenterX, float padBackZ,
-        const std::vector<WorldObject>& objects, const FormatRegistry& formats);
+        const std::vector<WorldObject>& objects, const FormatRegistry& formats, const ObjectKindRegistry& kinds = BuiltinKinds());
 }

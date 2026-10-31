@@ -22,7 +22,7 @@ Around the world, the machine itself is laid out as a landscape:
 | Containers | the same for Docker and podman containers, to the left of the obelisk: long and low, with a lid in the engine's color and its mascot (a whale for Docker, a seal for podman) on the front; named by the engine only when a new one appears |
 | River | download (near lane) and upload (far lane), wider and faster with traffic, in a channel that never changes size, muddied amber as TCP retransmits; still below 32 kB/s |
 | Links | a lamp post per network interface on the near bank: lit while up, blue for a VPN, dark when down |
-| Computers | your own door on the near bank across from the lamp posts, and every other computer on the network running Gibson as an island behind the wall: a pad with a CPU prism, a memory block and up to three disk blocks like yours, lit while it is on and grey, marked "(turned off)", "Asleep" or "(not reachable)" when it is not, with a door at its front edge for pairing, browsing and sending, and a bar along the foot of the door while files move to it (see [Other computers](#other-computers)) |
+| Computers | every other computer on the network running Gibson as an island behind the wall, with the network wires to it ending there: a pad with a CPU prism, a memory block and up to three disk blocks like yours, lit while it is on and grey, marked "(turned off)", "Asleep" or "(not reachable)" when it is not, with a door at its front edge for pairing, browsing and sending, and its address when paired, and a bar along the foot of the door while files move to it (see [Other computers](#other-computers)) |
 | Wall | one section per disk, filled to how full it is, brighter while busy, its frame reddened by I/O stalls; a disk that will be full within a month at the last hour's pace says when |
 | Commands | while running: a heartbeat plate, a memory column (right), a CPU column (left), lines to the hosts it talks to, and a status line; a green or red flash when it exits |
 
@@ -76,11 +76,11 @@ layering fails to compile. Lowest first:
 | `src/meshes` | model, util | 3D model import: STL, OBJ and glTF; fit, simplify and cache |
 | `src/formats` | model | the built-in file formats, each a matcher, a 3D model and a view (`builtin/`, from the pieces in `models/` and `views/`) |
 | `src/system` | util | reading the machine: one `Probe` per source under `probes/` (through `HostFiles`, which tests fake), parsers per source (`MemoryParsers`, `NetParsers`, `CgroupParsers`…), `Advance` turning two samples into a snapshot, and `SystemMonitor` running the `Sampler` once a second; running commands (`CommandLaunch`, `CommandRunner`) |
-| `src/world` | model | the placed objects (`World`, `WorldEntries`), config, the folder path (`Navigation`), and the file system: `EntryReader` (a file → an `Entry`), `DirectoryLister`, `EntryStat`, `FolderWatcher`, `FileOps`, `Thumbnails` |
-| `src/share` | model, util | other computers: identity (a self-signed certificate), the beacon and its `PeerTable` state machine, TLS channels pinned to a fingerprint, pairing, the live-stats links, and the file transfer (`ShareService`, with `ShareFs` doing every disk access under the shared folder) |
+| `src/world` | model | the placed objects (`World`, a facade over `WorldStore`, `WorldPlacement`, `WorldFile` and `SaveDebounce`; what each kind of object is lives in the `ObjectKindRegistry` under `kinds/`; `WorldEntries`), config, the folder path (`Navigation`), and the file system: `EntryReader` (a file → an `Entry`), `DirectoryLister`, `EntryStat`, `FolderWatcher`, `FileOps`, `Thumbnails` |
+| `src/share` | model, util | other computers: identity (a self-signed certificate), the beacon and its `PeerTable` state machine, TLS channels pinned to a fingerprint, pairing, the live-stats links, and the file transfer (`ShareService`, a thin facade over the pieces: `Discovery`, `Pairing`, `LinkManager`, `SendQueues`, `FetchCache`…, with `ShareFs` doing every disk access under the shared folder, and the wire protocol as routers of handlers: `ConnectionRouter`, `BulkRouter`, `ControlRouter`, put together by `MakeBuiltinProtocol`) |
 | `src/render` | model | layout and culling; the `Scene` (its parts under `scene/`: animation, blocks, shadows, labels, picking); the `Camera` (under `camera/`: inertia, glide, flights, walking); and the OpenGL `GlRenderer`, a list of passes under `passes/` (sky, floor, blocks, shadows, floor strips, textured quads) |
-| `src/landscape` | render, system | the live system as a list of `LandPart`s under `parts/` (sky, CPU, memory, circuits, apps, containers, sockets, river, links, doors, wall, commands, symlinks), each quantizing its slice of a snapshot and drawing it with the builders beside them (`Obelisk`, `MemoryTank`, `River`…); `Landscape` runs them and decides when to redraw |
-| `src/ui` | everything | the window and the app's parts, wired by `App`: `PointerInput` and `KeyboardInput` (with `ObjectDrag` and `HeldKeys`), the `Navigator` (with `Places`, the `Presenter` and the `LocationPrompt`), `Highlights`, `FrameLoop`, `FileActions`, `WorldActions`, `LiveMarks`, `Sharing` (the doors, pairing, notifications and remote rooms), the menus (`Menus`, `ContextMenu`) and dialogs (`NameDialog`, `FormDialog`) |
+| `src/landscape` | render, system | the live system as a list of `LandPart`s under `parts/` (sky, CPU, memory, circuits, apps, containers, sockets, river, links, doors, wall, commands, symlinks), each quantizing its slice of a snapshot and drawing it with the builders beside them (`Obelisk`, `MemoryTank`, `River`…); `MakeBuiltinParts` lists them, `Landscape` runs them and decides when to redraw (`RedrawTracker`), and `LandAtlas` holds the label and icon pictures; a door and an island come from `PeerSlots`, `DoorBuilder`, `IslandBuilder` and `PeerText` |
+| `src/ui` | everything | the window and the app's parts, wired by `App`: `PointerInput` and `KeyboardInput` (with `ObjectDrag`, `HeldKeys` and the key binding table in `Keymap`), the `Navigator` (a `NavigationStack`, the `WorldLoader` and `BrowseLoader`, `Places`, the `Presenter` and the `LocationPrompt`), `Highlights`, `FrameLoop`, `FileActions`, `WorldActions` (a facade over `ObjectPlacer`, `ObjectEditor`, `ObjectAssigner`, `LookActions` and `CommandActions`, with the dialogs of each object kind in `kinds/`), `LiveMarks`, `Sharing` (a facade over `ShareHost`, `PeerDirectory`, `ShareNotifier`, `DoorActions` and `RemoteFiles`, under `sharing/`), the `ActionRegistry` under `actions/` that every menu action is registered in, `ThemeWatch`, `PauseControl`, the menus (`Menus`, `ContextMenu`) and dialogs (`NameDialog`, `FormDialog`) |
 
 Logic lives in plain functions wherever it can (parsing, layout, picking,
 what the landscape draws, what a key means, hover-card text), so the tests run
@@ -101,8 +101,10 @@ Every kind of entry (folder, image, web link, command, the gateway out) is a
 | `FormatModel` | what it looks like: its 3D shape (up to five blocks) and colors in both themes |
 | `FormatView` | how it shows itself: the hover card's text and the context menu |
 
-and `FormatTraits` (a role such as `Container` or `Command`, and whether to
-fetch a thumbnail or an app icon). To add one, say STL models:
+and `FormatTraits` (a role such as `Container` or `Command`, whether to fetch
+a thumbnail or an app icon, and the behaviour the app asks for: `OpensAsRoom`,
+`IsFolder`, `Runs`, `Draggable`, `ChangeableLook`; a new role changes only
+those). To add one, say STL models:
 
 1. Write `src/formats/builtin/Stl.cpp` returning a `FileFormat`: a
    `MimeMatcher` for `model/stl` and the `stl` extension, a model (reuse
@@ -121,9 +123,9 @@ the registry.
    finished values to `SystemSnapshot` (`SystemMonitor.h`).
 2. Write a `Probe` under `src/system/probes/` that reads them through
    `HostFiles` (put any parsing in a pure function next to the others), and
-   add it in `HostProbes` (`Sampler.cpp`).
-3. Turn two samples into the snapshot's values in an `Advance…` step
-   (`Advance.cpp`).
+   add it in `MakeHostProbes` (`Sampler.cpp`).
+3. Turn two samples into the snapshot's values in an `Advance…` step, and add
+   it to `BuiltinAdvanceSteps` (`Advance.cpp`).
 4. Test the parsing, the probe (with `FakeFiles`) and the step.
 
 ### A landscape part
@@ -131,10 +133,52 @@ the registry.
 Show the new value with a `LandPart` under `src/landscape/parts/`:
 `Update` quantizes it from each snapshot (`Snap`, so jitter never redraws),
 `Build` adds its blocks, strips, labels and hover boxes, and `MotionAt` says
-whether it needs frames. Add it to the list in the `Landscape` constructor (or
-call `AddPart`); its blocks become a culling range of their own. Parts share a
+whether it needs frames. Add it to `MakeBuiltinParts` (`parts/BuiltinParts.cpp`,
+in the order it should run), or call `Landscape::AddPart`; its blocks become a
+culling range of their own. Parts share a
 `LandContext`, so one can hand a value on to a later one (the river tells the
 wall where it ends).
+
+### A menu action
+
+Every item in a context menu names an action ("open", "peer-forget"...), and
+each feature registers its own in `Register(ActionRegistry&)`:
+
+1. Add the handler where the feature lives, e.g. in `FileActions::Register`:
+   `actions.Add("duplicate", [this](const std::string& uri) { Duplicate(uri); });`.
+   The handler gets what the menu was opened on (the current folder, on the floor).
+2. Put an item with that name in the menu: `Menus.cpp` for the floor, doors and
+   remote rooms, a format's `FormatView::ItemMenu` for an entry, or an
+   `EntryMenuContributor` (see `BuiltinEntryMenuContributors`) for a section
+   that belongs to a feature, not a format.
+3. For a key, add a line to the `Bindings` table in `Keymap.cpp`.
+
+`App` installs the whole registry as `scene.*`; there is no switch to extend.
+
+### A sharing message
+
+The wire protocol is three routers of handlers, one per kind of connection.
+To add a request that paired computers can make (say `STAT` for a file's size):
+
+1. Write a `BulkHandler` (`Verb()`, `FieldCount()`, `Handle`) in
+   `src/share/handlers/FileHandlers.cpp` (or a file of your own).
+2. Add it in `MakeBuiltinProtocol` (`BuiltinProtocol.cpp`); live-stats messages
+   are `ControlHandler`s and the first line of a connection a
+   `ConnectionHandler` in the same way, with `NeedsPairing` saying whether
+   strangers may use it.
+3. Test it through `ShareService::Protocol()` with the other handlers, as in
+   `tests/share/ServiceTest.cpp` (`ACustomBulkHandlerAnswersPairedComputersOnly`).
+
+### A kind of world object
+
+Besides paths, links, commands and unassigned icons, an object can be anything
+with an `ObjectKind` (`src/world/kinds/`): its id (the `type` in the world
+file), whether it has a target or is backed by a file, its uri, how it
+describes itself as an `Entry`, what Copy puts on the clipboard, and `Load` and
+`Save` for its own keys in the file (what no kind claims is kept in
+`WorldObject::properties`). Add it in `MakeBuiltinKinds`. To let the user make
+and edit it, add an `ObjectKindUi` (`src/ui/kinds/`) in `MakeBuiltinKindUis`:
+its dialog gives the `add-<id>`, `assign-<id>` and edit actions for free.
 
 ## Build
 
@@ -224,7 +268,7 @@ else needs setting up: each one appears as an island behind the wall, with a doo
 - **Send.** Drop files or folders from Files onto a door, or anywhere in
   another computer's room. They arrive in `Received/<your name>/` in the
   other's shared folder (it is told with a notification), never over something
-  already there. Your own door opens your shared folder. While files are
+  already there. While files are
   dragged over, the door under the pointer lifts and glows green and says
   "Send 3 files"; one that cannot take them says why ("Pair first", "Cannot
   send now") and the cursor shows no drop. Drops to the same computer queue

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "AppContext.h"
+#include "actions/ActionRegistry.h"
 
 #include <string>
 
@@ -21,6 +22,9 @@ namespace Gibson
         void NewFolder();
         void CopyPath(const std::string& uri);
         void ShowInFiles(const std::string& uri, bool open);
+
+        // open, rename, trash, copy-path, show-in-files, new-folder.
+        void Register(ActionRegistry& actions);
 
     private:
         AppContext& m_app;

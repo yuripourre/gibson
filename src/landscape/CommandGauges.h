@@ -47,10 +47,11 @@ namespace Gibson
     // (`now` on the landscape's clock), a flash when it stops, the status
     // line, and traces to the hosts it talks to.
     void BuildCommandGauges(const District& district, const std::vector<LandCommand>& commands, const std::vector<Remote>& remotes,
-        double memTotal, float now, int64_t nowUs, bool dark, LandGeometry& out);
+        double memTotal, float now, int64_t nowUs, bool dark, LandGeometry& out,
+        const std::map<std::string, Vec3>& peerAnchors = {});
 
     // A command whose connections grew sends a pulse to its first host;
     // records each command's connection count.
     void SpawnCommandPulses(std::vector<Pulse>& pulses, std::vector<LandCommand>& commands, const District& district,
-        const std::vector<Remote>& remotes, float now, bool dark);
+        const std::vector<Remote>& remotes, float now, bool dark, const std::map<std::string, Vec3>& peerAnchors = {});
 }

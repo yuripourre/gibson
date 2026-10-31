@@ -26,6 +26,13 @@ namespace Gibson
         const FileFormat& Get(FormatId id) const;
         const FileFormat& Of(const Entry& entry) const { return Get(entry.format); }
         Role RoleOf(const Entry& entry) const { return Of(entry).traits.role; }
+        const FormatTraits& TraitsOf(const Entry& entry) const { return Of(entry).traits; }
+        bool OpensAsRoom(const Entry& entry) const { return TraitsOf(entry).OpensAsRoom(); }
+        bool IsFolder(const Entry& entry) const { return TraitsOf(entry).IsFolder(); }
+        bool Runs(const Entry& entry) const { return TraitsOf(entry).Runs(); }
+        bool AwaitsAssignment(const Entry& entry) const { return TraitsOf(entry).AwaitsAssignment(); }
+        bool Draggable(const Entry& entry) const { return TraitsOf(entry).Draggable(); }
+        bool ChangeableLook(const Entry& entry) const { return TraitsOf(entry).ChangeableLook(); }
         // The id of the format called `name`, or the fallback's.
         FormatId ByName(std::string_view name) const;
         bool Has(std::string_view name) const;

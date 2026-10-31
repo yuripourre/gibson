@@ -1,7 +1,10 @@
 #pragma once
 
 #include "AppContext.h"
+#include "actions/ActionRegistry.h"
+#include "PauseControl.h"
 #include "ShellBridge.h"
+#include "ThemeWatch.h"
 
 #include <gtk/gtk.h>
 
@@ -22,8 +25,8 @@ namespace Gibson
     //   KeyboardInput key commands and held movement keys
     //   Sharing       the other computers: doors, pairing, remote rooms
     //
-    // and keeps what belongs to the app as a whole: the theme, pausing, and
-    // the development hooks.
+    // and what belongs to the app as a whole: the ThemeWatch, the
+    // PauseControl, the ActionRegistry, and the development hooks.
     class KeyboardInput;
     class PointerInput;
     class Sharing;
@@ -51,12 +54,13 @@ namespace Gibson
         void AddToWorld(const std::string& spec);
 
     private:
-        bool IsDark() const;
+        void OnThemeChanged(bool dark);
         // Asks the shell for the open windows and shows them on the apps.
         void RefreshWindows();
-        static void OnColorSchemeChanged(GSettings* settings, const char* key, gpointer data);
 
         AppContext m_app;
+        // Every menu action, from the parts below. Outlives the window's action group.
+        ActionRegistry m_actions;
         std::unique_ptr<FrameLoop> m_frames;
         std::unique_ptr<Highlights> m_highlights;
         std::unique_ptr<Navigator> m_navigator;
@@ -65,9 +69,10 @@ namespace Gibson
         std::unique_ptr<WorldActions> m_worldActions;
         std::unique_ptr<PointerInput> m_pointer;
         std::unique_ptr<KeyboardInput> m_keyboard;
+        ThemeWatch m_theme;
+        PauseControl m_pause;
         // Last, so that it goes first: its callbacks reach the parts above.
         std::unique_ptr<Sharing> m_sharing;
-        GSettings* m_interfaceSettings{};
         WindowWatch m_windows;
     };
 }

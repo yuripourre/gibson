@@ -83,4 +83,15 @@ namespace Gibson
         const Menu menu = EntryMenu(TestFormats(), icon, Place::World);
         EXPECT_EQ(menu[1][0].action, "assign-file");
     }
+
+    TEST(EntryMenu, AContributorAddsItsOwnSection)
+    {
+        const std::vector<EntryMenuContributor> contributors{
+            [](const FormatRegistry&, const Entry&, Place, Menu& menu) { menu.push_back({{"Make _Tea", "make-tea"}}); }};
+        const Menu menu = EntryMenu(TestFormats(), MakeEntry("a", "document"), Place::World, contributors);
+        EXPECT_EQ(menu.back().front().action, "make-tea");
+        // Without the built-in contributors there is no look section.
+        const auto actions = Actions(menu);
+        EXPECT_EQ(std::find(actions.begin(), actions.end(), "change-look"), actions.end());
+    }
 }

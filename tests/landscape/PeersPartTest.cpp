@@ -52,9 +52,9 @@ namespace Gibson
         PeersPart part;
         part.Set({Peer("a", "Me", PeerState::Online, true, true), Peer("b", "Bob", PeerState::Online, true)});
         part.Set({Peer("a", "Me", PeerState::Online, true, true), Peer("c", "Amy", PeerState::Online, true), Peer("b", "Bob", PeerState::Online, true)});
-        EXPECT_EQ(part.Slots()[0], "a");
-        EXPECT_EQ(part.Slots()[1], "b");
-        EXPECT_EQ(part.Slots()[2], "c");
+        // This computer takes no place.
+        EXPECT_EQ(part.Slots()[0], "b");
+        EXPECT_EQ(part.Slots()[1], "c");
     }
 
     TEST(PeersPart, OnlyEightDoors)
@@ -150,6 +150,35 @@ namespace Gibson
         Boxes(part, out);
         EXPECT_EQ(std::count_if(out.boxes.begin(), out.boxes.end(), [](const LandBox& box) { return box.pick.title.find("Bob · /") == 0; }), 0);
         EXPECT_NE(std::find_if(out.boxes.begin(), out.boxes.end(), [](const LandBox& box) { return box.pick.title == "Bob · CPU"; }), out.boxes.end());
+    }
+
+    TEST(PeersPart, ThisComputerHasNoDoorOrIsland)
+    {
+        PeersPart part;
+        part.Set({Peer("a", "Me", PeerState::Online, true, true)});
+        LandGeometry out;
+        Boxes(part, out);
+        EXPECT_TRUE(out.boxes.empty());
+        EXPECT_TRUE(out.blocks.empty());
+        EXPECT_TRUE(out.labels.empty());
+    }
+
+    TEST(PeersPart, APairedComputerShowsItsAddressAndWiresEndAtItsIsland)
+    {
+        PeerView bob = Peer("b", "Bob", PeerState::Online, true);
+        bob.address = "192.168.1.20";
+        PeerView stranger = Peer("c", "Amy", PeerState::Unpaired, false);
+        stranger.address = "192.168.1.21";
+        EXPECT_NE(PeerDetail(bob, 0).find("192.168.1.20"), std::string::npos);
+        EXPECT_EQ(PeerDetail(stranger, 0).find("192.168.1.21"), std::string::npos);
+
+        PeersPart part;
+        part.Set({Peer("a", "Me", PeerState::Online, true, true), bob});
+        const District district{0, -10, 20};
+        const auto anchors = part.WireAnchors(district, 0);
+        ASSERT_EQ(anchors.size(), 1u);
+        ASSERT_EQ(anchors.count("192.168.1.20"), 1u);
+        EXPECT_LT(anchors.at("192.168.1.20").z, district.oz - 10);
     }
 
     TEST(PeersPart, HoverTextHasTheNumbers)

@@ -8,6 +8,8 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <atomic>
+#include <thread>
 
 namespace Gibson
 {
@@ -413,6 +415,93 @@ namespace Gibson
             EXPECT_EQ(again->Fingerprint(), fingerprintB);
             ASSERT_TRUE(TestSupport::RunUntil([&] { return Sees(a, PeerState::Online); }, WaitMs));
             EXPECT_TRUE(a.Other()->paired);
+        }
+    }
+
+    namespace
+    {
+        // A verb the built-in protocol does not have: ECHO <text> answers OK <text>.
+        class EchoHandler : public BulkHandler
+        {
+        public:
+            std::string_view Verb() const override { return "ECHO"; }
+            size_t FieldCount() const override { return 2; }
+            BulkNext Handle(BulkSession& session, const Fields& request) override
+            {
+                session.channel.WriteFrame({"OK", request[1]});
+                return BulkNext::Continue;
+            }
+        };
+
+        // One request on a fresh connection, made off the main thread so its loop keeps running.
+        bool Ask(Machine& from, Machine& to, const Fields& request, Fields& reply)
+        {
+            std::atomic<bool> finished{false};
+            bool ok = false;
+            std::thread worker([&] {
+                Identity identity;
+                if (identity.LoadOrCreate(from.home / "data/identity"))
+                {
+                    std::string error;
+                    std::unique_ptr<Channel> channel(Channel::Connect("127.0.0.1", to.service->Port(), identity, to.service->Fingerprint(), error));
+                    ok = channel && channel->WriteFrame(request) && channel->ReadFrame(reply);
+                }
+                finished = true;
+            });
+            const bool done = TestSupport::RunUntil([&] { return finished.load(); }, WaitMs);
+            worker.join();
+            return done && ok;
+        }
+    }
+
+    TEST(Service, ACustomBulkHandlerAnswersPairedComputersOnly)
+    {
+        Machine a, b;
+        b.service->Protocol().bulk.Add(std::make_unique<EchoHandler>());
+        ASSERT_TRUE(a.service->Start());
+        ASSERT_TRUE(b.service->Start());
+        ASSERT_TRUE(TestSupport::RunUntil([&] { return a.Other() && b.Other(); }, WaitMs));
+
+        Fields reply;
+        ASSERT_TRUE(Ask(a, b, {"ECHO", "hi"}, reply));
+        ASSERT_FALSE(reply.empty());
+        EXPECT_EQ(reply[0], "ERR");
+
+        bool finished = false, accepted = false;
+        a.service->Pair(b.service->Fingerprint(), [&](const PairProgress& progress) {
+            finished = progress.finished;
+            accepted = progress.accepted;
+        });
+        ASSERT_TRUE(TestSupport::RunUntil([&] { return finished; }, WaitMs));
+        ASSERT_TRUE(accepted);
+
+        reply.clear();
+        ASSERT_TRUE(Ask(a, b, {"ECHO", "hi"}, reply));
+        ASSERT_EQ(reply.size(), 2u);
+        EXPECT_EQ(reply[0], "OK");
+        EXPECT_EQ(reply[1], "hi");
+
+        reply.clear();
+        ASSERT_TRUE(Ask(a, b, {"ECHO"}, reply));
+        ASSERT_FALSE(reply.empty());
+        EXPECT_EQ(reply[0], "ERR");
+    }
+
+    TEST(Service, EveryVerbThisVersionSpeaksIsRegistered)
+    {
+        Machine machine;
+        ShareProtocol& protocol = machine.service->Protocol();
+        for (const char* verb : {"HELLO", "PAIR", "CONTROL"})
+        {
+            EXPECT_NE(protocol.connection.Find(verb), nullptr) << verb;
+        }
+        EXPECT_NE(protocol.bulk.Find({"LIST", "x"}), nullptr);
+        EXPECT_NE(protocol.bulk.Find({"GET", "x"}), nullptr);
+        EXPECT_NE(protocol.bulk.Find({"MKDIR", "x", "y"}), nullptr);
+        EXPECT_NE(protocol.bulk.Find({"PUT", "x", "y", "1"}), nullptr);
+        for (const char* verb : {"SUBSCRIBE", "UNSUBSCRIBE", "STATS", "GENERATION", "GOODBYE"})
+        {
+            EXPECT_NE(protocol.control.Find(verb), nullptr) << verb;
         }
     }
 }

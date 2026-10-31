@@ -205,6 +205,22 @@ namespace Gibson
         EXPECT_EQ(out.boxes[1].pick.detail, "1 connection, still connecting · port 22");
     }
 
+    TEST(BuildCircuits, WiresEndAtAPeersIslandWithoutANodeOfTheirOwn)
+    {
+        const std::map<std::string, Vec3> anchors{{"a", {5, 0, -40}}};
+        EXPECT_FLOAT_EQ(RemoteNodePosition(Here, "a", anchors).z, -40);
+        EXPECT_FLOAT_EQ(RemoteNodePosition(Here, "b", anchors).z, NodePosition(Here, "b").z);
+
+        const auto remotes = AggregateRemotes({Connection("a", 443), Connection("b", 443)}, {}, 24);
+        LandGeometry out;
+        BuildCircuits(Here, remotes, {}, true, out, anchors);
+        // Two legs for each host, but only the other host stands as a node.
+        EXPECT_EQ(out.flows.size(), 4u);
+        EXPECT_EQ(out.blocks.size(), 1u);
+        EXPECT_EQ(out.boxes.size(), 1u);
+        EXPECT_EQ(Texts(out), (std::vector<std::string>{"b"}));
+    }
+
     TEST(BuildCircuits, LabelsOnlyTheBusiestHosts)
     {
         std::vector<Socket> sockets;
@@ -495,6 +511,23 @@ namespace Gibson
         EXPECT_TRUE(QuadsForIcons(out.icons, {}).empty());
         EXPECT_EQ(WindowsOf(windows, "org.gnome.Terminal").size(), 2u);
         EXPECT_TRUE(WindowsOf(windows, "").empty());
+    }
+
+    TEST(BuildApps, PaintsTheColumnYellowWhenTheWindowTitleStartsWithAStar)
+    {
+        std::vector<LandApp> apps(1);
+        apps[0] = {"Terminal", 1.0f, 0.2f, {"Terminal", 2e8, 0.2f, 3, "org.gnome.Terminal"}, "", 11};
+        const std::vector<OpenWindow> starred{{11, "* build", "org.gnome.Terminal", false, false}};
+        LandGeometry starredOut;
+        BuildApps(Here, apps, starred, true, starredOut);
+        ASSERT_GE(starredOut.blocks.size(), 1u);
+        EXPECT_FLOAT_EQ(starredOut.blocks[0].color[0], SignalsFor(true).warn.x);
+
+        const std::vector<OpenWindow> plain{{11, "build", "org.gnome.Terminal", false, false}};
+        LandGeometry plainOut;
+        BuildApps(Here, apps, plain, true, plainOut);
+        ASSERT_GE(plainOut.blocks.size(), 1u);
+        EXPECT_FLOAT_EQ(plainOut.blocks[0].color[0], LoadColor(SignalsFor(true), 0.2f).x);
     }
 
     TEST(AppPlaceKeys, GivesEachWindowItsOwnPlace)

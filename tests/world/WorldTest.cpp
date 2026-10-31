@@ -26,17 +26,17 @@ namespace Gibson
         TestSupport::TempDir dir;
         World world(dir / "world.ini");
         WorldObject command;
-        command.type = ObjectType::Command;
+        command.kind = ObjectKinds::Command;
         command.name = "Build";
         command.command = "make -j8 && echo \"done\"";
         command.cwd = "~/src";
         command.x = 1.25f;
         command.z = -3.5f;
         WorldObject url;
-        url.type = ObjectType::Url;
+        url.kind = ObjectKinds::Url;
         url.target = "https://example.com/a?b=c";
         WorldObject icon;
-        icon.type = ObjectType::Unassigned;
+        icon.kind = ObjectKinds::Unassigned;
         icon.name = "Ship";
         icon.model = "abc123";
         world.Add(PathAt("file:///home/someone/My%20Notes.txt", 0, 0));
@@ -48,15 +48,15 @@ namespace Gibson
         ASSERT_TRUE(copy.LoadFromData(world.ToData()));
         ASSERT_EQ(copy.Objects().size(), 4u);
         const WorldObject& loaded = copy.Objects()[1];
-        EXPECT_EQ(loaded.type, ObjectType::Command);
+        EXPECT_EQ(loaded.kind, ObjectKinds::Command);
         EXPECT_EQ(loaded.name, "Build");
         EXPECT_EQ(loaded.command, "make -j8 && echo \"done\"");
         EXPECT_EQ(loaded.cwd, "~/src");
         EXPECT_FLOAT_EQ(loaded.x, 1.25f);
         EXPECT_FLOAT_EQ(loaded.z, -3.5f);
         EXPECT_EQ(copy.Objects()[0].target, "file:///home/someone/My%20Notes.txt");
-        EXPECT_EQ(copy.Objects()[2].type, ObjectType::Url);
-        EXPECT_EQ(copy.Objects()[3].type, ObjectType::Unassigned);
+        EXPECT_EQ(copy.Objects()[2].kind, ObjectKinds::Url);
+        EXPECT_EQ(copy.Objects()[3].kind, ObjectKinds::Unassigned);
         EXPECT_EQ(copy.Objects()[3].model, "abc123");
     }
 
@@ -96,7 +96,7 @@ namespace Gibson
         World world(dir / "world.ini");
         const std::string id = world.Add(PathAt("file:///a", 0, 0));
         WorldObject command;
-        command.type = ObjectType::Command;
+        command.kind = ObjectKinds::Command;
         command.target = "file:///b";
         world.Add(command);
         ASSERT_NE(world.Find(id), nullptr);

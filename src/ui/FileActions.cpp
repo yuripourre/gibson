@@ -28,15 +28,15 @@ namespace Gibson
         {
             return;
         }
-        const Role role = m_app.formats.RoleOf(entries[index]);
-        if (role == Role::Unassigned)
+        const FormatTraits& traits = m_app.formats.TraitsOf(entries[index]);
+        if (traits.AwaitsAssignment())
         {
             m_app.menuUri = entries[index].uri;
             const WindowPoint at = m_app.frames->ScreenPoint(m_app.scene.Anchor(index) + Vec3{0, 0.25f, 0});
             ShowContextMenu(m_app.window->Area(), at.x, at.y, EntryMenu(m_app.formats, entries[index], Place::World));
             return;
         }
-        if (role == Role::Container || role == Role::Gateway)
+        if (traits.OpensAsRoom())
         {
             m_app.navigator->Enter(index);
         }
@@ -49,13 +49,13 @@ namespace Gibson
     void FileActions::OpenEntry(const std::string& uri)
     {
         const int index = m_app.scene.IndexOf(uri);
-        const Role role = index >= 0 ? m_app.formats.RoleOf(m_app.scene.Entries()[index]) : Role::File;
-        if (role == Role::Container || role == Role::Gateway)
+        const FormatTraits traits = index >= 0 ? m_app.formats.TraitsOf(m_app.scene.Entries()[index]) : FormatTraits{};
+        if (traits.OpensAsRoom())
         {
             m_app.navigator->Enter(index);
             return;
         }
-        if (role == Role::Command)
+        if (traits.Runs())
         {
             m_app.worldActions->RunCommand(m_app.scene.Entries()[index].id);
             return;
@@ -74,7 +74,7 @@ namespace Gibson
             return;
         }
         g_autoptr(GdkAppLaunchContext) context = gdk_display_get_app_launch_context(gdk_display_get_default());
-        m_app.fileOps.Open(uri, G_APP_LAUNCH_CONTEXT(context), [](const std::string& error) {
+        m_app.fs.fileOps.Open(uri, G_APP_LAUNCH_CONTEXT(context), [](const std::string& error) {
             if (!error.empty())
             {
                 std::cerr << "open failed: " << error << std::endl;
@@ -97,7 +97,7 @@ namespace Gibson
         {
             return;
         }
-        m_app.fileOps.Trash(uri, [this](const std::string& error) {
+        m_app.fs.fileOps.Trash(uri, [this](const std::string& error) {
             if (!error.empty())
             {
                 std::cerr << "trash failed: " << error << std::endl;
@@ -113,19 +113,19 @@ namespace Gibson
             return;
         }
         const int index = m_app.scene.IndexOf(uri);
-        if (index < 0 || !m_app.scene.IsPadEntry(index) || m_app.formats.RoleOf(m_app.scene.Entries()[index]) == Role::Gateway)
+        if (index < 0 || !m_app.scene.IsPadEntry(index) || !m_app.formats.Draggable(m_app.scene.Entries()[index]))
         {
             return;
         }
         const Entry& entry = m_app.scene.Entries()[index];
-        const bool folder = m_app.formats.RoleOf(entry) == Role::Container;
+        const bool folder = m_app.formats.IsFolder(entry);
         AskForName(m_app.window->Gtk(), folder ? "Rename Folder" : "Rename File", "_Rename", entry.name, !folder,
             [this, uri](std::optional<std::string> name) {
                 if (!name)
                 {
                     return;
                 }
-                m_app.fileOps.Rename(uri, *name, [this](const std::string& error) {
+                m_app.fs.fileOps.Rename(uri, *name, [this](const std::string& error) {
                     if (!error.empty())
                     {
                         std::cerr << "rename failed: " << error << std::endl;
@@ -146,7 +146,7 @@ namespace Gibson
             {
                 return;
             }
-            m_app.fileOps.MakeDirectory(m_app.navigator->Stack().back().uri, *name, [this](const std::string& error) {
+            m_app.fs.fileOps.MakeDirectory(m_app.navigator->Stack().back().uri, *name, [this](const std::string& error) {
                 if (!error.empty())
                 {
                     std::cerr << "new folder failed: " << error << std::endl;
@@ -163,15 +163,17 @@ namespace Gibson
         {
             return;
         }
-        if (const WorldObject* object = m_app.worldActions->ObjectFor(target);
-            object && (object->type == ObjectType::Unassigned || object->type != ObjectType::Path))
+        if (const WorldObject* object = m_app.worldActions->ObjectFor(target))
         {
-            if (object->type == ObjectType::Unassigned)
+            // A kind may copy its own text; a path falls through to the file's path.
+            if (const auto text = m_app.world.Kinds().Of(*object).CopyText(*object))
             {
+                if (!text->empty())
+                {
+                    CopyToClipboard(m_app.window->Area(), *text);
+                }
                 return;
             }
-            CopyToClipboard(m_app.window->Area(), object->type == ObjectType::Command ? object->command : object->target);
-            return;
         }
         if (target == WorldUri)
         {
@@ -189,11 +191,24 @@ namespace Gibson
         {
             return;
         }
-        m_app.fileOps.ShowInFileManager(target, open, [](const std::string& error) {
+        m_app.fs.fileOps.ShowInFileManager(target, open, [](const std::string& error) {
             if (!error.empty())
             {
                 std::cerr << "show in files failed: " << error << std::endl;
             }
+        });
+    }
+
+    void FileActions::Register(ActionRegistry& actions)
+    {
+        actions.Add("open", [this](const std::string& uri) { OpenEntry(uri); });
+        actions.Add("rename", [this](const std::string& uri) { RenameEntry(uri); });
+        actions.Add("trash", [this](const std::string& uri) { TrashEntry(uri); });
+        actions.Add("copy-path", [this](const std::string& uri) { CopyPath(uri); });
+        actions.Add("new-folder", [this](const std::string&) { NewFolder(); });
+        actions.Add("show-in-files", [this](const std::string& uri) {
+            const int index = m_app.scene.IndexOf(uri);
+            ShowInFiles(uri, index < 0 || m_app.formats.IsFolder(m_app.scene.Entries()[index]));
         });
     }
 }

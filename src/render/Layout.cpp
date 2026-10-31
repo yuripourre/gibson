@@ -53,8 +53,8 @@ namespace Gibson
     void SortEntries(std::vector<Entry>& entries, const FormatRegistry& formats)
     {
         std::stable_sort(entries.begin(), entries.end(), [&](const Entry& a, const Entry& b) {
-            const bool folderA = formats.RoleOf(a) == Role::Container;
-            const bool folderB = formats.RoleOf(b) == Role::Container;
+            const bool folderA = formats.IsFolder(a);
+            const bool folderB = formats.IsFolder(b);
             if (folderA != folderB)
             {
                 return folderA;

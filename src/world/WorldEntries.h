@@ -15,19 +15,15 @@
 
 namespace Gibson
 {
-    // How command objects are known (they point at nothing on disk).
-    constexpr const char* CommandScheme = "gibson-command:";
-    constexpr const char* UnassignedScheme = "gibson-unassigned:";
-
     std::string CommandUri(const std::string& id);
     std::string UnassignedUri(const std::string& id);
     // Placed objects stand on a quarter-unit grid.
     float SnapToGrid(float coordinate);
     // What an object is known by in the scene: its file, its address or its command uri.
-    std::string ObjectUri(const WorldObject& object);
+    std::string ObjectUri(const WorldObject& object, const ObjectKindRegistry& kinds = BuiltinKinds());
 
     // The files and folders to look up for `objects`, in order.
-    std::vector<std::string> PathTargets(const std::vector<WorldObject>& objects);
+    std::vector<std::string> PathTargets(const std::vector<WorldObject>& objects, const ObjectKindRegistry& kinds = BuiltinKinds());
 
     struct WorldEntries
     {
@@ -37,7 +33,8 @@ namespace Gibson
     };
     // The objects as entries, given the lookups of their PathTargets in order:
     // links show their host, and an object's own label wins over the file's name.
-    WorldEntries EntriesForObjects(const std::vector<WorldObject>& objects, std::vector<Entry> stats, const FormatRegistry& formats);
+    WorldEntries EntriesForObjects(const std::vector<WorldObject>& objects, std::vector<Entry> stats, const FormatRegistry& formats,
+        const ObjectKindRegistry& kinds = BuiltinKinds());
 
     // Puts the way up out of the world first: a gateway to `uri` called
     // "↑ name", in front of the front row at its left end (at the origin

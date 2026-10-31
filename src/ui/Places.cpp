@@ -21,9 +21,9 @@ namespace Gibson
     }
 
     WorldEntries WorldScene(const std::vector<WorldObject>& objects, std::vector<Entry> stats, const std::string& root,
-        const FormatRegistry& formats)
+        const FormatRegistry& formats, const ObjectKindRegistry& kinds)
     {
-        WorldEntries world = EntriesForObjects(objects, std::move(stats), formats);
+        WorldEntries world = EntriesForObjects(objects, std::move(stats), formats, kinds);
         g_autoptr(GFile) rootFile = g_file_new_for_path(root.c_str());
         if (g_autoptr(GFile) parent = g_file_get_parent(rootFile))
         {
@@ -34,9 +34,9 @@ namespace Gibson
         return world;
     }
 
-    Destination DestinationFor(const std::string& uri, Role role)
+    Destination DestinationFor(const std::string& uri, const FormatTraits& traits)
     {
-        if (role == Role::Container)
+        if (traits.IsFolder())
         {
             return {uri, {}, true};
         }
@@ -50,21 +50,21 @@ namespace Gibson
         return {parentUri, uri, true};
     }
 
-    std::vector<Entry> FilterListedForPad(std::vector<Entry> listed, const std::vector<WorldObject>& objects)
+    std::vector<Entry> FilterListedForPad(std::vector<Entry> listed, const std::vector<WorldObject>& objects, const ObjectKindRegistry& kinds)
     {
         std::erase_if(listed, [&](const Entry& entry) {
             return std::any_of(objects.begin(), objects.end(), [&](const WorldObject& object) {
-                return object.type == ObjectType::Path && object.target == entry.uri;
+                return kinds.Of(object).FileBacked() && object.target == entry.uri;
             });
         });
         return listed;
     }
 
     BrowseScene ComposeBrowseScene(WorldEntries world, std::vector<Entry> listed, const Folder& up, float padCenterX, float padBackZ,
-        const std::vector<WorldObject>& objects, const FormatRegistry& formats)
+        const std::vector<WorldObject>& objects, const FormatRegistry& formats, const ObjectKindRegistry& kinds)
     {
         BrowseScene scene;
-        listed = FilterListedForPad(std::move(listed), objects);
+        listed = FilterListedForPad(std::move(listed), objects, kinds);
         std::vector<Entry> padEntries = RoomEntries(std::move(listed), up, formats);
         scene.worldLayout = PlacedLayout(world.entries, world.positions, formats);
         scene.padStart = world.entries.size();

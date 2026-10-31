@@ -1,0 +1,71 @@
+#include "GuardedPeerBook.h"
+
+#include "Names.h"
+
+namespace Gibson
+{
+    void GuardedPeerBook::Load()
+    {
+        std::lock_guard lock(m_mutex);
+        m_book.Load();
+    }
+
+    bool GuardedPeerBook::IsPaired(const std::string& fingerprint) const
+    {
+        std::lock_guard lock(m_mutex);
+        return m_book.IsPaired(fingerprint);
+    }
+
+    bool GuardedPeerBook::IsBlocked(const std::string& fingerprint) const
+    {
+        std::lock_guard lock(m_mutex);
+        return m_book.IsBlocked(fingerprint);
+    }
+
+    std::vector<KnownPeer> GuardedPeerBook::Paired() const
+    {
+        std::lock_guard lock(m_mutex);
+        return m_book.Paired();
+    }
+
+    std::string GuardedPeerBook::NameOf(const std::string& fingerprint) const
+    {
+        std::lock_guard lock(m_mutex);
+        for (const KnownPeer& peer : m_book.Paired())
+        {
+            if (peer.fingerprint == fingerprint)
+            {
+                return peer.name;
+            }
+        }
+        return {};
+    }
+
+    void GuardedPeerBook::Pair(const std::string& fingerprint, const std::string& name, const std::string& address, double now)
+    {
+        std::lock_guard lock(m_mutex);
+        m_book.Pair({fingerprint, SanitizeText(name, MaxPeerNameBytes), address, now});
+        m_book.Save();
+    }
+
+    void GuardedPeerBook::Forget(const std::string& fingerprint)
+    {
+        std::lock_guard lock(m_mutex);
+        m_book.Forget(fingerprint);
+        m_book.Save();
+    }
+
+    void GuardedPeerBook::Block(const std::string& fingerprint)
+    {
+        std::lock_guard lock(m_mutex);
+        m_book.Block(fingerprint);
+        m_book.Save();
+    }
+
+    void GuardedPeerBook::SaveWith(const std::vector<KnownPeer>& known)
+    {
+        std::lock_guard lock(m_mutex);
+        m_book.Update(known);
+        m_book.Save();
+    }
+}

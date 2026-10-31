@@ -1,0 +1,47 @@
+#pragma once
+
+// The verbs of a control link: SUBSCRIBE, UNSUBSCRIBE, STATS, GENERATION, GOODBYE.
+
+#include "ControlRouter.h"
+
+namespace Gibson
+{
+    // The other computer wants our stats while its window shows.
+    class SubscribeHandler : public ControlHandler
+    {
+    public:
+        std::string_view Verb() const override { return "SUBSCRIBE"; }
+        void Handle(ControlSession& session, const Fields& frame) override;
+    };
+
+    class UnsubscribeHandler : public ControlHandler
+    {
+    public:
+        std::string_view Verb() const override { return "UNSUBSCRIBE"; }
+        void Handle(ControlSession& session, const Fields& frame) override;
+    };
+
+    // The other computer's numbers.
+    class StatsHandler : public ControlHandler
+    {
+    public:
+        std::string_view Verb() const override { return "STATS"; }
+        void Handle(ControlSession& session, const Fields& frame) override;
+    };
+
+    // The other computer's shared folder changed.
+    class GenerationHandler : public ControlHandler
+    {
+    public:
+        std::string_view Verb() const override { return "GENERATION"; }
+        void Handle(ControlSession& session, const Fields& frame) override;
+    };
+
+    // The other computer is going away, asleep or for good.
+    class GoodbyeHandler : public ControlHandler
+    {
+    public:
+        std::string_view Verb() const override { return "GOODBYE"; }
+        void Handle(ControlSession& session, const Fields& frame) override;
+    };
+}

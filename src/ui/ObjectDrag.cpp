@@ -29,7 +29,7 @@ namespace Gibson
         const Ray ray = m_app.frames->RayAt(x, y);
         const int index = m_app.scene.PickEntry(ray);
         const auto floor = m_app.scene.PickFloor(ray);
-        if (index < 0 || !floor || m_app.formats.RoleOf(m_app.scene.Entries()[static_cast<size_t>(index)]) == Role::Gateway)
+        if (index < 0 || !floor || !m_app.formats.Draggable(m_app.scene.Entries()[static_cast<size_t>(index)]))
         {
             return false;
         }
@@ -76,7 +76,7 @@ namespace Gibson
         m_moved = true;
         m_app.scene.MoveEntry(m_index, floor->x + m_offsetX, floor->z + m_offsetZ, m_app.renderer);
         const Entry& entry = m_app.scene.Entries()[static_cast<size_t>(m_index)];
-        if (m_app.formats.RoleOf(entry) == Role::Command || !entry.symlinkTarget.empty())
+        if (m_app.formats.Runs(entry) || !entry.symlinkTarget.empty())
         {
             m_app.marks->UpdateMarks();
         }
@@ -112,7 +112,7 @@ namespace Gibson
                         else
                         {
                             WorldObject object;
-                            object.type = ObjectType::Path;
+                            object.kind = ObjectKinds::Path;
                             object.target = entry.uri;
                             object.x = px;
                             object.z = pz;

@@ -1,0 +1,73 @@
+#include "DeviceName.h"
+
+#include "Names.h"
+#include "Text.h"
+
+#include <glib.h>
+
+namespace Gibson
+{
+    namespace
+    {
+        constexpr const char* MachineInfo = "/etc/machine-info";
+        constexpr const char* PrettyKey = "PRETTY_HOSTNAME=";
+        constexpr size_t MinQuotedLength = 2;
+
+        std::string PrettyFromGroupedFile()
+        {
+            if (g_autoptr(GKeyFile) info = g_key_file_new(); g_key_file_load_from_file(info, MachineInfo, G_KEY_FILE_NONE, nullptr))
+            {
+                if (g_autofree char* value = g_key_file_get_string(info, G_KEY_FILE_DESKTOP_GROUP, "PRETTY_HOSTNAME", nullptr))
+                {
+                    return value;
+                }
+            }
+            return {};
+        }
+
+        // machine-info has no group header, so GKeyFile cannot read it: scan lines.
+        std::string PrettyFromLines()
+        {
+            std::string pretty;
+            g_autofree char* data = nullptr;
+            if (!g_file_get_contents(MachineInfo, &data, nullptr, nullptr))
+            {
+                return pretty;
+            }
+            const std::string key = PrettyKey;
+            for (const std::string& line : Lines(data))
+            {
+                if (line.rfind(key, 0) != 0)
+                {
+                    continue;
+                }
+                pretty = line.substr(key.size());
+                if (pretty.size() >= MinQuotedLength && (pretty.front() == '"' || pretty.front() == '\'') && pretty.back() == pretty.front())
+                {
+                    pretty = pretty.substr(1, pretty.size() - MinQuotedLength);
+                }
+            }
+            return pretty;
+        }
+    }
+
+    std::string DeviceName()
+    {
+        std::string pretty = PrettyFromGroupedFile();
+        if (pretty.empty())
+        {
+            pretty = PrettyFromLines();
+        }
+        if (!pretty.empty())
+        {
+            return SanitizeText(pretty, MaxPeerNameBytes);
+        }
+        const std::string host = g_get_host_name();
+        const std::string user = g_get_real_name();
+        if (!user.empty() && user != "Unknown")
+        {
+            return SanitizeText(user + " on " + host, MaxPeerNameBytes);
+        }
+        return SanitizeText(host, MaxPeerNameBytes);
+    }
+}

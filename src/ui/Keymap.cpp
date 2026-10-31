@@ -22,6 +22,62 @@ namespace Gibson
         }
     }
 
+    namespace
+    {
+        // Which modifiers a binding needs.
+        enum class Chord
+        {
+            // Named keys: whatever is held.
+            Any,
+            // Ctrl alone.
+            Ctrl,
+            // Ctrl and Shift.
+            CtrlShift,
+        };
+
+        struct KeyBinding
+        {
+            // Compared lowercase.
+            guint key;
+            Chord chord;
+            KeyCommand command;
+        };
+
+        // Add a line here to bind a key.
+        constexpr KeyBinding Bindings[] = {
+            {GDK_KEY_Tab, Chord::Any, KeyCommand::ToggleWalk},
+            {GDK_KEY_BackSpace, Chord::Any, KeyCommand::Up},
+            {GDK_KEY_Back, Chord::Any, KeyCommand::Up},
+            {GDK_KEY_Return, Chord::Any, KeyCommand::Activate},
+            {GDK_KEY_KP_Enter, Chord::Any, KeyCommand::Activate},
+            {GDK_KEY_Delete, Chord::Any, KeyCommand::Delete},
+            {GDK_KEY_F2, Chord::Any, KeyCommand::Edit},
+            {GDK_KEY_F5, Chord::Any, KeyCommand::Refresh},
+            {GDK_KEY_Escape, Chord::Any, KeyCommand::Escape},
+            {GDK_KEY_Left, Chord::Any, KeyCommand::SelectLeft},
+            {GDK_KEY_Right, Chord::Any, KeyCommand::SelectRight},
+            {GDK_KEY_Up, Chord::Any, KeyCommand::SelectUp},
+            {GDK_KEY_Down, Chord::Any, KeyCommand::SelectDown},
+            {GDK_KEY_n, Chord::CtrlShift, KeyCommand::NewFolder},
+            {GDK_KEY_c, Chord::Ctrl, KeyCommand::CopyPath},
+            {GDK_KEY_l, Chord::Ctrl, KeyCommand::GoTo},
+        };
+
+        bool Matches(Chord chord, bool ctrl, bool shift)
+        {
+            switch (chord)
+            {
+                case Chord::Any:
+                    return true;
+                case Chord::Ctrl:
+                    return ctrl && !shift;
+                case Chord::CtrlShift:
+                    return ctrl && shift;
+            }
+            return false;
+        }
+    }
+
     KeyCommand CommandForKey(guint keyval, GdkModifierType state)
     {
         const bool ctrl = state & GDK_CONTROL_MASK;
@@ -31,46 +87,12 @@ namespace Gibson
         {
             return KeyCommand::Move;
         }
-        switch (keyval)
+        for (const KeyBinding& binding : Bindings)
         {
-            case GDK_KEY_Tab:
-                return KeyCommand::ToggleWalk;
-            case GDK_KEY_BackSpace:
-            case GDK_KEY_Back:
-                return KeyCommand::Up;
-            case GDK_KEY_Return:
-            case GDK_KEY_KP_Enter:
-                return KeyCommand::Activate;
-            case GDK_KEY_Delete:
-                return KeyCommand::Delete;
-            case GDK_KEY_F2:
-                return KeyCommand::Edit;
-            case GDK_KEY_F5:
-                return KeyCommand::Refresh;
-            case GDK_KEY_Escape:
-                return KeyCommand::Escape;
-            case GDK_KEY_Left:
-                return KeyCommand::SelectLeft;
-            case GDK_KEY_Right:
-                return KeyCommand::SelectRight;
-            case GDK_KEY_Up:
-                return KeyCommand::SelectUp;
-            case GDK_KEY_Down:
-                return KeyCommand::SelectDown;
-            default:
-                break;
-        }
-        if (ctrl && shift && lower == GDK_KEY_n)
-        {
-            return KeyCommand::NewFolder;
-        }
-        if (ctrl && !shift && lower == GDK_KEY_c)
-        {
-            return KeyCommand::CopyPath;
-        }
-        if (ctrl && !shift && lower == GDK_KEY_l)
-        {
-            return KeyCommand::GoTo;
+            if (binding.key == lower && Matches(binding.chord, ctrl, shift))
+            {
+                return binding.command;
+            }
         }
         return KeyCommand::None;
     }

@@ -10,8 +10,17 @@ gibson_package(world
         Navigation.cpp
         Thumbnails.cpp
         Untrusted.cpp
+        SaveDebounce.cpp
         World.cpp
         WorldEntries.cpp
+        WorldFile.cpp
+        WorldPlacement.cpp
+        WorldStore.cpp
+        kinds/CommandKind.cpp
+        kinds/ObjectKindRegistry.cpp
+        kinds/PathKind.cpp
+        kinds/UnassignedKind.cpp
+        kinds/UrlKind.cpp
     DEPENDS
         gibson_meshes
         gibson_model

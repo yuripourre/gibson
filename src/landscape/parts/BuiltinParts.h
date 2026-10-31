@@ -1,0 +1,28 @@
+#pragma once
+
+#include "AppsPart.h"
+#include "LandPart.h"
+#include "PeersPart.h"
+#include "SkyPart.h"
+#include "SymlinksPart.h"
+
+#include <memory>
+#include <vector>
+
+namespace Gibson
+{
+    // The parts the landscape ships with, in the order they run, and the few
+    // the landscape talks to directly (they stay owned by `parts`). To add a
+    // part to every landscape, add it to MakeBuiltinParts(); a test or a
+    // plugin can use Landscape::AddPart instead.
+    struct BuiltinParts
+    {
+        std::vector<std::unique_ptr<LandPart>> parts;
+        SkyPart* sky{};
+        SymlinksPart* symlinks{};
+        AppsPart* apps{};
+        PeersPart* peers{};
+    };
+
+    BuiltinParts MakeBuiltinParts();
+}

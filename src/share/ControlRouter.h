@@ -1,0 +1,72 @@
+#pragma once
+
+// The frames paired computers send over their long-lived control link:
+// subscriptions, stats, share changes, goodbyes. Each verb is a
+// ControlHandler; a verb nobody handles is ignored.
+
+#include "ControlLink.h"
+#include "LinkRegistry.h"
+#include "Peer.h"
+#include "SendQueues.h"
+#include "StatsExchange.h"
+#include "WorkerPool.h"
+
+#include <functional>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace Gibson
+{
+    // What a computer on the other end of a link did, as the main thread hears it.
+    struct PeerEvents
+    {
+        std::function<void(const std::string& fingerprint)> linkUp;
+        std::function<void(const std::string& fingerprint)> linkDown;
+        std::function<void(const std::string& fingerprint)> shareChanged;
+        std::function<void(const std::string& fingerprint, const PeerStats& stats)> stats;
+        std::function<void(const std::string& fingerprint, bool asleep)> goodbye;
+    };
+
+    // What handlers may reach on this machine.
+    struct ControlServices
+    {
+        WorkerPool& pool;
+        LinkRegistry& links;
+        StatsExchange& stats;
+        SendQueues& sends;
+        PeerEvents events;
+    };
+
+    // One link, from one paired computer.
+    struct ControlSession
+    {
+        ControlServices& services;
+        const std::string& peer;
+        ControlLink& link;
+
+        // Runs `work` on the main thread.
+        void Post(std::function<void()> work) const { services.pool.Post(std::move(work)); }
+    };
+
+    class ControlHandler
+    {
+    public:
+        virtual ~ControlHandler() = default;
+        virtual std::string_view Verb() const = 0;
+        // Runs on the link's reader thread.
+        virtual void Handle(ControlSession& session, const Fields& frame) = 0;
+    };
+
+    class ControlRouter
+    {
+    public:
+        void Add(std::unique_ptr<ControlHandler> handler);
+        ControlHandler* Find(std::string_view verb) const;
+        void Dispatch(ControlSession& session, const Fields& frame) const;
+
+    private:
+        std::vector<std::unique_ptr<ControlHandler>> m_handlers;
+    };
+}

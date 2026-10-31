@@ -6,6 +6,7 @@
 #include "SystemMonitor.h"
 
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <vector>
 
@@ -37,6 +38,9 @@ namespace Gibson
         std::vector<Remote> remotes;
         std::optional<Vec3> memoryLoss;
         float riverBack{};
+        // Where each other Gibson computer stands, by its IP address, so the
+        // wires to it end at its island (PeersPart).
+        std::map<std::string, Vec3> peerWireAnchors;
     };
 
     // How much a part moves between samples.

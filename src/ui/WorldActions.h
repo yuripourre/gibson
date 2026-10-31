@@ -1,6 +1,13 @@
 #pragma once
 
 #include "AppContext.h"
+#include "CommandActions.h"
+#include "LookActions.h"
+#include "ObjectAssigner.h"
+#include "ObjectEditor.h"
+#include "ObjectPlacer.h"
+#include "actions/ActionRegistry.h"
+#include "kinds/ObjectKindUi.h"
 
 #include <optional>
 #include <string>
@@ -8,8 +15,16 @@
 
 namespace Gibson
 {
-    // Building the world: adding, editing and removing objects, and running
-    // command objects.
+    // Building the world. It holds the parts that each do one thing and
+    // forwards to them, so the rest of the app has one place to ask:
+    //
+    //   ObjectPlacer    new objects on free spots
+    //   ObjectEditor    changing and removing objects
+    //   ObjectAssigner  turning unassigned icons into something
+    //   LookActions     3D looks and dropped models
+    //   CommandActions  running command objects
+    //
+    // The dialogs for each kind of object come from the ObjectKindUi registry.
     class WorldActions
     {
     public:
@@ -17,29 +32,30 @@ namespace Gibson
 
         // The world object shown as `uri`, when in the world.
         const WorldObject* ObjectFor(const std::string& uri) const;
-        // Places objects near `near` (or in front of everything) on free spots.
-        void AddObjects(std::vector<WorldObject> objects, std::optional<Vec3> near);
-        void AddFiles(bool folders);
-        void AddUrl();
-        void AddCommand();
-        void EditObject(const std::string& uri);
-        void RemoveObject(const std::string& uri);
-        // Adds a room's entry (or the room itself) to the world.
-        void PinToWorld(const std::string& uri);
-        void RunCommand(const std::string& id);
+        void AddObjects(std::vector<WorldObject> objects, std::optional<Vec3> near) { m_placer.AddObjects(std::move(objects), near); }
+        void EditObject(const std::string& uri) { m_editor.EditObject(uri); }
+        void RemoveObject(const std::string& uri) { m_editor.RemoveObject(uri); }
+        void PinToWorld(const std::string& uri) { m_placer.PinToWorld(uri); }
+        void RunCommand(const std::string& id) { m_commands.RunCommand(id); }
         // "url|name|address", "command|name|command line|folder" or "path|uri".
-        void AddToWorld(const std::string& spec);
-        void DropModels(std::vector<std::string> uris, std::optional<Vec3> near, int targetIndex);
-        void AssignFile(const std::string& uri, bool folders);
-        void AssignUrl(const std::string& uri);
-        void AssignCommand(const std::string& uri);
-        void ChangeLook(const std::string& uri);
-        void DefaultLook(const std::string& uri);
+        void AddToWorld(const std::string& spec) { m_placer.AddSpec(spec); }
+        void DropModels(std::vector<std::string> uris, std::optional<Vec3> near, int targetIndex)
+        {
+            m_looks.DropModels(std::move(uris), near, targetIndex);
+        }
+
+        // Every world action: the parts' own, and add-/assign- for each kind with a UI.
+        void Register(ActionRegistry& actions);
+
+        const ObjectKindUiRegistry& KindUis() const { return m_kindUis; }
 
     private:
-        void ApplyImportedModel(const ImportResult& result, std::optional<Vec3> near, int targetIndex, const std::string& defaultName);
-        void FinishAssign(WorldObject icon, WorldObject updated, const std::string& selectUri);
-
         AppContext& m_app;
+        ObjectKindUiRegistry m_kindUis;
+        ObjectPlacer m_placer;
+        ObjectEditor m_editor;
+        ObjectAssigner m_assigner;
+        LookActions m_looks;
+        CommandActions m_commands;
     };
 }

@@ -52,6 +52,20 @@ namespace Gibson
         bool thumbnail{};
         // Show the app's icon on top (launchers).
         bool appIcon{};
+
+        // What the app does with an entry of this format. Callers ask these
+        // instead of comparing roles, so a new role changes only this place.
+        // Entered as a room (folders, and the way out of one).
+        bool OpensAsRoom() const { return role == Role::Container || role == Role::Gateway; }
+        // A folder: listed first, a place to put things.
+        bool IsFolder() const { return role == Role::Container; }
+        // Double-click runs it in a terminal.
+        bool Runs() const { return role == Role::Command; }
+        // Waits for the user to assign something to it.
+        bool AwaitsAssignment() const { return role == Role::Unassigned; }
+        // Can be moved, renamed and given another look.
+        bool Draggable() const { return role != Role::Gateway; }
+        bool ChangeableLook() const { return Draggable(); }
     };
 
     struct FormatColors

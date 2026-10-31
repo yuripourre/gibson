@@ -75,7 +75,7 @@ namespace Gibson
         }
         // Only what the format shows is fetched.
         const FormatTraits& traits = m_formats.Of(entry).traits;
-        if (traits.role == Role::Container)
+        if (traits.IsFolder())
         {
             entry.childCount = CountChildren(file, showHidden);
         }

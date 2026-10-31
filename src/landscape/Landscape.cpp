@@ -1,20 +1,9 @@
 #include "Landscape.h"
 
-#include "parts/AppsPart.h"
-#include "parts/CircuitsPart.h"
-#include "parts/CommandGaugesPart.h"
-#include "parts/ContainersPart.h"
-#include "parts/CpuPart.h"
-#include "parts/LinksPart.h"
-#include "parts/MemoryPart.h"
-#include "parts/RiverPart.h"
-#include "parts/SocketsPart.h"
-#include "parts/WallPart.h"
 
 #include <glib.h>
 
 #include <algorithm>
-#include <cstring>
 
 namespace Gibson
 {
@@ -31,30 +20,12 @@ namespace Gibson
         m_context.pulses = &m_pulses;
         m_context.commands = &m_commands;
 
-        auto sky = std::make_unique<SkyPart>();
-        auto symlinks = std::make_unique<SymlinksPart>();
-        m_skyPart = sky.get();
-        m_symlinks = symlinks.get();
-        m_parts.push_back(std::move(sky));
-        m_parts.push_back(std::move(symlinks));
-        // Circuits hand the remote hosts on to the command gauges.
-        m_parts.push_back(std::make_unique<CircuitsPart>());
-        m_parts.push_back(std::make_unique<CommandGaugesPart>());
-        m_parts.push_back(std::make_unique<CpuPart>());
-        // Apps say which of them lost memory before the memory tank counts kills.
-        auto apps = std::make_unique<AppsPart>();
-        m_appsPart = apps.get();
-        m_parts.push_back(std::move(apps));
-        m_parts.push_back(std::make_unique<MemoryPart>());
-        m_parts.push_back(std::make_unique<SocketsPart>());
-        m_parts.push_back(std::make_unique<ContainersPart>());
-        // The river hands its far edge on to the wall.
-        m_parts.push_back(std::make_unique<RiverPart>());
-        m_parts.push_back(std::make_unique<LinksPart>());
-        auto peers = std::make_unique<PeersPart>();
-        m_peersPart = peers.get();
-        m_parts.push_back(std::move(peers));
-        m_parts.push_back(std::make_unique<WallPart>());
+        BuiltinParts built = MakeBuiltinParts();
+        m_parts = std::move(built.parts);
+        m_skyPart = built.sky;
+        m_symlinks = built.symlinks;
+        m_appsPart = built.apps;
+        m_peersPart = built.peers;
     }
 
     void Landscape::SetTheme(bool dark)
@@ -124,18 +95,10 @@ namespace Gibson
     void Landscape::Refresh(float now)
     {
         // Redraw only when something visible actually changed.
-        const auto blocks = m_geometry.blocks;
-        const auto flows = m_geometry.flows;
-        const std::string labels = LabelsKey();
-        const SkyColors sky = m_sky;
+        m_redraw.Remember(m_geometry, m_sky, LabelsKey());
         m_sky = m_skyPart->Colors(m_context.dark);
         Rebuild(now);
-        auto same = [](const auto& a, const auto& b) {
-            return a.size() == b.size() && (a.empty() || std::memcmp(a.data(), b.data(), a.size() * sizeof(a[0])) == 0);
-        };
-        const auto sameColor = [](Vec3 a, Vec3 b) { return a.x == b.x && a.y == b.y && a.z == b.z; };
-        if (!same(blocks, m_geometry.blocks) || !same(flows, m_geometry.flows) || labels != LabelsKey() ||
-            !sameColor(sky.horizon, m_sky.horizon) || !sameColor(sky.zenith, m_sky.zenith))
+        if (m_redraw.Differs(m_geometry, m_sky, LabelsKey()))
         {
             m_dirty = true;
         }
@@ -283,84 +246,39 @@ namespace Gibson
     {
         renderer.SetLandBlocks(m_geometry.blocks, m_geometry.blockRanges);
         renderer.SetFlows(m_geometry.flows);
-        if (m_rectsKey == LabelsKey() && m_rects.size() == m_geometry.labels.size())
-        {
-            renderer.SetLandText(QuadsForLabels(m_geometry.labels, m_rects, m_atlasWidth, m_atlasHeight));
-        }
-        else if (m_geometry.labels.empty())
-        {
-            renderer.SetLandText({});
-        }
-        renderer.SetLandIcons(QuadsForIcons(m_geometry.icons, m_iconTiles));
+        m_atlas.Upload(m_geometry, renderer);
     }
 
     std::vector<TextRequest> Landscape::LabelRequests() const
     {
-        std::vector<TextRequest> requests;
-        requests.reserve(m_geometry.labels.size());
-        for (const LandLabel& label : m_geometry.labels)
-        {
-            requests.push_back({label.text, 32, false, 0});
-        }
-        return requests;
+        return LandAtlas::LabelRequests(m_geometry);
     }
 
     std::string Landscape::LabelsKey() const
     {
-        std::string key;
-        for (const LandLabel& label : m_geometry.labels)
-        {
-            key += label.text;
-            key += '\n';
-        }
-        return key;
+        return LandAtlas::LabelsKey(m_geometry);
     }
 
     void Landscape::SetLabelRects(const TextImage& image, const std::string& key, GlRenderer& renderer)
     {
-        m_rectsKey = key;
-        m_rects = image.rects;
-        m_atlasWidth = image.width;
-        m_atlasHeight = image.height;
+        m_atlas.SetLabelRects(image, key);
         Upload(renderer);
     }
 
     std::vector<std::string> Landscape::AppIcons() const
     {
-        std::vector<std::string> ids;
-        for (const LandIcon& icon : m_geometry.icons)
-        {
-            if (std::find(ids.begin(), ids.end(), icon.appId) == ids.end())
-            {
-                ids.push_back(icon.appId);
-            }
-        }
-        return ids;
+        return LandAtlas::AppIcons(m_geometry);
     }
 
     std::string Landscape::IconsKey() const
     {
-        std::string key;
-        for (const std::string& id : AppIcons())
-        {
-            key += id;
-            key += '\n';
-        }
-        return key;
+        return LandAtlas::IconsKey(m_geometry);
     }
 
     void Landscape::SetIconTiles(const ThumbImage& image, GlRenderer& renderer)
     {
-        const std::vector<std::string> ids = AppIcons();
-        m_iconTiles.clear();
-        for (const ThumbImage::Tile& tile : image.tiles)
-        {
-            if (tile.entry >= 0 && static_cast<size_t>(tile.entry) < ids.size())
-            {
-                m_iconTiles[ids[static_cast<size_t>(tile.entry)]] = tile;
-            }
-        }
-        renderer.SetLandIcons(QuadsForIcons(m_geometry.icons, m_iconTiles));
+        m_atlas.SetIconTiles(image, m_geometry);
+        m_atlas.UploadIcons(m_geometry, renderer);
     }
 
     std::optional<LandPick> Landscape::Pick(const Ray& ray) const

@@ -123,8 +123,8 @@ namespace Gibson
             const Entry& entry = m_app.scene.Entries()[static_cast<size_t>(index)];
             m_app.menuUri = entry.uri;
             const Place place = m_app.scene.IsPadEntry(index) ? Place::Room : Place::World;
-            const bool remote = IsShareUri(entry.uri) && m_app.formats.RoleOf(entry) != Role::Gateway;
-            menu = remote ? RemoteEntryMenu(m_app.formats.RoleOf(entry) == Role::Container) : EntryMenu(m_app.formats, entry, place);
+            const bool remote = IsShareUri(entry.uri) && m_app.formats.Draggable(entry);
+            menu = remote ? RemoteEntryMenu(m_app.formats.IsFolder(entry)) : EntryMenu(m_app.formats, entry, place);
         }
         else if (IsShareUri(m_app.navigator->Stack().back().uri))
         {

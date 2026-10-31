@@ -12,7 +12,7 @@ namespace Gibson
     struct SystemMonitor::Host
     {
         HostFiles files;
-        Sampler sampler{HostProbes(files)};
+        Sampler sampler{MakeHostProbes(files)};
     };
 
     namespace

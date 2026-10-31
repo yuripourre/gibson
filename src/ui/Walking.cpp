@@ -19,4 +19,9 @@ namespace Gibson
         app.highlights->SetHover(-1);
         app.frames->Animate();
     }
+
+    void RegisterWalkAction(ActionRegistry& actions, AppContext& app)
+    {
+        actions.Add("walk", [&app](const std::string&) { ToggleWalk(app); });
+    }
 }

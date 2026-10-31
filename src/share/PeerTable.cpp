@@ -331,6 +331,7 @@ namespace Gibson
             PeerView view;
             view.fingerprint = fingerprint;
             view.name = peer.name;
+            view.address = peer.address;
             view.state = peer.paired && peer.state == PeerState::Unpaired ? PeerState::Looking : peer.state;
             view.paired = peer.paired;
             view.lastSeen = peer.lastSeen;

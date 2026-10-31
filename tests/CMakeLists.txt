@@ -43,14 +43,18 @@ gibson_tests(world
     world/EntryReaderTest.cpp
     world/FileSystemTest.cpp
     world/NavigationTest.cpp
+    world/ObjectKindsTest.cpp
     world/UntrustedTest.cpp
     world/WorldEntriesTest.cpp
+    world/WorldPlacementTest.cpp
     world/WorldTest.cpp
     USES gibson_formats)
 gibson_tests(share
     share/WireTest.cpp
     share/NamesTest.cpp
     share/PeerTableTest.cpp
+    share/PromptThrottleTest.cpp
+    share/ProtocolTest.cpp
     share/ServiceTest.cpp
     share/ShareFsTest.cpp
     share/TlsTest.cpp)
@@ -65,15 +69,20 @@ gibson_tests(render
     render/SceneTest.cpp
     USES gibson_formats)
 gibson_tests(landscape
+    landscape/LandscapePiecesTest.cpp
     landscape/LandscapeTest.cpp
     landscape/PartsTest.cpp
     landscape/PeersPartTest.cpp)
 gibson_tests(ui
+    ui/ActionRegistryTest.cpp
     ui/DescribeTest.cpp
     ui/DropTargetTest.cpp
     ui/InputAndPlacesTest.cpp
     ui/KeymapTest.cpp
     ui/MenusTest.cpp
+    ui/NavigationStackTest.cpp
+    ui/PeerDirectoryTest.cpp
+    ui/ObjectKindUiTest.cpp
     ui/ScreenMathTest.cpp
     ui/SelfStatsTest.cpp
     ui/ShareUriTest.cpp

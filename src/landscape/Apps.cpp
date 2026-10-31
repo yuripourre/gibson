@@ -23,6 +23,12 @@ namespace Gibson
         constexpr float IconSize = 0.4f;
         constexpr float IconLift = 0.05f;
         constexpr char KeySeparator = '\x1f';
+        constexpr char StarredTitle = '*';
+
+        bool StarredWindow(const OpenWindow* window)
+        {
+            return window != nullptr && !window->title.empty() && window->title.front() == StarredTitle;
+        }
     }
 
     Vec3 AppPlace(const District& district, size_t slot)
@@ -111,13 +117,14 @@ namespace Gibson
             }
             const Vec3 place = AppPlace(district, slot);
             const float x = place.x, z = place.z;
-            out.blocks.push_back(Block(x, 0, z, Footprint, app.height, Footprint, LoadColor(signals, app.load)));
-            const RunningApp& exact = app.exact;
             const OpenWindow* window = nullptr;
             for (const OpenWindow& candidate : windows)
             {
                 window = candidate.id == app.windowId && app.windowId != 0 ? &candidate : window;
             }
+            const Vec3 column = StarredWindow(window) ? signals.warn : LoadColor(signals, app.load);
+            out.blocks.push_back(Block(x, 0, z, Footprint, app.height, Footprint, column));
+            const RunningApp& exact = app.exact;
             const size_t count = WindowsOf(windows, exact.desktopId).size();
             std::string detail = FormatSize(exact.memory) + " · " + Percent(exact.cpu) + " CPU · " + std::to_string(exact.processes) +
                 (exact.processes == 1 ? " process" : " processes");

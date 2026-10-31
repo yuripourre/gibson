@@ -53,7 +53,8 @@ namespace Gibson
     }
 
     void BuildCommandGauges(const District& district, const std::vector<LandCommand>& commands, const std::vector<Remote>& remotes,
-        double memTotal, float now, int64_t nowUs, bool dark, LandGeometry& out)
+        double memTotal, float now, int64_t nowUs, bool dark, LandGeometry& out,
+        const std::map<std::string, Vec3>& peerAnchors)
     {
         const Palette& palette = PaletteFor(dark);
         const Signals& signals = SignalsFor(dark);
@@ -107,7 +108,7 @@ namespace Gibson
                 {
                     continue;
                 }
-                const Vec3 node = NodePosition(district, remote.address);
+                const Vec3 node = RemoteNodePosition(district, remote.address, peerAnchors);
                 out.flows.push_back(Flow(x, z, x, node.z, 0.06f, FlowKind::Trace, 0, 0, accent, 0.4f));
                 out.flows.push_back(Flow(x - 0.03f, node.z, node.x, node.z, 0.06f, FlowKind::Trace, 0, 0, accent, 0.4f));
             }
@@ -115,7 +116,7 @@ namespace Gibson
     }
 
     void SpawnCommandPulses(std::vector<Pulse>& pulses, std::vector<LandCommand>& commands, const District& district,
-        const std::vector<Remote>& remotes, float now, bool dark)
+        const std::vector<Remote>& remotes, float now, bool dark, const std::map<std::string, Vec3>& peerAnchors)
     {
         const Vec3 accent = CommandColor(dark);
         for (LandCommand& command : commands)
@@ -132,7 +133,7 @@ namespace Gibson
             }
             if (count > command.connections && target)
             {
-                const Vec3 node = NodePosition(district, target->address);
+                const Vec3 node = RemoteNodePosition(district, target->address, peerAnchors);
                 AddPulse(pulses, command.mark.x, command.mark.z, command.mark.x, node.z, now, accent, 0.14f);
                 AddPulse(pulses, command.mark.x, node.z, node.x, node.z, now + std::fabs(node.z - command.mark.z) / PulseSpeed, accent, 0.14f);
             }

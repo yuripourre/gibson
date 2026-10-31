@@ -4,6 +4,9 @@
 
 #include "FormatRegistry.h"
 
+#include <functional>
+#include <vector>
+
 namespace Gibson
 {
     // Where a right-click on the bare floor happened.
@@ -32,6 +35,13 @@ namespace Gibson
     Menu RemoteFloorMenu(bool canGoUp);
     Menu RemoteEntryMenu(bool directory);
 
-    // An entry's menu, from its format's view.
-    Menu EntryMenu(const FormatRegistry& formats, const Entry& entry, Place place);
+    // Adds its sections to an entry's menu, after its format's view made it.
+    using EntryMenuContributor = std::function<void(const FormatRegistry& formats, const Entry& entry, Place place, Menu& menu)>;
+
+    // The contributors the app ships with (the look items).
+    const std::vector<EntryMenuContributor>& BuiltinEntryMenuContributors();
+
+    // An entry's menu: its format's view, then each contributor in order.
+    Menu EntryMenu(const FormatRegistry& formats, const Entry& entry, Place place,
+        const std::vector<EntryMenuContributor>& contributors = BuiltinEntryMenuContributors());
 }

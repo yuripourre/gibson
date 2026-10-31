@@ -26,25 +26,17 @@ namespace Gibson
         return std::round(coordinate / GridStep) * GridStep;
     }
 
-    std::string ObjectUri(const WorldObject& object)
+    std::string ObjectUri(const WorldObject& object, const ObjectKindRegistry& kinds)
     {
-        switch (object.type)
-        {
-            case ObjectType::Command:
-                return CommandUri(object.id);
-            case ObjectType::Unassigned:
-                return UnassignedUri(object.id);
-            default:
-                return object.target;
-        }
+        return kinds.Of(object).Uri(object);
     }
 
-    std::vector<std::string> PathTargets(const std::vector<WorldObject>& objects)
+    std::vector<std::string> PathTargets(const std::vector<WorldObject>& objects, const ObjectKindRegistry& kinds)
     {
         std::vector<std::string> uris;
         for (const WorldObject& object : objects)
         {
-            if (object.type == ObjectType::Path)
+            if (kinds.Of(object).FileBacked())
             {
                 uris.push_back(object.target);
             }
@@ -52,35 +44,25 @@ namespace Gibson
         return uris;
     }
 
-    WorldEntries EntriesForObjects(const std::vector<WorldObject>& objects, std::vector<Entry> stats, const FormatRegistry& formats)
+    WorldEntries EntriesForObjects(const std::vector<WorldObject>& objects, std::vector<Entry> stats, const FormatRegistry& formats,
+        const ObjectKindRegistry& kinds)
     {
         WorldEntries world;
         size_t next = 0;
         for (const WorldObject& object : objects)
         {
+            const ObjectKind& kind = kinds.Of(object);
             Entry entry;
-            switch (object.type)
+            if (kind.FileBacked())
             {
-                case ObjectType::Path:
-                    if (next < stats.size())
-                    {
-                        entry = std::move(stats[next]);
-                    }
-                    ++next;
-                    break;
-                case ObjectType::Url:
-                    entry.name = HostOf(object.target);
-                    entry.format = formats.ByName(FormatNames::Link);
-                    break;
-                case ObjectType::Command:
-                    entry.format = formats.ByName(FormatNames::Command);
-                    break;
-                case ObjectType::Unassigned:
-                    entry.format = formats.ByName(FormatNames::Unassigned);
-                    entry.name = object.name.empty() ? "Icon" : object.name;
-                    break;
+                if (next < stats.size())
+                {
+                    entry = std::move(stats[next]);
+                }
+                ++next;
             }
-            entry.uri = ObjectUri(object);
+            kind.Describe(object, entry, formats);
+            entry.uri = kind.Uri(object);
             entry.id = object.id;
             entry.model = object.model;
             if (!object.name.empty())
@@ -129,13 +111,13 @@ namespace Gibson
         WorldObject object;
         if (count >= 3 && g_str_equal(parts[0], "url"))
         {
-            object.type = ObjectType::Url;
+            object.kind = ObjectKinds::Url;
             object.name = parts[1];
             object.target = NormalizeUrl(parts[2]);
         }
         else if (count >= 3 && g_str_equal(parts[0], "command"))
         {
-            object.type = ObjectType::Command;
+            object.kind = ObjectKinds::Command;
             object.name = parts[1];
             object.command = parts[2];
             object.cwd = count >= 4 ? parts[3] : "";
@@ -169,7 +151,7 @@ namespace Gibson
             }
             else if (item.find("://") != std::string::npos)
             {
-                object.type = ObjectType::Url;
+                object.kind = ObjectKinds::Url;
                 object.target = item;
             }
             else

@@ -60,19 +60,31 @@ namespace Gibson
         return {{{"_Open", "open"}, {"Save to My _Public", "save-to-public"}}};
     }
 
-    Menu EntryMenu(const FormatRegistry& formats, const Entry& entry, Place place)
+    const std::vector<EntryMenuContributor>& BuiltinEntryMenuContributors()
+    {
+        static const std::vector<EntryMenuContributor> contributors{
+            [](const FormatRegistry& formats, const Entry& entry, Place place, Menu& menu) {
+                if (place != Place::World || !formats.ChangeableLook(entry))
+                {
+                    return;
+                }
+                MenuSection look{{"Change _Look…", "change-look"}};
+                if (!entry.model.empty())
+                {
+                    look.push_back({"_Default Look", "default-look"});
+                }
+                menu.insert(menu.begin(), look);
+            }};
+        return contributors;
+    }
+
+    Menu EntryMenu(const FormatRegistry& formats, const Entry& entry, Place place, const std::vector<EntryMenuContributor>& contributors)
     {
         Menu menu = formats.Of(entry).view->ItemMenu(place);
-        if (place != Place::World || formats.RoleOf(entry) == Role::Gateway)
+        for (const EntryMenuContributor& contribute : contributors)
         {
-            return menu;
+            contribute(formats, entry, place, menu);
         }
-        MenuSection look{{"Change _Look…", "change-look"}};
-        if (!entry.model.empty())
-        {
-            look.push_back({"_Default Look", "default-look"});
-        }
-        menu.insert(menu.begin(), look);
         return menu;
     }
 }

@@ -1,5 +1,23 @@
 gibson_package(ui
     SOURCES
+        actions/ActionGroup.cpp
+        actions/ActionRegistry.cpp
+        kinds/CommandKindUi.cpp
+        kinds/LabelKindUi.cpp
+        kinds/ObjectKindUi.cpp
+        kinds/UrlKindUi.cpp
+        sharing/DoorActions.cpp
+        sharing/PeerDirectory.cpp
+        sharing/RemoteFiles.cpp
+        sharing/ShareFiles.cpp
+        sharing/ShareHost.cpp
+        sharing/ShareNotifier.cpp
+        CommandActions.cpp
+        LookActions.cpp
+        ObjectAssigner.cpp
+        ObjectEditor.cpp
+        ObjectLookup.cpp
+        ObjectPlacer.cpp
         App.cpp
         AppIcons.cpp
         Arrival.cpp
@@ -18,9 +36,13 @@ gibson_package(ui
         LocationPrompt.cpp
         Menus.cpp
         NameDialog.cpp
+        BrowseLoader.cpp
+        NavigationStack.cpp
         Navigator.cpp
+        WorldLoader.cpp
         ObjectDrag.cpp
         Places.cpp
+        PauseControl.cpp
         PointerInput.cpp
         Presenter.cpp
         SelfStats.cpp
@@ -28,6 +50,7 @@ gibson_package(ui
         ShareUri.cpp
         Sharing.cpp
         ShellBridge.cpp
+        ThemeWatch.cpp
         Walking.cpp
         Window.cpp
         WorldActions.cpp

@@ -27,12 +27,12 @@ namespace Gibson
         if (!context.firstSample && context.hasArea)
         {
             SpawnConnectionPulses(*context.pulses, context.district, context.remotes, known, snapshot, context.now, SignalsFor(context.dark),
-                *context.random);
+                *context.random, context.peerWireAnchors);
         }
     }
 
     void CircuitsPart::Build(LandContext& context, LandGeometry& out) const
     {
-        BuildCircuits(context.district, context.remotes, *context.pulses, context.dark, out);
+        BuildCircuits(context.district, context.remotes, *context.pulses, context.dark, out, context.peerWireAnchors);
     }
 }

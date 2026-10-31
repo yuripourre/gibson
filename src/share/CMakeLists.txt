@@ -1,17 +1,41 @@
 gibson_package(share
     SOURCES
+        BuiltinProtocol.cpp
+        BulkClient.cpp
+        BulkRouter.cpp
+        BulkServer.cpp
         Channel.cpp
+        ChannelTracker.cpp
+        ConnectionRouter.cpp
+        ControlLink.cpp
+        ControlRouter.cpp
+        DeviceName.cpp
+        Discovery.cpp
+        FetchCache.cpp
+        GuardedPeerBook.cpp
         Identity.cpp
+        LinkManager.cpp
+        LinkRegistry.cpp
         Listener.cpp
         Names.cpp
         Net.cpp
+        Pairing.cpp
         PeerBook.cpp
         PeerTable.cpp
+        PromptThrottle.cpp
+        SendPlan.cpp
+        SendQueues.cpp
         ShareClient.cpp
+        ShareFolderWatch.cpp
         ShareFs.cpp
-        ShareServer.cpp
         ShareService.cpp
+        SleepWatch.cpp
+        StatsExchange.cpp
         Wire.cpp
+        WorkerPool.cpp
+        handlers/ConnectionHandlers.cpp
+        handlers/ControlHandlers.cpp
+        handlers/FileHandlers.cpp
     DEPENDS
         gibson_model
         gibson_util

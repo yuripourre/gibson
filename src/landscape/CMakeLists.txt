@@ -5,21 +5,28 @@ gibson_package(landscape
         CommandGauges.cpp
         ContainerYard.cpp
         LandParts.cpp
+        LandAtlas.cpp
         Landscape.cpp
         MemoryTank.cpp
         Obelisk.cpp
         OpenWindows.cpp
+        RedrawTracker.cpp
         River.cpp
         Sky.cpp
         Station.cpp
         Wall.cpp
         parts/AppsPart.cpp
+        parts/BuiltinParts.cpp
         parts/CircuitsPart.cpp
         parts/CommandGaugesPart.cpp
         parts/ContainersPart.cpp
         parts/CpuPart.cpp
+        parts/DoorBuilder.cpp
+        parts/IslandBuilder.cpp
         parts/LinksPart.cpp
         parts/MemoryPart.cpp
+        parts/PeerSlots.cpp
+        parts/PeerText.cpp
         parts/PeersPart.cpp
         parts/RiverPart.cpp
         parts/SkyPart.cpp

@@ -1,0 +1,46 @@
+#pragma once
+
+#include "AppContext.h"
+#include "ShareHost.h"
+#include "ShareService.h"
+#include "ShellBridge.h"
+
+#include <functional>
+#include <map>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace Gibson
+{
+    // A modal-free message with buttons (the first is the default for closing);
+    // `chosen` gets the button's index, or -1 when dismissed. `cancel` closes it.
+    void ShowAlert(GtkWindow* parent, const std::string& title, const std::string& detail, const std::vector<std::string>& buttons,
+        GCancellable* cancel, std::function<void(int)> chosen);
+
+    // What the other computers say to the user: shell notifications with
+    // buttons (a dialog when the shell cannot show them), and the answers
+    // that come back.
+    class ShareNotifier
+    {
+    public:
+        ShareNotifier(AppContext& app, ShareHost& host);
+
+        // Starts listening for button presses on notifications.
+        void Start();
+
+        // A notification with buttons ({id, label}); `chosen` gets the id pressed ("decline" when dismissed).
+        void Note(const std::string& title, const std::string& body, std::vector<std::pair<std::string, std::string>> actions,
+            std::function<void(const std::string& action)> chosen);
+        // A stranger wants to pair: asks, then calls `answer`.
+        void AskToPair(const PairPrompt& prompt, std::function<void(bool)> answer);
+        // Files arrived in our share.
+        void OnReceived(const std::string& sender, int count, const std::string& folder);
+
+    private:
+        AppContext& m_app;
+        ShareHost& m_host;
+        NotificationWatch m_notifications;
+        std::map<uint32_t, std::function<void(const std::string&)>> m_handlers;
+    };
+}

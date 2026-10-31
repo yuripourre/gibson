@@ -61,6 +61,12 @@ namespace Gibson
         return {district.ox + std::cos(angle) * radius, 0, district.oz + std::sin(angle) * radius};
     }
 
+    Vec3 RemoteNodePosition(const District& district, const std::string& address, const std::map<std::string, Vec3>& peerAnchors)
+    {
+        const auto anchor = peerAnchors.find(address);
+        return anchor != peerAnchors.end() ? anchor->second : NodePosition(district, address);
+    }
+
     Route RouteTo(const District& district, Vec3 node)
     {
         const float side = std::clamp((node.x - district.ox) / 6.4f, -1.0f, 1.0f);
@@ -92,7 +98,8 @@ namespace Gibson
     }
 
     void SpawnConnectionPulses(std::vector<Pulse>& pulses, const District& district, const std::vector<Remote>& remotes,
-        const std::set<std::string>& known, const SystemSnapshot& snapshot, float now, const Signals& signals, const Random& random)
+        const std::set<std::string>& known, const SystemSnapshot& snapshot, float now, const Signals& signals, const Random& random,
+        const std::map<std::string, Vec3>& peerAnchors)
     {
         int budget = MaxPulsesPerSample;
         float start = now;
@@ -102,7 +109,7 @@ namespace Gibson
         {
             if (budget > 0 && !known.count(remote.address) && !remote.incoming)
             {
-                AddRoutePulse(pulses, district, NodePosition(district, remote.address), true, start, outColor);
+                AddRoutePulse(pulses, district, RemoteNodePosition(district, remote.address, peerAnchors), true, start, outColor);
                 start += 0.12f;
                 --budget;
                 --outward;
@@ -113,7 +120,7 @@ namespace Gibson
             for (; outward > 0 && budget > 0; --outward, --budget)
             {
                 const Remote& remote = remotes[Pick(random, remotes.size())];
-                AddRoutePulse(pulses, district, NodePosition(district, remote.address), true, start, outColor);
+                AddRoutePulse(pulses, district, RemoteNodePosition(district, remote.address, peerAnchors), true, start, outColor);
                 start += 0.12f;
             }
             std::vector<const Remote*> incoming;
@@ -127,7 +134,7 @@ namespace Gibson
             for (int i = 0; i < snapshot.passiveOpens && budget > 0; ++i, --budget)
             {
                 const Remote& remote = incoming.empty() ? remotes[Pick(random, remotes.size())] : *incoming[Pick(random, incoming.size())];
-                AddRoutePulse(pulses, district, NodePosition(district, remote.address), false, start, signals.up);
+                AddRoutePulse(pulses, district, RemoteNodePosition(district, remote.address, peerAnchors), false, start, signals.up);
                 start += 0.12f;
             }
         }
@@ -141,14 +148,15 @@ namespace Gibson
     }
 
     void BuildCircuits(const District& district, const std::vector<Remote>& remotes, const std::vector<Pulse>& pulses, bool dark,
-        LandGeometry& out)
+        LandGeometry& out, const std::map<std::string, Vec3>& peerAnchors)
     {
         const Palette& palette = PaletteFor(dark);
         const Signals& signals = SignalsFor(dark);
         int labelled = 0;
         for (const Remote& remote : remotes)
         {
-            const Vec3 node = NodePosition(district, remote.address);
+            const bool atPeer = peerAnchors.count(remote.address) > 0;
+            const Vec3 node = RemoteNodePosition(district, remote.address, peerAnchors);
             const Route r = RouteTo(district, node);
             const bool pending = remote.established == 0;
             const Vec3 color = pending ? MarkerColor(dark) : remote.incoming ? signals.up : signals.trace;
@@ -156,6 +164,10 @@ namespace Gibson
             const FlowKind kind = pending ? FlowKind::Dashes : FlowKind::Trace;
             out.flows.push_back(Flow(r.sx, r.sz, r.cx, r.cz, 0.07f, kind, 0, 0, color, alpha));
             out.flows.push_back(Flow(r.cx, r.cz, node.x, node.z, 0.07f, kind, 0, 0, color, alpha));
+            if (atPeer)
+            {
+                continue;
+            }
             const float size = 0.3f + 0.05f * static_cast<float>(std::min(remote.count, 8));
             const float height = 0.16f + 0.05f * static_cast<float>(std::min(remote.count, 8));
             out.blocks.push_back(Block(node.x, 0, node.z, size, height, size, Lighten(color, 0.1f)));

@@ -32,6 +32,10 @@ namespace Gibson
     // Where a host stands: a stable spot on the half-circle behind the obelisk.
     Vec3 NodePosition(const District& district, const std::string& address);
 
+    // Where a host's wires end: at its island when it is another Gibson
+    // computer (`peerAnchors`, by address), else at its node.
+    Vec3 RemoteNodePosition(const District& district, const std::string& address, const std::map<std::string, Vec3>& peerAnchors);
+
     // A trace from the obelisk to a node: out of its back to (cx, cz), then across.
     struct Route
     {
@@ -56,10 +60,13 @@ namespace Gibson
     // short red sparks for failures and resets. `known` are the hosts the
     // previous sample had.
     void SpawnConnectionPulses(std::vector<Pulse>& pulses, const District& district, const std::vector<Remote>& remotes,
-        const std::set<std::string>& known, const SystemSnapshot& snapshot, float now, const Signals& signals, const Random& random);
+        const std::set<std::string>& known, const SystemSnapshot& snapshot, float now, const Signals& signals, const Random& random,
+        const std::map<std::string, Vec3>& peerAnchors = {});
 
     // Hosts and the traces to them (dashed while still connecting), the first
-    // six labelled, and the pulses in flight.
+    // six labelled, and the pulses in flight. Hosts that are other Gibson
+    // computers (`peerAnchors`) get traces to their island and no node of
+    // their own.
     void BuildCircuits(const District& district, const std::vector<Remote>& remotes, const std::vector<Pulse>& pulses, bool dark,
-        LandGeometry& out);
+        LandGeometry& out, const std::map<std::string, Vec3>& peerAnchors = {});
 }

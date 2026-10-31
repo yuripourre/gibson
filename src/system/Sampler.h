@@ -27,7 +27,7 @@ namespace Gibson
 
     // Every probe gibson uses, reading through `files` (which must outlive
     // them). To watch something new, add a probe here.
-    std::vector<std::unique_ptr<Probe>> HostProbes(const HostFiles& files);
+    std::vector<std::unique_ptr<Probe>> MakeHostProbes(const HostFiles& files);
 
     // The user's service manager's cgroup ("/sys/fs/cgroup/…/user@1000.service/"),
     // from /proc/self/cgroup.

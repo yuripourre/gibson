@@ -32,7 +32,7 @@ namespace Gibson
         return apps.substr(0, apps.size() - std::string_view("app.slice/").size());
     }
 
-    std::vector<std::unique_ptr<Probe>> HostProbes(const HostFiles& files)
+    std::vector<std::unique_ptr<Probe>> MakeHostProbes(const HostFiles& files)
     {
         const std::string manager = UserManagerCgroup(files);
         std::vector<std::unique_ptr<Probe>> probes;

@@ -6,6 +6,8 @@
 
 #include "Sample.h"
 
+#include <vector>
+
 namespace Gibson
 {
     // Seconds between the samples, at least 50 ms so rates never blow up.
@@ -23,6 +25,21 @@ namespace Gibson
     void AdvanceApps(const SystemSample& previous, const SystemSample& current, double seconds, SystemSnapshot& snapshot);
     void AdvanceContainers(const SystemSample& previous, const SystemSample& current, double seconds, SystemSnapshot& snapshot);
 
-    // All of the above.
-    SystemSnapshot Advance(const SystemSample& previous, const SystemSample& current);
+    // What a step reads: two samples and the time between them.
+    struct AdvanceInput
+    {
+        const SystemSample& previous;
+        const SystemSample& current;
+        double seconds;
+    };
+
+    // One concern's step. To follow a new signal, add a step to the list
+    // (the snapshot starts empty and each step fills in its part).
+    using AdvanceStep = void (*)(const AdvanceInput& input, SystemSnapshot& snapshot);
+
+    // Memory, CPU, network, disks, apps and containers, in that order.
+    const std::vector<AdvanceStep>& BuiltinAdvanceSteps();
+
+    // Runs each step in order.
+    SystemSnapshot Advance(const SystemSample& previous, const SystemSample& current, const std::vector<AdvanceStep>& steps = BuiltinAdvanceSteps());
 }
