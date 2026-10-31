@@ -170,4 +170,16 @@ namespace Gibson
         EXPECT_FLOAT_EQ(cx, world.centerX - world.width / 2);
         EXPECT_FLOAT_EQ(backZ, world.centerZ + world.depth / 2 + Cell);
     }
+
+    TEST(SortEntries, CommandsAnotherComputerSharesComeBeforeTheFolders)
+    {
+        std::vector<Entry> entries{MakeEntry("Docs", "folder"), MakeEntry("b.txt"), MakeEntry("Build", FormatNames::Command), MakeEntry("Alpha", "folder")};
+        SortEntries(entries, TestFormats());
+        std::vector<std::string> names;
+        for (const Entry& entry : entries)
+        {
+            names.push_back(entry.name);
+        }
+        EXPECT_EQ(names, (std::vector<std::string>{"Build", "Alpha", "Docs", "b.txt"}));
+    }
 }

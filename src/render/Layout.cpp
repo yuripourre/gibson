@@ -53,6 +53,13 @@ namespace Gibson
     void SortEntries(std::vector<Entry>& entries, const FormatRegistry& formats)
     {
         std::stable_sort(entries.begin(), entries.end(), [&](const Entry& a, const Entry& b) {
+            // Commands another computer shares come first, before the folders.
+            const bool commandA = formats.Runs(a);
+            const bool commandB = formats.Runs(b);
+            if (commandA != commandB)
+            {
+                return commandA;
+            }
             const bool folderA = formats.IsFolder(a);
             const bool folderB = formats.IsFolder(b);
             if (folderA != folderB)

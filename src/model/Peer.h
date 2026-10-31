@@ -54,6 +54,21 @@ namespace Gibson
         return a.name == b.name && a.used == b.used && a.total == b.total;
     }
 
+    // A command its owner shows to the computers paired with it.
+    struct PeerCommand
+    {
+        std::string id;
+        std::string name;
+        std::string command;
+        std::string cwd;
+
+        bool operator==(const PeerCommand&) const = default;
+    };
+
+    // At most this many are shared, each at most this long, so a listing stays small.
+    constexpr size_t MaxSharedCommands = 12;
+    constexpr size_t MaxSharedCommandBytes = 4096;
+
     struct PeerView
     {
         std::string fingerprint;
@@ -76,6 +91,8 @@ namespace Gibson
         int filesTotal{};
         int queued{};
         std::vector<std::string> waiting;
+        // What it shares to run on it; see PeerCommand.
+        std::vector<PeerCommand> commands;
     };
 
     // Whether the door is lit and can be entered.
@@ -93,4 +110,6 @@ namespace Gibson
 
     // The uri that opens a peer's share, and the path part of one.
     constexpr const char* ShareScheme = "gibson://";
+    // How a shared command of a peer is known: gibson-run://<fingerprint>/<id>.
+    constexpr const char* RunScheme = "gibson-run://";
 }

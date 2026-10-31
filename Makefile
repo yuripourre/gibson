@@ -42,6 +42,7 @@ dev: build
 install-files: build
 	install -d $(BIN_DIR) $(EXT_DIR)
 	install -m 755 $(BUILD_DIR)/gibson $(BIN_DIR)/gibson
+	install -m 755 $(BUILD_DIR)/gibson-attach $(BIN_DIR)/gibson-attach
 	install -m 644 extension/metadata.json extension/extension.js $(EXT_DIR)/
 
 install: install-files
@@ -62,7 +63,7 @@ reload: install-files
 
 uninstall:
 	-gnome-extensions disable $(EXT_UUID)
-	rm -f $(BIN_DIR)/gibson
+	rm -f $(BIN_DIR)/gibson $(BIN_DIR)/gibson-attach
 	rm -rf $(EXT_DIR)
 
 clean:

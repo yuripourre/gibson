@@ -5,6 +5,7 @@
 #include "Navigator.h"
 #include "SelfStats.h"
 #include "ShareUri.h"
+#include "WorldEntries.h"
 
 #include <iostream>
 
@@ -16,12 +17,15 @@ namespace Gibson
         , m_notifier{app, m_host}
         , m_doors{app, m_host, m_directory, m_notifier}
         , m_remote{app, m_host, m_directory, m_notifier}
+        , m_runs{app, m_host, m_directory, m_notifier}
     {
     }
 
     Sharing::~Sharing()
     {
+        m_app.world.SetChanged({});
         m_app.fs.lister.SetRemote({});
+        m_runs.CloseAll();
         m_host.Stop();
     }
 
@@ -31,6 +35,7 @@ namespace Gibson
         callbacks.peersChanged = [this](std::vector<PeerView> peers) { OnPeers(std::move(peers)); };
         callbacks.askPairing = [this](const PairPrompt& prompt, std::function<void(bool)> answer) { m_notifier.AskToPair(prompt, std::move(answer)); };
         callbacks.received = [this](const std::string& sender, int count, const std::string& folder) { m_notifier.OnReceived(sender, count, folder); };
+        callbacks.remoteRun = [this](const std::string& sender, const std::string& name) { m_notifier.OnRemoteRun(sender, name); };
         callbacks.watchedChanged = [this](bool) { m_app.marks->ApplyRunning(); };
         callbacks.shareChanged = [this](const std::string& fingerprint) {
             const Folder& here = m_app.navigator->Stack().back();
@@ -48,6 +53,8 @@ namespace Gibson
             return m_remote.ListRemote(uri, showHidden, maxItems, std::move(done));
         });
         m_notifier.Start();
+        m_app.world.SetChanged([this] { PushSharedCommands(); });
+        PushSharedCommands();
         SetWatching(!m_app.paused);
         OnPeers(m_host.Service()->Peers());
     }
@@ -65,6 +72,24 @@ namespace Gibson
             m_sent = next;
             service->SetLocalStats(std::move(next));
         }
+    }
+
+    void Sharing::PushSharedCommands()
+    {
+        ShareService* service = m_host.Service();
+        if (service == nullptr)
+        {
+            return;
+        }
+        std::vector<PeerCommand> commands;
+        for (const WorldObject& object : m_app.world.Objects())
+        {
+            if (object.kind == ObjectKinds::Command && object.shared && commands.size() < MaxSharedCommands)
+            {
+                commands.push_back({object.id, object.name, object.command, object.cwd});
+            }
+        }
+        service->SetSharedCommands(std::move(commands));
     }
 
     void Sharing::SetWatching(bool watching)
@@ -93,6 +118,15 @@ namespace Gibson
             {
                 m_app.navigator->LeavePeer();
             }
+            else if (peer != nullptr && ref->path.empty() && !m_app.navigator->Busy())
+            {
+                // The commands at the top of its room changed.
+                const PeerView* before = m_directory.Find(ref->fingerprint);
+                if (before != nullptr && before->commands != peer->commands)
+                {
+                    m_app.navigator->Refresh();
+                }
+            }
         }
         if (m_app.options.windowed)
         {
@@ -119,5 +153,6 @@ namespace Gibson
     {
         m_doors.Register(actions);
         m_remote.Register(actions);
+        m_runs.Register(actions);
     }
 }

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <map>
 #include <string>
 
 namespace Gibson
@@ -15,6 +16,11 @@ namespace Gibson
     //   world=~/.config/gibson/world.ini
     //   sharing=true               be found by, and pair with, other Gibsons on the network
     //   share=~/Public             the one folder paired machines can browse and send into
+    //   remote-commands=false      paired computers may run any command here (off until set)
+    //
+    //   [icons]
+    //   claude=~/.local/share/gibson/icons/claude.svg   a picture for a command or an app
+    //   cursor=~/.local/share/gibson/icons/cursor.svg   with this name, when it has none
     struct Config
     {
         std::string root;
@@ -28,6 +34,10 @@ namespace Gibson
         // once paired.
         bool sharing{true};
         std::string share;
+        // Paired computers may run any command on this one, in a terminal they see.
+        bool remoteCommands{false};
+        // A picture for a command name or a desktop id that has none of its own.
+        std::map<std::string, std::string> icons;
 
         static Config Load();
         // Where things go when gibson.conf does not say: the desktop folder, the

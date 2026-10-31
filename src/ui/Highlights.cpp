@@ -3,6 +3,8 @@
 #include "Describe.h"
 #include "FrameLoop.h"
 #include "Navigator.h"
+#include "ShareUri.h"
+#include "Sharing.h"
 
 namespace Gibson
 {
@@ -74,7 +76,12 @@ namespace Gibson
     std::string Highlights::Describe(const Entry& entry) const
     {
         const WorldObject* object = m_app.formats.Runs(entry) ? m_app.world.Find(entry.id) : nullptr;
-        return DescribeEntry(m_app.formats, entry, object ? object->command : "", m_app.commands.State(entry.id),
+        std::string command = object ? object->command : std::string();
+        if (object == nullptr && m_app.sharing && IsRunUri(entry.uri))
+        {
+            command = m_app.sharing->SharedCommandText(entry.uri);
+        }
+        return DescribeEntry(m_app.formats, entry, command, m_app.commands.State(entry.id),
             static_cast<double>(g_get_real_time()) / G_USEC_PER_SEC);
     }
 

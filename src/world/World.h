@@ -7,6 +7,7 @@
 #include "WorldStore.h"
 #include "kinds/ObjectKindRegistry.h"
 
+#include <functional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -39,6 +40,9 @@ namespace Gibson
         // The object pointing at `target` (paths and urls), if any.
         const WorldObject* FindTarget(const std::string& target) const { return m_store.FindTarget(target); }
 
+        // Runs after objects are added, changed, removed or loaded (not moved).
+        void SetChanged(std::function<void()> changed) { m_changed = std::move(changed); }
+
         // Assigns an id and returns it.
         std::string Add(WorldObject object);
         void Update(const WorldObject& object);
@@ -62,5 +66,14 @@ namespace Gibson
         WorldStore m_store;
         WorldFile m_file;
         SaveDebounce m_saves;
+        std::function<void()> m_changed;
+
+        void Changed()
+        {
+            if (m_changed)
+            {
+                m_changed();
+            }
+        }
     };
 }

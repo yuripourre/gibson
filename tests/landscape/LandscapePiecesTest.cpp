@@ -75,7 +75,14 @@ namespace Gibson
         LandGeometry geometry;
         geometry.icons = {{"a.desktop", 0, 0, 0, 1}, {"b.desktop", 0, 0, 0, 1}, {"a.desktop", 1, 0, 0, 1}};
         EXPECT_EQ(LandAtlas::AppIcons(geometry), (std::vector<std::string>{"a.desktop", "b.desktop"}));
-        EXPECT_EQ(LandAtlas::IconsKey(geometry), "a.desktop\nb.desktop\n");
+        EXPECT_EQ(LandAtlas::IconsKey(geometry), "a.desktop\n\nb.desktop\n\n");
+    }
+
+    TEST(LandAtlas, AnIconFileIsPartOfTheKey)
+    {
+        LandGeometry geometry;
+        geometry.icons = {{"cursor", 0, 0, 0, 1, "/tmp/cursor.png", {}}};
+        EXPECT_EQ(LandAtlas::IconsKey(geometry), "cursor\n/tmp/cursor.png\n");
     }
 
     TEST(PeerSlots, ThisComputerHasNoPlace)

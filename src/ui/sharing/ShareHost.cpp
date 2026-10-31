@@ -72,6 +72,7 @@ namespace Gibson
         g_autofree char* cache = g_build_filename(g_get_user_cache_dir(), AppFolder, "share", nullptr);
         settings.cacheFolder = cache;
         settings.testMode = g_getenv(TestModeVariable) != nullptr;
+        settings.remoteCommands = m_app.config.remoteCommands;
 
         m_service = std::make_unique<ShareService>(std::move(settings), std::move(callbacks));
         if (!m_service->Start())

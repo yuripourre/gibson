@@ -9,6 +9,8 @@ namespace Gibson
     {
         constexpr const char* CommandKey = "command";
         constexpr const char* FolderKey = "cwd";
+        constexpr const char* SharedKey = "shared";
+        constexpr const char* TrueText = "true";
 
         // A shell command line, run in a terminal.
         class CommandKind : public ObjectKind
@@ -27,6 +29,9 @@ namespace Gibson
             {
                 Take(fields, CommandKey, object.command);
                 Take(fields, FolderKey, object.cwd);
+                std::string shared;
+                Take(fields, SharedKey, shared);
+                object.shared = shared == TrueText;
             }
             void Save(const WorldObject& object, ObjectFields& fields) const override
             {
@@ -34,6 +39,10 @@ namespace Gibson
                 if (!object.cwd.empty())
                 {
                     fields[FolderKey] = object.cwd;
+                }
+                if (object.shared)
+                {
+                    fields[SharedKey] = TrueText;
                 }
             }
 

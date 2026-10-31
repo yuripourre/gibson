@@ -36,6 +36,8 @@ namespace Gibson
         void AskToPair(const PairPrompt& prompt, std::function<void(bool)> answer);
         // Files arrived in our share.
         void OnReceived(const std::string& sender, int count, const std::string& folder);
+        // A paired computer started a command here.
+        void OnRemoteRun(const std::string& sender, const std::string& name);
 
     private:
         AppContext& m_app;

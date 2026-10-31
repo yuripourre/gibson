@@ -1,5 +1,6 @@
 #include "RemoteFiles.h"
 
+#include "FormatNames.h"
 #include "Names.h"
 #include "ShareFiles.h"
 #include "ShareUri.h"
@@ -41,6 +42,16 @@ namespace Gibson
                 auto result = std::make_shared<Listing>();
                 result->uri = uri;
                 result->name = path.empty() ? peerName : path.substr(path.rfind('/') == std::string::npos ? 0 : path.rfind('/') + 1);
+                // What the computer shares to run comes first, at the top of its room.
+                const PeerView* peer = path.empty() ? m_peers.Find(fingerprint) : nullptr;
+                for (const PeerCommand& command : peer ? peer->commands : std::vector<PeerCommand>{})
+                {
+                    Entry& entry = result->entries.emplace_back();
+                    entry.name = command.name.empty() ? command.command : command.name;
+                    entry.sortKey = entry.name;
+                    entry.uri = MakeRunUri(fingerprint, command.id);
+                    entry.format = m_app.formats.ByName(FormatNames::Command);
+                }
                 for (const RemoteItem& item : listing.items)
                 {
                     if (!ValidFileName(item.name) || (!showHidden && item.name.front() == '.'))

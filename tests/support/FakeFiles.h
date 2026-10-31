@@ -51,6 +51,8 @@ namespace Gibson::TestSupport
             return found == m_links.end() ? path : found->second;
         }
 
+        bool Exists(const std::string& path) const override { return m_files.contains(path) || m_links.contains(path); }
+
     private:
         std::map<std::string, std::string> m_files;
         std::map<std::string, DiskSpace> m_spaces;

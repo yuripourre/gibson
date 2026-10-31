@@ -103,9 +103,22 @@ namespace Gibson
         m_iconsKeyRequested = key;
         std::vector<ThumbRequest> requests;
         const std::vector<std::string> ids = m_app.landscape.AppIcons();
+        const LandGeometry& geometry = m_app.landscape.Geometry();
+        GdkDisplay* display = gtk_widget_get_display(m_app.window->Area());
         for (size_t i = 0; i < ids.size(); ++i)
         {
-            const std::string path = DesktopIconFile(ids[i], gtk_widget_get_display(m_app.window->Area()));
+            std::string file;
+            std::string fallback;
+            for (const LandIcon& icon : geometry.icons)
+            {
+                if (icon.appId == ids[i])
+                {
+                    file = icon.file;
+                    fallback = icon.fallback;
+                    break;
+                }
+            }
+            const std::string path = AppIconPath(ids[i], file, fallback, m_app.config.icons, display);
             if (!path.empty())
             {
                 requests.push_back({static_cast<int>(i), path});

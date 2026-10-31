@@ -60,6 +60,11 @@ namespace Gibson
         // Its desktop id when a launcher started it as an app (it has
         // windows to bring forward); empty for services.
         std::string desktopId{};
+        // The command in the foreground of a terminal, when every session
+        // it owns is running that same command (a shell does not count).
+        std::string foreground{};
+        // A picture found beside the process, when the launcher has none.
+        std::string iconFile{};
     };
 
     // A Docker or podman container, from its cgroup.

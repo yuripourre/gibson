@@ -31,6 +31,7 @@ pkg_check_modules(CRYPTO REQUIRED IMPORTED_TARGET libcrypto)
 #   share      other Gibsons on the network: presence, pairing, sharing one folder
 #   render     layout, scene, camera and the OpenGL renderer
 #   landscape  the live system, built around the world
+#   attach     the local socket between Gibson and the gibson-attach bridge in a terminal
 #   ui         the GTK window and the app's parts
 function(gibson_package name)
     cmake_parse_arguments(PACKAGE "" "" "SOURCES;DEPENDS" ${ARGN})
@@ -55,6 +56,7 @@ add_subdirectory(src/world)
 add_subdirectory(src/share)
 add_subdirectory(src/render)
 add_subdirectory(src/landscape)
+add_subdirectory(src/attach)
 add_subdirectory(src/ui)
 
 add_executable(gibson src/ui/main.cpp)

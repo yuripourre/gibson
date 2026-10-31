@@ -54,6 +54,11 @@ namespace Gibson
             uint64_t cpuUsec{};
             double memory{};
             int processes{};
+            // The command in the foreground of a terminal slice, when every
+            // one of its sessions is running that same command.
+            std::string foreground{};
+            // A picture found beside the process (an AppImage's .DirIcon).
+            std::string iconFile{};
         };
         std::vector<Unit> units;
         struct Container

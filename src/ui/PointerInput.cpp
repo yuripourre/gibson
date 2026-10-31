@@ -89,7 +89,14 @@ namespace Gibson
             // A door to another computer.
             if (const auto pick = m_app.landscape.Pick(ray); pick && !pick->uri.empty())
             {
-                m_app.sharing->OpenDoor(pick->uri);
+                if (IsRunUri(pick->uri))
+                {
+                    m_app.sharing->RunShared(pick->uri);
+                }
+                else
+                {
+                    m_app.sharing->OpenDoor(pick->uri);
+                }
                 return;
             }
         }
@@ -129,6 +136,22 @@ namespace Gibson
             const Place place = m_app.scene.IsPadEntry(index) ? Place::Room : Place::World;
             const bool remote = IsShareUri(entry.uri) && m_app.formats.Draggable(entry);
             menu = remote ? RemoteEntryMenu(m_app.formats.IsFolder(entry)) : EntryMenu(m_app.formats, entry, place);
+            if (IsRunUri(entry.uri))
+            {
+                menu = RemoteCommandMenu();
+            }
+            if (!remote && place == Place::World && m_app.sharing && m_app.formats.Runs(entry))
+            {
+                std::vector<std::string> computers;
+                for (const auto& target : m_app.sharing->RunTargets())
+                {
+                    computers.push_back(target.name);
+                }
+                if (!computers.empty())
+                {
+                    menu.insert(menu.begin() + std::min<size_t>(1, menu.size()), RunOnSection(computers));
+                }
+            }
         }
         else if (IsShareUri(m_app.navigator->Stack().back().uri))
         {

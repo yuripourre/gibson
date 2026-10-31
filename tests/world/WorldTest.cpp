@@ -154,4 +154,48 @@ namespace Gibson
         const auto spot = world.FreeSpotOutside(0, 4.5f, -1, 1, 3, 6);
         EXPECT_TRUE(spot.first < -1 || spot.first > 1 || spot.second < 3 || spot.second > 6);
     }
+
+    TEST(World, ASharedCommandStaysSharedAfterASave)
+    {
+        TestSupport::TempDir dir;
+        World world(dir / "world.ini");
+        WorldObject shared;
+        shared.kind = ObjectKinds::Command;
+        shared.name = "Build";
+        shared.command = "make";
+        shared.shared = true;
+        WorldObject kept = shared;
+        kept.shared = false;
+        world.Add(shared);
+        world.Add(kept);
+        const std::string data = world.ToData();
+        EXPECT_NE(data.find("shared=true"), std::string::npos);
+
+        World copy(dir / "copy.ini");
+        ASSERT_TRUE(copy.LoadFromData(data));
+        EXPECT_TRUE(copy.Objects()[0].shared);
+        EXPECT_FALSE(copy.Objects()[1].shared);
+        // A key the kind owns is not kept twice as an unknown one.
+        EXPECT_TRUE(copy.Objects()[0].properties.empty());
+    }
+
+    TEST(World, TellsWhenObjectsAreAddedChangedRemovedOrLoadedButNotMoved)
+    {
+        TestSupport::TempDir dir;
+        World world(dir / "world.ini");
+        int changes = 0;
+        world.SetChanged([&] { ++changes; });
+        const std::string id = world.Add(PathAt("file:///a", 0, 0));
+        EXPECT_EQ(changes, 1);
+        world.Move(id, 4, 5);
+        EXPECT_EQ(changes, 1);
+        WorldObject edited = *world.Find(id);
+        edited.name = "x";
+        world.Update(edited);
+        EXPECT_EQ(changes, 2);
+        world.Remove(id);
+        EXPECT_EQ(changes, 3);
+        ASSERT_TRUE(world.LoadFromData(world.ToData()));
+        EXPECT_EQ(changes, 4);
+    }
 }

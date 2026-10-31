@@ -116,12 +116,31 @@ namespace Gibson
             before[unit.name] = unit.cpuUsec;
         }
         std::map<std::string, RunningApp> apps;
+        std::map<std::string, std::string> foreground;
+        std::map<std::string, bool> mixed;
         for (const SystemSample::Unit& unit : current.units)
         {
-            RunningApp& app = apps[AppName(unit.name)];
+            const std::string name = AppName(unit.name);
+            RunningApp& app = apps[name];
             if (app.desktopId.empty())
             {
                 app.desktopId = AppDesktopId(unit.name);
+            }
+            if (app.iconFile.empty())
+            {
+                app.iconFile = unit.iconFile;
+            }
+            if (!unit.foreground.empty())
+            {
+                const auto known = foreground.find(name);
+                if (known == foreground.end())
+                {
+                    foreground[name] = unit.foreground;
+                }
+                else if (known->second != unit.foreground)
+                {
+                    mixed[name] = true;
+                }
             }
             app.cpu += CpuShare(unit.cpuUsec, before, unit.name, seconds);
             app.memory += unit.memory;
@@ -129,6 +148,10 @@ namespace Gibson
         }
         for (auto& [name, app] : apps)
         {
+            if (!mixed[name])
+            {
+                app.foreground = foreground[name];
+            }
             app.name = name;
             s.apps.push_back(std::move(app));
         }

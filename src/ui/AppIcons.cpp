@@ -45,4 +45,53 @@ namespace Gibson
         GIcon* icon = info ? g_app_info_get_icon(G_APP_INFO(info)) : nullptr;
         return icon ? IconFile(gtk_icon_theme_get_for_display(display), icon) : "";
     }
+
+    std::string ChooseAppIcon(const std::string& id, const std::string& file, const std::string& fallback,
+        const std::map<std::string, std::string>& icons, const std::function<std::string(const std::string&)>& desktop,
+        const std::function<bool(const std::string&)>& exists)
+    {
+        const auto configured = [&](const std::string& key) -> std::string {
+            const auto found = icons.find(key);
+            return found != icons.end() && exists(found->second) ? found->second : std::string{};
+        };
+        if (const std::string path = configured(id); !path.empty())
+        {
+            return path;
+        }
+        if (!file.empty() && exists(file))
+        {
+            return file;
+        }
+        if (id.starts_with('/') && exists(id))
+        {
+            return id;
+        }
+        if (!id.empty() && !id.starts_with('/'))
+        {
+            if (const std::string path = desktop(id); !path.empty())
+            {
+                return path;
+            }
+        }
+        if (fallback.empty() || fallback == id)
+        {
+            return {};
+        }
+        if (const std::string path = configured(fallback); !path.empty())
+        {
+            return path;
+        }
+        return desktop(fallback);
+    }
+
+    std::string AppIconPath(const std::string& id, const std::string& file, const std::string& fallback,
+        const std::map<std::string, std::string>& icons, GdkDisplay* display)
+    {
+        return ChooseAppIcon(
+            id, file, fallback, icons,
+            [display](const std::string& desktopId) {
+                return display == nullptr || desktopId.empty() ? std::string{} : DesktopIconFile(desktopId, display);
+            },
+            [](const std::string& path) { return !path.empty() && g_file_test(path.c_str(), G_FILE_TEST_IS_REGULAR) != FALSE; });
+    }
 }

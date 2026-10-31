@@ -29,6 +29,7 @@ namespace Gibson
                         object.name = (*values)[1];
                         object.command.clear();
                         object.cwd.clear();
+                        object.shared = false;
                         done(std::move(object));
                     });
             }

@@ -6,6 +6,7 @@
 #include "sharing/DoorActions.h"
 #include "sharing/PeerDirectory.h"
 #include "sharing/RemoteFiles.h"
+#include "sharing/RemoteRuns.h"
 #include "sharing/ShareHost.h"
 #include "sharing/ShareNotifier.h"
 
@@ -21,6 +22,7 @@ namespace Gibson
     //   ShareNotifier  notifications and dialogs: pairing requests, files received
     //   DoorActions    open, pair, forget, block
     //   RemoteFiles    other computers' rooms, opening, keeping and sending files
+    //   RemoteRuns     commands running on other computers, in a terminal here
     //
     // and answers what the service tells the app. Does nothing when sharing is
     // off in the config, or when another Gibson of the same user already shares.
@@ -49,11 +51,18 @@ namespace Gibson
         void ForgetDoor(const std::string& uri) { m_doors.ForgetDoor(uri); }
         void BlockDoor(const std::string& uri) { m_doors.BlockDoor(uri); }
 
-        // peer-open, peer-pair, peer-forget, peer-block, save-to-public.
+        // peer-open, peer-pair, peer-forget, peer-block, peer-terminal, save-to-public, run-on-N.
         void Register(ActionRegistry& actions);
 
         // Files from this computer to a door or a remote room (file:// uris).
         void SendTo(const std::string& uri, const std::vector<std::string>& items) { m_remote.SendTo(uri, items); }
+
+        // Commands on other computers: where one can run now, and running it there.
+        std::vector<RemoteRuns::Target> RunTargets() const { return m_runs.Targets(); }
+        void RunOn(const std::string& fingerprint, const std::string& objectId) { m_runs.RunCommand(fingerprint, objectId); }
+        // A command another computer shares (gibson-run:// uris): run it there, or read its line.
+        bool RunShared(const std::string& uri) { return m_runs.RunSharedUri(uri); }
+        std::string SharedCommandText(const std::string& uri) const { return m_runs.SharedCommandText(uri); }
 
         // Remote rooms: a file opens from the cache; or is kept in our share.
         void OpenRemote(const std::string& uri) { m_remote.OpenRemote(uri); }
@@ -65,6 +74,8 @@ namespace Gibson
 
     private:
         void OnPeers(std::vector<PeerView> peers);
+        // Hands the service the commands marked as shared.
+        void PushSharedCommands();
 
         AppContext& m_app;
         // In this order: each uses the ones above it, and they go in reverse.
@@ -73,6 +84,7 @@ namespace Gibson
         ShareNotifier m_notifier;
         DoorActions m_doors;
         RemoteFiles m_remote;
+        RemoteRuns m_runs;
         // What was last handed to the service.
         PeerStats m_sent;
     };

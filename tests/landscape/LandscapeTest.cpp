@@ -512,6 +512,34 @@ namespace Gibson
         EXPECT_TRUE(WindowsOf(windows, "").empty());
     }
 
+    TEST(BuildApps, ATerminalWearsTheCommandItIsRunning)
+    {
+        std::vector<LandApp> apps(1);
+        apps[0] = {"Terminal", 1.0f, 0, {"Terminal", 2e8, 0, 2, "org.gnome.Terminal", "claude", {}}, "", 11};
+        const std::vector<OpenWindow> windows{{11, "session", "org.gnome.Terminal", true, false}};
+        LandGeometry out;
+        BuildApps(Here, apps, windows, true, out);
+        ASSERT_EQ(out.icons.size(), 1u);
+        EXPECT_EQ(out.icons[0].appId, "claude");
+        EXPECT_EQ(out.icons[0].fallback, "org.gnome.Terminal");
+        EXPECT_TRUE(out.icons[0].file.empty());
+        // Clicking still focuses the terminal, not the command.
+        EXPECT_EQ(out.boxes[0].pick.appId, "org.gnome.Terminal");
+        EXPECT_NE(out.boxes[0].pick.detail.find("Running claude"), std::string::npos);
+    }
+
+    TEST(BuildApps, AnAppImageWearsTheIconFoundBesideIt)
+    {
+        std::vector<LandApp> apps(1);
+        apps[0] = {"cursor", 1.0f, 0, {"cursor", 2e8, 0, 4, "cursor", "", "/tmp/cursor.png"}, "", 0};
+        LandGeometry out;
+        BuildApps(Here, apps, {}, true, out);
+        ASSERT_EQ(out.icons.size(), 1u);
+        EXPECT_EQ(out.icons[0].appId, "cursor");
+        EXPECT_EQ(out.icons[0].file, "/tmp/cursor.png");
+        EXPECT_TRUE(out.icons[0].fallback.empty());
+    }
+
     TEST(BuildApps, PaintsTheColumnYellowWhenTheWindowTitleStartsWithAStar)
     {
         std::vector<LandApp> apps(1);

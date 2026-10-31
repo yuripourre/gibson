@@ -26,6 +26,8 @@ namespace Gibson
         EXPECT_FALSE(config.showHidden);
         EXPECT_EQ(config.maxItems, 2000);
         EXPECT_TRUE(config.telemetry);
+        // Nobody may run commands here until it is turned on.
+        EXPECT_FALSE(config.remoteCommands);
     }
 
     TEST(Config, ReadsEverySetting)
@@ -65,5 +67,24 @@ namespace Gibson
     TEST(Config, IgnoresAFileThatIsNotAKeyFile)
     {
         EXPECT_EQ(Config::Parse("this is [not valid", Defaults(), "/h").terminal, "ptyxis --");
+    }
+
+    TEST(Config, ReadsIconPaths)
+    {
+        const Config config = Config::Parse("[icons]\n"
+                                            "claude=~/icons/claude.png\n"
+                                            "cursor=/tmp/cursor.png\n"
+                                            "blank=\n",
+            Defaults(), "/home/someone");
+        EXPECT_EQ(config.icons.at("claude"), "/home/someone/icons/claude.png");
+        EXPECT_EQ(config.icons.at("cursor"), "/tmp/cursor.png");
+        EXPECT_EQ(config.icons.count("blank"), 0u);
+    }
+
+    TEST(Config, RemoteCommandsAreOnlyOnWhenAsked)
+    {
+        EXPECT_TRUE(Config::Parse("[gibson]\nremote-commands=true\n", Defaults(), "/h").remoteCommands);
+        EXPECT_FALSE(Config::Parse("[gibson]\nremote-commands=false\n", Defaults(), "/h").remoteCommands);
+        EXPECT_FALSE(Config::Parse("[gibson]\nremote-commands=sure\n", Defaults(), "/h").remoteCommands);
     }
 }

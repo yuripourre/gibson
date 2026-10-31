@@ -4,6 +4,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cstring>
 
 namespace Gibson
@@ -275,5 +276,48 @@ namespace Gibson
         GlRenderer* none = nullptr;
         (void)none;
         EXPECT_TRUE(landscape.NeedsFrames(0));
+    }
+
+    TEST(PeersPart, SharedCommandsStandOnTheIslandAndAnswerToDoubleClick)
+    {
+        PeerView bob = Peer("b", "Bob", PeerState::Online, true);
+        bob.commands = {{"3", "Build", "make -j8", "~/src"}, {"4", "", "uptime", ""}};
+        PeersPart part;
+        part.Set({bob});
+        LandGeometry out;
+        Boxes(part, out);
+        const auto build = std::find_if(out.boxes.begin(), out.boxes.end(), [](const LandBox& box) { return box.pick.title == "Bob · Build"; });
+        ASSERT_NE(build, out.boxes.end());
+        EXPECT_EQ(build->pick.uri, std::string(RunScheme) + "b/3");
+        EXPECT_NE(build->pick.detail.find("make -j8"), std::string::npos);
+        EXPECT_NE(build->pick.detail.find("Double-click to run it on Bob"), std::string::npos);
+        // A command with no name is called by its line.
+        EXPECT_NE(std::find_if(out.boxes.begin(), out.boxes.end(), [](const LandBox& box) { return box.pick.title == "Bob · uptime"; }), out.boxes.end());
+
+        // Out of reach, they are still there but run nothing.
+        PeerView asleep = bob;
+        asleep.state = PeerState::Asleep;
+        PeersPart other;
+        other.Set({asleep});
+        LandGeometry sleeping;
+        Boxes(other, sleeping);
+        const auto grey = std::find_if(sleeping.boxes.begin(), sleeping.boxes.end(), [](const LandBox& box) { return box.pick.title == "Bob · Build"; });
+        ASSERT_NE(grey, sleeping.boxes.end());
+        EXPECT_NE(grey->pick.uri.find(RunScheme), 0u);
+        EXPECT_EQ(grey->pick.detail.find("Double-click"), std::string::npos);
+    }
+
+    TEST(PeersPart, OnlyAFewCommandsStandOnAnIsland)
+    {
+        PeerView bob = Peer("b", "Bob", PeerState::Online, true);
+        for (int i = 0; i < 12; ++i)
+        {
+            bob.commands.push_back({std::to_string(i), "C" + std::to_string(i), "ls", ""});
+        }
+        PeersPart part;
+        part.Set({bob});
+        LandGeometry out;
+        Boxes(part, out);
+        EXPECT_EQ(std::count_if(out.boxes.begin(), out.boxes.end(), [](const LandBox& box) { return box.pick.title.rfind("Bob · C", 0) == 0 && std::isdigit(static_cast<unsigned char>(box.pick.title.back())); }), 5);
     }
 }

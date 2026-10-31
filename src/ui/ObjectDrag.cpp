@@ -5,6 +5,8 @@
 #include "Layout.h"
 #include "LiveMarks.h"
 #include "Navigator.h"
+#include "ShareUri.h"
+#include "Sharing.h"
 #include "WorldEntries.h"
 
 #include <cmath>
@@ -17,11 +19,51 @@ namespace Gibson
         constexpr double MoveThreshold = 5;
     }
 
+    std::string ObjectDrag::RunDoorAt(double x, double y) const
+    {
+        if (m_app.sharing == nullptr || m_index < 0)
+        {
+            return {};
+        }
+        const Entry& entry = m_app.scene.Entries()[static_cast<size_t>(m_index)];
+        if (entry.id.empty() || !m_app.formats.Runs(entry))
+        {
+            return {};
+        }
+        const auto pick = m_app.landscape.Pick(m_app.frames->RayAt(x, y));
+        const auto ref = pick && !pick->uri.empty() ? ParseShareUri(pick->uri) : std::nullopt;
+        if (!ref)
+        {
+            return {};
+        }
+        for (const auto& target : m_app.sharing->RunTargets())
+        {
+            if (target.fingerprint == ref->fingerprint)
+            {
+                return target.fingerprint;
+            }
+        }
+        return {};
+    }
+
+    void ObjectDrag::ShowRunDoor(const std::string& fingerprint)
+    {
+        if (fingerprint == m_runDoor)
+        {
+            return;
+        }
+        m_runDoor = fingerprint;
+        const std::string hint = fingerprint.empty() ? std::string() : "Run on " + m_app.sharing->PeerName(fingerprint);
+        m_app.landscape.SetDrop(fingerprint, !fingerprint.empty(), hint);
+        m_app.frames->Ambient();
+    }
+
     bool ObjectDrag::Begin(int button, double x, double y)
     {
         m_index = -1;
         m_moved = false;
         m_padDrag = false;
+        m_runDoor.clear();
         if (button != 1 || m_app.navigator->Busy() || m_app.camera.Walking())
         {
             return false;
@@ -34,6 +76,11 @@ namespace Gibson
             return false;
         }
         const Entry& entry = m_app.scene.Entries()[static_cast<size_t>(index)];
+        if (IsRunUri(entry.uri))
+        {
+            // Another computer's command is run, never carried off.
+            return false;
+        }
         const bool worldObject = !entry.id.empty();
         const bool padEntry = m_app.scene.IsPadEntry(index);
         if (!worldObject && !padEntry)
@@ -74,6 +121,9 @@ namespace Gibson
             m_app.highlights->Select(m_index);
         }
         m_moved = true;
+        m_lastX = x;
+        m_lastY = y;
+        ShowRunDoor(RunDoorAt(x, y));
         m_app.scene.MoveEntry(m_index, floor->x + m_offsetX, floor->z + m_offsetZ, m_app.renderer);
         const Entry& entry = m_app.scene.Entries()[static_cast<size_t>(m_index)];
         if (m_app.formats.Runs(entry) || !entry.symlinkTarget.empty())
@@ -85,8 +135,21 @@ namespace Gibson
 
     void ObjectDrag::End()
     {
-        if (m_index >= 0 && m_moved)
+        if (m_index >= 0 && m_moved && !m_runDoor.empty())
         {
+            // Dropped on a door: the command goes there, and stays where it was.
+            const std::string fingerprint = m_runDoor;
+            const std::string id = m_app.scene.Entries()[static_cast<size_t>(m_index)].id;
+            ShowRunDoor({});
+            m_app.scene.MoveEntry(m_index, m_snapX, m_snapZ, m_app.renderer);
+            m_app.marks->UpdateMarks();
+            m_app.frames->Invalidate();
+            m_app.sharing->RunOn(fingerprint, id);
+            g_idle_add_once([](gpointer data) { static_cast<ObjectDrag*>(data)->m_moved = false; }, this);
+        }
+        else if (m_index >= 0 && m_moved)
+        {
+            ShowRunDoor({});
             const Item* item = LayoutItemFor(m_app.scene.GetLayout(), m_index);
             if (item != nullptr)
             {

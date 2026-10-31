@@ -36,6 +36,8 @@ namespace Gibson
         // Commands only.
         std::string command;
         std::string cwd;
+        // Shown to the computers paired with this one, to run there.
+        bool shared{};
         // Cache key for a custom 3D look (see ModelStore).
         std::string model;
         float x{};

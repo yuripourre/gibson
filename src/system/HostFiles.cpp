@@ -44,4 +44,9 @@ namespace Gibson
         char resolved[PATH_MAX];
         return realpath(path.c_str(), resolved) ? std::string(resolved) : path;
     }
+
+    bool HostFiles::Exists(const std::string& path) const
+    {
+        return g_file_test(path.c_str(), G_FILE_TEST_EXISTS) != FALSE;
+    }
 }

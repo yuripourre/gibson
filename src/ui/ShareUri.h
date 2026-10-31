@@ -23,6 +23,16 @@ namespace Gibson
     std::string ShareChildUri(const std::string& parentUri, const std::string& name);
     // The folder one step up, or the same address at the top.
     std::string ShareParentUri(const std::string& uri);
+    // A command another computer shares: gibson-run://<fingerprint>/<id>.
+    struct RunRef
+    {
+        std::string fingerprint;
+        std::string id;
+    };
+    bool IsRunUri(const std::string& uri);
+    std::optional<RunRef> ParseRunUri(const std::string& uri);
+    std::string MakeRunUri(const std::string& fingerprint, const std::string& id);
+
     // The path's segments, decoded.
     std::vector<std::string> ShareSegments(const std::string& path);
 }

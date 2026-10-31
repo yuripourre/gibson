@@ -6,8 +6,10 @@
 
 #include "Channel.h"
 #include "GuardedPeerBook.h"
+#include "RemoteExec.h"
 #include "ShareFolderWatch.h"
 #include "ShareFs.h"
+#include "SharedCommands.h"
 
 #include <memory>
 #include <string>
@@ -22,6 +24,8 @@ namespace Gibson
         ShareFs& fs;
         GuardedPeerBook& book;
         const ShareFolderWatch& folder;
+        const ExecSettings& exec;
+        const SharedCommandBook& commands;
     };
 
     // One connection's requests, from one paired computer.

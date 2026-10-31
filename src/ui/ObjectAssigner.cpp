@@ -69,6 +69,7 @@ namespace Gibson
             updated.name.clear();
             updated.command.clear();
             updated.cwd.clear();
+            updated.shared = false;
             pending->self->Finish(pending->icon, updated);
         };
         auto* pending = new Pending{this, *icon, folders};
@@ -99,6 +100,7 @@ namespace Gibson
             seed.target.clear();
             seed.command.clear();
             seed.cwd.clear();
+            seed.shared = false;
         }
         ui->Ask(m_app.window->Gtk(), AskMode::Assign, seed, icon.name, [this, icon](WorldObject updated) { Finish(icon, std::move(updated)); });
     }

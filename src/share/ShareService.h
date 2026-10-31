@@ -26,10 +26,12 @@
 #include "Pairing.h"
 #include "PeerTable.h"
 #include "PromptThrottle.h"
+#include "RemoteExec.h"
 #include "SendPlan.h"
 #include "SendQueues.h"
 #include "ShareFolderWatch.h"
 #include "ShareFs.h"
+#include "SharedCommands.h"
 #include "ShareTypes.h"
 #include "SleepWatch.h"
 #include "StatsExchange.h"
@@ -37,6 +39,7 @@
 
 #include <functional>
 #include <map>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -53,6 +56,10 @@ namespace Gibson
         std::string cacheFolder;
         // Several instances on one machine, for tests: loopback counts as a network.
         bool testMode{};
+        // Whether paired computers may run commands here.
+        bool remoteCommands{};
+        // Run those in a systemd user scope (tests have no user manager).
+        bool commandScopes{true};
     };
 
     struct ShareCallbacks
@@ -67,6 +74,8 @@ namespace Gibson
         std::function<void(bool)> watchedChanged;
         // A peer's shared folder changed.
         std::function<void(const std::string& fingerprint)> shareChanged;
+        // A paired computer started a command here: who, and its name.
+        std::function<void(const std::string& sender, const std::string& name)> remoteRun;
     };
 
     class ShareService
@@ -106,6 +115,13 @@ namespace Gibson
         void Fetch(const std::string& fingerprint, const std::string& relative, std::function<void(bool ok, const std::string& pathOrError)> done);
         // Sends files and folders; `progress` runs on the main thread until finished.
         void Send(const std::string& fingerprint, std::vector<std::string> paths, std::function<void(const SendProgress&)> progress);
+        // The commands paired computers may see and run here; they hear when it changes.
+        void SetSharedCommands(std::vector<PeerCommand> commands);
+
+        // Starts a command on a paired computer. `done` runs on the main thread
+        // with the open stream, or null and why not.
+        void OpenExec(const std::string& fingerprint, ExecRequest request,
+            std::function<void(std::shared_ptr<ExecStream> stream, const std::string& error)> done);
 
         // The verbs this computer understands. Add handlers before Start().
         ShareProtocol& Protocol() { return m_protocol; }
@@ -122,6 +138,9 @@ namespace Gibson
         void DialTick();
         void Dial(const std::string& fingerprint);
         void OnBulkReceived(const BulkReceipt& receipt);
+        void OnRemoteRun(const std::string& peer, const std::string& name);
+        // Asks a paired computer which commands it shares.
+        void RefreshCommands(const std::string& fingerprint);
         PeerEvents MakePeerEvents();
         void OnSendStatus(const std::string& fingerprint, const SendStatus& status, bool idle);
         void OnPaired(const std::string& fingerprint, const std::string& name);
@@ -132,6 +151,8 @@ namespace Gibson
 
         ShareSettings m_settings;
         ShareCallbacks m_callbacks;
+        ExecSettings m_exec;
+        SharedCommandBook m_sharedCommands;
         Identity m_identity;
         ShareFs m_fs;
         std::string m_selfName;
@@ -163,5 +184,7 @@ namespace Gibson
         PeerTable m_table;
         guint m_dialTimer{};
         std::map<std::string, SendStatus> m_progress;
+        // What each paired computer last said it shares.
+        std::map<std::string, std::vector<PeerCommand>> m_peerCommands;
     };
 }

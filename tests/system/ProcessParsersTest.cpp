@@ -1,0 +1,34 @@
+#include "ProcessParsers.h"
+
+#include <gtest/gtest.h>
+
+namespace Gibson
+{
+    TEST(ForegroundCommand, IsTheLeaderOfTheForegroundGroup)
+    {
+        const std::vector<ProcessStat> processes{{"10", "bash\n", "10 (bash) S 1 10 10 0 20\n"},
+            {"20", "claude\n", "20 (claude) S 10 20 10 0 20\n"}};
+        EXPECT_EQ(ForegroundCommand(processes), "claude");
+    }
+
+    TEST(ForegroundCommand, AShellIsTheTerminalSittingIdle)
+    {
+        const std::vector<ProcessStat> processes{{"10", "bash\n", "10 (bash) S 1 10 10 0 10\n"}};
+        EXPECT_TRUE(ForegroundCommand(processes).empty());
+        EXPECT_TRUE(ForegroundCommand({}).empty());
+        EXPECT_TRUE(ForegroundCommand({{"10", "claude\n", "not a stat"}}).empty());
+    }
+
+    TEST(ForegroundCommand, ReadsACommThatContainsSpaces)
+    {
+        const std::vector<ProcessStat> processes{{"12", "my app\n", "12 (my app) S 1 12 12 0 12\n"}};
+        EXPECT_EQ(ForegroundCommand(processes), "my app");
+    }
+
+    TEST(AppImageDirIcon, IsTheMountsDirIcon)
+    {
+        EXPECT_EQ(AppImageDirIcon("/tmp/.mount_CursorLbBcaf/usr/share/cursor/cursor"), "/tmp/.mount_CursorLbBcaf/.DirIcon");
+        EXPECT_TRUE(AppImageDirIcon("/usr/bin/firefox").empty());
+        EXPECT_TRUE(AppImageDirIcon("/tmp/.mount_CursorLbBcaf").empty());
+    }
+}

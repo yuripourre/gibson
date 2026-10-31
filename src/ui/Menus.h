@@ -31,6 +31,12 @@ namespace Gibson
     };
     Menu DoorMenu(const DoorContext& context);
 
+    // "Run on <computer>" for a command, one item per computer (run-on-0, run-on-1...).
+    MenuSection RunOnSection(const std::vector<std::string>& computers);
+
+    // A command another computer shows in its room: it can only be run there.
+    Menu RemoteCommandMenu();
+
     // Inside another computer's folder: files can be opened or kept, nothing is changed there.
     Menu RemoteFloorMenu(bool canGoUp);
     Menu RemoteEntryMenu(bool directory);

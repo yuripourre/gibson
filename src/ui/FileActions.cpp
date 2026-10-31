@@ -48,6 +48,15 @@ namespace Gibson
 
     void FileActions::OpenEntry(const std::string& uri)
     {
+        if (IsRunUri(uri))
+        {
+            // A command on another computer's island or in its room.
+            if (m_app.sharing)
+            {
+                m_app.sharing->RunShared(uri);
+            }
+            return;
+        }
         const int index = m_app.scene.IndexOf(uri);
         const FormatTraits traits = index >= 0 ? m_app.formats.TraitsOf(m_app.scene.Entries()[index]) : FormatTraits{};
         if (traits.OpensAsRoom())

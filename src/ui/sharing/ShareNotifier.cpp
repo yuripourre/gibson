@@ -104,6 +104,13 @@ namespace Gibson
         });
     }
 
+    void ShareNotifier::OnRemoteRun(const std::string& sender, const std::string& name)
+    {
+        const std::string computer = SanitizeText(sender, MaxPeerNameBytes);
+        const std::string what = name.empty() ? "a terminal" : SanitizeText(name, MaxNameBytes);
+        Note("“" + computer + "” is running a command here", what, {}, nullptr);
+    }
+
     void ShareNotifier::Note(const std::string& title, const std::string& body, std::vector<std::pair<std::string, std::string>> actions,
         std::function<void(const std::string& action)> chosen)
     {

@@ -17,12 +17,14 @@ namespace Gibson
         constexpr unsigned GoodbyePollMs = 20;
         constexpr int MaxUnpairedPerAddress = 1;
         constexpr int MaxUnpairedPeers = 16;
-        constexpr int WorkerWaitSeconds = 3;
+        // A worker may be inside a connect handshake that nothing can interrupt.
+        constexpr int WorkerWaitSeconds = HandshakeTimeoutSeconds + 1;
     }
 
     ShareService::ShareService(ShareSettings settings, ShareCallbacks callbacks)
         : m_settings{std::move(settings)}
         , m_callbacks{std::move(callbacks)}
+        , m_exec{m_settings.remoteCommands, m_settings.commandScopes, [this](const std::string& peer, const std::string& name) { OnRemoteRun(peer, name); }}
         , m_client{m_identity, m_channels}
         , m_book{m_settings.peersFile}
         , m_pairing{m_pool, m_book, m_client, m_identity, m_selfName,
@@ -42,7 +44,7 @@ namespace Gibson
         , m_discovery{[this](const Beacon& beacon, uint32_t address) { HandleBeacon(beacon, address); }}
         , m_controlServices{m_pool, m_links, m_stats, m_sends, MakePeerEvents()}
         , m_linkManager{m_controlServices, m_protocol.control, m_client, m_identity, m_folder}
-        , m_bulkServer{m_protocol.bulk, BulkServices{m_fs, m_book, m_folder}, m_pool, [this](const BulkReceipt& receipt) { OnBulkReceived(receipt); }}
+        , m_bulkServer{m_protocol.bulk, BulkServices{m_fs, m_book, m_folder, m_exec, m_sharedCommands}, m_pool, [this](const BulkReceipt& receipt) { OnBulkReceived(receipt); }}
     {
         MakeBuiltinProtocol(m_protocol, ProtocolParts{m_selfName, m_pairing, m_linkManager, m_bulkServer});
     }
@@ -142,6 +144,11 @@ namespace Gibson
                 view.filesTotal = progress->second.filesTotal;
                 view.queued = progress->second.queued;
                 view.waiting = progress->second.waiting;
+            }
+            const auto commands = m_peerCommands.find(view.fingerprint);
+            if (commands != m_peerCommands.end() && view.paired)
+            {
+                view.commands = commands->second;
             }
             views.push_back(std::move(view));
         }
@@ -254,6 +261,7 @@ namespace Gibson
             {
                 Publish();
             }
+            RefreshCommands(fingerprint);
         };
         events.linkDown = [this](const std::string& fingerprint) {
             if (m_table.OnLinkDown(fingerprint, Now()))
@@ -263,6 +271,7 @@ namespace Gibson
             m_stats.CheckWatched();
         };
         events.shareChanged = [this](const std::string& fingerprint) {
+            RefreshCommands(fingerprint);
             if (m_callbacks.shareChanged)
             {
                 m_callbacks.shareChanged(fingerprint);
@@ -317,6 +326,27 @@ namespace Gibson
         });
     }
 
+    // A paired computer started a command here (a worker thread).
+    void ShareService::OnRemoteRun(const std::string& peer, const std::string& name)
+    {
+        const std::string sender = m_book.NameOf(peer);
+        m_pool.Post([this, sender, name] {
+            if (m_callbacks.remoteRun)
+            {
+                m_callbacks.remoteRun(sender, name);
+            }
+        });
+    }
+
+    void ShareService::SetSharedCommands(std::vector<PeerCommand> commands)
+    {
+        if (m_sharedCommands.Set(std::move(commands)) && m_running)
+        {
+            // Watchers learn there is something new to ask for.
+            m_folder.Bump();
+        }
+    }
+
     void ShareService::SayGoodbye(bool asleep)
     {
         if (!m_running || m_discovery.GoodbyeSent())
@@ -368,6 +398,7 @@ namespace Gibson
         m_links.Drop(fingerprint);
         m_table.Forget(fingerprint);
         m_stats.CheckWatched();
+        m_peerCommands.erase(fingerprint);
         Publish();
     }
 

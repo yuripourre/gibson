@@ -10,6 +10,7 @@ gibson_package(system
         HostFiles.cpp
         MemoryParsers.cpp
         NetParsers.cpp
+        ProcessParsers.cpp
         Sampler.cpp
         SystemMonitor.cpp
         probes/AppProbe.cpp

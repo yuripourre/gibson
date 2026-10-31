@@ -45,4 +45,24 @@ namespace Gibson
         EXPECT_EQ(ShareParentUri(folder), top);
         EXPECT_EQ(ShareParentUri(top), top);
     }
+
+    TEST(RunUri, NamesACommandOnAComputer)
+    {
+        const std::string uri = MakeRunUri(Print, "12");
+        EXPECT_TRUE(IsRunUri(uri));
+        EXPECT_FALSE(IsShareUri(uri));
+        const auto ref = ParseRunUri(uri);
+        ASSERT_TRUE(ref);
+        EXPECT_EQ(ref->fingerprint, Print);
+        EXPECT_EQ(ref->id, "12");
+    }
+
+    TEST(RunUri, RefusesWhatIsNotACommandOfAComputer)
+    {
+        EXPECT_FALSE(ParseRunUri("gibson-run://nothex/1"));
+        EXPECT_FALSE(ParseRunUri("gibson-run://" + Print));
+        EXPECT_FALSE(ParseRunUri("gibson-run://" + Print + "/a b"));
+        EXPECT_FALSE(ParseRunUri("gibson-run://" + Print + "/../x"));
+        EXPECT_FALSE(ParseRunUri(MakeShareUri(Print, "1")));
+    }
 }

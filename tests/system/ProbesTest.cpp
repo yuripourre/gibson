@@ -180,6 +180,53 @@ namespace Gibson
         EXPECT_DOUBLE_EQ(units[0].memory, 900);
         EXPECT_EQ(units[0].processes, 30);
         EXPECT_EQ(units[1].name, "pipewire.service");
+        EXPECT_TRUE(units[0].foreground.empty());
+        EXPECT_TRUE(units[0].iconFile.empty());
+    }
+
+    TEST(AppProbe, ReadsTheForegroundCommandOfATerminal)
+    {
+        FakeFiles files;
+        const std::string slice = std::string(Manager) + "app.slice/app-org.gnome.Terminal.slice/";
+        AddCgroup(files, slice, 2, 100, 1000);
+        const std::string scope = slice + "vte-spawn-1.scope/";
+        files.Add(scope + "cgroup.procs", "10\n20\n");
+        files.Add("/proc/10/comm", "bash\n");
+        files.Add("/proc/10/stat", "10 (bash) S 1 10 10 0 20\n");
+        files.Add("/proc/20/comm", "claude\n");
+        files.Add("/proc/20/stat", "20 (claude) S 10 20 10 0 20\n");
+        const auto units = ReadWith(AppProbe{files, Manager}).units;
+        ASSERT_EQ(units.size(), 1u);
+        EXPECT_EQ(units[0].foreground, "claude");
+    }
+
+    TEST(AppProbe, DropsTheForegroundCommandWhenSessionsDisagree)
+    {
+        FakeFiles files;
+        const std::string slice = std::string(Manager) + "app.slice/app-org.gnome.Terminal.slice/";
+        AddCgroup(files, slice, 2, 100, 1000);
+        files.Add(slice + "vte-spawn-1.scope/cgroup.procs", "20\n");
+        files.Add("/proc/20/comm", "claude\n");
+        files.Add("/proc/20/stat", "20 (claude) S 1 20 20 0 20\n");
+        files.Add(slice + "vte-spawn-2.scope/cgroup.procs", "30\n");
+        files.Add("/proc/30/comm", "vim\n");
+        files.Add("/proc/30/stat", "30 (vim) S 1 30 30 0 30\n");
+        const auto units = ReadWith(AppProbe{files, Manager}).units;
+        ASSERT_EQ(units.size(), 1u);
+        EXPECT_TRUE(units[0].foreground.empty());
+    }
+
+    TEST(AppProbe, UsesAnAppImageDirIcon)
+    {
+        FakeFiles files;
+        const std::string scope = std::string(Manager) + "app.slice/app-cursor-5.scope/";
+        AddCgroup(files, scope, 1, 1, 1);
+        files.Add(scope + "cgroup.procs", "5\n");
+        files.AddLink("/proc/5/exe", "/tmp/.mount_CursorXXXX/usr/share/cursor/cursor");
+        files.AddLink("/tmp/.mount_CursorXXXX/.DirIcon", "/tmp/.mount_CursorXXXX/co.anysphere.cursor.png");
+        const auto units = ReadWith(AppProbe{files, Manager}).units;
+        ASSERT_EQ(units.size(), 1u);
+        EXPECT_EQ(units[0].iconFile, "/tmp/.mount_CursorXXXX/co.anysphere.cursor.png");
     }
 
     TEST(ContainerProbe, NamesContainersByAskingOnlyOnce)

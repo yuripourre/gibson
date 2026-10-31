@@ -34,10 +34,30 @@ namespace Gibson
         Menu menu;
         if (context.reachable)
         {
-            menu.push_back({{"_Open", "peer-open"}});
+            menu.push_back({{"_Open", "peer-open"}, {"Open _Terminal There", "peer-terminal"}});
         }
         menu.push_back({{"_Forget This Computer", "peer-forget"}});
         return menu;
+    }
+
+    MenuSection RunOnSection(const std::vector<std::string>& computers)
+    {
+        MenuSection section;
+        for (size_t i = 0; i < computers.size(); ++i)
+        {
+            // An underscore in a label marks a mnemonic; a name's own are doubled.
+            std::string name;
+            for (const char c : computers[i])
+            {
+                name += c;
+                if (c == '_')
+                {
+                    name += '_';
+                }
+            }
+            section.push_back({"Run on " + name, "run-on-" + std::to_string(i)});
+        }
+        return section;
     }
 
     Menu RemoteFloorMenu(bool canGoUp)
@@ -49,6 +69,11 @@ namespace Gibson
         }
         section.push_back({"_Refresh", "refresh"});
         return {section};
+    }
+
+    Menu RemoteCommandMenu()
+    {
+        return {{{"_Run Here", "open"}}};
     }
 
     Menu RemoteEntryMenu(bool directory)

@@ -111,11 +111,28 @@ namespace Gibson
         {
             config.sharing = sharing;
         }
+        g_clear_error(&error);
+        const gboolean remoteCommands = g_key_file_get_boolean(file, "gibson", "remote-commands", &error);
+        if (!error)
+        {
+            config.remoteCommands = remoteCommands;
+        }
+        g_clear_error(&error);
         if (g_autofree char* share = g_key_file_get_string(file, "gibson", "share", nullptr))
         {
             if (share[0] != '\0')
             {
                 config.share = ExpandHome(share, home);
+            }
+        }
+
+        g_auto(GStrv) iconKeys = g_key_file_get_keys(file, "icons", nullptr, nullptr);
+        for (int i = 0; iconKeys != nullptr && iconKeys[i] != nullptr; ++i)
+        {
+            g_autofree char* path = g_key_file_get_string(file, "icons", iconKeys[i], nullptr);
+            if (path != nullptr && path[0] != '\0')
+            {
+                config.icons[iconKeys[i]] = ExpandHome(path, home);
             }
         }
 

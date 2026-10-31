@@ -23,6 +23,7 @@ gibson_package(share
         PeerBook.cpp
         PeerTable.cpp
         PromptThrottle.cpp
+        RemoteExec.cpp
         SendPlan.cpp
         SendQueues.cpp
         ShareClient.cpp
@@ -35,9 +36,11 @@ gibson_package(share
         WorkerPool.cpp
         handlers/ConnectionHandlers.cpp
         handlers/ControlHandlers.cpp
+        handlers/ExecHandler.cpp
         handlers/FileHandlers.cpp
     DEPENDS
         gibson_model
+        gibson_system
         gibson_util
         PkgConfig::GLIB
         PkgConfig::CRYPTO)

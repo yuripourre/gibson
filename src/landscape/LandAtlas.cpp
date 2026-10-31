@@ -51,6 +51,17 @@ namespace Gibson
         {
             key += id;
             key += '\n';
+            for (const LandIcon& icon : geometry.icons)
+            {
+                if (icon.appId == id)
+                {
+                    // The file is part of the key, so a picture found after the
+                    // first sample is loaded.
+                    key += icon.file;
+                    break;
+                }
+            }
+            key += '\n';
         }
         return key;
     }

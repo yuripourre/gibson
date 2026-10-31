@@ -21,6 +21,11 @@ namespace Gibson
             std::vector<std::string> values;
             for (GtkWidget* entry : dialog->entries)
             {
+                if (GTK_IS_CHECK_BUTTON(entry))
+                {
+                    values.emplace_back(gtk_check_button_get_active(GTK_CHECK_BUTTON(entry)) ? "1" : "");
+                    continue;
+                }
                 g_autofree char* text = g_strstrip(g_strdup(gtk_editable_get_text(GTK_EDITABLE(entry))));
                 values.emplace_back(text);
             }
@@ -94,6 +99,15 @@ namespace Gibson
         for (size_t i = 0; i < dialog->fields.size(); ++i)
         {
             const Field& field = dialog->fields[i];
+            if (field.checkbox)
+            {
+                GtkWidget* check = gtk_check_button_new_with_mnemonic(field.label.c_str());
+                gtk_check_button_set_active(GTK_CHECK_BUTTON(check), field.initial == "1");
+                gtk_widget_set_tooltip_text(check, field.placeholder.c_str());
+                gtk_grid_attach(GTK_GRID(grid), check, 1, static_cast<int>(i), 1, 1);
+                dialog->entries.push_back(check);
+                continue;
+            }
             GtkWidget* label = gtk_label_new_with_mnemonic(field.label.c_str());
             gtk_label_set_xalign(GTK_LABEL(label), 1);
             gtk_widget_add_css_class(label, "dim-label");

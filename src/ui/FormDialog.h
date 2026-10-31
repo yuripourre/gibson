@@ -17,6 +17,8 @@ namespace Gibson
         std::string initial;
         std::string placeholder;
         bool required{true};
+        // A tick box instead of text: `initial` "1" starts it ticked, and its value is "1" or empty.
+        bool checkbox{false};
     };
 
     // A small form, one entry per field. `done` gets the values in order, or

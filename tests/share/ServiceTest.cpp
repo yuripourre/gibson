@@ -26,9 +26,10 @@ namespace Gibson
             bool accept{true};
             std::vector<std::string> receivedFrom;
             std::vector<bool> watched;
+            std::vector<std::string> remoteRuns;
             std::unique_ptr<ShareService> service;
 
-            Machine()
+            explicit Machine(bool remoteCommands = true)
             {
                 home.MakeFolder("share");
                 ShareSettings settings;
@@ -37,7 +38,10 @@ namespace Gibson
                 settings.shareFolder = home / "share";
                 settings.cacheFolder = home / "cache";
                 settings.testMode = true;
+                settings.remoteCommands = remoteCommands;
+                settings.commandScopes = false;
                 ShareCallbacks callbacks;
+                callbacks.remoteRun = [this](const std::string& sender, const std::string& name) { remoteRuns.push_back(sender + ":" + name); };
                 callbacks.peersChanged = [this](std::vector<PeerView> views) { peers = std::move(views); };
                 callbacks.askPairing = [this](const PairPrompt& prompt, std::function<void(bool)> answer) {
                     prompts.push_back(prompt);
@@ -499,9 +503,184 @@ namespace Gibson
         EXPECT_NE(protocol.bulk.Find({"GET", "x"}), nullptr);
         EXPECT_NE(protocol.bulk.Find({"MKDIR", "x", "y"}), nullptr);
         EXPECT_NE(protocol.bulk.Find({"PUT", "x", "y", "1"}), nullptr);
+        EXPECT_NE(protocol.bulk.Find({"EXEC", "n", "", "", "80", "24"}), nullptr);
+        EXPECT_NE(protocol.bulk.Find({"CMDS"}), nullptr);
         for (const char* verb : {"SUBSCRIBE", "UNSUBSCRIBE", "STATS", "GENERATION", "GOODBYE"})
         {
             EXPECT_NE(protocol.control.Find(verb), nullptr) << verb;
         }
+    }
+
+    namespace
+    {
+        // Everything a command wrote and how it ended, read off the main thread.
+        struct Transcript
+        {
+            std::string output;
+            bool exited{};
+            int code{-1};
+            std::atomic<bool> finished{false};
+            std::thread reader;
+            std::shared_ptr<ExecStream> stream;
+            std::string error;
+            bool opened{};
+
+            ~Transcript()
+            {
+                if (stream)
+                {
+                    stream->Close();
+                }
+                if (reader.joinable())
+                {
+                    reader.join();
+                }
+            }
+
+            void Start(Machine& from, Machine& to, const ExecRequest& request)
+            {
+                from.service->OpenExec(to.service->Fingerprint(), request, [this](std::shared_ptr<ExecStream> opened_stream, const std::string& why) {
+                    stream = std::move(opened_stream);
+                    error = why;
+                    opened = true;
+                    if (!stream)
+                    {
+                        finished = true;
+                        return;
+                    }
+                    reader = std::thread([this] {
+                        ExecOutput out;
+                        while (stream->Read(out))
+                        {
+                            if (out.kind == ExecOutput::Kind::Exit)
+                            {
+                                exited = true;
+                                code = out.exitCode;
+                                break;
+                            }
+                            output += out.data;
+                        }
+                        finished = true;
+                    });
+                });
+            }
+        };
+    }
+
+    TEST(Service, APairedComputerRunsACommandHereAndGetsItsOutputAndExitCode)
+    {
+        PairedPair pair;
+        ASSERT_TRUE(pair.Pair());
+        Transcript transcript;
+        ExecRequest request;
+        request.name = "greet";
+        request.command = "echo hello-from-b; exit 3";
+        transcript.Start(pair.a, pair.b, request);
+        ASSERT_TRUE(TestSupport::RunUntil([&] { return transcript.finished.load(); }, WaitMs));
+        EXPECT_TRUE(transcript.exited);
+        EXPECT_EQ(transcript.code, 3);
+        EXPECT_NE(transcript.output.find("hello-from-b"), std::string::npos);
+        ASSERT_TRUE(TestSupport::RunUntil([&] { return !pair.b.remoteRuns.empty(); }, WaitMs));
+        EXPECT_NE(pair.b.remoteRuns[0].find(":greet"), std::string::npos);
+    }
+
+    TEST(Service, WhatIsTypedReachesTheCommandAndTheWindowSizeFollows)
+    {
+        PairedPair pair;
+        ASSERT_TRUE(pair.Pair());
+        Transcript transcript;
+        ExecRequest request;
+        request.name = "cat";
+        request.command = "read line; echo got:$line; stty size";
+        transcript.Start(pair.a, pair.b, request);
+        ASSERT_TRUE(TestSupport::RunUntil([&] { return transcript.opened; }, WaitMs));
+        ASSERT_TRUE(transcript.stream);
+        ExecInput size;
+        size.kind = ExecInput::Kind::Size;
+        size.size = {100, 30};
+        ASSERT_TRUE(transcript.stream->Write(size));
+        ExecInput typed;
+        typed.kind = ExecInput::Kind::Data;
+        typed.data = "ping\n";
+        ASSERT_TRUE(transcript.stream->Write(typed));
+        ASSERT_TRUE(TestSupport::RunUntil([&] { return transcript.finished.load(); }, WaitMs));
+        EXPECT_NE(transcript.output.find("got:ping"), std::string::npos);
+        EXPECT_NE(transcript.output.find("30 100"), std::string::npos) << transcript.output;
+        EXPECT_EQ(transcript.code, 0);
+    }
+
+    TEST(Service, HangingUpEndsTheCommandThere)
+    {
+        PairedPair pair;
+        ASSERT_TRUE(pair.Pair());
+        TestSupport::TempDir& home = pair.b.home;
+        const std::string marker = home / "alive";
+        Transcript transcript;
+        ExecRequest request;
+        request.name = "loop";
+        request.command = "while true; do touch '" + marker + "'; sleep 0.1; done";
+        transcript.Start(pair.a, pair.b, request);
+        ASSERT_TRUE(TestSupport::RunUntil([&] { return g_file_test(marker.c_str(), G_FILE_TEST_EXISTS); }, WaitMs));
+        transcript.stream->Close();
+        TestSupport::RunUntil([] { return false; }, 3000);
+        unlink(marker.c_str());
+        TestSupport::RunUntil([] { return false; }, 1000);
+        EXPECT_FALSE(g_file_test(marker.c_str(), G_FILE_TEST_EXISTS));
+    }
+
+    TEST(Service, UnpairedComputersAndComputersWithTheSwitchOffCannotRunCommands)
+    {
+        Machine a, b(false);
+        ASSERT_TRUE(a.service->Start());
+        ASSERT_TRUE(b.service->Start());
+        ASSERT_TRUE(TestSupport::RunUntil([&] { return a.Other() && b.Other(); }, WaitMs));
+        Transcript unpaired;
+        ExecRequest request;
+        request.command = "echo no";
+        unpaired.Start(a, b, request);
+        ASSERT_TRUE(TestSupport::RunUntil([&] { return unpaired.opened; }, WaitMs));
+        EXPECT_FALSE(unpaired.stream);
+
+        bool finished = false, accepted = false;
+        a.service->Pair(b.service->Fingerprint(), [&](const PairProgress& progress) {
+            finished = progress.finished;
+            accepted = progress.accepted;
+        });
+        ASSERT_TRUE(TestSupport::RunUntil([&] { return finished; }, WaitMs));
+        ASSERT_TRUE(accepted);
+        ASSERT_TRUE(TestSupport::RunUntil([&] { return Sees(a, PeerState::Online); }, WaitMs));
+        Transcript off;
+        off.Start(a, b, request);
+        ASSERT_TRUE(TestSupport::RunUntil([&] { return off.opened; }, WaitMs));
+        EXPECT_FALSE(off.stream);
+        EXPECT_NE(off.error.find("off"), std::string::npos);
+        EXPECT_TRUE(b.remoteRuns.empty());
+    }
+
+    TEST(Service, SharedCommandsShowUpOnThePairedComputerAndFollowChanges)
+    {
+        PairedPair pair;
+        ASSERT_TRUE(pair.Pair());
+        pair.b.service->SetSharedCommands({{"7", "Build", "make -j8", "~/src"}});
+        ASSERT_TRUE(TestSupport::RunUntil([&] { return pair.a.Other() && pair.a.Other()->commands.size() == 1; }, WaitMs));
+        const PeerCommand& shown = pair.a.Other()->commands[0];
+        EXPECT_EQ(shown.id, "7");
+        EXPECT_EQ(shown.name, "Build");
+        EXPECT_EQ(shown.command, "make -j8");
+        EXPECT_EQ(shown.cwd, "~/src");
+
+        pair.b.service->SetSharedCommands({});
+        ASSERT_TRUE(TestSupport::RunUntil([&] { return pair.a.Other() && pair.a.Other()->commands.empty(); }, WaitMs));
+    }
+
+    TEST(Service, SharedCommandsAreNotShownToStrangers)
+    {
+        Machine a, b;
+        b.service->SetSharedCommands({{"1", "Secret", "echo", ""}});
+        ASSERT_TRUE(a.service->Start());
+        ASSERT_TRUE(b.service->Start());
+        ASSERT_TRUE(TestSupport::RunUntil([&] { return a.Other() && b.Other(); }, WaitMs));
+        TestSupport::RunUntil([] { return false; }, 500);
+        EXPECT_TRUE(a.Other()->commands.empty());
     }
 }

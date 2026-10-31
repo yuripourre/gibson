@@ -30,7 +30,7 @@ namespace Gibson
     {
         EXPECT_EQ(Actions(DoorMenu({true, true, true})), (std::vector<std::string>{"peer-open"}));
         EXPECT_EQ(Actions(DoorMenu({false, false, true})), (std::vector<std::string>{"peer-pair", "peer-block"}));
-        EXPECT_EQ(Actions(DoorMenu({false, true, true})), (std::vector<std::string>{"peer-open", "peer-forget"}));
+        EXPECT_EQ(Actions(DoorMenu({false, true, true})), (std::vector<std::string>{"peer-open", "peer-terminal", "peer-forget"}));
         EXPECT_EQ(Actions(DoorMenu({false, true, false})), (std::vector<std::string>{"peer-forget"}));
     }
 
@@ -109,5 +109,21 @@ namespace Gibson
         icon.model = "key";
         const auto iconActions = Actions(EntryMenu(TestFormats(), icon, Place::World));
         EXPECT_EQ(std::count(iconActions.begin(), iconActions.end(), "assign-file"), 1);
+    }
+
+    TEST(RunOnSection, OffersOneItemPerComputerEachWithItsOwnAction)
+    {
+        const MenuSection section = RunOnSection({"Laptop", "my_pc"});
+        ASSERT_EQ(section.size(), 2u);
+        EXPECT_EQ(section[0].label, "Run on Laptop");
+        EXPECT_EQ(section[0].action, "run-on-0");
+        EXPECT_EQ(section[1].label, "Run on my__pc");
+        EXPECT_EQ(section[1].action, "run-on-1");
+        EXPECT_TRUE(RunOnSection({}).empty());
+    }
+
+    TEST(RemoteMenus, ACommandOnAnotherComputerCanOnlyBeRun)
+    {
+        EXPECT_EQ(Actions(RemoteCommandMenu()), (std::vector<std::string>{"open"}));
     }
 }

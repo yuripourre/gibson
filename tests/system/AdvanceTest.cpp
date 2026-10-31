@@ -130,6 +130,39 @@ namespace Gibson
         EXPECT_EQ(s.apps[1].desktopId, "");
     }
 
+    TEST(Advance, ATerminalKeepsOneForegroundCommand)
+    {
+        SystemSample before, after;
+        after.time = 1'000'000;
+        after.units = {{"app-org.gnome.Terminal.slice", 0, 10, 2, "claude", ""}};
+        const SystemSnapshot s = Advance(before, after);
+        ASSERT_EQ(s.apps.size(), 1u);
+        EXPECT_EQ(s.apps[0].name, "Terminal");
+        EXPECT_EQ(s.apps[0].foreground, "claude");
+        EXPECT_EQ(s.apps[0].desktopId, "org.gnome.Terminal");
+    }
+
+    TEST(Advance, MixedForegroundCommandsCancel)
+    {
+        SystemSample before, after;
+        after.time = 1'000'000;
+        after.units = {{"app-org.gnome.Terminal.slice", 0, 10, 1, "claude", ""}, {"app-gnome-org.gnome.Terminal-9.scope", 0, 5, 1, "vim", ""}};
+        const SystemSnapshot s = Advance(before, after);
+        ASSERT_EQ(s.apps.size(), 1u);
+        EXPECT_TRUE(s.apps[0].foreground.empty());
+    }
+
+    TEST(Advance, AnAppKeepsAnIconFoundBesideIt)
+    {
+        SystemSample before, after;
+        after.time = 1'000'000;
+        after.units = {{"app-cursor-5.scope", 0, 10, 4, "", "/tmp/cursor.png"}};
+        const SystemSnapshot s = Advance(before, after);
+        ASSERT_EQ(s.apps.size(), 1u);
+        EXPECT_EQ(s.apps[0].name, "cursor");
+        EXPECT_EQ(s.apps[0].iconFile, "/tmp/cursor.png");
+    }
+
     TEST(Advance, NeverDividesByATinyInterval)
     {
         SystemSample before, after;

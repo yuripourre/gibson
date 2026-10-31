@@ -116,4 +116,69 @@ namespace Gibson
         }
         m_sends.Send(fingerprint, address, port, std::move(paths), std::move(progress));
     }
+
+    void ShareService::OpenExec(const std::string& fingerprint, ExecRequest request,
+        std::function<void(std::shared_ptr<ExecStream>, const std::string&)> done)
+    {
+        std::string address;
+        uint16_t port = 0;
+        if (!m_running || !m_table.Paired(fingerprint) || !m_table.Where(fingerprint, address, port))
+        {
+            done(nullptr, Unreachable);
+            return;
+        }
+        m_pool.Spawn([this, fingerprint, request = std::move(request), address, port, done] {
+            std::string error;
+            std::shared_ptr<ExecStream> stream;
+            if (TrackedChannel channel = m_client.Connect(address, port, fingerprint, error))
+            {
+                Fields reply;
+                if (BulkClient::Exchange(*channel, EncodeExecRequest(request), reply))
+                {
+                    stream = std::make_shared<ExecStream>(std::move(channel));
+                }
+                else
+                {
+                    error = BulkClient::ReasonOf(reply, "Could not start the command.");
+                }
+            }
+            else
+            {
+                error = "Could not connect.";
+            }
+            m_pool.Post([done, stream, error] { done(stream, error); });
+        });
+    }
+
+    void ShareService::RefreshCommands(const std::string& fingerprint)
+    {
+        std::string address;
+        uint16_t port = 0;
+        if (!m_running || !m_table.Paired(fingerprint) || !m_table.Where(fingerprint, address, port))
+        {
+            return;
+        }
+        m_pool.Spawn([this, fingerprint, address, port] {
+            if (m_pool.Stopping())
+            {
+                return;
+            }
+            std::string error;
+            TrackedChannel channel = m_client.Connect(address, port, fingerprint, error);
+            Fields reply;
+            if (!channel || m_pool.Stopping() || !BulkClient::Exchange(*channel, {"CMDS"}, reply))
+            {
+                return;
+            }
+            std::vector<PeerCommand> commands = ParseCommandList(reply);
+            m_pool.Post([this, fingerprint, commands = std::move(commands)]() mutable {
+                if (!m_table.Paired(fingerprint) || m_peerCommands[fingerprint] == commands)
+                {
+                    return;
+                }
+                m_peerCommands[fingerprint] = std::move(commands);
+                Publish();
+            });
+        });
+    }
 }

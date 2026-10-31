@@ -26,6 +26,7 @@ namespace Gibson
             return false;
         }
         m_store.Replace(std::move(objects));
+        Changed();
         return true;
     }
 
@@ -48,6 +49,7 @@ namespace Gibson
     {
         const std::string id = m_store.Add(std::move(object));
         Save();
+        Changed();
         return id;
     }
 
@@ -56,6 +58,7 @@ namespace Gibson
         if (m_store.Update(object))
         {
             Save();
+            Changed();
         }
     }
 
@@ -63,6 +66,7 @@ namespace Gibson
     {
         m_store.Remove(id);
         Save();
+        Changed();
     }
 
     void World::Move(const std::string& id, float x, float z)

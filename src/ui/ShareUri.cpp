@@ -1,6 +1,7 @@
 #include "ShareUri.h"
 
 #include "Peer.h"
+#include "SharedCommands.h"
 #include "Wire.h"
 
 #include <glib.h>
@@ -23,6 +24,36 @@ namespace Gibson
     bool IsShareUri(const std::string& uri)
     {
         return g_str_has_prefix(uri.c_str(), ShareScheme);
+    }
+
+    bool IsRunUri(const std::string& uri)
+    {
+        return g_str_has_prefix(uri.c_str(), RunScheme);
+    }
+
+    std::optional<RunRef> ParseRunUri(const std::string& uri)
+    {
+        if (!IsRunUri(uri))
+        {
+            return std::nullopt;
+        }
+        const std::string rest = uri.substr(std::strlen(RunScheme));
+        const size_t slash = rest.find(Slash);
+        if (slash == std::string::npos)
+        {
+            return std::nullopt;
+        }
+        RunRef ref{rest.substr(0, slash), rest.substr(slash + 1)};
+        if (!ValidFingerprint(ref.fingerprint) || !ValidCommandId(ref.id))
+        {
+            return std::nullopt;
+        }
+        return ref;
+    }
+
+    std::string MakeRunUri(const std::string& fingerprint, const std::string& id)
+    {
+        return RunScheme + fingerprint + Slash + id;
     }
 
     std::vector<std::string> ShareSegments(const std::string& path)

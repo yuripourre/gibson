@@ -9,6 +9,8 @@ gibson_package(ui
         sharing/DoorActions.cpp
         sharing/PeerDirectory.cpp
         sharing/RemoteFiles.cpp
+        sharing/RemoteRuns.cpp
+        sharing/RemoteSessions.cpp
         sharing/ShareFiles.cpp
         sharing/ShareHost.cpp
         sharing/ShareNotifier.cpp
@@ -55,6 +57,7 @@ gibson_package(ui
         Window.cpp
         WorldActions.cpp
     DEPENDS
+        gibson_attach
         gibson_formats
         gibson_landscape
         gibson_share

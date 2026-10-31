@@ -131,7 +131,12 @@ namespace Gibson
             if (window)
             {
                 detail += std::string("\n") + app.name + (count > 1 ? " · " + std::to_string(count) + " windows" : "") +
-                    (window->focused ? " · focused" : window->minimized ? " · minimized" : "") + "\nClick to focus it";
+                    (window->focused ? " · focused" : window->minimized ? " · minimized" : "");
+                if (!exact.foreground.empty())
+                {
+                    detail += "\nRunning " + exact.foreground;
+                }
+                detail += "\nClick to focus it";
             }
             const std::string title = window && !window->title.empty() ? window->title : app.name;
             out.labels.push_back({ShortLabel(title), x, z + Footprint / 2 + 0.2f, LabelHeight, palette.subtext, 1});
@@ -141,11 +146,16 @@ namespace Gibson
                 out.blocks.push_back(Block(x, app.height + CapGap, z, Footprint, CapHeight, Footprint, color));
             }
             float pickTop = app.height + (window ? CapGap + CapHeight : 0);
-            if (!exact.desktopId.empty())
+            const bool command = !exact.foreground.empty();
+            const std::string iconId = command ? exact.foreground : exact.desktopId.empty() ? exact.iconFile : exact.desktopId;
+            if (!iconId.empty())
             {
-                // Standing on the building's top, facing the front.
+                // Standing on the building's top, facing the front. A terminal
+                // wears the command it is running; the desktop id stays what a
+                // click focuses, and what we fall back to when that command has no picture.
                 const float top = pickTop + IconLift;
-                out.icons.push_back({exact.desktopId, x, top + IconSize / 2, z, IconSize});
+                out.icons.push_back({iconId, x, top + IconSize / 2, z, IconSize, command ? std::string{} : exact.iconFile,
+                    command ? exact.desktopId : std::string{}});
                 // The icon sits above the cap; clicks on it should still focus the app.
                 pickTop += IconLift + IconSize;
             }

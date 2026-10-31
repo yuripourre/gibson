@@ -50,6 +50,10 @@ namespace Gibson
     {
         std::string appId;
         float x, y, z, size;
+        // A picture found beside the process, used before the themed icon.
+        std::string file{};
+        // The app's desktop id, asked when `appId` (a command in a terminal) has no picture.
+        std::string fallback{};
     };
 
     // Something to hover for its hover card.

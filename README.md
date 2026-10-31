@@ -18,7 +18,7 @@ Around the world, the machine itself is laid out as a landscape:
 | Memory | a tank beside the obelisk, filled to the memory in use, amber then red as it fills; a red line under it counts processes killed for lack of memory in the last hour (with sparks off the app that lost the memory) |
 | Circuits | a trace to every remote host with a TCP connection; pulses run out for new connections and in for accepted ones, red sparks mark failed attempts and resets, dashed traces are still connecting |
 | Sockets | small plates in front of the obelisk, one per listening port, with the port number painted on: green when only this machine can reach it, amber when it listens on the network; a port keeps its place while others come and go |
-| Apps | a building per app and session service (from the user's cgroups, a few tiny reads each), as tall as its memory, hotter with CPU, named on the floor; an app keeps its place until it exits |
+| Apps | a building per app and session service (from the user's cgroups, a few tiny reads each), as tall as its memory, hotter with CPU, named on the floor; an app keeps its place until it exits. A terminal wears the icon of the one command running in it, and an AppImage the icon from its mount |
 | Containers | the same for Docker and podman containers, to the left of the obelisk: long and low, with a lid in the engine's color and its mascot (a whale for Docker, a seal for podman) on the front; named by the engine only when a new one appears |
 | River | download (near lane) and upload (far lane), wider and faster with traffic, in a channel that never changes size, muddied amber as TCP retransmits; still below 32 kB/s |
 | Links | a lamp post per network interface on the near bank: lit while up, blue for a VPN, dark when down |
@@ -77,7 +77,8 @@ layering fails to compile. Lowest first:
 | `src/formats` | model | the built-in file formats, each a matcher, a 3D model and a view (`builtin/`, from the pieces in `models/` and `views/`) |
 | `src/system` | util | reading the machine: one `Probe` per source under `probes/` (through `HostFiles`, which tests fake), parsers per source (`MemoryParsers`, `NetParsers`, `CgroupParsers`…), `Advance` turning two samples into a snapshot, and `SystemMonitor` running the `Sampler` once a second; running commands (`CommandLaunch`, `CommandRunner`) |
 | `src/world` | model | the placed objects (`World`, a facade over `WorldStore`, `WorldPlacement`, `WorldFile` and `SaveDebounce`; what each kind of object is lives in the `ObjectKindRegistry` under `kinds/`; `WorldEntries`), config, the folder path (`Navigation`), and the file system: `EntryReader` (a file → an `Entry`), `DirectoryLister`, `EntryStat`, `FolderWatcher`, `FileOps`, `Thumbnails` |
-| `src/share` | model, util | other computers: identity (a self-signed certificate), the beacon and its `PeerTable` state machine, TLS channels pinned to a fingerprint, pairing, the live-stats links, and the file transfer (`ShareService`, a thin facade over the pieces: `Discovery`, `Pairing`, `LinkManager`, `SendQueues`, `FetchCache`…, with `ShareFs` doing every disk access under the shared folder, and the wire protocol as routers of handlers: `ConnectionRouter`, `BulkRouter`, `ControlRouter`, put together by `MakeBuiltinProtocol`) |
+| `src/share` | model, system, util | other computers: identity (a self-signed certificate), the beacon and its `PeerTable` state machine, TLS channels pinned to a fingerprint, pairing, the live-stats links, and the file transfer (`ShareService`, a thin facade over the pieces: `Discovery`, `Pairing`, `LinkManager`, `SendQueues`, `FetchCache`…, with `ShareFs` doing every disk access under the shared folder, and the wire protocol as routers of handlers: `ConnectionRouter`, `BulkRouter`, `ControlRouter`, put together by `MakeBuiltinProtocol`) |
+| `src/attach` | | `gibson-attach`, run inside the terminal for a remote command: it joins the terminal to the stream over a private unix socket (no GTK; installed beside `gibson`) |
 | `src/render` | model | layout and culling; the `Scene` (its parts under `scene/`: animation, blocks, shadows, labels, picking); the `Camera` (under `camera/`: inertia, glide, flights, walking); and the OpenGL `GlRenderer`, a list of passes under `passes/` (sky, floor, blocks, shadows, floor strips, textured quads) |
 | `src/landscape` | render, system | the live system as a list of `LandPart`s under `parts/` (sky, CPU, memory, circuits, apps, containers, sockets, river, links, doors, wall, commands, symlinks), each quantizing its slice of a snapshot and drawing it with the builders beside them (`Obelisk`, `MemoryTank`, `River`…); `MakeBuiltinParts` lists them, `Landscape` runs them and decides when to redraw (`RedrawTracker`), and `LandAtlas` holds the label and icon pictures; a door and an island come from `PeerSlots`, `DoorBuilder`, `IslandBuilder` and `PeerText` |
 | `src/ui` | everything | the window and the app's parts, wired by `App`: `PointerInput` and `KeyboardInput` (with `ObjectDrag`, `HeldKeys` and the key binding table in `Keymap`), the `Navigator` (a `NavigationStack`, the `WorldLoader` and `BrowseLoader`, `Places`, the `Presenter` and the `LocationPrompt`), `Highlights`, `FrameLoop`, `FileActions`, `WorldActions` (a facade over `ObjectPlacer`, `ObjectEditor`, `ObjectAssigner`, `LookActions` and `CommandActions`, with the dialogs of each object kind in `kinds/`), `LiveMarks`, `Sharing` (a facade over `ShareHost`, `PeerDirectory`, `ShareNotifier`, `DoorActions` and `RemoteFiles`, under `sharing/`), the `ActionRegistry` under `actions/` that every menu action is registered in, `ThemeWatch`, `PauseControl`, the menus (`Menus`, `ContextMenu`) and dialogs (`NameDialog`, `FormDialog`) |
@@ -281,6 +282,14 @@ else needs setting up: each one appears as an island behind the wall, with a doo
   block and fullest disks live, but only while your window is showing, and a computer
   that is off, asleep or out of reach is shown grey with that said, with when
   it was last seen.
+- **Run commands there.** Off until you set `remote-commands=true` on the
+  computer that should obey. Then any paired computer can run commands on it,
+  in a live terminal on its own screen (streamed like ssh, with typed input and
+  resizing; closing the terminal ends the command). Right-click a command and
+  choose "Run on <computer>", drag it onto a door, or right-click a door for
+  "Open Terminal There". Tick "Show to other computers" when editing a
+  command and it stands as a monolith on your island, and in your room, where
+  paired computers can double-click it to run it on their own side.
 - **Right-click a door** for Pair and Open, Forget This Computer or Never Allow
   This Computer.
 
@@ -297,7 +306,10 @@ is a few hundred bytes a minute for the beacons plus the connection's
 keepalive.
 
 What is exposed: only the shared folder (`share=`, listing and reading, with no
-following of links out of it), to computers you have paired. Pairing is mutual
+following of links out of it), to computers you have paired; and, with
+`remote-commands=true`, the ability to run anything as you (verb `EXEC`, a
+pty over a TLS connection; the list of shared commands is verb `CMDS`).
+Leave it off unless you trust every paired computer. Pairing is mutual
 and confirmed by hand with the code; each computer is its own authority (a
 self-signed certificate in `~/.local/share/gibson/`, pinned by fingerprint),
 and who is paired is kept in `~/.config/gibson/peers.ini`. Anything received
@@ -327,6 +339,7 @@ world=~/.config/gibson/world.ini # the placed objects
 models=~/.local/share/gibson/models # cached 3D looks
 sharing=true                     # the doors to other computers running Gibson
 share=~/Public                   # the folder other computers can browse and send into
+remote-commands=false            # let paired computers run commands here (full access as you)
 ```
 
 `world.ini` is plain text, one `[object N]` group per object (type, name,

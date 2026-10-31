@@ -5,6 +5,8 @@
 #include "PeerText.h"
 #include "Station.h"
 
+#include <glib.h>
+
 #include <algorithm>
 
 namespace Gibson
@@ -30,6 +32,28 @@ namespace Gibson
         constexpr float BlockInset = 0.12f;
         constexpr float MemoryPressureFloor = 0.15f;
         constexpr float MemoryPressureSpan = 0.85f;
+        // The commands it shares stand along the back of the pad, as small monoliths.
+        constexpr size_t MaxIslandCommands = 5;
+        constexpr float CommandStep = 0.9f;
+        constexpr float CommandBackInset = 0.35f;
+        constexpr float MonolithWidth = 0.45f;
+        constexpr float MonolithHeight = 1.0f;
+        constexpr float MonolithDepth = 0.28f;
+        constexpr float MonolithScreenHeight = 0.12f;
+        constexpr float MonolithScreenInset = 0.08f;
+        constexpr float MonolithScreenDepth = 0.02f;
+        constexpr float MonolithDarken = 0.45f;
+        constexpr size_t MaxCommandTitleChars = 40;
+
+    // At most `characters` characters of `text`, cut between characters.
+    std::string Truncated(const std::string& text, size_t characters)
+    {
+        if (!g_utf8_validate(text.c_str(), -1, nullptr) || g_utf8_strlen(text.c_str(), -1) <= static_cast<glong>(characters))
+        {
+            return g_utf8_validate(text.c_str(), -1, nullptr) ? text : std::string();
+        }
+        return text.substr(0, static_cast<size_t>(g_utf8_offset_to_pointer(text.c_str(), static_cast<glong>(characters)) - text.c_str()));
+    }
 
     float Fraction(double used, double total)
     {
@@ -93,6 +117,22 @@ namespace Gibson
             out.boxes.push_back({{dx - BlockWidth / 2, PadHeight, pz - BlockDepth / 2}, {dx + BlockWidth / 2, PadHeight + BlockHeight, pz + BlockDepth / 2},
                 {peer.name + " · " + disks[i].name, FormatSize(disks[i].used) + " of " + FormatSize(disks[i].total), {dx, PadHeight + BlockHeight, pz}, 0,
                     target}});
+        }
+
+        const size_t shown = std::min(peer.commands.size(), MaxIslandCommands);
+        const float back = z - IslandPadDepth / 2 + CommandBackInset;
+        const Vec3 monolith = signals.stone * (1.0f - MonolithDarken);
+        for (size_t i = 0; i < shown; ++i)
+        {
+            const PeerCommand& command = peer.commands[i];
+            const float cx = x + (static_cast<float>(i) - static_cast<float>(shown - 1) / 2.0f) * CommandStep;
+            out.blocks.push_back(Block(cx, PadHeight, back, MonolithWidth, MonolithHeight, MonolithDepth, monolith));
+            out.blocks.push_back(Block(cx, PadHeight + MonolithHeight - MonolithScreenHeight - MonolithScreenInset, back + MonolithDepth / 2,
+                MonolithWidth - 2 * MonolithScreenInset, MonolithScreenHeight, MonolithScreenDepth, lit ? signals.ok : signals.stone));
+            const std::string title = command.name.empty() ? command.command : command.name;
+            out.boxes.push_back({{cx - MonolithWidth / 2, PadHeight, back - MonolithDepth / 2}, {cx + MonolithWidth / 2, PadHeight + MonolithHeight, back + MonolithDepth / 2},
+                {peer.name + " · " + Truncated(title, MaxCommandTitleChars), command.command + (lit ? "\nDouble-click to run it on " + peer.name : std::string()),
+                    {cx, PadHeight + MonolithHeight, back}, 0, lit ? RunScheme + peer.fingerprint + "/" + command.id : target}});
         }
     }
 }

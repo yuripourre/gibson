@@ -37,6 +37,7 @@ gibson_tests(system
     system/FillTrendTest.cpp
     system/MemoryParsersTest.cpp
     system/NetParsersTest.cpp
+    system/ProcessParsersTest.cpp
     system/ProbesTest.cpp)
 gibson_tests(world
     world/ConfigTest.cpp
@@ -49,12 +50,15 @@ gibson_tests(world
     world/WorldPlacementTest.cpp
     world/WorldTest.cpp
     USES gibson_formats)
+gibson_tests(attach
+    attach/AttachWireTest.cpp)
 gibson_tests(share
     share/WireTest.cpp
     share/NamesTest.cpp
     share/PeerTableTest.cpp
     share/PromptThrottleTest.cpp
     share/ProtocolTest.cpp
+    share/RemoteExecTest.cpp
     share/ServiceTest.cpp
     share/ShareFsTest.cpp
     share/TlsTest.cpp)
@@ -75,6 +79,7 @@ gibson_tests(landscape
     landscape/PeersPartTest.cpp)
 gibson_tests(ui
     ui/ActionRegistryTest.cpp
+    ui/AppIconsTest.cpp
     ui/DescribeTest.cpp
     ui/DropTargetTest.cpp
     ui/InputAndPlacesTest.cpp

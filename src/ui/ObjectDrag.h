@@ -2,6 +2,8 @@
 
 #include "AppContext.h"
 
+#include <string>
+
 namespace Gibson
 {
     // Moving a world object by dragging it: a press on an object (not the
@@ -31,5 +33,12 @@ namespace Gibson
         float m_snapX{}, m_snapZ{};
         float m_offsetX{}, m_offsetZ{};
         double m_startX{}, m_startY{};
+        double m_lastX{}, m_lastY{};
+        // The computer a command is held over: its door glows, and letting go runs it there.
+        std::string m_runDoor;
+
+        // The computer whose door is under the pointer, when the held command can run there.
+        std::string RunDoorAt(double x, double y) const;
+        void ShowRunDoor(const std::string& fingerprint);
     };
 }

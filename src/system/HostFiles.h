@@ -27,5 +27,7 @@ namespace Gibson
         virtual std::optional<DiskSpace> Space(const std::string& path) const;
         // Where `path` leads with symlinks followed, or `path` itself.
         virtual std::string Resolve(const std::string& path) const;
+        // Whether `path` is there (a symlink counts when its target is).
+        virtual bool Exists(const std::string& path) const;
     };
 }
