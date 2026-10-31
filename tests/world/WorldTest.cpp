@@ -145,4 +145,13 @@ namespace Gibson
         EXPECT_FLOAT_EQ(x, 0);
         EXPECT_GT(z, 4);
     }
+
+    TEST(World, FreeSpotOutsideAvoidsThePad)
+    {
+        TestSupport::TempDir dir;
+        World world(dir / "world.ini");
+        world.Add(PathAt("file:///a", 0, 0));
+        const auto spot = world.FreeSpotOutside(0, 4.5f, -1, 1, 3, 6);
+        EXPECT_TRUE(spot.first < -1 || spot.first > 1 || spot.second < 3 || spot.second > 6);
+    }
 }

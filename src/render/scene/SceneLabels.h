@@ -39,7 +39,8 @@ namespace Gibson
 
         // Quads for the labels and the breadcrumb (none until the atlas
         // matches `entryCount`); also lays out the breadcrumb bar.
-        std::vector<QuadInstance> Build(const Layout& layout, size_t entryCount, bool dark);
+        // When `crumbLayout` is set, the breadcrumb follows the pad, not the whole scene.
+        std::vector<QuadInstance> Build(const Layout& layout, size_t entryCount, bool dark, const Layout* crumbLayout = nullptr);
         const CrumbBar& Crumbs() const { return m_crumbs; }
 
     private:

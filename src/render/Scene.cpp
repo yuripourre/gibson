@@ -25,6 +25,24 @@ namespace Gibson
         return appearing;
     }
 
+    void Scene::SetBrowsePad(size_t padStart, PadRect pad, Layout padLayout, Layout worldLayout)
+    {
+        m_hasBrowsePad = true;
+        m_padStart = padStart;
+        m_padRect = pad;
+        m_padLayout = std::move(padLayout);
+        m_worldLayout = std::move(worldLayout);
+    }
+
+    void Scene::ClearBrowsePad()
+    {
+        m_hasBrowsePad = false;
+        m_padStart = 0;
+        m_padRect = {};
+        m_padLayout = {};
+        m_worldLayout = {};
+    }
+
     void Scene::SetEntries(std::vector<Entry> entries, const std::set<std::string>& appearingUris, bool allAppear, const Layout* placed)
     {
         m_entries = std::move(entries);
@@ -83,12 +101,16 @@ namespace Gibson
 
     void Scene::WriteBlocks(size_t index, GlRenderer* renderer)
     {
-        const Item& item = m_layout.items[index];
+        const Item* item = LayoutItemFor(m_layout, static_cast<int>(index));
+        if (item == nullptr)
+        {
+            return;
+        }
         const size_t first = static_cast<size_t>(m_firstInstance[index]);
-        m_writer.Write(item, m_entries[index], m_anims[index], m_dark, &m_blocks[first]);
+        m_writer.Write(*item, m_entries[index], m_anims[index], m_dark, &m_blocks[first]);
         if (renderer)
         {
-            for (int p = 0; p < item.partCount; ++p)
+            for (int p = 0; p < item->partCount; ++p)
             {
                 renderer->UpdateBlock(static_cast<int>(first) + p, m_blocks[first + static_cast<size_t>(p)]);
             }
@@ -144,9 +166,13 @@ namespace Gibson
         {
             return;
         }
-        const Item& item = m_layout.items[index];
+        const Item* item = LayoutItemFor(m_layout, static_cast<int>(index));
+        if (item == nullptr)
+        {
+            return;
+        }
         ModelInstance instance{};
-        m_modelWriter.Write(item, m_entries[index], m_anims[index], m_dark, &instance);
+        m_modelWriter.Write(*item, m_entries[index], m_anims[index], m_dark, &instance);
         m_modelBatches[static_cast<size_t>(batch)].instances[static_cast<size_t>(slot)] = instance;
         if (renderer)
         {
@@ -215,24 +241,24 @@ namespace Gibson
 
     void Scene::MoveEntry(int index, float x, float z, GlRenderer& renderer)
     {
-        if (index < 0 || index >= static_cast<int>(m_layout.items.size()))
+        Item* item = LayoutItemFor(m_layout, index);
+        if (item == nullptr)
         {
             return;
         }
-        const size_t i = static_cast<size_t>(index);
-        Item& item = m_layout.items[i];
-        item.x = x;
-        item.z = z;
-        WriteBlocks(i, &renderer);
-        WriteModel(i, &renderer);
+        item->x = x;
+        item->z = z;
+        WriteBlocks(static_cast<size_t>(index), &renderer);
+        WriteModel(static_cast<size_t>(index), &renderer);
         // Only placed entries move, and each has its own range.
-        if (const int range = m_cull.rangeOf[i]; range >= 0 && m_cull.ranges[static_cast<size_t>(range)].count == static_cast<uint32_t>(item.partCount))
+        if (const int range = m_cull.rangeOf[static_cast<size_t>(index)]; range >= 0 &&
+            m_cull.ranges[static_cast<size_t>(range)].count == static_cast<uint32_t>(item->partCount))
         {
-            m_cull.ranges[static_cast<size_t>(range)] = ItemRange(item, static_cast<uint32_t>(m_firstInstance[i]));
+            m_cull.ranges[static_cast<size_t>(range)] = ItemRange(*item, static_cast<uint32_t>(m_firstInstance[static_cast<size_t>(index)]));
             renderer.SetBlockRange(static_cast<size_t>(range), m_cull.ranges[static_cast<size_t>(range)]);
         }
         renderer.SetShadows(BuildShadows(m_layout, m_anims));
-        if (!m_entries[i].thumb.empty())
+        if (!m_entries[static_cast<size_t>(index)].thumb.empty())
         {
             renderer.SetThumbs(BuildThumbQuads(m_layout, m_anims, m_thumbs));
         }

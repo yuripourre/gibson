@@ -305,4 +305,40 @@ namespace Gibson
         }
         return FreeSpot(sumX / m_objects.size(), maxZ + Spacing);
     }
+
+    std::pair<float, float> World::FreeSpotOutside(float x, float z, float padMinX, float padMaxX, float padMinZ, float padMaxZ) const
+    {
+        auto outside = [&](float px, float pz) {
+            return px < padMinX || px > padMaxX || pz < padMinZ || pz > padMaxZ;
+        };
+        if (outside(x, z))
+        {
+            const auto spot = FreeSpot(x, z);
+            if (outside(spot.first, spot.second))
+            {
+                return spot;
+            }
+        }
+        for (int ring = 1; ring < 80; ++ring)
+        {
+            const float radius = ring * Spacing * 0.75f;
+            const int steps = 6 * ring;
+            for (int step = 0; step < steps; ++step)
+            {
+                const float angle = 2 * Pi * step / steps;
+                const float px = x + std::cos(angle) * radius;
+                const float pz = z + std::sin(angle) * radius;
+                if (!outside(px, pz))
+                {
+                    continue;
+                }
+                const auto spot = FreeSpot(px, pz);
+                if (outside(spot.first, spot.second))
+                {
+                    return spot;
+                }
+            }
+        }
+        return FreeSpot(x, z);
+    }
 }

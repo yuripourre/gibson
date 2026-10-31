@@ -4,6 +4,7 @@
 // navigator's decisions, without the waiting.
 
 #include "FormatRegistry.h"
+#include "Layout.h"
 #include "Navigation.h"
 #include "World.h"
 #include "WorldEntries.h"
@@ -32,4 +33,21 @@ namespace Gibson
         bool valid{};
     };
     Destination DestinationFor(const std::string& uri, Role role);
+
+    // Drops listed files that already have a world object (not the up gateway).
+    std::vector<Entry> FilterListedForPad(std::vector<Entry> listed, const std::vector<WorldObject>& objects);
+
+    // World objects plus a folder grid on the pad in front of them.
+    struct BrowseScene
+    {
+        std::vector<Entry> entries;
+        Layout layout;
+        // For the landscape district, without the pad.
+        Layout worldLayout;
+        Layout padLayout;
+        size_t padStart{};
+        PadRect pad{};
+    };
+    BrowseScene ComposeBrowseScene(WorldEntries world, std::vector<Entry> listed, const Folder& up, float padCenterX, float padBackZ,
+        const std::vector<WorldObject>& objects, const FormatRegistry& formats);
 }

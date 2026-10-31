@@ -58,7 +58,7 @@ namespace Gibson
         m_crumbs = {};
     }
 
-    std::vector<QuadInstance> SceneLabels::Build(const Layout& layout, size_t entryCount, bool dark)
+    std::vector<QuadInstance> SceneLabels::Build(const Layout& layout, size_t entryCount, bool dark, const Layout* crumbLayout)
     {
         std::vector<QuadInstance> quads;
         m_crumbs.segments.clear();
@@ -69,11 +69,12 @@ namespace Gibson
         }
         const Palette& palette = PaletteFor(dark);
         const int W = m_width, H = m_height;
+        const Layout& crumbsOn = crumbLayout != nullptr ? *crumbLayout : layout;
 
         if (entryCount == 0)
         {
             const AtlasRect& r = m_rects[0];
-            quads.push_back(FlatQuad(layout.centerX, layout.centerZ, LabelHeight * r.w / r.h, LabelHeight, r, W, H, palette.subtext));
+            quads.push_back(FlatQuad(crumbsOn.centerX, crumbsOn.centerZ, LabelHeight * r.w / r.h, LabelHeight, r, W, H, palette.subtext));
         }
         for (const Item& item : layout.items)
         {
@@ -83,11 +84,11 @@ namespace Gibson
         }
 
         // Breadcrumb along the front edge, left-aligned with the grid.
-        m_crumbs.z = layout.centerZ + layout.depth / 2 + 0.9f;
+        m_crumbs.z = crumbsOn.centerZ + crumbsOn.depth / 2 + 0.9f;
         m_crumbs.halfHeight = CrumbHeight / 2;
         const AtlasRect& separator = m_rects.back();
         const float separatorWidth = CrumbHeight * separator.w / separator.h;
-        float x = layout.centerX - layout.width / 2 + 0.2f;
+        float x = crumbsOn.centerX - crumbsOn.width / 2 + 0.2f;
         for (size_t i = 0; i < m_crumbCount; ++i)
         {
             const AtlasRect& r = m_rects[labelCount + i];

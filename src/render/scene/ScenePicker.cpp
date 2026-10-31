@@ -68,7 +68,11 @@ namespace Gibson
 
     Vec3 AnchorOf(const Layout& layout, const EntryAnimations& anims, int index)
     {
-        const Item& item = layout.items[static_cast<size_t>(index)];
-        return {item.x, item.top + anims[static_cast<size_t>(index)].lift, item.z};
+        const Item* item = LayoutItemFor(layout, index);
+        if (item == nullptr)
+        {
+            return {};
+        }
+        return {item->x, item->top + anims[static_cast<size_t>(index)].lift, item->z};
     }
 }

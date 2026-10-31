@@ -68,11 +68,12 @@ namespace Gibson
     {
         if (InWorld())
         {
+            m_padAnchor.reset();
             ShowWorld(mode, focusUri);
         }
         else
         {
-            ShowRoom(mode, focusUri);
+            ShowBrowse(mode, focusUri);
         }
     }
 
@@ -86,51 +87,113 @@ namespace Gibson
         return crumbs;
     }
 
-    void Navigator::ShowRoom(Mode mode, const std::string& focusUri)
+    void Navigator::ShowBrowse(Mode mode, const std::string& focusUri)
     {
         const unsigned generation = ++m_generation;
+        m_busy = true;
         const std::string uri = m_stack.back().uri;
-        m_app.lister.List(uri, m_app.config.showHidden, m_app.config.maxItems, [this, generation, mode, focusUri, uri](std::shared_ptr<Listing> listing, const std::string& error) {
-            if (generation != m_generation)
-            {
-                return;
-            }
-            if (!listing)
-            {
-                std::cerr << "cannot list " << uri << ": " << error << std::endl;
-                // The folder vanished (deleted or unmounted) or cannot be read;
-                // fall back to its parent.
-                if (m_stack.size() > 1)
+        if (!m_padAnchor)
+        {
+            const Layout district = m_app.scene.DistrictLayout();
+            m_padAnchor = PadAnchorBehind(district);
+        }
+        const float padCenterX = m_padAnchor->first;
+        const float padBackZ = m_padAnchor->second;
+        std::vector<WorldObject> objects = m_app.world.Objects();
+        std::vector<std::string> pathUris = PathTargets(objects);
+        m_app.stats.Stat(std::move(pathUris),
+            [this, generation, mode, focusUri, uri, objects = std::move(objects), padCenterX, padBackZ](std::vector<Entry> stats) {
+                if (generation != m_generation || InWorld())
                 {
-                    m_stack.pop_back();
-                    Show(Mode::Up, uri);
+                    return;
                 }
-                else
-                {
-                    m_busy = false;
-                }
-                return;
-            }
-            if (listing->truncated)
-            {
-                std::cerr << uri << ": showing the first " << listing->entries.size() << " entries" << std::endl;
-            }
-            const Folder up = ParentStack(m_stack, g_get_home_dir()).back();
-            Present({RoomEntries(std::move(listing->entries), up, m_app.formats), std::nullopt, Crumbs(), "This folder is empty", false}, mode,
-                focusUri, generation);
-            m_app.watcher.Watch(uri, [this](const std::string& changed) {
-                if (!m_busy && changed == m_stack.back().uri)
-                {
-                    Show(Mode::Refresh);
-                }
+                m_app.lister.List(uri, m_app.config.showHidden, m_app.config.maxItems,
+                    [this, generation, mode, focusUri, uri, stats = std::move(stats), objects, padCenterX, padBackZ](
+                        std::shared_ptr<Listing> listing, const std::string& error) mutable {
+                        if (generation != m_generation || InWorld())
+                        {
+                            return;
+                        }
+                        if (!listing)
+                        {
+                            std::cerr << "cannot list " << uri << ": " << error << std::endl;
+                            if (m_stack.size() > 1)
+                            {
+                                m_stack.pop_back();
+                                Show(Mode::Up, uri);
+                            }
+                            else
+                            {
+                                m_busy = false;
+                            }
+                            return;
+                        }
+                        if (listing->truncated)
+                        {
+                            std::cerr << uri << ": showing the first " << listing->entries.size() << " entries" << std::endl;
+                        }
+                        const Folder up = ParentStack(m_stack, g_get_home_dir()).back();
+                        WorldEntries world = WorldScene(objects, std::move(stats), m_app.config.root, m_app.formats);
+                        std::vector<std::string> keys;
+                        std::unordered_set<std::string> seen;
+                        for (const WorldObject& object : objects)
+                        {
+                            if (!object.model.empty() && seen.insert(object.model).second)
+                            {
+                                keys.push_back(object.model);
+                            }
+                        }
+                        auto finish = [this, generation, mode, focusUri, listing = std::move(listing), world = std::move(world), up, padCenterX,
+                                          padBackZ, objects](WorldEntries worldReady) mutable {
+                            if (generation != m_generation || InWorld())
+                            {
+                                return;
+                            }
+                            BrowseScene browse =
+                                ComposeBrowseScene(std::move(worldReady), std::move(listing->entries), up, padCenterX, padBackZ, objects, m_app.formats);
+                            PresentBrowse(std::move(browse), mode, focusUri, generation);
+                        };
+                        if (keys.empty())
+                        {
+                            finish(std::move(world));
+                            return;
+                        }
+                        m_app.models.Load(keys, [finish = std::move(finish), world = std::move(world)](auto meshes) mutable {
+                            AttachMeshes(world.entries, meshes);
+                            finish(std::move(world));
+                        });
+                    });
             });
+        m_app.watcher.Watch(uri, [this](const std::string& changed) {
+            if (!m_busy && !InWorld() && changed == m_stack.back().uri)
+            {
+                Show(Mode::Refresh);
+            }
         });
+    }
+
+    void Navigator::PresentBrowse(BrowseScene browse, Mode mode, const std::string& focusUri, unsigned generation)
+    {
+        Scenery scenery;
+        scenery.entries = std::move(browse.entries);
+        scenery.placed = std::move(browse.layout);
+        scenery.crumbs = Crumbs();
+        scenery.emptyNote = "This folder is empty";
+        scenery.inWorld = true;
+        scenery.hasBrowsePad = true;
+        scenery.padStart = browse.padStart;
+        scenery.pad = browse.pad;
+        scenery.worldLayout = std::move(browse.worldLayout);
+        scenery.padLayout = std::move(browse.padLayout);
+        m_presenter.Present(std::move(scenery), mode, focusUri, [this, generation] { return generation == m_generation; },
+            [this] { m_busy = false; });
     }
 
     void Navigator::ShowWorld(Mode mode, const std::string& focusUri)
     {
         const unsigned generation = ++m_generation;
         m_app.watcher.Unwatch();
+        m_busy = true;
         std::vector<WorldObject> objects = m_app.world.Objects();
         std::vector<std::string> uris = PathTargets(objects);
         m_app.stats.Stat(std::move(uris), [this, generation, mode, focusUri, objects = std::move(objects)](std::vector<Entry> stats) {
@@ -167,13 +230,14 @@ namespace Gibson
     void Navigator::PresentWorld(WorldEntries world, Mode mode, const std::string& focusUri, unsigned generation)
     {
         Layout layout = PlacedLayout(world.entries, world.positions, m_app.formats);
-        Present({std::move(world.entries), std::move(layout), Crumbs(), "Right-click the floor to add files, links and commands", true}, mode,
-            focusUri, generation);
-    }
-
-    void Navigator::Present(Scenery scenery, Mode mode, const std::string& focusUri, unsigned generation)
-    {
-        m_presenter.Present(std::move(scenery), mode, focusUri, [this, generation] { return generation == m_generation; }, [this] { m_busy = false; });
+        Scenery scenery;
+        scenery.entries = std::move(world.entries);
+        scenery.placed = std::move(layout);
+        scenery.crumbs = Crumbs();
+        scenery.emptyNote = "Right-click the floor to add files, links and commands";
+        scenery.inWorld = true;
+        m_presenter.Present(std::move(scenery), mode, focusUri, [this, generation] { return generation == m_generation; },
+            [this] { m_busy = false; });
     }
 
     void Navigator::Enter(int index)
@@ -188,40 +252,29 @@ namespace Gibson
         {
             return;
         }
-        if (role == Role::Gateway && !InWorld())
+        if (role == Role::Gateway && m_app.scene.IsPadEntry(index))
         {
             Up();
             return;
         }
         m_busy = true;
         m_app.highlights->SetHover(-1);
-        // From the world, a folder opens with its real ancestors in the breadcrumb.
         std::vector<Folder> next = m_stack;
         if (InWorld())
         {
-            // The world's gateway is named for the way, not the folder.
+            m_padAnchor = PadAnchorBehind(m_app.scene.DistrictLayout());
             next = StackFor(entries[index].uri, role == Role::Gateway ? std::string{} : entries[index].name);
         }
-        else
+        else if (m_app.scene.IsPadEntry(index))
         {
             next.push_back({entries[index].uri, entries[index].name});
         }
-        if (m_app.camera.Walking())
+        else
         {
-            // Walking, you step straight through the door.
-            m_stack = std::move(next);
-            Show(Mode::Enter);
-            return;
+            next = StackFor(entries[index].uri, role == Role::Gateway ? std::string{} : entries[index].name);
         }
-        const Vec3 anchor = m_app.scene.Anchor(index);
-        CameraPose to = m_app.camera.pose;
-        to.target = {anchor.x, 0, anchor.z};
-        to.radius = std::max(Camera::MinRadius, m_app.camera.pose.radius * 0.3f);
-        m_app.camera.FlyTo(to, 0.32f, [this, next]() {
-            m_stack = next;
-            Show(Mode::Enter);
-        });
-        m_app.frames->Animate();
+        m_stack = std::move(next);
+        Show(Mode::Enter);
     }
 
     void Navigator::Up(int levels)
@@ -232,23 +285,23 @@ namespace Gibson
         }
         levels = std::clamp(levels, 1, static_cast<int>(m_stack.size()) - 1);
         std::vector<Folder> stack = levels == 1 ? ParentStack(m_stack, g_get_home_dir()) : std::vector<Folder>(m_stack.begin(), m_stack.end() - levels);
-        // Coming back out, the folder just left stays selected.
         const std::string leaving = levels == 1 ? m_stack.back().uri : m_stack[stack.size()].uri;
-        GoTo(std::move(stack), Mode::Up, leaving);
+        m_busy = true;
+        m_app.highlights->SetHover(-1);
+        m_stack = std::move(stack);
+        Show(Mode::Up, leaving);
     }
 
     void Navigator::GoTo(std::vector<Folder> stack, Mode mode, const std::string& focusUri)
     {
         m_busy = true;
         m_app.highlights->SetHover(-1);
-        const bool up = mode == Mode::Up;
-        CameraPose to = m_app.camera.pose;
-        to.radius = up ? std::min(Camera::MaxRadius, m_app.camera.pose.radius * 1.5f) : std::max(Camera::MinRadius, m_app.camera.pose.radius * 0.3f);
-        m_app.camera.FlyTo(to, up ? 0.24f : 0.32f, [this, stack = std::move(stack), mode, focusUri]() {
-            m_stack = stack;
-            Show(mode, focusUri);
-        });
-        m_app.frames->Animate();
+        if (stack.size() > 1 && m_stack.size() == 1)
+        {
+            m_padAnchor = PadAnchorBehind(m_app.scene.DistrictLayout());
+        }
+        m_stack = std::move(stack);
+        Show(mode, focusUri);
     }
 
     std::vector<Folder> Navigator::StackFor(const std::string& uri, const std::string& name) const

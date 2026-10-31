@@ -70,6 +70,9 @@ namespace Gibson
         // Where new things go when no point was given: in front of everything.
         std::pair<float, float> Frontier() const;
 
+        // Like FreeSpot, but never inside the folder pad rectangle.
+        std::pair<float, float> FreeSpotOutside(float x, float z, float padMinX, float padMaxX, float padMinZ, float padMaxZ) const;
+
     private:
         static gboolean OnSave(gpointer data);
 

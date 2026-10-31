@@ -27,6 +27,8 @@ namespace Gibson
         AppContext& m_app;
         int m_index{-1};
         bool m_moved{};
+        bool m_padDrag{};
+        float m_snapX{}, m_snapZ{};
         float m_offsetX{}, m_offsetZ{};
         double m_startX{}, m_startY{};
     };

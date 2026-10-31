@@ -58,8 +58,10 @@ namespace Gibson
         Landscape& operator=(const Landscape&) = delete;
 
         void SetTheme(bool dark);
-        // The world's layout, or nullptr inside a folder, where only the sky shows.
+        // The world's layout, or nullptr when only the sky shows.
         void SetArea(const Layout* layout);
+        // A thin border around the folder pad on the floor.
+        void SetPadBorder(std::optional<PadRect> pad);
         void SetSnapshot(const SystemSnapshot& snapshot, float now);
         void SetCommands(std::vector<CommandMark> marks, const CommandRunner& runner, float now);
         void SetLinks(std::vector<LinkMark> links);
@@ -132,5 +134,6 @@ namespace Gibson
         std::string m_rectsKey;
         std::vector<AtlasRect> m_rects;
         int m_atlasWidth{1}, m_atlasHeight{1};
+        std::optional<PadRect> m_padBorder;
     };
 }

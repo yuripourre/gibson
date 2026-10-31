@@ -4,6 +4,7 @@
 #include "FileActions.h"
 #include "FrameLoop.h"
 #include "Highlights.h"
+#include "Layout.h"
 #include "Menus.h"
 #include "Navigator.h"
 #include "ShellBridge.h"
@@ -22,7 +23,7 @@ namespace Gibson
         const Ray ray = m_app.frames->RayAt(x, y);
         const int index = m_app.scene.PickEntry(ray);
         m_app.highlights->SetHover(index);
-        m_app.highlights->SetLandHover(index < 0 && m_app.navigator->InWorld() ? m_app.landscape.Pick(ray) : std::nullopt);
+        m_app.highlights->SetLandHover(index < 0 && (m_app.navigator->InWorld() || m_app.scene.HasBrowsePad()) ? m_app.landscape.Pick(ray) : std::nullopt);
     }
 
     void PointerInput::OnLeave()
@@ -53,7 +54,7 @@ namespace Gibson
         }
         // An app's building (or one of its window panes) focuses that window;
         // anything else in the landscape is only there to look at.
-        if (const auto pick = m_app.navigator->InWorld() ? m_app.landscape.Pick(ray) : std::nullopt)
+        if (const auto pick = (m_app.navigator->InWorld() || m_app.scene.HasBrowsePad()) ? m_app.landscape.Pick(ray) : std::nullopt)
         {
             FocusWindow(pick->windowId);
             return;
@@ -88,12 +89,18 @@ namespace Gibson
         {
             const Entry& entry = m_app.scene.Entries()[static_cast<size_t>(index)];
             m_app.menuUri = entry.uri;
-            menu = EntryMenu(m_app.formats, entry, m_app.navigator->InWorld() ? Place::World : Place::Room);
+            const Place place = m_app.scene.IsPadEntry(index) ? Place::Room : Place::World;
+            menu = EntryMenu(m_app.formats, entry, place);
         }
         else
         {
             m_app.menuUri = m_app.navigator->Stack().back().uri;
-            menu = FloorMenu({m_app.navigator->InWorld(), m_app.camera.Walking(), m_app.navigator->Stack().size() > 1});
+            bool worldFloor = m_app.navigator->InWorld();
+            if (!worldFloor && m_app.scene.HasBrowsePad() && m_app.menuPoint)
+            {
+                worldFloor = !InsidePad(m_app.scene.BrowsePad(), m_app.menuPoint->x, m_app.menuPoint->z);
+            }
+            menu = FloorMenu({worldFloor, m_app.camera.Walking(), m_app.navigator->Stack().size() > 1});
         }
         ShowContextMenu(m_app.window->Overlay(), x, y, menu);
     }
@@ -143,7 +150,7 @@ namespace Gibson
 
     bool PointerInput::OnDrop(double x, double y, const std::vector<std::string>& items)
     {
-        if (!m_app.navigator->InWorld() || m_app.navigator->Busy())
+        if (m_app.navigator->Busy() || (!m_app.navigator->InWorld() && !m_app.scene.HasBrowsePad()))
         {
             return false;
         }

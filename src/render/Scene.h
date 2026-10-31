@@ -42,10 +42,18 @@ namespace Gibson
         // laid out on the grid unless `placed` gives their positions.
         void SetEntries(std::vector<Entry> entries, const std::set<std::string>& appearingUris, bool allAppear,
             const Layout* placed = nullptr);
+        // While a folder pad is open: crumbs sit on the pad; the district uses `worldLayout`.
+        void SetBrowsePad(size_t padStart, PadRect pad, Layout padLayout, Layout worldLayout);
+        void ClearBrowsePad();
         void SetTheme(bool dark);
 
         const std::vector<Entry>& Entries() const { return m_entries; }
         const Layout& GetLayout() const { return m_layout; }
+        const Layout& DistrictLayout() const { return m_hasBrowsePad ? m_worldLayout : m_layout; }
+        bool HasBrowsePad() const { return m_hasBrowsePad; }
+        size_t PadStart() const { return m_padStart; }
+        const PadRect& BrowsePad() const { return m_padRect; }
+        bool IsPadEntry(int index) const { return m_hasBrowsePad && index >= static_cast<int>(m_padStart); }
         // Boxes around runs of blocks, for culling: a row of the grid, or
         // each placed entry on its own.
         const std::vector<InstanceRange>& Ranges() const { return m_cull.ranges; }
@@ -82,13 +90,21 @@ namespace Gibson
         void WriteBlocks(size_t index, GlRenderer* renderer);
         void WriteModel(size_t index, GlRenderer* renderer);
         void RebuildModelBatches();
-        void RebuildText() { m_text = m_labels.Build(m_layout, m_entries.size(), m_dark); }
+        void RebuildText()
+        {
+            m_text = m_labels.Build(m_layout, m_entries.size(), m_dark, m_hasBrowsePad ? &m_padLayout : nullptr);
+        }
 
         const FormatRegistry& m_formats;
         BlockWriter m_writer;
         ModelWriter m_modelWriter;
         std::vector<Entry> m_entries;
         Layout m_layout;
+        bool m_hasBrowsePad{};
+        size_t m_padStart{};
+        PadRect m_padRect{};
+        Layout m_padLayout;
+        Layout m_worldLayout;
         EntryAnimations m_anims;
         // Where each entry's instances start in m_blocks.
         std::vector<int> m_firstInstance;

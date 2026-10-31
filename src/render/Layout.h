@@ -46,5 +46,36 @@ namespace Gibson
     // Free placement: entry i stands at positions[i] (x, z).
     Layout PlacedLayout(const std::vector<Entry>& entries, const std::vector<std::pair<float, float>>& positions, const FormatRegistry& formats);
 
+    // The folder pad on the floor while browsing (for hit tests and a border).
+    struct PadRect
+    {
+        float minX{};
+        float maxX{};
+        float minZ{};
+        float maxZ{};
+    };
+
+    constexpr float PadBorderPadding = 0.35f;
+
+    PadRect PadBounds(const Layout& layout, float padding = PadBorderPadding);
+    bool InsidePad(const PadRect& pad, float x, float z);
+
+    void ShiftLayout(Layout& layout, float dx, float dz);
+    void FinishLayoutBounds(Layout& layout);
+
+    // Where the pad's back edge sits in front of the world (center x, back z).
+    std::pair<float, float> PadAnchorBehind(const Layout& worldLayout);
+
+    // A grid layout centered on the origin, shifted so its back edge is at backZ
+    // and its center x is centerX. Item indices are unchanged.
+    Layout AlignGridLayout(Layout grid, float centerX, float backZ);
+
+    // World items first, then pad items; each item.index is its entry index.
+    Layout MergeWorldAndPadLayouts(Layout world, Layout pad, size_t worldEntryCount);
+
+    // The layout item for entry `index`, or nullptr.
+    const Item* LayoutItemFor(const Layout& layout, int entryIndex);
+    Item* LayoutItemFor(Layout& layout, int entryIndex);
+
     constexpr float Cell = 2.2f;
 }

@@ -128,4 +128,121 @@ namespace Gibson
         layout.centerZ = (minZ + maxZ) / 2;
         return layout;
     }
+
+    PadRect PadBounds(const Layout& layout, float padding)
+    {
+        float minX = 1e30f, maxX = -1e30f, minZ = 1e30f, maxZ = -1e30f;
+        for (const Item& item : layout.items)
+        {
+            const float half = item.footprint / 2;
+            minX = std::min(minX, item.x - half);
+            maxX = std::max(maxX, item.x + half);
+            minZ = std::min(minZ, item.z - half);
+            maxZ = std::max(maxZ, item.z + half);
+        }
+        if (layout.items.empty())
+        {
+            minX = maxX = minZ = maxZ = 0;
+        }
+        return {minX - padding, maxX + padding, minZ - padding, maxZ + padding};
+    }
+
+    bool InsidePad(const PadRect& pad, float x, float z)
+    {
+        return x >= pad.minX && x <= pad.maxX && z >= pad.minZ && z <= pad.maxZ;
+    }
+
+    void ShiftLayout(Layout& layout, float dx, float dz)
+    {
+        for (Item& item : layout.items)
+        {
+            item.x += dx;
+            item.z += dz;
+        }
+        layout.centerX += dx;
+        layout.centerZ += dz;
+    }
+
+    void FinishLayoutBounds(Layout& layout)
+    {
+        float minX = 1e30f, maxX = -1e30f, minZ = 1e30f, maxZ = -1e30f;
+        for (const Item& item : layout.items)
+        {
+            const float half = item.footprint / 2;
+            minX = std::min(minX, item.x - half);
+            maxX = std::max(maxX, item.x + half);
+            minZ = std::min(minZ, item.z - half);
+            maxZ = std::max(maxZ, item.z + half);
+        }
+        if (layout.items.empty())
+        {
+            minX = maxX = minZ = maxZ = 0;
+        }
+        layout.width = maxX - minX + Cell;
+        layout.depth = maxZ - minZ + Cell;
+        layout.centerX = (minX + maxX) / 2;
+        layout.centerZ = (minZ + maxZ) / 2;
+    }
+
+    std::pair<float, float> PadAnchorBehind(const Layout& worldLayout)
+    {
+        const float frontZ = worldLayout.centerZ + worldLayout.depth / 2;
+        return {worldLayout.centerX, frontZ + Cell};
+    }
+
+    Layout AlignGridLayout(Layout grid, float centerX, float backZ)
+    {
+        float minX = 1e30f, maxX = -1e30f, minZ = 1e30f;
+        for (const Item& item : grid.items)
+        {
+            const float half = item.footprint / 2;
+            minX = std::min(minX, item.x - half);
+            maxX = std::max(maxX, item.x + half);
+            minZ = std::min(minZ, item.z - half);
+        }
+        if (grid.items.empty())
+        {
+            minX = maxX = 0;
+            minZ = 0;
+        }
+        ShiftLayout(grid, centerX - (minX + maxX) / 2, backZ - minZ);
+        FinishLayoutBounds(grid);
+        return grid;
+    }
+
+    Layout MergeWorldAndPadLayouts(Layout world, Layout pad, size_t worldEntryCount)
+    {
+        Layout merged;
+        merged.items = std::move(world.items);
+        merged.items.insert(merged.items.end(), pad.items.begin(), pad.items.end());
+        merged.cols = 0;
+        merged.rows = 0;
+        FinishLayoutBounds(merged);
+        (void)worldEntryCount;
+        return merged;
+    }
+
+    const Item* LayoutItemFor(const Layout& layout, int entryIndex)
+    {
+        for (const Item& item : layout.items)
+        {
+            if (item.index == entryIndex)
+            {
+                return &item;
+            }
+        }
+        return nullptr;
+    }
+
+    Item* LayoutItemFor(Layout& layout, int entryIndex)
+    {
+        for (Item& item : layout.items)
+        {
+            if (item.index == entryIndex)
+            {
+                return &item;
+            }
+        }
+        return nullptr;
+    }
 }

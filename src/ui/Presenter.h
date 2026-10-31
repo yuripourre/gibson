@@ -2,6 +2,7 @@
 
 #include "AppContext.h"
 #include "Arrival.h"
+#include "Layout.h"
 
 #include <functional>
 #include <optional>
@@ -20,6 +21,12 @@ namespace Gibson
         std::string emptyNote;
         // The world, with the landscape behind it.
         bool inWorld{};
+        // While browsing: district and crumbs follow the world and pad separately.
+        std::optional<Layout> worldLayout;
+        std::optional<Layout> padLayout;
+        PadRect pad{};
+        size_t padStart{};
+        bool hasBrowsePad{};
     };
 
     // Puts a folder (or the world) on screen: resolves app icons, fills and

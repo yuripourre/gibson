@@ -73,8 +73,12 @@ namespace Gibson
 
     void FileActions::TrashEntry(const std::string& uri)
     {
-        // In the world, objects are removed, never their files trashed.
-        if (m_app.navigator->InWorld() || m_app.navigator->IsDoor(uri))
+        const int index = m_app.scene.IndexOf(uri);
+        if (index >= 0 && !m_app.scene.IsPadEntry(index))
+        {
+            return;
+        }
+        if (m_app.navigator->IsDoor(uri))
         {
             return;
         }
@@ -90,7 +94,7 @@ namespace Gibson
     void FileActions::RenameEntry(const std::string& uri)
     {
         const int index = m_app.scene.IndexOf(uri);
-        if (index < 0 || m_app.navigator->InWorld() || m_app.formats.RoleOf(m_app.scene.Entries()[index]) == Role::Gateway)
+        if (index < 0 || !m_app.scene.IsPadEntry(index) || m_app.formats.RoleOf(m_app.scene.Entries()[index]) == Role::Gateway)
         {
             return;
         }

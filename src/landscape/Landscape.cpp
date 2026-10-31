@@ -75,6 +75,12 @@ namespace Gibson
         m_dirty = true;
     }
 
+    void Landscape::SetPadBorder(std::optional<PadRect> pad)
+    {
+        m_padBorder = pad;
+        m_dirty = true;
+    }
+
     void Landscape::Prepare(float now)
     {
         m_context.now = now;
@@ -240,6 +246,10 @@ namespace Gibson
             const size_t first = m_geometry.blocks.size();
             part->Build(m_context, m_geometry);
             MarkPart(m_geometry, first);
+        }
+        if (m_padBorder)
+        {
+            BuildPadBorder(*m_padBorder, m_context.dark, m_geometry);
         }
     }
 

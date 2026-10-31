@@ -1,5 +1,7 @@
 #include "LandParts.h"
 
+#include "Theme.h"
+
 #include <glib.h>
 
 #include <algorithm>
@@ -167,5 +169,22 @@ namespace Gibson
             }
         }
         return best;
+    }
+
+    void BuildPadBorder(const PadRect& pad, bool dark, LandGeometry& out)
+    {
+        const Vec3 stone = dark ? Hex(0x4a4d55) : Hex(0xc8c4bc);
+        constexpr float h = 0.06f;
+        constexpr float w = 0.12f;
+        const float cx = (pad.minX + pad.maxX) / 2;
+        const float cz = (pad.minZ + pad.maxZ) / 2;
+        const float hw = (pad.maxX - pad.minX) / 2 + w;
+        const float hd = (pad.maxZ - pad.minZ) / 2 + w;
+        const size_t first = out.blocks.size();
+        out.blocks.push_back(Block(cx, h / 2, pad.minZ - w / 2, hw * 2, h, w, stone));
+        out.blocks.push_back(Block(cx, h / 2, pad.maxZ + w / 2, hw * 2, h, w, stone));
+        out.blocks.push_back(Block(pad.minX - w / 2, h / 2, cz, w, h, hd * 2, stone));
+        out.blocks.push_back(Block(pad.maxX + w / 2, h / 2, cz, w, h, hd * 2, stone));
+        MarkPart(out, first);
     }
 }

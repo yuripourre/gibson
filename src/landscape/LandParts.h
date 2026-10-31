@@ -4,6 +4,7 @@
 
 #include "Culling.h"
 #include "Instances.h"
+#include "Layout.h"
 #include "TextAtlas.h"
 #include "Thumbs.h"
 
@@ -113,4 +114,7 @@ namespace Gibson
 
     // The nearest box the ray hits.
     std::optional<LandPick> PickBox(const std::vector<LandBox>& boxes, const Ray& ray);
+
+    // A thin rim around the folder pad (not pickable).
+    void BuildPadBorder(const PadRect& pad, bool dark, LandGeometry& out);
 }

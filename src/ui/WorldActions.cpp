@@ -56,8 +56,12 @@ namespace Gibson
 
     const WorldObject* WorldActions::ObjectFor(const std::string& uri) const
     {
-        const int index = m_app.navigator->InWorld() ? m_app.scene.IndexOf(uri) : -1;
-        return index >= 0 ? m_app.world.Find(m_app.scene.Entries()[index].id) : nullptr;
+        const int index = m_app.scene.IndexOf(uri);
+        if (index >= 0 && !m_app.scene.IsPadEntry(index))
+        {
+            return m_app.world.Find(m_app.scene.Entries()[static_cast<size_t>(index)].id);
+        }
+        return m_app.world.FindTarget(uri);
     }
 
     void WorldActions::AddObjects(std::vector<WorldObject> objects, std::optional<Vec3> near)
@@ -78,7 +82,7 @@ namespace Gibson
             const std::string id = m_app.world.Add(std::move(object));
             focus = target.empty() ? CommandUri(id) : target;
         }
-        if (m_app.navigator->InWorld())
+        if (m_app.navigator->InWorld() || m_app.scene.HasBrowsePad())
         {
             m_app.navigator->Show(Navigator::Mode::Refresh, focus);
         }
@@ -253,6 +257,7 @@ namespace Gibson
         std::tie(object.x, object.z) = m_app.world.Frontier();
         m_app.world.Add(std::move(object));
         std::cout << "added " << uri << " to the world" << std::endl;
+        m_app.navigator->Show(Navigator::Mode::Refresh);
     }
 
     void WorldActions::RunCommand(const std::string& id)
@@ -352,7 +357,7 @@ namespace Gibson
 
     void WorldActions::DropModels(std::vector<std::string> uris, std::optional<Vec3> near, int targetIndex)
     {
-        if (!m_app.navigator->InWorld() || uris.empty())
+        if ((!m_app.navigator->InWorld() && !m_app.scene.HasBrowsePad()) || uris.empty())
         {
             return;
         }

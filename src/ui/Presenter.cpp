@@ -25,13 +25,23 @@ namespace Gibson
         ResolveAppIcons(scenery.entries, gtk_widget_get_display(m_app.window->Area()));
 
         m_app.highlights->CancelCard();
+        if (scenery.hasBrowsePad)
+        {
+            m_app.scene.SetBrowsePad(scenery.padStart, scenery.pad, *scenery.padLayout, *scenery.worldLayout);
+        }
+        else
+        {
+            m_app.scene.ClearBrowsePad();
+        }
         m_app.scene.SetEntries(std::move(scenery.entries), appearing, arrival != Arrival::Refresh, scenery.placed ? &*scenery.placed : nullptr);
         m_app.scene.SetTheme(m_app.dark);
         m_app.scene.SetHighlight(-1, m_app.scene.IndexOf(selectedUri));
         m_app.scene.Upload(m_app.renderer);
 
         m_app.camera.SetObstacles(ObstaclesFor(m_app.scene.GetLayout()));
-        m_app.landscape.SetArea(scenery.inWorld ? &m_app.scene.GetLayout() : nullptr);
+        const Layout& district = m_app.scene.DistrictLayout();
+        m_app.landscape.SetArea(scenery.inWorld ? &district : nullptr);
+        m_app.landscape.SetPadBorder(scenery.hasBrowsePad ? std::optional<PadRect>{scenery.pad} : std::nullopt);
         m_app.marks->UpdateMarks();
 
         RasterizeText(m_app.scene.TextRequests(scenery.crumbs, scenery.emptyNote),
@@ -56,7 +66,7 @@ namespace Gibson
             });
         }
 
-        if (arrival != Arrival::Refresh)
+        if (arrival != Arrival::Refresh && !scenery.hasBrowsePad)
         {
             const CameraPose home = Camera::HomePose(m_app.scene.GetLayout());
             m_app.camera.pose = ArrivalStart(home, arrival);
@@ -65,6 +75,10 @@ namespace Gibson
                 m_app.camera.PlaceWalker(m_app.scene.GetLayout());
             }
             m_app.camera.FlyTo(home, ArrivalSeconds(arrival), std::move(landed));
+        }
+        else if (landed)
+        {
+            landed();
         }
         m_app.frames->Animate();
         m_app.frames->Ambient();

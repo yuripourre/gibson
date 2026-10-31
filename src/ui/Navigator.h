@@ -4,8 +4,8 @@
 #include "Arrival.h"
 #include "LocationPrompt.h"
 #include "Navigation.h"
+#include "Places.h"
 #include "Presenter.h"
-#include "WorldEntries.h"
 
 #include <string>
 #include <vector>
@@ -42,8 +42,8 @@ namespace Gibson
     private:
         void ShowWorld(Mode mode, const std::string& focusUri);
         void PresentWorld(WorldEntries world, Mode mode, const std::string& focusUri, unsigned generation);
-        void ShowRoom(Mode mode, const std::string& focusUri);
-        void Present(Scenery scenery, Mode mode, const std::string& focusUri, unsigned generation);
+        void ShowBrowse(Mode mode, const std::string& focusUri);
+        void PresentBrowse(BrowseScene browse, Mode mode, const std::string& focusUri, unsigned generation);
         void SeedWorld();
         // Flies out (Mode::Up) or in, then shows the top of `stack`, selecting `focusUri`.
         void GoTo(std::vector<Folder> stack, Mode mode, const std::string& focusUri);
@@ -55,6 +55,8 @@ namespace Gibson
         Presenter m_presenter;
         LocationPrompt m_prompt;
         std::vector<Folder> m_stack;
+        // Where the folder pad sits while browsing; cleared when back at the world.
+        std::optional<std::pair<float, float>> m_padAnchor;
         // Bumped per listing, so late results for a folder we left are dropped.
         unsigned m_generation{};
         bool m_busy{};

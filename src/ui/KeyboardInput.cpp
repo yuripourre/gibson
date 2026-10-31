@@ -91,7 +91,16 @@ namespace Gibson
         {
             return;
         }
-        if (m_app.navigator->InWorld())
+        const int index = m_app.scene.IndexOf(uri);
+        if (index >= 0 && m_app.scene.IsPadEntry(index))
+        {
+            m_app.files->TrashEntry(uri);
+        }
+        else if (index >= 0 && !m_app.scene.Entries()[static_cast<size_t>(index)].id.empty())
+        {
+            m_app.worldActions->RemoveObject(uri);
+        }
+        else if (m_app.navigator->InWorld())
         {
             m_app.worldActions->RemoveObject(uri);
         }
@@ -107,13 +116,14 @@ namespace Gibson
         {
             return;
         }
-        if (m_app.navigator->InWorld())
+        const int index = m_app.scene.IndexOf(uri);
+        if (index >= 0 && m_app.scene.IsPadEntry(index))
         {
-            m_app.worldActions->EditObject(uri);
+            m_app.files->RenameEntry(uri);
         }
         else
         {
-            m_app.files->RenameEntry(uri);
+            m_app.worldActions->EditObject(uri);
         }
     }
 

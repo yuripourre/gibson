@@ -2,6 +2,7 @@
 
 #include "AppIcons.h"
 #include "FrameLoop.h"
+#include "Layout.h"
 #include "Navigator.h"
 
 namespace Gibson
@@ -29,13 +30,18 @@ namespace Gibson
     {
         std::vector<CommandMark> marks;
         std::vector<LinkMark> links;
-        if (m_app.navigator->InWorld())
+        if (m_app.navigator->InWorld() || m_app.scene.HasBrowsePad())
         {
             const auto& entries = m_app.scene.Entries();
             const Layout& layout = m_app.scene.GetLayout();
+            const size_t padStart = m_app.scene.HasBrowsePad() ? m_app.scene.PadStart() : entries.size();
             for (const Item& item : layout.items)
             {
-                const Entry& entry = entries[item.index];
+                if (static_cast<size_t>(item.index) >= padStart)
+                {
+                    continue;
+                }
+                const Entry& entry = entries[static_cast<size_t>(item.index)];
                 if (m_app.formats.RoleOf(entry) == Role::Command)
                 {
                     marks.push_back({entry.id, item.x, item.z});
@@ -51,11 +57,14 @@ namespace Gibson
                     ? g_file_new_for_path(entry.symlinkTarget.c_str())
                     : g_file_resolve_relative_path(parent, entry.symlinkTarget.c_str());
                 g_autofree char* targetUri = g_file_get_uri(target);
-                const int index = m_app.scene.IndexOf(targetUri);
-                if (index >= 0)
+                const int targetIndex = m_app.scene.IndexOf(targetUri);
+                if (targetIndex >= 0 && static_cast<size_t>(targetIndex) < padStart)
                 {
-                    const Item& to = layout.items[index];
-                    links.push_back({item.x, item.z, to.x, to.z});
+                    const Item* to = LayoutItemFor(layout, targetIndex);
+                    if (to != nullptr)
+                    {
+                        links.push_back({item.x, item.z, to->x, to->z});
+                    }
                 }
             }
         }
