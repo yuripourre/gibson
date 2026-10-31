@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <string>
 #include <vector>
 
 namespace Gibson
@@ -28,6 +29,29 @@ namespace Gibson
 
     // Raises and focuses that window; nothing else is opened or started.
     void FocusWindow(uint64_t id);
+
+    // A notification from the shell with buttons (`actions` are id and label
+    // pairs). `done` gets true when it was shown, false when the shell cannot
+    // (the extension that can is loaded at the next login), so the caller can
+    // fall back to a window. Returns through `shown` the notification's id.
+    void Notify(const std::string& title, const std::string& body, const std::vector<std::string>& actions, std::function<void(bool shown, uint32_t id)> done);
+
+    // Calls `chosen` when a button of a notification is pressed.
+    class NotificationWatch
+    {
+    public:
+        NotificationWatch() = default;
+        ~NotificationWatch();
+        NotificationWatch(const NotificationWatch&) = delete;
+        NotificationWatch& operator=(const NotificationWatch&) = delete;
+
+        void Start(std::function<void(uint32_t id, const std::string& action)> chosen);
+
+    private:
+        GDBusConnection* m_bus{};
+        guint m_subscription{};
+        std::function<void(uint32_t, const std::string&)> m_chosen;
+    };
 
     // Calls `changed` whenever windows open, close, change title or focus.
     class WindowWatch

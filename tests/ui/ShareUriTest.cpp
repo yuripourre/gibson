@@ -1,0 +1,48 @@
+#include "ShareUri.h"
+
+#include <gtest/gtest.h>
+
+namespace Gibson
+{
+    namespace
+    {
+        const std::string Print(64, 'a');
+    }
+
+    TEST(ShareUri, RoundTripsNamesWithSpacesAndSlashLikeCharacters)
+    {
+        const std::string uri = MakeShareUri(Print, "Photos/summer trip/a b#1.jpg");
+        const auto ref = ParseShareUri(uri);
+        ASSERT_TRUE(ref);
+        EXPECT_EQ(ref->fingerprint, Print);
+        EXPECT_EQ(ref->path, "Photos/summer trip/a b#1.jpg");
+        EXPECT_EQ(uri.find(' '), std::string::npos);
+    }
+
+    TEST(ShareUri, TheTopHasAnEmptyPath)
+    {
+        EXPECT_EQ(ParseShareUri(MakeShareUri(Print, {}))->path, "");
+        EXPECT_EQ(ParseShareUri("gibson://" + Print)->path, "");
+    }
+
+    TEST(ShareUri, RefusesBadFingerprintsAndClimbingPaths)
+    {
+        EXPECT_FALSE(ParseShareUri("gibson://nothex/a"));
+        EXPECT_FALSE(ParseShareUri("gibson://" + Print + "/../etc"));
+        EXPECT_FALSE(ParseShareUri("gibson://" + Print + "/a/%2e%2e/b"));
+        EXPECT_FALSE(ParseShareUri("gibson://" + Print + "/a/%2F/b"));
+        EXPECT_FALSE(ParseShareUri("file:///tmp"));
+        EXPECT_FALSE(IsShareUri("gibson:world"));
+    }
+
+    TEST(ShareUri, ChildAndParent)
+    {
+        const std::string top = MakeShareUri(Print, {});
+        const std::string folder = ShareChildUri(top, "Docs");
+        const std::string file = ShareChildUri(folder, "a b.txt");
+        EXPECT_EQ(ParseShareUri(file)->path, "Docs/a b.txt");
+        EXPECT_EQ(ShareParentUri(file), folder);
+        EXPECT_EQ(ShareParentUri(folder), top);
+        EXPECT_EQ(ShareParentUri(top), top);
+    }
+}

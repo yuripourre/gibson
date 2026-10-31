@@ -65,6 +65,10 @@ namespace Gibson
 
     void DirectoryLister::List(const std::string& uri, bool showHidden, int maxItems, Listed done)
     {
+        if (m_remote && m_remote(uri, showHidden, maxItems, done))
+        {
+            return;
+        }
         auto* job = new ListJob{uri, showHidden, maxItems, std::move(done), &m_reader};
         GTask* task = g_task_new(nullptr, nullptr,
             [](GObject*, GAsyncResult* result, gpointer data) {

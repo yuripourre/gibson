@@ -26,6 +26,21 @@ namespace Gibson
         }
     }
 
+    TEST(DoorMenu, OffersWhatTheDoorAllows)
+    {
+        EXPECT_EQ(Actions(DoorMenu({true, true, true})), (std::vector<std::string>{"peer-open"}));
+        EXPECT_EQ(Actions(DoorMenu({false, false, true})), (std::vector<std::string>{"peer-pair", "peer-block"}));
+        EXPECT_EQ(Actions(DoorMenu({false, true, true})), (std::vector<std::string>{"peer-open", "peer-forget"}));
+        EXPECT_EQ(Actions(DoorMenu({false, true, false})), (std::vector<std::string>{"peer-forget"}));
+    }
+
+    TEST(RemoteMenus, NothingIsChangedOnTheOtherComputer)
+    {
+        EXPECT_EQ(Actions(RemoteEntryMenu(false)), (std::vector<std::string>{"open", "save-to-public"}));
+        EXPECT_EQ(Actions(RemoteEntryMenu(true)), (std::vector<std::string>{"open"}));
+        EXPECT_EQ(Actions(RemoteFloorMenu(true)), (std::vector<std::string>{"up", "refresh"}));
+    }
+
     TEST(FloorMenu, TheWorldAddsThings)
     {
         const auto actions = Actions(FloorMenu({true, false, false}));

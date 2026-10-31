@@ -25,6 +25,8 @@ namespace Gibson
         // Clicking it focuses this window (an OpenWindow id); 0 when there
         // is nothing to focus.
         uint64_t windowId{};
+        // Double-clicking it goes to this place (another computer's share).
+        std::string uri{};
     };
 
     struct LandLabel

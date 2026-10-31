@@ -1,0 +1,60 @@
+#pragma once
+
+// What goes over the network, as pure encode and parse functions: the
+// beacon (one UDP datagram) and frames (length-prefixed, on a TLS stream).
+
+#include "Peer.h"
+
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace Gibson
+{
+    // The UDP port beacons use, and the version they carry.
+    constexpr uint16_t BeaconPort = 47615;
+    constexpr int ProtocolVersion = 1;
+    constexpr size_t MaxBeaconBytes = 256;
+    // Frames carry commands and listings; file bodies follow a frame raw.
+    constexpr size_t MaxFrameBytes = 1024 * 1024;
+    constexpr size_t FingerprintChars = 64;
+
+    struct Beacon
+    {
+        std::string fingerprint;
+        uint16_t port{};
+        std::string name;
+        // Asks whoever hears it to answer once, directly.
+        bool query{};
+        // This machine is going away, for a nap (asleep) or for good.
+        bool goodbye{};
+        bool asleep{};
+    };
+
+    std::string EncodeBeacon(const Beacon& beacon);
+    std::optional<Beacon> ParseBeacon(std::string_view data);
+
+    // A frame is a list of text fields; the first is the verb.
+    using Fields = std::vector<std::string>;
+    // 4-byte big-endian length, then the fields joined by newlines. Fields
+    // with a newline are not allowed (checked by the callers' name rules).
+    std::string EncodeFrame(const Fields& fields);
+    // The length a header announces, or nullopt when it is too big.
+    std::optional<size_t> FrameLength(const unsigned char header[4]);
+    Fields ParseFields(std::string_view payload);
+
+    // STATS frames carry a peer's numbers; parsing clamps everything.
+    Fields EncodeStats(const PeerStats& stats);
+    // `fields` is a whole frame, verb included.
+    std::optional<PeerStats> ParseStats(const Fields& fields);
+
+    bool ValidFingerprint(std::string_view fingerprint);
+    // First chars of a fingerprint, for names that clash.
+    std::string ShortFingerprint(std::string_view fingerprint);
+    // The 6 digits both screens show while pairing: the same from either side.
+    std::string PairingCode(const std::string& fingerprintA, const std::string& fingerprintB);
+    // Lowercase hex SHA-256 of `bytes`.
+    std::string Sha256Hex(std::string_view bytes);
+}

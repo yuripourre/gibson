@@ -4,6 +4,8 @@
 #include "Highlights.h"
 #include "LiveMarks.h"
 #include "Places.h"
+#include "ShareUri.h"
+#include "Sharing.h"
 #include "WorldEntries.h"
 
 #include <algorithm>
@@ -132,7 +134,7 @@ namespace Gibson
                         {
                             std::cerr << uri << ": showing the first " << listing->entries.size() << " entries" << std::endl;
                         }
-                        const Folder up = ParentStack(m_stack, g_get_home_dir()).back();
+                        const Folder up = UpStack().back();
                         WorldEntries world = WorldScene(objects, std::move(stats), m_app.config.root, m_app.formats);
                         std::vector<std::string> keys;
                         std::unordered_set<std::string> seen;
@@ -164,6 +166,12 @@ namespace Gibson
                         });
                     });
             });
+        if (IsShareUri(uri))
+        {
+            // Another computer's folder: the service says when it changes.
+            m_app.watcher.Unwatch();
+            return;
+        }
         m_app.watcher.Watch(uri, [this](const std::string& changed) {
             if (!m_busy && !InWorld() && changed == m_stack.back().uri)
             {
@@ -284,7 +292,7 @@ namespace Gibson
             return;
         }
         levels = std::clamp(levels, 1, static_cast<int>(m_stack.size()) - 1);
-        std::vector<Folder> stack = levels == 1 ? ParentStack(m_stack, g_get_home_dir()) : std::vector<Folder>(m_stack.begin(), m_stack.end() - levels);
+        std::vector<Folder> stack = levels == 1 ? UpStack() : std::vector<Folder>(m_stack.begin(), m_stack.end() - levels);
         const std::string leaving = levels == 1 ? m_stack.back().uri : m_stack[stack.size()].uri;
         m_busy = true;
         m_app.highlights->SetHover(-1);
@@ -304,8 +312,64 @@ namespace Gibson
         Show(mode, focusUri);
     }
 
+    std::vector<Folder> Navigator::UpStack() const
+    {
+        if (m_stack.size() > 1 && IsShareUri(m_stack.back().uri))
+        {
+            return {m_stack.begin(), m_stack.end() - 1};
+        }
+        return ParentStack(m_stack, g_get_home_dir());
+    }
+
+    std::vector<Folder> Navigator::PeerStackFor(const std::string& uri) const
+    {
+        std::vector<Folder> stack{m_stack.front()};
+        const auto ref = ParseShareUri(uri);
+        if (!ref)
+        {
+            return stack;
+        }
+        const std::string peer = m_app.sharing ? m_app.sharing->PeerName(ref->fingerprint) : ref->fingerprint;
+        stack.push_back({MakeShareUri(ref->fingerprint, {}), peer});
+        std::string path;
+        for (const std::string& segment : ShareSegments(ref->path))
+        {
+            path += path.empty() ? segment : "/" + segment;
+            stack.push_back({MakeShareUri(ref->fingerprint, path), segment});
+        }
+        return stack;
+    }
+
+    void Navigator::GoToFolder(const std::string& uri)
+    {
+        if (!m_busy)
+        {
+            GoTo(StackFor(uri), Mode::Enter, {});
+        }
+    }
+
+    void Navigator::GoToPeer(const std::string& fingerprint, const std::string& path)
+    {
+        if (!m_busy)
+        {
+            GoTo(PeerStackFor(MakeShareUri(fingerprint, path)), Mode::Enter, {});
+        }
+    }
+
+    void Navigator::LeavePeer()
+    {
+        if (!m_busy && m_stack.size() > 1)
+        {
+            GoTo({m_stack.front()}, Mode::Up, m_stack[1].uri);
+        }
+    }
+
     std::vector<Folder> Navigator::StackFor(const std::string& uri, const std::string& name) const
     {
+        if (IsShareUri(uri))
+        {
+            return PeerStackFor(uri);
+        }
         std::vector<Folder> stack{m_stack.front()};
         for (Folder& folder : AncestorChain(uri, name, g_get_home_dir()))
         {

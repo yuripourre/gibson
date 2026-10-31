@@ -19,6 +19,7 @@ gibson_package(landscape
         parts/CpuPart.cpp
         parts/LinksPart.cpp
         parts/MemoryPart.cpp
+        parts/PeersPart.cpp
         parts/RiverPart.cpp
         parts/SkyPart.cpp
         parts/SocketsPart.cpp

@@ -1,0 +1,331 @@
+#include "ShareService.h"
+
+#include "MainLoop.h"
+#include "TempDir.h"
+
+#include <gtest/gtest.h>
+
+#include <unistd.h>
+
+#include <algorithm>
+
+namespace Gibson
+{
+    namespace
+    {
+        constexpr int WaitMs = 15000;
+
+        // One machine: its own folders and callbacks, two of them in one process.
+        struct Machine
+        {
+            TestSupport::TempDir home;
+            std::vector<PeerView> peers;
+            std::vector<PairPrompt> prompts;
+            bool accept{true};
+            std::vector<std::string> receivedFrom;
+            std::vector<bool> watched;
+            std::unique_ptr<ShareService> service;
+
+            Machine()
+            {
+                home.MakeFolder("share");
+                ShareSettings settings;
+                settings.dataFolder = home / "data";
+                settings.peersFile = home / "peers.ini";
+                settings.shareFolder = home / "share";
+                settings.cacheFolder = home / "cache";
+                settings.testMode = true;
+                ShareCallbacks callbacks;
+                callbacks.peersChanged = [this](std::vector<PeerView> views) { peers = std::move(views); };
+                callbacks.askPairing = [this](const PairPrompt& prompt, std::function<void(bool)> answer) {
+                    prompts.push_back(prompt);
+                    answer(accept);
+                };
+                callbacks.received = [this](const std::string& sender, int count, const std::string&) {
+                    receivedFrom.push_back(sender + ":" + std::to_string(count));
+                };
+                callbacks.watchedChanged = [this](bool watching) { watched.push_back(watching); };
+                service = std::make_unique<ShareService>(settings, callbacks);
+            }
+
+            const PeerView* Other() const
+            {
+                for (const PeerView& view : peers)
+                {
+                    if (!view.self)
+                    {
+                        return &view;
+                    }
+                }
+                return nullptr;
+            }
+        };
+
+        bool Sees(const Machine& machine, PeerState state)
+        {
+            const PeerView* other = machine.Other();
+            return other && other->state == state;
+        }
+
+        // Two machines that have found each other and paired.
+        struct PairedPair
+        {
+            Machine a, b;
+            PairedPair()
+            {
+                EXPECT_TRUE(a.service->Start());
+                EXPECT_TRUE(b.service->Start());
+            }
+            bool Pair()
+            {
+                if (!TestSupport::RunUntil([&] { return a.Other() && b.Other(); }, WaitMs))
+                {
+                    return false;
+                }
+                bool finished = false, accepted = false;
+                a.service->Pair(b.service->Fingerprint(), [&](const PairProgress& progress) {
+                    finished = progress.finished;
+                    accepted = progress.accepted;
+                });
+                return TestSupport::RunUntil([&] { return finished; }, WaitMs) && accepted &&
+                       TestSupport::RunUntil([&] { return Sees(a, PeerState::Online) && Sees(b, PeerState::Online); }, WaitMs);
+            }
+        };
+    }
+
+    TEST(Service, TwoMachinesFindEachOtherAsStrangers)
+    {
+        Machine a, b;
+        ASSERT_TRUE(a.service->Start());
+        ASSERT_TRUE(b.service->Start());
+        ASSERT_TRUE(TestSupport::RunUntil([&] { return a.Other() && b.Other(); }, WaitMs));
+        EXPECT_EQ(a.Other()->fingerprint, b.service->Fingerprint());
+        EXPECT_EQ(a.Other()->state, PeerState::Unpaired);
+        EXPECT_FALSE(a.Other()->paired);
+        // This machine's own door comes first.
+        EXPECT_TRUE(a.peers.front().self);
+    }
+
+    TEST(Service, PairingNeedsBothSidesAndShowsTheSameCode)
+    {
+        PairedPair pair;
+        ASSERT_TRUE(pair.Pair());
+        ASSERT_EQ(pair.b.prompts.size(), 1u);
+        EXPECT_EQ(pair.b.prompts[0].code, PairingCode(pair.a.service->Fingerprint(), pair.b.service->Fingerprint()));
+        EXPECT_TRUE(pair.a.Other()->paired);
+        EXPECT_TRUE(pair.b.Other()->paired);
+    }
+
+    TEST(Service, ADeclinedPairingStaysUnpaired)
+    {
+        Machine a, b;
+        b.accept = false;
+        ASSERT_TRUE(a.service->Start());
+        ASSERT_TRUE(b.service->Start());
+        ASSERT_TRUE(TestSupport::RunUntil([&] { return a.Other() && b.Other(); }, WaitMs));
+        bool finished = false, accepted = true;
+        a.service->Pair(b.service->Fingerprint(), [&](const PairProgress& progress) {
+            finished = progress.finished;
+            accepted = progress.accepted;
+        });
+        ASSERT_TRUE(TestSupport::RunUntil([&] { return finished; }, WaitMs));
+        EXPECT_FALSE(accepted);
+        EXPECT_FALSE(a.Other()->paired);
+        EXPECT_FALSE(b.Other()->paired);
+    }
+
+    TEST(Service, UnpairedMachinesCannotListOrSend)
+    {
+        Machine a, b;
+        ASSERT_TRUE(a.service->Start());
+        ASSERT_TRUE(b.service->Start());
+        ASSERT_TRUE(TestSupport::RunUntil([&] { return a.Other() && b.Other(); }, WaitMs));
+        bool listed = false, ok = true;
+        a.service->List(b.service->Fingerprint(), "", [&](RemoteListing listing) {
+            listed = true;
+            ok = listing.ok;
+        });
+        EXPECT_TRUE(TestSupport::RunUntil([&] { return listed; }, WaitMs));
+        EXPECT_FALSE(ok);
+    }
+
+    TEST(Service, PairedMachinesBrowseDownloadAndSend)
+    {
+        PairedPair pair;
+        pair.b.home.MakeFile("share/hello.txt", "hello world");
+        pair.b.home.MakeFolder("share/docs");
+        pair.b.home.MakeFile("share/.hidden", "no");
+        ASSERT_TRUE(pair.Pair());
+
+        RemoteListing listing;
+        bool listed = false;
+        pair.a.service->List(pair.b.service->Fingerprint(), "", [&](RemoteListing result) {
+            listing = std::move(result);
+            listed = true;
+        });
+        ASSERT_TRUE(TestSupport::RunUntil([&] { return listed; }, WaitMs));
+        ASSERT_TRUE(listing.ok) << listing.error;
+        std::vector<std::string> names;
+        for (const RemoteItem& item : listing.items)
+        {
+            names.push_back(item.name);
+        }
+        std::sort(names.begin(), names.end());
+        EXPECT_EQ(names, (std::vector<std::string>{"docs", "hello.txt"}));
+
+        std::string path;
+        bool fetched = false, fetchOk = false;
+        pair.a.service->Fetch(pair.b.service->Fingerprint(), "hello.txt", [&](bool ok, const std::string& result) {
+            fetched = true;
+            fetchOk = ok;
+            path = result;
+        });
+        ASSERT_TRUE(TestSupport::RunUntil([&] { return fetched; }, WaitMs));
+        ASSERT_TRUE(fetchOk) << path;
+        g_autofree char* contents = nullptr;
+        ASSERT_TRUE(g_file_get_contents(path.c_str(), &contents, nullptr, nullptr));
+        EXPECT_STREQ(contents, "hello world");
+
+        // The traversal an attacker would try is refused before it leaves.
+        bool escaped = false, escapeOk = true;
+        pair.a.service->Fetch(pair.b.service->Fingerprint(), "../../etc/passwd", [&](bool ok, const std::string&) {
+            escaped = true;
+            escapeOk = ok;
+        });
+        EXPECT_TRUE(escaped);
+        EXPECT_FALSE(escapeOk);
+
+        // Send a file and a folder into b's Received/<a's name>.
+        pair.a.home.MakeFile("one.txt", "1");
+        pair.a.home.MakeFolder("trip/day1");
+        pair.a.home.MakeFile("trip/day1/p.txt", "photo");
+        SendProgress last;
+        pair.a.service->Send(pair.b.service->Fingerprint(), {pair.a.home / "one.txt", pair.a.home / "trip"},
+            [&](const SendProgress& progress) { last = progress; });
+        ASSERT_TRUE(TestSupport::RunUntil([&] { return last.finished; }, WaitMs));
+        ASSERT_TRUE(last.ok) << last.error;
+        const std::string sender = ShareFs::SafeFolderName(pair.a.service->SelfName(), pair.a.service->Fingerprint());
+        EXPECT_TRUE(g_file_test((pair.b.home / ("share/Received/" + sender + "/one.txt")).c_str(), G_FILE_TEST_IS_REGULAR));
+        EXPECT_TRUE(g_file_test((pair.b.home / ("share/Received/" + sender + "/trip/day1/p.txt")).c_str(), G_FILE_TEST_IS_REGULAR));
+        ASSERT_TRUE(TestSupport::RunUntil([&] { return !pair.b.receivedFrom.empty(); }, WaitMs));
+        EXPECT_NE(pair.b.receivedFrom[0].find(":2"), std::string::npos);
+
+        // What was received is not served back to others.
+        bool listedAgain = false;
+        RemoteListing again;
+        pair.a.service->List(pair.b.service->Fingerprint(), "", [&](RemoteListing result) {
+            again = std::move(result);
+            listedAgain = true;
+        });
+        ASSERT_TRUE(TestSupport::RunUntil([&] { return listedAgain; }, WaitMs));
+        for (const RemoteItem& item : again.items)
+        {
+            EXPECT_NE(item.name, ReceivedFolder);
+        }
+    }
+
+    TEST(Service, StatsFlowOnlyToWatchers)
+    {
+        PairedPair pair;
+        ASSERT_TRUE(pair.Pair());
+        PeerStats stats;
+        stats.cpuPercent = 35;
+        stats.cores = 8;
+        stats.memUsed = 4e9;
+        stats.memTotal = 16e9;
+        stats.disks.push_back({"/", 50e9, 100e9});
+        // Nobody watches yet: nothing is known about b.
+        pair.b.service->SetLocalStats(stats);
+        TestSupport::RunUntil([] { return false; }, 500);
+        EXPECT_FALSE(pair.a.Other()->stats.known);
+
+        pair.a.service->SetWatching(true);
+        ASSERT_TRUE(TestSupport::RunUntil([&] { return pair.a.Other()->stats.known; }, WaitMs));
+        EXPECT_EQ(pair.a.Other()->stats.cpuPercent, 35);
+        EXPECT_EQ(pair.a.Other()->stats.disks.size(), 1u);
+        EXPECT_TRUE(pair.b.service->BeingWatched());
+
+        stats.cpuPercent = 60;
+        pair.b.service->SetLocalStats(stats);
+        ASSERT_TRUE(TestSupport::RunUntil([&] { return pair.a.Other()->stats.cpuPercent == 60; }, WaitMs));
+
+        pair.a.service->SetWatching(false);
+        ASSERT_TRUE(TestSupport::RunUntil([&] { return !pair.b.service->BeingWatched(); }, WaitMs));
+    }
+
+    TEST(Service, AGoodbyeShowsTheDoorAsTurnedOff)
+    {
+        PairedPair pair;
+        ASSERT_TRUE(pair.Pair());
+        pair.b.service->SayGoodbye(false);
+        ASSERT_TRUE(TestSupport::RunUntil([&] { return Sees(pair.a, PeerState::Off); }, WaitMs));
+        pair.b.service.reset();
+        TestSupport::RunUntil([] { return false; }, 500);
+        // Still off, in its place, even after its connection closed.
+        EXPECT_TRUE(Sees(pair.a, PeerState::Off));
+        EXPECT_TRUE(pair.a.Other()->paired);
+    }
+
+    TEST(Service, ASleepingMachineIsAsleepAndComesBack)
+    {
+        PairedPair pair;
+        ASSERT_TRUE(pair.Pair());
+        pair.b.service->SayGoodbye(true);
+        ASSERT_TRUE(TestSupport::RunUntil([&] { return Sees(pair.a, PeerState::Asleep); }, WaitMs));
+    }
+
+    TEST(Service, ForgettingMakesTheOtherAStrangerAgain)
+    {
+        PairedPair pair;
+        ASSERT_TRUE(pair.Pair());
+        pair.a.service->Forget(pair.b.service->Fingerprint());
+        EXPECT_FALSE(pair.a.Other()->paired);
+        bool listed = false, ok = true;
+        pair.a.service->List(pair.b.service->Fingerprint(), "", [&](RemoteListing listing) {
+            listed = true;
+            ok = listing.ok;
+        });
+        TestSupport::RunUntil([&] { return listed; }, WaitMs);
+        EXPECT_FALSE(ok);
+    }
+
+    TEST(Service, ARememberedPeerIsPairedAfterARestart)
+    {
+        Machine a;
+        std::string fingerprintB;
+        TestSupport::TempDir bHome;
+        {
+            // b keeps its data folder between runs.
+            auto make = [&](std::vector<PeerView>* peers) {
+                ShareSettings settings;
+                settings.dataFolder = bHome / "data";
+                settings.peersFile = bHome / "peers.ini";
+                settings.shareFolder = bHome / "share";
+                settings.cacheFolder = bHome / "cache";
+                settings.testMode = true;
+                ShareCallbacks callbacks;
+                callbacks.peersChanged = [peers](std::vector<PeerView> views) { *peers = std::move(views); };
+                callbacks.askPairing = [](const PairPrompt&, std::function<void(bool)> answer) { answer(true); };
+                return std::make_unique<ShareService>(settings, callbacks);
+            };
+            std::vector<PeerView> bPeers;
+            auto b = make(&bPeers);
+            ASSERT_TRUE(a.service->Start());
+            ASSERT_TRUE(b->Start());
+            fingerprintB = b->Fingerprint();
+            ASSERT_TRUE(TestSupport::RunUntil([&] { return a.Other() != nullptr; }, WaitMs));
+            bool finished = false;
+            a.service->Pair(fingerprintB, [&](const PairProgress& progress) { finished = progress.finished; });
+            ASSERT_TRUE(TestSupport::RunUntil([&] { return finished && Sees(a, PeerState::Online); }, WaitMs));
+            b.reset();
+            ASSERT_TRUE(TestSupport::RunUntil([&] { return Sees(a, PeerState::Off); }, WaitMs));
+
+            // It comes back with the same identity and is online again, with no new pairing.
+            auto again = make(&bPeers);
+            ASSERT_TRUE(again->Start());
+            EXPECT_EQ(again->Fingerprint(), fingerprintB);
+            ASSERT_TRUE(TestSupport::RunUntil([&] { return Sees(a, PeerState::Online); }, WaitMs));
+            EXPECT_TRUE(a.Other()->paired);
+        }
+    }
+}

@@ -6,6 +6,8 @@
 #include "Navigator.h"
 #include "Clipboard.h"
 #include "NameDialog.h"
+#include "ShareUri.h"
+#include "Sharing.h"
 #include "WorldActions.h"
 #include "WorldEntries.h"
 #include "WorldEntries.h"
@@ -62,6 +64,15 @@ namespace Gibson
         {
             return;
         }
+        if (IsShareUri(uri))
+        {
+            // A file on another computer: fetched into the cache, then opened.
+            if (m_app.sharing)
+            {
+                m_app.sharing->OpenRemote(uri);
+            }
+            return;
+        }
         g_autoptr(GdkAppLaunchContext) context = gdk_display_get_app_launch_context(gdk_display_get_default());
         m_app.fileOps.Open(uri, G_APP_LAUNCH_CONTEXT(context), [](const std::string& error) {
             if (!error.empty())
@@ -73,6 +84,10 @@ namespace Gibson
 
     void FileActions::TrashEntry(const std::string& uri)
     {
+        if (IsShareUri(uri))
+        {
+            return;
+        }
         const int index = m_app.scene.IndexOf(uri);
         if (index >= 0 && !m_app.scene.IsPadEntry(index))
         {
@@ -93,6 +108,10 @@ namespace Gibson
 
     void FileActions::RenameEntry(const std::string& uri)
     {
+        if (IsShareUri(uri))
+        {
+            return;
+        }
         const int index = m_app.scene.IndexOf(uri);
         if (index < 0 || !m_app.scene.IsPadEntry(index) || m_app.formats.RoleOf(m_app.scene.Entries()[index]) == Role::Gateway)
         {
@@ -118,7 +137,7 @@ namespace Gibson
 
     void FileActions::NewFolder()
     {
-        if (m_app.navigator->InWorld())
+        if (m_app.navigator->InWorld() || IsShareUri(m_app.navigator->Stack().back().uri))
         {
             return;
         }
@@ -140,6 +159,10 @@ namespace Gibson
     void FileActions::CopyPath(const std::string& uri)
     {
         const std::string target = uri.empty() ? m_app.navigator->Stack().back().uri : uri;
+        if (IsShareUri(target))
+        {
+            return;
+        }
         if (const WorldObject* object = m_app.worldActions->ObjectFor(target);
             object && (object->type == ObjectType::Unassigned || object->type != ObjectType::Path))
         {
@@ -162,7 +185,7 @@ namespace Gibson
     void FileActions::ShowInFiles(const std::string& uri, bool open)
     {
         const std::string target = uri.empty() ? m_app.navigator->Stack().back().uri : uri;
-        if (target == WorldUri || g_str_has_prefix(target.c_str(), CommandScheme) || g_str_has_prefix(target.c_str(), UnassignedScheme))
+        if (IsShareUri(target) || target == WorldUri || g_str_has_prefix(target.c_str(), CommandScheme) || g_str_has_prefix(target.c_str(), UnassignedScheme))
         {
             return;
         }

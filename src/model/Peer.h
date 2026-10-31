@@ -1,0 +1,87 @@
+#pragma once
+
+// Other machines running Gibson, as plain data for the landscape.
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace Gibson
+{
+    enum class PeerState
+    {
+        // Heard on the network, never paired.
+        Unpaired,
+        // Paired and expected: a first look is in progress.
+        Looking,
+        Online,
+        // Said goodbye before suspending.
+        Asleep,
+        // Said goodbye on quitting or shutting down.
+        Off,
+        // Went silent without saying goodbye.
+        Unreachable,
+        // Its beacon is heard, but it cannot be connected to.
+        Firewalled,
+    };
+
+    // At most this many disks travel in the stats.
+    constexpr size_t MaxPeerDisks = 6;
+
+    struct PeerDisk
+    {
+        std::string name;
+        double used{};
+        double total{};
+    };
+
+    // What a peer reports about itself, in the steps it is sent in.
+    struct PeerStats
+    {
+        // 0..100.
+        int cpuPercent{};
+        int cores{};
+        double memUsed{};
+        double memTotal{};
+        std::vector<PeerDisk> disks;
+        bool known{};
+
+        bool operator==(const PeerStats&) const = default;
+    };
+
+    inline bool operator==(const PeerDisk& a, const PeerDisk& b)
+    {
+        return a.name == b.name && a.used == b.used && a.total == b.total;
+    }
+
+    struct PeerView
+    {
+        std::string fingerprint;
+        std::string name;
+        PeerState state{PeerState::Unpaired};
+        bool self{};
+        bool paired{};
+        // Seconds since the epoch; 0 when never.
+        double lastSeen{};
+        PeerStats stats;
+        // 0..1 while files are moving to or from it, otherwise negative.
+        float progress{-1};
+        std::string progressNote;
+    };
+
+    // Whether the door is lit and can be entered.
+    inline bool Reachable(const PeerView& peer)
+    {
+        return peer.self || peer.state == PeerState::Online;
+    }
+
+    // Where what other machines send goes, under the share: never listed or
+    // served; and the attribute every received file carries (who sent it).
+    constexpr const char* ReceivedFolder = "Received";
+    constexpr const char* FromAttribute = "user.gibson.from";
+    // Under the cache folder: files fetched from other machines to be opened.
+    constexpr const char* FetchedFolder = "gibson/share";
+
+    // The uri that opens a peer's share, and the path part of one.
+    constexpr const char* ShareScheme = "gibson://";
+}

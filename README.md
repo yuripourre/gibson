@@ -22,6 +22,7 @@ Around the world, the machine itself is laid out as a landscape:
 | Containers | the same for Docker and podman containers, to the left of the obelisk: long and low, with a lid in the engine's color and its mascot (a whale for Docker, a seal for podman) on the front; named by the engine only when a new one appears |
 | River | download (near lane) and upload (far lane), wider and faster with traffic, in a channel that never changes size, muddied amber as TCP retransmits; still below 32 kB/s |
 | Links | a lamp post per network interface on the near bank: lit while up, blue for a VPN, dark when down |
+| Doors | a door per computer on the same network running Gibson, on the near bank across from the lamp posts: yours first, then the paired ones, then those only heard of; lit while the computer is on, grey and marked "(turned off)", "Asleep" or "(not reachable)" when it is not, with three gauges behind it for its CPU, memory and fullest disk, and a bar along the foot while files move to it (see [Other computers](#other-computers)) |
 | Wall | one section per disk, filled to how full it is, brighter while busy, its frame reddened by I/O stalls; a disk that will be full within a month at the last hour's pace says when |
 | Commands | while running: a heartbeat plate, a memory column (right), a CPU column (left), lines to the hosts it talks to, and a status line; a green or red flash when it exits |
 
@@ -76,9 +77,10 @@ layering fails to compile. Lowest first:
 | `src/formats` | model | the built-in file formats, each a matcher, a 3D model and a view (`builtin/`, from the pieces in `models/` and `views/`) |
 | `src/system` | util | reading the machine: one `Probe` per source under `probes/` (through `HostFiles`, which tests fake), parsers per source (`MemoryParsers`, `NetParsers`, `CgroupParsers`…), `Advance` turning two samples into a snapshot, and `SystemMonitor` running the `Sampler` once a second; running commands (`CommandLaunch`, `CommandRunner`) |
 | `src/world` | model | the placed objects (`World`, `WorldEntries`), config, the folder path (`Navigation`), and the file system: `EntryReader` (a file → an `Entry`), `DirectoryLister`, `EntryStat`, `FolderWatcher`, `FileOps`, `Thumbnails` |
+| `src/share` | model, util | other computers: identity (a self-signed certificate), the beacon and its `PeerTable` state machine, TLS channels pinned to a fingerprint, pairing, the live-stats links, and the file transfer (`ShareService`, with `ShareFs` doing every disk access under the shared folder) |
 | `src/render` | model | layout and culling; the `Scene` (its parts under `scene/`: animation, blocks, shadows, labels, picking); the `Camera` (under `camera/`: inertia, glide, flights, walking); and the OpenGL `GlRenderer`, a list of passes under `passes/` (sky, floor, blocks, shadows, floor strips, textured quads) |
-| `src/landscape` | render, system | the live system as a list of `LandPart`s under `parts/` (sky, CPU, memory, circuits, apps, containers, sockets, river, links, wall, commands, symlinks), each quantizing its slice of a snapshot and drawing it with the builders beside them (`Obelisk`, `MemoryTank`, `River`…); `Landscape` runs them and decides when to redraw |
-| `src/ui` | everything | the window and the app's parts, wired by `App`: `PointerInput` and `KeyboardInput` (with `ObjectDrag` and `HeldKeys`), the `Navigator` (with `Places`, the `Presenter` and the `LocationPrompt`), `Highlights`, `FrameLoop`, `FileActions`, `WorldActions`, `LiveMarks`, the menus (`Menus`, `ContextMenu`) and dialogs (`NameDialog`, `FormDialog`) |
+| `src/landscape` | render, system | the live system as a list of `LandPart`s under `parts/` (sky, CPU, memory, circuits, apps, containers, sockets, river, links, doors, wall, commands, symlinks), each quantizing its slice of a snapshot and drawing it with the builders beside them (`Obelisk`, `MemoryTank`, `River`…); `Landscape` runs them and decides when to redraw |
+| `src/ui` | everything | the window and the app's parts, wired by `App`: `PointerInput` and `KeyboardInput` (with `ObjectDrag` and `HeldKeys`), the `Navigator` (with `Places`, the `Presenter` and the `LocationPrompt`), `Highlights`, `FrameLoop`, `FileActions`, `WorldActions`, `LiveMarks`, `Sharing` (the doors, pairing, notifications and remote rooms), the menus (`Menus`, `ContextMenu`) and dialogs (`NameDialog`, `FormDialog`) |
 
 Logic lives in plain functions wherever it can (parsing, layout, picking,
 what the landscape draws, what a key means, hover-card text), so the tests run
@@ -139,7 +141,7 @@ wall where it ends).
 Fedora:
 
 ```sh
-sudo dnf install gtk4-devel libepoxy-devel pango-devel gdk-pixbuf2-devel gtest-devel cmake ninja-build gcc-c++
+sudo dnf install gtk4-devel libepoxy-devel pango-devel gdk-pixbuf2-devel openssl-devel gtest-devel cmake ninja-build gcc-c++
 make deps-check
 make build
 ```
@@ -208,6 +210,56 @@ A command can be anything you would type in a terminal, including aliases
 from your shell's rc file (it runs in an interactive shell). The terminal stays
 open after it ends, so you can read its output; press Enter to close it.
 
+## Other computers
+
+Run Gibson on two or more Linux computers on the same Wi-Fi or LAN and nothing
+else needs setting up: each one appears as a door on the others' near bank.
+
+- **Browse.** Double-click a door (the first time it asks the other computer to
+  pair, and both screens show the same six digits: accept only if they match)
+  to fly into that computer's shared folder, `~/Public` by default. Open a file
+  and it is fetched to a cache and opened; right-click a file for Save to My
+  Public. Nothing on the other computer can be renamed, trashed or added to
+  your world.
+- **Send.** Drop files or folders from Files onto a door, or anywhere in
+  another computer's room. They arrive in `Received/<your name>/` in the
+  other's shared folder (it is told with a notification), never over something
+  already there. Your own door opens your shared folder.
+- **See how they are.** A paired computer's door shows its CPU, memory and
+  fullest disk live, but only while your window is showing, and a computer
+  that is off, asleep or out of reach is shown grey with that said, with when
+  it was last seen.
+- **Right-click a door** for Pair and Open, Forget This Computer or Never Allow
+  This Computer.
+
+How it behaves: every Gibson sends one small UDP broadcast of about 100 bytes
+when it starts (three, in the first three seconds, so others see it at once),
+then one every 30 seconds or so, and one more when it goes to sleep or quits so
+the others grey its door at once instead of waiting. A computer that hears a
+newcomer answers it once, directly. Paired computers keep one TLS connection
+between them, used only for a goodbye, a change in the shared folder and the
+stats; stats are sent only when a number has moved two visible steps (CPU 10
+points, memory and disks 2%), at most every two seconds, and only to a computer that
+has its window showing. Files go over short-lived TLS connections. Idle, that
+is a few hundred bytes a minute for the beacons plus the connection's
+keepalive.
+
+What is exposed: only the shared folder (`share=`, listing and reading, with no
+following of links out of it), to computers you have paired. Pairing is mutual
+and confirmed by hand with the code; each computer is its own authority (a
+self-signed certificate in `~/.local/share/gibson/`, pinned by fingerprint),
+and who is paired is kept in `~/.config/gibson/peers.ini`. Anything received
+is shown as a plain file and a `.desktop` file from another computer is opened
+as text, never run. The ports are chosen by the system; Fedora Workstation's
+default firewall already allows them. A computer whose beacon is heard but
+cannot be connected to is shown as blocked by a firewall; allow the Gibson
+beacon port (UDP 47615) and TCP between the computers there.
+
+To turn it all off set `sharing=false`: nothing is sent, opened or listened on.
+The shell extension's notifications (the pairing request, files arriving) need
+the extension of this version, which is picked up after logging out and in;
+until then a window appears instead.
+
 ## Configuration
 
 `~/.config/gibson/gibson.conf`:
@@ -221,6 +273,8 @@ telemetry=true                   # the live sky, obelisk, circuits, river and wa
 terminal=ptyxis --               # runs commands; default: the first of ptyxis, gnome-terminal, kgx, konsole found
 world=~/.config/gibson/world.ini # the placed objects
 models=~/.local/share/gibson/models # cached 3D looks
+sharing=true                     # the doors to other computers running Gibson
+share=~/Public                   # the folder other computers can browse and send into
 ```
 
 `world.ini` is plain text, one `[object N]` group per object (type, name,

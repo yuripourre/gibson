@@ -66,6 +66,7 @@ namespace
                 {"activate-entry", +[](GSimpleAction*, GVariant* p, gpointer) { WithApp([&](auto& app) { app.Activate(g_variant_get_int32(p)); }); }, "i", nullptr, nullptr, {}},
                 {"spin", +[](GSimpleAction*, GVariant* p, gpointer) { WithApp([&](auto& app) { app.Spin(g_variant_get_double(p)); }); }, "d", nullptr, nullptr, {}},
                 {"menu", +[](GSimpleAction*, GVariant* p, gpointer) { WithApp([&](auto& app) { app.MenuAction(g_variant_get_string(p, nullptr)); }); }, "s", nullptr, nullptr, {}},
+                {"open-door", +[](GSimpleAction*, GVariant* p, gpointer) { WithApp([&](auto& app) { app.OpenDoor(g_variant_get_string(p, nullptr)); }); }, "s", nullptr, nullptr, {}},
                 {"world-add", +[](GSimpleAction*, GVariant* p, gpointer) { WithApp([&](auto& app) { app.AddToWorld(g_variant_get_string(p, nullptr)); }); }, "s", nullptr, nullptr, {}},
             };
             g_action_map_add_action_entries(G_ACTION_MAP(application), devActions, G_N_ELEMENTS(devActions), nullptr);

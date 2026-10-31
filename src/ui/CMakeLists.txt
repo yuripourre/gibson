@@ -22,7 +22,10 @@ gibson_package(ui
         Places.cpp
         PointerInput.cpp
         Presenter.cpp
+        SelfStats.cpp
         Selection.cpp
+        ShareUri.cpp
+        Sharing.cpp
         ShellBridge.cpp
         Walking.cpp
         Window.cpp
@@ -30,5 +33,6 @@ gibson_package(ui
     DEPENDS
         gibson_formats
         gibson_landscape
+        gibson_share
         gibson_world
         PkgConfig::GTK)

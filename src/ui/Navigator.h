@@ -38,6 +38,12 @@ namespace Gibson
         // Asks for a path; `retry` is one that was not found, to fix.
         void GoToLocation(const std::string& retry = {});
         bool IsDoor(const std::string& uri) const;
+        // Flies to a folder (a uri) as if it had been entered from the world.
+        void GoToFolder(const std::string& uri);
+        // Flies into another computer's shared folder, or a folder in it.
+        void GoToPeer(const std::string& fingerprint, const std::string& path);
+        // Back to the world when the room we are in is on a computer that went away.
+        void LeavePeer();
 
     private:
         void ShowWorld(Mode mode, const std::string& focusUri);
@@ -49,6 +55,10 @@ namespace Gibson
         void GoTo(std::vector<Folder> stack, Mode mode, const std::string& focusUri);
         // The world followed by the folders from Home (or the root) down to `uri`.
         std::vector<Folder> StackFor(const std::string& uri, const std::string& name = {}) const;
+        // The same for a place on another computer.
+        std::vector<Folder> PeerStackFor(const std::string& uri) const;
+        // Where going up from the current stack leads.
+        std::vector<Folder> UpStack() const;
         std::vector<std::string> Crumbs() const;
 
         AppContext& m_app;

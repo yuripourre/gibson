@@ -6,6 +6,7 @@
 #include "Highlights.h"
 #include "KeyboardInput.h"
 #include "PointerInput.h"
+#include "Sharing.h"
 #include "ShellBridge.h"
 #include "Walking.h"
 #include "LiveMarks.h"
@@ -54,6 +55,7 @@ namespace Gibson
         , m_worldActions{std::make_unique<WorldActions>(m_app)}
         , m_pointer{std::make_unique<PointerInput>(m_app)}
         , m_keyboard{std::make_unique<KeyboardInput>(m_app)}
+        , m_sharing{std::make_unique<Sharing>(m_app)}
     {
         m_app.frames = m_frames.get();
         m_app.highlights = m_highlights.get();
@@ -61,6 +63,7 @@ namespace Gibson
         m_app.marks = m_marks.get();
         m_app.files = m_files.get();
         m_app.worldActions = m_worldActions.get();
+        m_app.sharing = m_sharing.get();
 
         if (GSettingsSchemaSource* source = g_settings_schema_source_get_default())
         {
@@ -134,6 +137,11 @@ namespace Gibson
             {"add-url", +[](GSimpleAction*, GVariant*, gpointer data) { Self(data)->m_worldActions->AddUrl(); }, nullptr, nullptr, nullptr, {}},
             {"add-command", +[](GSimpleAction*, GVariant*, gpointer data) { Self(data)->m_worldActions->AddCommand(); }, nullptr, nullptr, nullptr, {}},
             {"add-to-world", +[](GSimpleAction*, GVariant*, gpointer data) { Self(data)->m_worldActions->PinToWorld(Self(data)->m_app.menuUri); }, nullptr, nullptr, nullptr, {}},
+            {"peer-open", +[](GSimpleAction*, GVariant*, gpointer data) { Self(data)->m_sharing->OpenDoor(Self(data)->m_app.menuUri); }, nullptr, nullptr, nullptr, {}},
+            {"peer-pair", +[](GSimpleAction*, GVariant*, gpointer data) { Self(data)->m_sharing->OpenDoor(Self(data)->m_app.menuUri); }, nullptr, nullptr, nullptr, {}},
+            {"peer-forget", +[](GSimpleAction*, GVariant*, gpointer data) { Self(data)->m_sharing->ForgetDoor(Self(data)->m_app.menuUri); }, nullptr, nullptr, nullptr, {}},
+            {"peer-block", +[](GSimpleAction*, GVariant*, gpointer data) { Self(data)->m_sharing->BlockDoor(Self(data)->m_app.menuUri); }, nullptr, nullptr, nullptr, {}},
+            {"save-to-public", +[](GSimpleAction*, GVariant*, gpointer data) { Self(data)->m_sharing->SaveToPublic(Self(data)->m_app.menuUri); }, nullptr, nullptr, nullptr, {}},
             {"walk", +[](GSimpleAction*, GVariant*, gpointer data) { ToggleWalk(Self(data)->m_app); }, nullptr, nullptr, nullptr, {}},
             {"go-to", +[](GSimpleAction*, GVariant*, gpointer data) { Self(data)->m_navigator->GoToLocation(); }, nullptr, nullptr, nullptr, {}},
             {"assign-file", +[](GSimpleAction*, GVariant*, gpointer data) { Self(data)->m_worldActions->AssignFile(Self(data)->m_app.menuUri, false); }, nullptr, nullptr, nullptr, {}},
@@ -161,6 +169,7 @@ namespace Gibson
         {
             m_app.monitor.Start([this](const SystemSnapshot& snapshot) {
                 m_app.landscape.SetSnapshot(snapshot, m_frames->Clock());
+                m_sharing->OnSnapshot(snapshot);
                 m_frames->Ambient();
             });
             // The apps' open windows, asked for again whenever they change.
@@ -169,10 +178,13 @@ namespace Gibson
         }
 
         m_navigator->Start();
+        m_sharing->Start();
     }
 
     App::~App()
     {
+        m_sharing.reset();
+        m_app.sharing = nullptr;
         m_highlights->CancelCard();
         m_frames->Stop();
         m_marks->StopCommandTimer();
@@ -204,6 +216,7 @@ namespace Gibson
             m_frames->Stop();
             m_marks->StopCommandTimer();
         }
+        m_sharing->SetWatching(!paused);
         m_marks->ApplyRunning();
         if (!paused)
         {
@@ -273,6 +286,11 @@ namespace Gibson
     void App::Activate(int index)
     {
         m_files->Activate(index);
+    }
+
+    void App::OpenDoor(const std::string& uri)
+    {
+        m_sharing->OpenDoor(uri);
     }
 
     void App::Spin(double pixels)

@@ -9,6 +9,7 @@ gibson_package(world
         ModelStore.cpp
         Navigation.cpp
         Thumbnails.cpp
+        Untrusted.cpp
         World.cpp
         WorldEntries.cpp
     DEPENDS

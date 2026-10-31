@@ -1,0 +1,109 @@
+#include "Net.h"
+#include "Wire.h"
+
+#include <gtest/gtest.h>
+
+namespace Gibson
+{
+    namespace
+    {
+        const std::string FingerprintA(FingerprintChars, 'a');
+        const std::string FingerprintB(FingerprintChars, 'b');
+    }
+
+    TEST(Beacon, RoundTrips)
+    {
+        Beacon beacon;
+        beacon.fingerprint = FingerprintA;
+        beacon.port = 4242;
+        beacon.name = "Ana's laptop";
+        beacon.query = true;
+        const auto parsed = ParseBeacon(EncodeBeacon(beacon));
+        ASSERT_TRUE(parsed);
+        EXPECT_EQ(parsed->fingerprint, FingerprintA);
+        EXPECT_EQ(parsed->port, 4242);
+        EXPECT_EQ(parsed->name, "Ana's laptop");
+        EXPECT_TRUE(parsed->query);
+        EXPECT_FALSE(parsed->goodbye);
+    }
+
+    TEST(Beacon, CarriesGoodbyeAndSleep)
+    {
+        Beacon beacon;
+        beacon.fingerprint = FingerprintB;
+        beacon.port = 1;
+        beacon.name = "x";
+        beacon.goodbye = true;
+        beacon.asleep = true;
+        const auto parsed = ParseBeacon(EncodeBeacon(beacon));
+        ASSERT_TRUE(parsed);
+        EXPECT_TRUE(parsed->goodbye);
+        EXPECT_TRUE(parsed->asleep);
+    }
+
+    TEST(Beacon, FitsInAHundredOrSoBytes)
+    {
+        Beacon beacon;
+        beacon.fingerprint = FingerprintA;
+        beacon.port = 65535;
+        beacon.name = "fedora";
+        EXPECT_LT(EncodeBeacon(beacon).size(), 120u);
+    }
+
+    TEST(Beacon, RejectsGarbage)
+    {
+        EXPECT_FALSE(ParseBeacon(""));
+        EXPECT_FALSE(ParseBeacon("hello"));
+        EXPECT_FALSE(ParseBeacon("GIBSON1\nnothex\n1\n---\nname"));
+        EXPECT_FALSE(ParseBeacon("GIBSON1\n" + FingerprintA + "\n0\n---\nname"));
+        EXPECT_FALSE(ParseBeacon("GIBSON1\n" + FingerprintA + "\n70000\n---\nname"));
+        EXPECT_FALSE(ParseBeacon(std::string(MaxBeaconBytes + 1, 'x')));
+    }
+
+    TEST(Beacon, CleansTheName)
+    {
+        const auto parsed = ParseBeacon("GIBSON1\n" + FingerprintA + "\n9\n---\nev\xE2\x80\xAEil");
+        // The newline split keeps it one field; the bidi override is removed.
+        ASSERT_TRUE(parsed);
+        EXPECT_EQ(parsed->name, "evil");
+    }
+
+    TEST(Frame, EncodesALengthAndFields)
+    {
+        const std::string frame = EncodeFrame({"LIST", "a/b"});
+        ASSERT_EQ(frame.size(), 4u + 8u);
+        const unsigned char* header = reinterpret_cast<const unsigned char*>(frame.data());
+        EXPECT_EQ(FrameLength(header), 8u);
+        EXPECT_EQ(ParseFields(frame.substr(4)), (Fields{"LIST", "a/b"}));
+    }
+
+    TEST(Frame, RefusesHugeFrames)
+    {
+        const unsigned char header[4] = {0xff, 0xff, 0xff, 0xff};
+        EXPECT_FALSE(FrameLength(header));
+    }
+
+    TEST(Pairing, CodeIsTheSameFromEitherSide)
+    {
+        const std::string code = PairingCode(FingerprintA, FingerprintB);
+        EXPECT_EQ(code.size(), 6u);
+        EXPECT_EQ(code, PairingCode(FingerprintB, FingerprintA));
+        EXPECT_NE(code, PairingCode(FingerprintA, std::string(FingerprintChars, 'c')));
+    }
+
+    TEST(OnLink, MatchesTheInterfaceNetwork)
+    {
+        const std::vector<Iface> ifaces{{"wlan0", ParseIpv4("192.168.1.20"), ParseIpv4("255.255.255.0"), ParseIpv4("192.168.1.255")}};
+        EXPECT_TRUE(OnLink(ParseIpv4("192.168.1.99"), ifaces));
+        EXPECT_FALSE(OnLink(ParseIpv4("192.168.2.99"), ifaces));
+        EXPECT_FALSE(OnLink(ParseIpv4("8.8.8.8"), ifaces));
+        EXPECT_TRUE(IsOwnAddress(ParseIpv4("192.168.1.20"), ifaces));
+    }
+
+    TEST(OnLink, WorksWithPublicAddressesOnTheSameNetwork)
+    {
+        const std::vector<Iface> ifaces{{"wlan0", ParseIpv4("130.15.4.7"), ParseIpv4("255.255.252.0"), ParseIpv4("130.15.7.255")}};
+        EXPECT_TRUE(OnLink(ParseIpv4("130.15.5.9"), ifaces));
+        EXPECT_FALSE(OnLink(ParseIpv4("130.15.8.9"), ifaces));
+    }
+}

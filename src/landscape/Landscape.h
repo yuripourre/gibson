@@ -10,6 +10,7 @@
 #include "Sky.h"
 #include "parts/LandPart.h"
 #include "parts/AppsPart.h"
+#include "parts/PeersPart.h"
 #include "parts/SkyPart.h"
 #include "parts/SymlinksPart.h"
 #include "SystemMonitor.h"
@@ -37,6 +38,8 @@ namespace Gibson
     //   apps      a building per running app, as tall as its memory, hotter with CPU
     //   containers  the same for Docker and podman containers, on the other side
     //   links     a lamp post per network interface on the river bank
+    //   doors     a door per other computer running Gibson (and this one), lit when
+    //             it is on, with its CPU, memory and disk as gauges behind it
     //   river     download and upload lanes in a fixed channel, wider and faster with
     //             traffic, muddied by retransmissions
     //   wall      a section per disk, filled to how full it is, frames reddened by I/O
@@ -65,6 +68,8 @@ namespace Gibson
         void SetSnapshot(const SystemSnapshot& snapshot, float now);
         void SetCommands(std::vector<CommandMark> marks, const CommandRunner& runner, float now);
         void SetLinks(std::vector<LinkMark> links);
+        // The computers running Gibson, for the doors.
+        void SetPeers(std::vector<PeerView> peers);
         // The desktop's open windows, for the apps' buildings.
         void SetWindows(std::vector<OpenWindow> windows);
         // Adds a part after the built-in ones (a new signal, or a test's).
@@ -124,6 +129,7 @@ namespace Gibson
         SkyPart* m_skyPart{};
         SymlinksPart* m_symlinks{};
         AppsPart* m_appsPart{};
+        PeersPart* m_peersPart{};
 
         SkyColors m_sky{};
         LandGeometry m_geometry;

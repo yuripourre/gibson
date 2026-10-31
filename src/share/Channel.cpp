@@ -1,0 +1,213 @@
+#include "Channel.h"
+
+#include <netinet/in.h>
+#include <netinet/tcp.h>
+#include <sys/socket.h>
+
+#include <cstring>
+
+namespace Gibson
+{
+    namespace
+    {
+        gboolean AcceptAny(GTlsConnection*, GTlsCertificate*, GTlsCertificateFlags, gpointer)
+        {
+            return TRUE;
+        }
+
+        gboolean AcceptPinned(GTlsConnection*, GTlsCertificate* certificate, GTlsCertificateFlags, gpointer data)
+        {
+            return Identity::FingerprintOf(certificate) == *static_cast<const std::string*>(data);
+        }
+
+        std::string PeerFingerprintOf(GTlsConnection* tls)
+        {
+            // Owned by the connection.
+            GTlsCertificate* peer = g_tls_connection_get_peer_certificate(tls);
+            return peer ? Identity::FingerprintOf(peer) : std::string{};
+        }
+    }
+
+    Channel::Channel(GIOStream* tls, GSocketConnection* base, std::string peerFingerprint)
+        : m_tls{tls}
+        , m_base{base}
+        , m_peer{std::move(peerFingerprint)}
+    {
+    }
+
+    Channel::~Channel()
+    {
+        g_io_stream_close(m_tls, nullptr, nullptr);
+        g_object_unref(m_tls);
+        g_object_unref(m_base);
+    }
+
+    std::string Channel::PeerAddress() const
+    {
+        g_autoptr(GSocketAddress) remote = g_socket_connection_get_remote_address(m_base, nullptr);
+        if (remote == nullptr || !G_IS_INET_SOCKET_ADDRESS(remote))
+        {
+            return {};
+        }
+        g_autofree char* text = g_inet_address_to_string(g_inet_socket_address_get_address(G_INET_SOCKET_ADDRESS(remote)));
+        return text ? text : "";
+    }
+
+    void Channel::SetTimeout(int seconds)
+    {
+        g_socket_set_timeout(g_socket_connection_get_socket(m_base), static_cast<guint>(seconds));
+    }
+
+    void Channel::SetIdleForever()
+    {
+        SetTimeout(0);
+    }
+
+    void Channel::EnableKeepalive(GSocket* socket)
+    {
+        g_socket_set_keepalive(socket, TRUE);
+        const int fd = g_socket_get_fd(socket);
+        const int idle = KeepIdleSeconds, interval = KeepIntervalSeconds, count = KeepCount;
+        setsockopt(fd, IPPROTO_TCP, TCP_KEEPIDLE, &idle, sizeof(idle));
+        setsockopt(fd, IPPROTO_TCP, TCP_KEEPINTVL, &interval, sizeof(interval));
+        setsockopt(fd, IPPROTO_TCP, TCP_KEEPCNT, &count, sizeof(count));
+    }
+
+    void Channel::Close()
+    {
+        if (m_closed.exchange(true))
+        {
+            return;
+        }
+        // Shutting the socket wakes a read blocked in another thread.
+        shutdown(g_socket_get_fd(g_socket_connection_get_socket(m_base)), SHUT_RDWR);
+    }
+
+    bool Channel::ReadExactly(char* buffer, size_t length)
+    {
+        if (m_closed)
+        {
+            return false;
+        }
+        gsize got = 0;
+        GInputStream* in = g_io_stream_get_input_stream(m_tls);
+        const gboolean ok = g_input_stream_read_all(in, buffer, length, &got, nullptr, nullptr);
+        return ok && got == length;
+    }
+
+    bool Channel::WriteAll(const char* data, size_t length)
+    {
+        std::lock_guard lock(m_write);
+        if (m_closed)
+        {
+            return false;
+        }
+        gsize put = 0;
+        GOutputStream* out = g_io_stream_get_output_stream(m_tls);
+        const gboolean ok = g_output_stream_write_all(out, data, length, &put, nullptr, nullptr);
+        return ok && put == length && g_output_stream_flush(out, nullptr, nullptr);
+    }
+
+    bool Channel::ReadFrame(Fields& fields)
+    {
+        unsigned char header[4];
+        if (!ReadExactly(reinterpret_cast<char*>(header), sizeof(header)))
+        {
+            return false;
+        }
+        const std::optional<size_t> length = FrameLength(header);
+        if (!length)
+        {
+            return false;
+        }
+        std::string payload(*length, '\0');
+        if (*length > 0 && !ReadExactly(payload.data(), *length))
+        {
+            return false;
+        }
+        fields = ParseFields(payload);
+        return true;
+    }
+
+    bool Channel::WriteFrame(const Fields& fields)
+    {
+        const std::string frame = EncodeFrame(fields);
+        return WriteAll(frame.data(), frame.size());
+    }
+
+    Channel* Channel::Accept(GSocketConnection* connection, const Identity& identity)
+    {
+        GSocket* socket = g_socket_connection_get_socket(connection);
+        g_socket_set_timeout(socket, HandshakeTimeoutSeconds);
+        EnableKeepalive(socket);
+        g_autoptr(GError) error = nullptr;
+        GIOStream* tls = g_tls_server_connection_new(G_IO_STREAM(connection), identity.Certificate(), &error);
+        if (tls == nullptr)
+        {
+            return nullptr;
+        }
+        g_object_set(tls, "authentication-mode", G_TLS_AUTHENTICATION_REQUIRED, nullptr);
+        g_signal_connect(tls, "accept-certificate", G_CALLBACK(AcceptAny), nullptr);
+        if (!g_tls_connection_handshake(G_TLS_CONNECTION(tls), nullptr, &error))
+        {
+            g_object_unref(tls);
+            return nullptr;
+        }
+        const std::string peer = PeerFingerprintOf(G_TLS_CONNECTION(tls));
+        if (!ValidFingerprint(peer))
+        {
+            g_object_unref(tls);
+            return nullptr;
+        }
+        g_socket_set_timeout(socket, IdleTimeoutSeconds);
+        return new Channel(tls, G_SOCKET_CONNECTION(g_object_ref(connection)), peer);
+    }
+
+    Channel* Channel::Connect(const std::string& address, uint16_t port, const Identity& identity, const std::string& expected,
+        std::string& error)
+    {
+        g_autoptr(GSocketClient) client = g_socket_client_new();
+        g_socket_client_set_family(client, G_SOCKET_FAMILY_IPV4);
+        g_socket_client_set_timeout(client, HandshakeTimeoutSeconds);
+        g_autoptr(GError) failure = nullptr;
+        g_autoptr(GSocketConnectable) target = g_network_address_new(address.c_str(), port);
+        GSocketConnection* connection = g_socket_client_connect(client, target, nullptr, &failure);
+        if (connection == nullptr)
+        {
+            error = failure ? failure->message : "cannot connect";
+            return nullptr;
+        }
+        GSocket* socket = g_socket_connection_get_socket(connection);
+        g_socket_set_timeout(socket, HandshakeTimeoutSeconds);
+        EnableKeepalive(socket);
+        GIOStream* tls = g_tls_client_connection_new(G_IO_STREAM(connection), nullptr, &failure);
+        if (tls == nullptr)
+        {
+            error = failure ? failure->message : "no tls";
+            g_object_unref(connection);
+            return nullptr;
+        }
+        std::string pinned = expected;
+        g_tls_connection_set_certificate(G_TLS_CONNECTION(tls), identity.Certificate());
+        g_signal_connect(tls, "accept-certificate", G_CALLBACK(AcceptPinned), &pinned);
+        if (!g_tls_connection_handshake(G_TLS_CONNECTION(tls), nullptr, &failure))
+        {
+            error = failure ? failure->message : "handshake failed";
+            g_object_unref(tls);
+            g_object_unref(connection);
+            return nullptr;
+        }
+        // The signal's data is gone after this call; the check is done.
+        g_signal_handlers_disconnect_by_func(tls, reinterpret_cast<gpointer>(AcceptPinned), &pinned);
+        const std::string peer = PeerFingerprintOf(G_TLS_CONNECTION(tls));
+        if (peer != expected)
+        {
+            error = "unexpected certificate";
+            g_object_unref(tls);
+            g_object_unref(connection);
+            return nullptr;
+        }
+        g_socket_set_timeout(socket, IdleTimeoutSeconds);
+        return new Channel(tls, connection, peer);
+    }
+}

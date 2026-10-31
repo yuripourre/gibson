@@ -7,9 +7,13 @@
 #include "Layout.h"
 #include "Menus.h"
 #include "Navigator.h"
+#include "ShareUri.h"
+#include "Sharing.h"
 #include "ShellBridge.h"
 #include "WorldActions.h"
 #include "WorldEntries.h"
+
+#include <algorithm>
 
 
 namespace Gibson
@@ -56,7 +60,10 @@ namespace Gibson
         // anything else in the landscape is only there to look at.
         if (const auto pick = (m_app.navigator->InWorld() || m_app.scene.HasBrowsePad()) ? m_app.landscape.Pick(ray) : std::nullopt)
         {
-            FocusWindow(pick->windowId);
+            if (pick->windowId != 0)
+            {
+                FocusWindow(pick->windowId);
+            }
             return;
         }
         if (!m_app.options.windowed)
@@ -67,10 +74,22 @@ namespace Gibson
 
     void PointerInput::OnDoubleClick(double x, double y)
     {
-        if (!m_app.navigator->Busy())
+        if (m_app.navigator->Busy())
         {
-            m_app.files->Activate(m_app.scene.PickEntry(m_app.frames->RayAt(x, y)));
+            return;
         }
+        const Ray ray = m_app.frames->RayAt(x, y);
+        const int index = m_app.scene.PickEntry(ray);
+        if (index < 0 && m_app.sharing && (m_app.navigator->InWorld() || m_app.scene.HasBrowsePad()))
+        {
+            // A door to another computer.
+            if (const auto pick = m_app.landscape.Pick(ray); pick && !pick->uri.empty())
+            {
+                m_app.sharing->OpenDoor(pick->uri);
+                return;
+            }
+        }
+        m_app.files->Activate(index);
     }
 
     void PointerInput::OnContextMenu(double x, double y)
@@ -85,12 +104,32 @@ namespace Gibson
         m_app.highlights->Select(index);
         m_app.menuPoint = m_app.scene.PickFloor(ray);
         Menu menu;
-        if (index >= 0)
+        const auto door = index < 0 && m_app.sharing && (m_app.navigator->InWorld() || m_app.scene.HasBrowsePad())
+            ? m_app.landscape.Pick(ray) : std::nullopt;
+        if (door && !door->uri.empty())
+        {
+            m_app.menuUri = door->uri;
+            const auto ref = ParseShareUri(door->uri);
+            const auto& peers = m_app.sharing->Peers();
+            const auto peer = std::find_if(peers.begin(), peers.end(), [&](const PeerView& p) { return ref && p.fingerprint == ref->fingerprint; });
+            if (peer == peers.end())
+            {
+                return;
+            }
+            menu = DoorMenu({peer->self, peer->paired, Reachable(*peer)});
+        }
+        else if (index >= 0)
         {
             const Entry& entry = m_app.scene.Entries()[static_cast<size_t>(index)];
             m_app.menuUri = entry.uri;
             const Place place = m_app.scene.IsPadEntry(index) ? Place::Room : Place::World;
-            menu = EntryMenu(m_app.formats, entry, place);
+            const bool remote = IsShareUri(entry.uri) && m_app.formats.RoleOf(entry) != Role::Gateway;
+            menu = remote ? RemoteEntryMenu(m_app.formats.RoleOf(entry) == Role::Container) : EntryMenu(m_app.formats, entry, place);
+        }
+        else if (IsShareUri(m_app.navigator->Stack().back().uri))
+        {
+            m_app.menuUri = m_app.navigator->Stack().back().uri;
+            menu = RemoteFloorMenu(m_app.navigator->Stack().size() > 1);
         }
         else
         {
@@ -154,9 +193,25 @@ namespace Gibson
         {
             return false;
         }
-        const SplitDrops split = SplitModelDrops(items);
         const Ray ray = m_app.frames->RayAt(x, y);
         const int index = m_app.scene.PickEntry(ray);
+        if (m_app.sharing)
+        {
+            // Onto a door, or anywhere in another computer's room: send, don't add to the world.
+            const auto door = index < 0 ? m_app.landscape.Pick(ray) : std::nullopt;
+            const std::string& room = m_app.navigator->Stack().back().uri;
+            if (door && !door->uri.empty())
+            {
+                m_app.sharing->SendTo(door->uri, items);
+                return true;
+            }
+            if (IsShareUri(room))
+            {
+                m_app.sharing->SendTo(room, items);
+                return true;
+            }
+        }
+        const SplitDrops split = SplitModelDrops(items);
         const auto floor = m_app.scene.PickFloor(ray);
         if (!split.models.empty())
         {

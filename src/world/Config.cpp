@@ -33,6 +33,16 @@ namespace Gibson
         g_autofree char* models = g_build_filename(g_get_user_data_dir(), "gibson", "models", nullptr);
         config.models = models;
         config.terminal = DefaultTerminal();
+        const char* publicShare = g_get_user_special_dir(G_USER_DIRECTORY_PUBLIC_SHARE);
+        if (publicShare != nullptr)
+        {
+            config.share = publicShare;
+        }
+        else
+        {
+            g_autofree char* fallback = g_build_filename(g_get_home_dir(), "Public", nullptr);
+            config.share = fallback;
+        }
         return config;
     }
 
@@ -93,6 +103,20 @@ namespace Gibson
         if (!error)
         {
             config.telemetry = telemetry;
+        }
+        g_clear_error(&error);
+
+        const gboolean sharing = g_key_file_get_boolean(file, "gibson", "sharing", &error);
+        if (!error)
+        {
+            config.sharing = sharing;
+        }
+        if (g_autofree char* share = g_key_file_get_string(file, "gibson", "share", nullptr))
+        {
+            if (share[0] != '\0')
+            {
+                config.share = ExpandHome(share, home);
+            }
         }
 
         return config;

@@ -121,4 +121,53 @@ namespace Gibson
             },
             this, nullptr);
     }
+
+    void Notify(const std::string& title, const std::string& body, const std::vector<std::string>& actions,
+        std::function<void(bool, uint32_t)> done)
+    {
+        GVariantBuilder list;
+        g_variant_builder_init(&list, G_VARIANT_TYPE("as"));
+        for (const std::string& item : actions)
+        {
+            g_variant_builder_add(&list, "s", item.c_str());
+        }
+        CallShell("Notify", g_variant_new("(ssas)", title.c_str(), body.c_str(), &list), [done = std::move(done)](GVariant* reply, const char* error) {
+            if (error || reply == nullptr || !g_variant_is_of_type(reply, G_VARIANT_TYPE("(u)")))
+            {
+                done(false, 0);
+                return;
+            }
+            guint id = 0;
+            g_variant_get(reply, "(u)", &id);
+            done(true, id);
+        });
+    }
+
+    NotificationWatch::~NotificationWatch()
+    {
+        if (m_bus && m_subscription)
+        {
+            g_dbus_connection_signal_unsubscribe(m_bus, m_subscription);
+        }
+        g_clear_object(&m_bus);
+    }
+
+    void NotificationWatch::Start(std::function<void(uint32_t, const std::string&)> chosen)
+    {
+        m_chosen = std::move(chosen);
+        m_bus = g_bus_get_sync(G_BUS_TYPE_SESSION, nullptr, nullptr);
+        if (m_bus == nullptr)
+        {
+            return;
+        }
+        m_subscription = g_dbus_connection_signal_subscribe(m_bus, ShellBusName, ShellInterface, "NotificationAction", ShellPath, nullptr,
+            G_DBUS_SIGNAL_FLAGS_NONE,
+            [](GDBusConnection*, const char*, const char*, const char*, const char*, GVariant* parameters, gpointer data) {
+                guint id = 0;
+                const char* action = nullptr;
+                g_variant_get(parameters, "(u&s)", &id, &action);
+                static_cast<NotificationWatch*>(data)->m_chosen(id, action);
+            },
+            this, nullptr);
+    }
 }

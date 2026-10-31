@@ -4,6 +4,7 @@
 #include "FrameLoop.h"
 #include "Layout.h"
 #include "Navigator.h"
+#include "Sharing.h"
 
 namespace Gibson
 {
@@ -150,7 +151,8 @@ namespace Gibson
     {
         if (m_app.config.telemetry)
         {
-            m_app.monitor.SetRunning(!m_app.paused);
+            // Another computer watching ours keeps it measuring while covered.
+            m_app.monitor.SetRunning(!m_app.paused || (m_app.sharing && m_app.sharing->Watched()));
         }
     }
 }

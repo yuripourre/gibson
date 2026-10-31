@@ -1,0 +1,46 @@
+#pragma once
+
+// Accepts TLS connections from other Gibsons on an ephemeral port, handing
+// each to a handler on its own worker thread. Needs the main loop running.
+
+#include "Channel.h"
+
+#include <functional>
+#include <map>
+#include <memory>
+#include <mutex>
+
+namespace Gibson
+{
+    // Concurrent connections, in all and from one address.
+    constexpr int MaxConnections = 32;
+    constexpr int MaxConnectionsPerAddress = 8;
+
+    class Listener
+    {
+    public:
+        // Runs on a worker thread; the connection ends when it returns.
+        using Handler = std::function<void(Channel& channel, const std::string& address)>;
+
+        Listener() = default;
+        ~Listener();
+        Listener(const Listener&) = delete;
+        Listener& operator=(const Listener&) = delete;
+
+        // Starts listening; returns the port, or 0.
+        uint16_t Start(const Identity& identity, Handler handler);
+        void Stop();
+
+    private:
+        static gboolean OnRun(GThreadedSocketService* service, GSocketConnection* connection, GObject* source, gpointer data);
+        bool Enter(const std::string& address);
+        void Leave(const std::string& address);
+
+        GSocketService* m_service{};
+        const Identity* m_identity{};
+        Handler m_handler;
+        std::mutex m_mutex;
+        std::map<std::string, int> m_perAddress;
+        int m_total{};
+    };
+}

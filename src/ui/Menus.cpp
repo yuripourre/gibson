@@ -21,6 +21,45 @@ namespace Gibson
         return menu;
     }
 
+    Menu DoorMenu(const DoorContext& context)
+    {
+        if (context.self)
+        {
+            return {{{"_Open Shared Folder", "peer-open"}}};
+        }
+        if (!context.paired)
+        {
+            return {{{"_Pair and Open…", "peer-pair"}}, {{"_Never Allow This Computer", "peer-block"}}};
+        }
+        Menu menu;
+        if (context.reachable)
+        {
+            menu.push_back({{"_Open", "peer-open"}});
+        }
+        menu.push_back({{"_Forget This Computer", "peer-forget"}});
+        return menu;
+    }
+
+    Menu RemoteFloorMenu(bool canGoUp)
+    {
+        MenuSection section;
+        if (canGoUp)
+        {
+            section.push_back({"_Up", "up"});
+        }
+        section.push_back({"_Refresh", "refresh"});
+        return {section};
+    }
+
+    Menu RemoteEntryMenu(bool directory)
+    {
+        if (directory)
+        {
+            return {{{"_Open", "open"}}};
+        }
+        return {{{"_Open", "open"}, {"Save to My _Public", "save-to-public"}}};
+    }
+
     Menu EntryMenu(const FormatRegistry& formats, const Entry& entry, Place place)
     {
         Menu menu = formats.Of(entry).view->ItemMenu(place);

@@ -15,14 +15,14 @@ all: build
 
 deps-check:
 	@missing=""; \
-	for pkg in gtk4 epoxy pangocairo gio-unix-2.0 gdk-pixbuf-2.0; do \
+	for pkg in gtk4 epoxy pangocairo gio-unix-2.0 gdk-pixbuf-2.0 libcrypto; do \
 		pkg-config --exists $$pkg || missing="$$missing $$pkg"; \
 	done; \
 	for tool in cmake ninja c++; do \
 		command -v $$tool >/dev/null || missing="$$missing $$tool"; \
 	done; \
 	if [ -n "$$missing" ]; then echo "Missing:$$missing"; \
-		echo "Fedora: sudo dnf install gtk4-devel libepoxy-devel pango-devel gdk-pixbuf2-devel gtest-devel cmake ninja-build gcc-c++"; exit 1; \
+		echo "Fedora: sudo dnf install gtk4-devel libepoxy-devel pango-devel gdk-pixbuf2-devel openssl-devel gtest-devel cmake ninja-build gcc-c++"; exit 1; \
 	else echo "All build dependencies found."; fi
 
 $(BUILD_DIR)/build.ninja:

@@ -19,6 +19,19 @@ namespace Gibson
     // The floor's menu: adding things to the world, or acting on the folder.
     Menu FloorMenu(const FloorContext& context);
 
+    // A door to another computer (or this one's own shared folder).
+    struct DoorContext
+    {
+        bool self{};
+        bool paired{};
+        bool reachable{};
+    };
+    Menu DoorMenu(const DoorContext& context);
+
+    // Inside another computer's folder: files can be opened or kept, nothing is changed there.
+    Menu RemoteFloorMenu(bool canGoUp);
+    Menu RemoteEntryMenu(bool directory);
+
     // An entry's menu, from its format's view.
     Menu EntryMenu(const FormatRegistry& formats, const Entry& entry, Place place);
 }

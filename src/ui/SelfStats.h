@@ -1,0 +1,24 @@
+#pragma once
+
+// What this machine tells the ones watching it, in the same steps the
+// landscape quantizes to, so numbers that do not visibly move send nothing.
+
+#include "Peer.h"
+#include "SystemMonitor.h"
+
+namespace Gibson
+{
+    // CPU moves in 5% steps, memory and each disk in 1% of their size.
+    constexpr int CpuStepPercent = 5;
+    constexpr int FillStepPercent = 1;
+
+    // A number must move this many steps from what was last sent before it
+    // is worth sending again, so noise around a step boundary costs nothing.
+    constexpr int SendThresholdSteps = 2;
+
+    PeerStats StatsFromSnapshot(const SystemSnapshot& snapshot);
+
+    // Whether `next` differs enough from `sent`: never sent, a different
+    // machine shape (cores, memory size, disks), or a number moved a threshold.
+    bool WorthSending(const PeerStats& sent, const PeerStats& next);
+}

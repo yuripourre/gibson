@@ -20,6 +20,7 @@ import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import * as MessageTray from 'resource:///org/gnome/shell/ui/messageTray.js';
 import {WorkspaceBackground} from 'resource:///org/gnome/shell/ui/workspace.js';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 
@@ -42,7 +43,17 @@ const SHELL_IFACE = `
     <method name="FocusWindow">
       <arg type="t" name="id" direction="in"/>
     </method>
+    <method name="Notify">
+      <arg type="s" name="title" direction="in"/>
+      <arg type="s" name="body" direction="in"/>
+      <arg type="as" name="actions" direction="in"/>
+      <arg type="u" name="id" direction="out"/>
+    </method>
     <signal name="WindowsChanged"/>
+    <signal name="NotificationAction">
+      <arg type="u" name="id"/>
+      <arg type="s" name="action"/>
+    </signal>
   </interface>
 </node>`;
 // Gibson's background colors (src/Theme.h), for the cover.
@@ -110,6 +121,7 @@ export default class GibsonExtension extends Extension {
             ShowDesktop: () => this._showDesktop(),
             ListWindows: () => this._listWindows(),
             FocusWindow: id => this._focusWindow(id),
+            Notify: (title, body, actions) => this._notify(title, body, actions),
         });
         this._dbus.export(Gio.DBus.session, SHELL_PATH);
 
@@ -149,6 +161,8 @@ export default class GibsonExtension extends Extension {
         this._desktopWindow = null;
         this._shownWindow = null;
 
+        this._source?.destroy();
+        this._source = null;
         this._process?.send_signal(15);
         this._process = null;
         this._client = null;
@@ -348,6 +362,34 @@ export default class GibsonExtension extends Extension {
         if (!window)
             throw new Error(`No window ${id}`);
         Main.activateWindow(window);
+    }
+
+    // A notification from Gibson, with buttons: `actions` is id, label, id,
+    // label... and pressing one tells Gibson (NotificationAction). The text is
+    // shown as plain text, since it can come from another computer.
+    _notify(title, body, actions) {
+        if (!this._source) {
+            this._source = new MessageTray.Source({title: 'Gibson', iconName: 'folder-publicshare-symbolic'});
+            this._source.connect('destroy', () => {
+                this._source = null;
+            });
+            Main.messageTray.add(this._source);
+        }
+        this._notificationId = (this._notificationId ?? 0) + 1;
+        const id = this._notificationId;
+        const notification = new MessageTray.Notification({
+            source: this._source,
+            title,
+            body,
+            useBodyMarkup: false,
+        });
+        for (let i = 0; i + 1 < actions.length; i += 2) {
+            const action = actions[i];
+            notification.addAction(actions[i + 1], () =>
+                this._dbus?.emit_signal('NotificationAction', new GLib.Variant('(us)', [id, action])));
+        }
+        this._source.addNotification(notification);
+        return id;
     }
 
     // Tells Gibson the window list changed, once things settle.

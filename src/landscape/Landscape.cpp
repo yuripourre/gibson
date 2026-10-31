@@ -51,6 +51,9 @@ namespace Gibson
         // The river hands its far edge on to the wall.
         m_parts.push_back(std::make_unique<RiverPart>());
         m_parts.push_back(std::make_unique<LinksPart>());
+        auto peers = std::make_unique<PeersPart>();
+        m_peersPart = peers.get();
+        m_parts.push_back(std::move(peers));
         m_parts.push_back(std::make_unique<WallPart>());
     }
 
@@ -156,6 +159,12 @@ namespace Gibson
     void Landscape::SetLinks(std::vector<LinkMark> links)
     {
         m_symlinks->Set(std::move(links));
+        m_dirty = true;
+    }
+
+    void Landscape::SetPeers(std::vector<PeerView> peers)
+    {
+        m_peersPart->Set(std::move(peers));
         m_dirty = true;
     }
 

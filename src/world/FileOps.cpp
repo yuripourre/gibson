@@ -1,5 +1,7 @@
 #include "FileOps.h"
 
+#include "Untrusted.h"
+
 #include <gio/gdesktopappinfo.h>
 
 #include <array>
@@ -30,6 +32,17 @@ namespace Gibson
         g_autofree char* path = g_file_get_path(file);
 
         // Launchers on the desktop run their app instead of opening in an editor.
+        if (path && g_str_has_suffix(path, ".desktop") && FromAnotherComputer(path))
+        {
+            // From another computer: read it, never run it.
+            g_autoptr(GAppInfo) editor = g_app_info_get_default_for_type("text/plain", FALSE);
+            GList* files = g_list_append(nullptr, file);
+            g_autoptr(GError) error = nullptr;
+            const bool ok = editor && g_app_info_launch(editor, files, context, &error);
+            g_list_free(files);
+            done(ok ? "" : (error ? error->message : "No text editor to show it in"));
+            return;
+        }
         if (path && g_str_has_suffix(path, ".desktop"))
         {
             if (g_autoptr(GDesktopAppInfo) app = g_desktop_app_info_new_from_filename(path))

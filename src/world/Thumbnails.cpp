@@ -1,5 +1,7 @@
 #include "Thumbnails.h"
 
+#include "Untrusted.h"
+
 #include <gio/gdesktopappinfo.h>
 
 namespace Gibson
@@ -16,9 +18,15 @@ namespace Gibson
         {
             return thumb;
         }
+        g_autofree char* path = g_file_get_path(file);
+        // What another computer sent is never opened here to be drawn: only
+        // a thumbnail the system made (in its own sandbox) will do.
+        if (path != nullptr && FromAnotherComputer(path))
+        {
+            return {};
+        }
         if (g_file_info_get_size(info) <= MaxDirectImageSize)
         {
-            g_autofree char* path = g_file_get_path(file);
             return path ? path : "";
         }
         return {};
@@ -27,7 +35,7 @@ namespace Gibson
     void FillAppIcon(Entry& entry, GFile* file)
     {
         g_autofree char* path = g_file_get_path(file);
-        if (path == nullptr)
+        if (path == nullptr || FromAnotherComputer(path))
         {
             return;
         }

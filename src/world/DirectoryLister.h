@@ -30,10 +30,16 @@ namespace Gibson
         {
         }
 
+        // Somewhere else may list some uris (another computer's share): when
+        // this returns true it took the job and will call `done` itself.
+        using Remote = std::function<bool(const std::string& uri, bool showHidden, int maxItems, Listed done)>;
+        void SetRemote(Remote remote) { m_remote = std::move(remote); }
+
         // Hidden and backup files are left out unless `showHidden`.
         void List(const std::string& uri, bool showHidden, int maxItems, Listed done);
 
     private:
         const EntryReader& m_reader;
+        Remote m_remote;
     };
 }

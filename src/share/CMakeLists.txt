@@ -1,0 +1,19 @@
+gibson_package(share
+    SOURCES
+        Channel.cpp
+        Identity.cpp
+        Listener.cpp
+        Names.cpp
+        Net.cpp
+        PeerBook.cpp
+        PeerTable.cpp
+        ShareClient.cpp
+        ShareFs.cpp
+        ShareServer.cpp
+        ShareService.cpp
+        Wire.cpp
+    DEPENDS
+        gibson_model
+        gibson_util
+        PkgConfig::GLIB
+        PkgConfig::CRYPTO)

@@ -20,11 +20,13 @@ namespace Gibson
     //   WorldActions  building the world
     //   PointerInput  hovering, clicks, menus, drags and drops
     //   KeyboardInput key commands and held movement keys
+    //   Sharing       the other computers: doors, pairing, remote rooms
     //
     // and keeps what belongs to the app as a whole: the theme, pausing, and
     // the development hooks.
     class KeyboardInput;
     class PointerInput;
+    class Sharing;
 
     class App
     {
@@ -41,6 +43,8 @@ namespace Gibson
         void Hover(int index);
         void Select(int index);
         void Activate(int index);
+        // Double-clicks the door with this uri (gibson://<fingerprint>).
+        void OpenDoor(const std::string& uri);
         void MenuAction(const std::string& action);
         void Spin(double pixels);
         // "url|name|address", "command|name|command line|folder" or "path|uri".
@@ -61,6 +65,8 @@ namespace Gibson
         std::unique_ptr<WorldActions> m_worldActions;
         std::unique_ptr<PointerInput> m_pointer;
         std::unique_ptr<KeyboardInput> m_keyboard;
+        // Last, so that it goes first: its callbacks reach the parts above.
+        std::unique_ptr<Sharing> m_sharing;
         GSettings* m_interfaceSettings{};
         WindowWatch m_windows;
     };

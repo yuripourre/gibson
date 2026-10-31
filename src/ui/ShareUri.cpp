@@ -1,0 +1,110 @@
+#include "ShareUri.h"
+
+#include "Peer.h"
+#include "Wire.h"
+
+#include <glib.h>
+
+#include <cstring>
+
+namespace Gibson
+{
+    namespace
+    {
+        constexpr char Slash = '/';
+
+        std::string Encode(const std::string& segment)
+        {
+            g_autofree char* escaped = g_uri_escape_string(segment.c_str(), nullptr, FALSE);
+            return escaped;
+        }
+    }
+
+    bool IsShareUri(const std::string& uri)
+    {
+        return g_str_has_prefix(uri.c_str(), ShareScheme);
+    }
+
+    std::vector<std::string> ShareSegments(const std::string& path)
+    {
+        std::vector<std::string> segments;
+        size_t start = 0;
+        while (start <= path.size())
+        {
+            const size_t end = path.find(Slash, start);
+            const std::string part = path.substr(start, end == std::string::npos ? std::string::npos : end - start);
+            if (!part.empty())
+            {
+                g_autofree char* decoded = g_uri_unescape_string(part.c_str(), nullptr);
+                segments.push_back(decoded ? decoded : part);
+            }
+            if (end == std::string::npos)
+            {
+                break;
+            }
+            start = end + 1;
+        }
+        return segments;
+    }
+
+    std::optional<ShareRef> ParseShareUri(const std::string& uri)
+    {
+        if (!IsShareUri(uri))
+        {
+            return std::nullopt;
+        }
+        const std::string rest = uri.substr(std::strlen(ShareScheme));
+        const size_t slash = rest.find(Slash);
+        ShareRef ref;
+        ref.fingerprint = rest.substr(0, slash);
+        if (!ValidFingerprint(ref.fingerprint))
+        {
+            return std::nullopt;
+        }
+        if (slash != std::string::npos)
+        {
+            for (const std::string& segment : ShareSegments(rest.substr(slash + 1)))
+            {
+                if (segment == "." || segment == ".." || segment.find(Slash) != std::string::npos || segment.find('\0') != std::string::npos)
+                {
+                    return std::nullopt;
+                }
+                ref.path += ref.path.empty() ? segment : Slash + segment;
+            }
+        }
+        return ref;
+    }
+
+    std::string MakeShareUri(const std::string& fingerprint, const std::string& path)
+    {
+        std::string uri = ShareScheme + fingerprint + Slash;
+        bool first = true;
+        for (const std::string& segment : ShareSegments(path))
+        {
+            uri += (first ? "" : "/") + Encode(segment);
+            first = false;
+        }
+        return uri;
+    }
+
+    std::string ShareChildUri(const std::string& parentUri, const std::string& name)
+    {
+        const auto parent = ParseShareUri(parentUri);
+        if (!parent)
+        {
+            return {};
+        }
+        return MakeShareUri(parent->fingerprint, parent->path.empty() ? name : parent->path + Slash + name);
+    }
+
+    std::string ShareParentUri(const std::string& uri)
+    {
+        const auto ref = ParseShareUri(uri);
+        if (!ref)
+        {
+            return {};
+        }
+        const size_t slash = ref->path.rfind(Slash);
+        return MakeShareUri(ref->fingerprint, slash == std::string::npos ? std::string() : ref->path.substr(0, slash));
+    }
+}
