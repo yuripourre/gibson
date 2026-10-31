@@ -37,7 +37,7 @@ namespace Gibson
         const std::vector<std::string>& Slots() const { return m_slots.Slots(); }
 
         // The island of each computer with a known address, by that address.
-        std::map<std::string, Vec3> WireAnchors(const District& district, float riverBack) const;
+        std::map<std::string, Vec3> WireAnchors(const District& district) const;
 
     private:
         PeerSlots m_slots;

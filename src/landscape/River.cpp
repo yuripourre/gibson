@@ -47,6 +47,12 @@ namespace Gibson
         return rate < StillRate ? "quiet" : FormatRate(rate);
     }
 
+    float RiverFarEdge(const District& district)
+    {
+        const float zr = district.oz - RiverGap;
+        return zr - Bed / 2;
+    }
+
     float BuildRiver(const District& district, const RiverLanes& lanes, const SystemSnapshot& s, size_t hosts, bool dark, LandGeometry& out)
     {
         const Signals& signals = SignalsFor(dark);
@@ -75,7 +81,7 @@ namespace Gibson
                     std::to_string(hosts) + " hosts · " + std::to_string(s.listening.size()) + " listening ports\n" + "Retransmitting " +
                     Percent(s.retransmit) + " · " + std::to_string(errors) + " errors, " + std::to_string(drops) + " drops in the last second",
                 {ox, 0.25f, zr}}});
-        return zr - Bed / 2;
+        return RiverFarEdge(district);
     }
 
     void BuildLinks(const District& district, const std::vector<std::string>& slots, const std::vector<NetLink>& links, bool dark,

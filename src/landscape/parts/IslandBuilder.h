@@ -12,7 +12,7 @@ namespace Gibson
     constexpr float IslandPadDepth = 4.4f;
 
     // Where the island at a place stands: in a row behind the wall and the river.
-    Vec3 IslandCenter(const District& district, size_t slot, float riverBack);
+    Vec3 IslandCenter(const District& district, size_t slot);
     // The z of the pad's front edge, where the door goes.
     float IslandFrontEdge(const Vec3& center);
 

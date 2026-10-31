@@ -1,5 +1,7 @@
 #include "Landscape.h"
+#include "parts/IslandBuilder.h"
 #include "parts/PeersPart.h"
+#include "River.h"
 
 #include <gtest/gtest.h>
 
@@ -176,10 +178,33 @@ namespace Gibson
         PeersPart part;
         part.Set({Peer("a", "Me", PeerState::Online, true, true), bob});
         const District district{0, -10, 20};
-        const auto anchors = part.WireAnchors(district, 0);
+        const auto anchors = part.WireAnchors(district);
         ASSERT_EQ(anchors.size(), 1u);
         ASSERT_EQ(anchors.count("192.168.1.20"), 1u);
         EXPECT_LT(anchors.at("192.168.1.20").z, district.oz - 10);
+        EXPECT_LT(IslandFrontEdge(anchors.at("192.168.1.20")), RiverFarEdge(district));
+    }
+
+    TEST(PeersPart, IslandsStayBehindTheRiverWhenTheDistrictMovesBack)
+    {
+        PeerView bob = Peer("b", "Bob", PeerState::Online, true);
+        bob.address = "192.168.1.20";
+        PeersPart part;
+        part.Set({bob});
+
+        const District near{0, -10, 20};
+        const District farBack{0, -25, 20};
+        LandContext context;
+        context.hasArea = true;
+        context.district = farBack;
+        LandGeometry out;
+        part.Build(context, out);
+
+        const Vec3 center = IslandCenter(farBack, 0);
+        const float front = IslandFrontEdge(center);
+        const float staleFront = RiverFarEdge(near) - 13.0f;
+        EXPECT_LT(front, RiverFarEdge(farBack));
+        EXPECT_LT(front, staleFront);
     }
 
     TEST(PeersPart, HoverTextHasTheNumbers)

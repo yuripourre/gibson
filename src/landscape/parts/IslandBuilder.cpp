@@ -2,6 +2,7 @@
 
 #include "Format.h"
 #include "PeerSlots.h"
+#include "River.h"
 #include "PeerText.h"
 #include "Station.h"
 
@@ -15,7 +16,6 @@ namespace Gibson
     {
         constexpr float IslandStep = 6.0f;
         constexpr float IslandGap = 9.0f;
-        constexpr float DefaultRiverBack = 30.0f;
         constexpr float WallBehind = 4.0f;
         constexpr float PadWidth = 5.0f;
         constexpr float PadHeight = 0.1f;
@@ -61,9 +61,9 @@ namespace Gibson
     }
     }
 
-    Vec3 IslandCenter(const District& district, size_t slot, float riverBack)
+    Vec3 IslandCenter(const District& district, size_t slot)
     {
-        const float back = (riverBack != 0 ? riverBack : district.oz - DefaultRiverBack) - WallBehind - IslandGap;
+        const float back = RiverFarEdge(district) - WallBehind - IslandGap;
         return {district.ox + (static_cast<float>(slot) - static_cast<float>(PeerSlots::MaxDoors - 1) / 2.0f) * IslandStep, 0, back - IslandPadDepth / 2};
     }
 

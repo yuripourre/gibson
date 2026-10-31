@@ -8,7 +8,7 @@
 
 namespace Gibson
 {
-    std::map<std::string, Vec3> PeersPart::WireAnchors(const District& district, float riverBack) const
+    std::map<std::string, Vec3> PeersPart::WireAnchors(const District& district) const
     {
         std::map<std::string, Vec3> anchors;
         for (size_t slot = 0; slot < m_slots.Slots().size(); ++slot)
@@ -16,7 +16,7 @@ namespace Gibson
             const PeerView* peer = m_slots.At(slot);
             if (peer != nullptr && !peer->self && !peer->address.empty())
             {
-                anchors[peer->address] = IslandCenter(district, slot, riverBack);
+                anchors[peer->address] = IslandCenter(district, slot);
             }
         }
         return anchors;
@@ -24,7 +24,7 @@ namespace Gibson
 
     void PeersPart::Update(const SystemSnapshot&, LandContext& context)
     {
-        context.peerWireAnchors = WireAnchors(context.district, context.riverBack);
+        context.peerWireAnchors = WireAnchors(context.district);
     }
 
     bool PeersPart::SetDrop(const std::string& fingerprint, bool accepted, const std::string& hint)
@@ -44,7 +44,7 @@ namespace Gibson
         const Palette& palette = PaletteFor(context.dark);
         const Signals& signals = SignalsFor(context.dark);
         // Circuits run after this part: they take the wires' ends from here.
-        context.peerWireAnchors = WireAnchors(context.district, context.riverBack);
+        context.peerWireAnchors = WireAnchors(context.district);
         const double now = static_cast<double>(g_get_real_time()) / G_USEC_PER_SEC;
         for (size_t slot = 0; slot < m_slots.Slots().size(); ++slot)
         {
@@ -55,7 +55,7 @@ namespace Gibson
             }
             const PeerView& peer = *found;
             const bool lit = Reachable(peer);
-            const Vec3 island = IslandCenter(context.district, slot, context.riverBack);
+            const Vec3 island = IslandCenter(context.district, slot);
             const std::string target = lit || !peer.paired ? ShareScheme + peer.fingerprint : std::string();
             const std::string detail = PeerDetail(peer, now);
             DoorDrop drop;
