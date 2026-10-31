@@ -16,6 +16,8 @@ namespace Gibson
         Url,
         // A shell command line, run in a terminal.
         Command,
+        // A 3D model icon with nothing assigned yet.
+        Unassigned,
     };
 
     struct WorldObject
@@ -29,6 +31,8 @@ namespace Gibson
         // Commands only.
         std::string command;
         std::string cwd;
+        // Cache key for a custom 3D look (see ModelStore).
+        std::string model;
         float x{};
         float z{};
     };

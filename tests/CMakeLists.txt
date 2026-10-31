@@ -21,6 +21,8 @@ gibson_tests(util
 gibson_tests(model
     model/FormatRegistryTest.cpp
     model/ShapeTest.cpp)
+gibson_tests(meshes
+    meshes/MeshesTest.cpp)
 gibson_tests(formats
     formats/BuiltinFormatsTest.cpp
     formats/MatchersTest.cpp
@@ -64,4 +66,5 @@ gibson_tests(ui
     ui/MenusTest.cpp
     ui/ScreenMathTest.cpp
     ui/ShellBridgeTest.cpp
-    ui/SelectionTest.cpp)
+    ui/SelectionTest.cpp
+    USES gibson_formats)

@@ -22,6 +22,7 @@ namespace Gibson
     // World-only: never matched from a file.
     FileFormat LinkFormat();
     FileFormat CommandFormat();
+    FileFormat UnassignedFormat();
     FileFormat GatewayFormat();
 
     // All of the above, with Other as the fallback.

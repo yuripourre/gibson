@@ -95,7 +95,7 @@ namespace Gibson
             m_app.menuUri = m_app.navigator->Stack().back().uri;
             menu = FloorMenu({m_app.navigator->InWorld(), m_app.camera.Walking(), m_app.navigator->Stack().size() > 1});
         }
-        ShowContextMenu(m_app.window->Area(), x, y, menu);
+        ShowContextMenu(m_app.window->Overlay(), x, y, menu);
     }
 
     void PointerInput::OnScroll(double steps)
@@ -147,12 +147,24 @@ namespace Gibson
         {
             return false;
         }
-        std::vector<WorldObject> objects = ObjectsForDrop(items);
+        const SplitDrops split = SplitModelDrops(items);
+        const Ray ray = m_app.frames->RayAt(x, y);
+        const int index = m_app.scene.PickEntry(ray);
+        const auto floor = m_app.scene.PickFloor(ray);
+        if (!split.models.empty())
+        {
+            m_app.worldActions->DropModels(split.models, floor, index);
+        }
+        if (split.other.empty())
+        {
+            return !split.models.empty();
+        }
+        std::vector<WorldObject> objects = ObjectsForDrop(split.other);
         if (objects.empty())
         {
-            return false;
+            return !split.models.empty();
         }
-        m_app.worldActions->AddObjects(std::move(objects), m_app.scene.PickFloor(m_app.frames->RayAt(x, y)));
+        m_app.worldActions->AddObjects(std::move(objects), floor);
         return true;
     }
 }

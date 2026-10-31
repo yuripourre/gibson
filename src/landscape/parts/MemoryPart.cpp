@@ -9,6 +9,7 @@ namespace Gibson
     void MemoryPart::Update(const SystemSnapshot& s, LandContext& context)
     {
         Snap(m_state.used, s.memTotal > 0 ? static_cast<float>(s.memUsed / s.memTotal) : 0, 0.01f);
+        Snap(m_state.swap, s.swapTotal > 0 ? static_cast<float>(s.swapUsed / s.swapTotal) : 0, 0.01f);
         if (s.oomKills > 0)
         {
             const Vec3 from = context.memoryLoss.value_or(MemoryPlace(context.district));

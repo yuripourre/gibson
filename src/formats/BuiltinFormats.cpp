@@ -15,6 +15,7 @@ namespace Gibson
         formats.Add(AppFormat());
         formats.Add(LinkFormat());
         formats.Add(CommandFormat());
+        formats.Add(UnassignedFormat());
         formats.Add(GatewayFormat());
         return formats;
     }

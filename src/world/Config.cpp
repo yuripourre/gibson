@@ -30,6 +30,8 @@ namespace Gibson
         config.root = desktop ? desktop : g_get_home_dir();
         g_autofree char* world = g_build_filename(g_get_user_config_dir(), "gibson", "world.ini", nullptr);
         config.world = world;
+        g_autofree char* models = g_build_filename(g_get_user_data_dir(), "gibson", "models", nullptr);
+        config.models = models;
         config.terminal = DefaultTerminal();
         return config;
     }
@@ -59,6 +61,10 @@ namespace Gibson
         if (g_autofree char* world = g_key_file_get_string(file, "gibson", "world", nullptr))
         {
             config.world = ExpandHome(world, home);
+        }
+        if (g_autofree char* models = g_key_file_get_string(file, "gibson", "models", nullptr))
+        {
+            config.models = ExpandHome(models, home);
         }
         if (g_autofree char* terminal = g_key_file_get_string(file, "gibson", "terminal", nullptr))
         {

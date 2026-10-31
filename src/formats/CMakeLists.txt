@@ -12,6 +12,7 @@ gibson_package(formats
         builtin/Gateway.cpp
         builtin/Image.cpp
         builtin/Link.cpp
+        builtin/Unassigned.cpp
         builtin/Other.cpp
         builtin/Video.cpp
         models/BlockModel.cpp
@@ -24,6 +25,7 @@ gibson_package(formats
         views/FolderView.cpp
         views/GatewayView.cpp
         views/LinkView.cpp
+        views/UnassignedView.cpp
     DEPENDS
         gibson_model
         PkgConfig::GLIB)

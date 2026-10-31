@@ -44,6 +44,7 @@ namespace Gibson
 
         GtkWindow* Gtk() const { return GTK_WINDOW(m_window); }
         GtkWidget* Area() const { return m_area; }
+        GtkWidget* Overlay() const { return m_overlay; }
         int Width() const { return gtk_widget_get_width(m_area); }
         int Height() const { return gtk_widget_get_height(m_area); }
 

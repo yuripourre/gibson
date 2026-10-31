@@ -3,10 +3,12 @@
 // What everything shows: an entry in the world or a room, as plain data.
 
 #include <cstdint>
+#include <memory>
 #include <string>
 
 namespace Gibson
 {
+    struct ModelMesh;
     // A format in a FormatRegistry; 0 is always its fallback.
     using FormatId = uint16_t;
 
@@ -36,5 +38,8 @@ namespace Gibson
         // World objects only: the object's id, and whether its file is gone.
         std::string id;
         bool missing{};
+        // Custom 3D look: cache key and loaded mesh (world presentation).
+        std::string model;
+        std::shared_ptr<const ModelMesh> mesh;
     };
 }

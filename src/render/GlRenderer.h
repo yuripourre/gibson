@@ -5,6 +5,7 @@
 #include "Instances.h"
 #include "TextAtlas.h"
 #include "Thumbs.h"
+#include "passes/ModelPass.h"
 #include "passes/BlockPass.h"
 #include "passes/FloorPass.h"
 #include "passes/FlowPass.h"
@@ -48,6 +49,8 @@ namespace Gibson
         void UpdateBlock(int index, const BlockInstance& block) { m_blocks.UpdateBlock(static_cast<size_t>(index), block); }
         // Replaces one range (after a block moved out of its box).
         void SetBlockRange(size_t index, const InstanceRange& range) { m_blocks.SetBlockRange(index, range); }
+        void SetModels(std::vector<ModelDrawBatch> batches) { m_models.SetBatches(std::move(batches)); }
+        void UpdateModel(size_t batch, size_t index, const ModelInstance& instance) { m_models.UpdateInstance(batch, index, instance); }
         void SetShadows(std::vector<ShadowInstance> shadows) { m_shadows.SetShadows(std::move(shadows)); }
         void SetText(std::vector<QuadInstance> quads) { m_quads.SetText(std::move(quads)); }
         void SetThumbs(std::vector<QuadInstance> quads) { m_quads.SetThumbs(std::move(quads)); }
@@ -74,6 +77,7 @@ namespace Gibson
         SkyPass m_sky;
         FloorPass m_floor;
         BlockPass m_blocks;
+        ModelPass m_models;
         ShadowPass m_shadows;
         FlowPass m_flows;
         QuadPass m_quads;

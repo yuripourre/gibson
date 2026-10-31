@@ -2,8 +2,10 @@
 
 #include "GlRenderer.h"
 #include "Layout.h"
+#include "passes/ModelPass.h"
 #include "TextAtlas.h"
 #include "Thumbs.h"
+#include "scene/ModelWriter.h"
 #include "scene/BlockWriter.h"
 #include "scene/CullRanges.h"
 #include "scene/EntryAnimations.h"
@@ -32,6 +34,7 @@ namespace Gibson
         explicit Scene(const FormatRegistry& formats)
             : m_formats{formats}
             , m_writer{formats}
+        , m_modelWriter{formats}
         {
         }
 
@@ -77,16 +80,22 @@ namespace Gibson
 
     private:
         void WriteBlocks(size_t index, GlRenderer* renderer);
+        void WriteModel(size_t index, GlRenderer* renderer);
+        void RebuildModelBatches();
         void RebuildText() { m_text = m_labels.Build(m_layout, m_entries.size(), m_dark); }
 
         const FormatRegistry& m_formats;
         BlockWriter m_writer;
+        ModelWriter m_modelWriter;
         std::vector<Entry> m_entries;
         Layout m_layout;
         EntryAnimations m_anims;
         // Where each entry's instances start in m_blocks.
         std::vector<int> m_firstInstance;
         std::vector<BlockInstance> m_blocks;
+        std::vector<ModelDrawBatch> m_modelBatches;
+        // Per entry: batch index and instance index, or (-1, -1).
+        std::vector<std::pair<int, int>> m_entryModel;
         CullRanges m_cull;
         std::vector<Thumb> m_thumbs;
         SceneLabels m_labels;

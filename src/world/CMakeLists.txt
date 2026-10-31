@@ -6,11 +6,13 @@ gibson_package(world
         EntryStat.cpp
         FileOps.cpp
         FolderWatcher.cpp
+        ModelStore.cpp
         Navigation.cpp
         Thumbnails.cpp
         World.cpp
         WorldEntries.cpp
     DEPENDS
+        gibson_meshes
         gibson_model
         gibson_util
         PkgConfig::GLIB)

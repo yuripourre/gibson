@@ -1,5 +1,7 @@
 #include "Menus.h"
 
+#include "FormatNames.h"
+
 namespace Gibson
 {
     Menu FloorMenu(const FloorContext& context)
@@ -21,6 +23,17 @@ namespace Gibson
 
     Menu EntryMenu(const FormatRegistry& formats, const Entry& entry, Place place)
     {
-        return formats.Of(entry).view->ItemMenu(place);
+        Menu menu = formats.Of(entry).view->ItemMenu(place);
+        if (place != Place::World || formats.RoleOf(entry) == Role::Gateway)
+        {
+            return menu;
+        }
+        MenuSection look{{"Change _Look…", "change-look"}};
+        if (!entry.model.empty())
+        {
+            look.push_back({"_Default Look", "default-look"});
+        }
+        menu.insert(menu.begin(), look);
+        return menu;
     }
 }

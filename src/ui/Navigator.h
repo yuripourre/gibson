@@ -5,6 +5,7 @@
 #include "LocationPrompt.h"
 #include "Navigation.h"
 #include "Presenter.h"
+#include "WorldEntries.h"
 
 #include <string>
 #include <vector>
@@ -40,6 +41,7 @@ namespace Gibson
 
     private:
         void ShowWorld(Mode mode, const std::string& focusUri);
+        void PresentWorld(WorldEntries world, Mode mode, const std::string& focusUri, unsigned generation);
         void ShowRoom(Mode mode, const std::string& focusUri);
         void Present(Scenery scenery, Mode mode, const std::string& focusUri, unsigned generation);
         void SeedWorld();

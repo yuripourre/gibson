@@ -50,7 +50,7 @@ namespace Gibson
 
     TEST(BuiltinFormats, WorldOnlyFormatsNeverMatchAFile)
     {
-        for (std::string_view name : {FormatNames::Link, FormatNames::Command, FormatNames::Gateway})
+        for (std::string_view name : {FormatNames::Link, FormatNames::Command, FormatNames::Unassigned, FormatNames::Gateway})
         {
             ASSERT_TRUE(Formats().Has(name));
             EXPECT_EQ(Formats().Get(Formats().ByName(name)).matcher, nullptr) << name;
@@ -69,7 +69,7 @@ namespace Gibson
             EXPECT_TRUE(names.insert(format.name).second) << format.name;
         }
         EXPECT_EQ(Formats().Get(0).name, "other");
-        EXPECT_EQ(names.size(), 12u);
+        EXPECT_EQ(names.size(), 13u);
     }
 
     TEST(BuiltinFormats, RolesAndWhatToFetch)

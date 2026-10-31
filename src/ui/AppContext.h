@@ -14,6 +14,7 @@
 #include "Scene.h"
 #include "SystemMonitor.h"
 #include "Window.h"
+#include "ModelStore.h"
 #include "World.h"
 
 #include <memory>
@@ -59,6 +60,7 @@ namespace Gibson
         FolderWatcher watcher;
         FileOps fileOps;
         World world;
+        ModelStore models;
         CommandRunner commands;
         SystemMonitor monitor;
         Landscape landscape;

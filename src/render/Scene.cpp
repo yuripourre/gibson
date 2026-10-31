@@ -3,6 +3,8 @@
 #include "scene/ScenePicker.h"
 #include "scene/Shadows.h"
 
+#include <unordered_map>
+
 namespace Gibson
 {
     std::set<std::string> AppearingUris(const std::vector<Entry>& previous, const std::vector<Entry>& next)
@@ -49,6 +51,11 @@ namespace Gibson
             WriteBlocks(i, nullptr);
         }
         m_cull = BuildCullRanges(m_layout, m_firstInstance);
+        RebuildModelBatches();
+        for (size_t i = 0; i < m_entries.size(); ++i)
+        {
+            WriteModel(i, nullptr);
+        }
     }
 
     void Scene::SetTheme(bool dark)
@@ -57,8 +64,8 @@ namespace Gibson
         for (size_t i = 0; i < m_entries.size(); ++i)
         {
             WriteBlocks(i, nullptr);
+            WriteModel(i, nullptr);
         }
-        // Text is coverage tinted per quad, so a theme change needs no re-raster.
         RebuildText();
     }
 
@@ -126,9 +133,60 @@ namespace Gibson
         renderer.SetThumbs(BuildThumbQuads(m_layout, m_anims, m_thumbs));
     }
 
+    void Scene::WriteModel(size_t index, GlRenderer* renderer)
+    {
+        if (index >= m_entryModel.size())
+        {
+            return;
+        }
+        const auto [batch, slot] = m_entryModel[index];
+        if (batch < 0 || slot < 0)
+        {
+            return;
+        }
+        const Item& item = m_layout.items[index];
+        ModelInstance instance{};
+        m_modelWriter.Write(item, m_entries[index], m_anims[index], m_dark, &instance);
+        m_modelBatches[static_cast<size_t>(batch)].instances[static_cast<size_t>(slot)] = instance;
+        if (renderer)
+        {
+            renderer->UpdateModel(static_cast<size_t>(batch), static_cast<size_t>(slot), instance);
+        }
+    }
+
+    void Scene::RebuildModelBatches()
+    {
+        m_modelBatches.clear();
+        m_entryModel.assign(m_entries.size(), {-1, -1});
+        std::unordered_map<const ModelMesh*, int> batchOf;
+        for (size_t index = 0; index < m_entries.size(); ++index)
+        {
+            if (!m_entries[index].mesh)
+            {
+                continue;
+            }
+            const ModelMesh* key = m_entries[index].mesh.get();
+            int batch = -1;
+            if (const auto it = batchOf.find(key); it != batchOf.end())
+            {
+                batch = it->second;
+            }
+            else
+            {
+                batch = static_cast<int>(m_modelBatches.size());
+                batchOf.emplace(key, batch);
+                m_modelBatches.push_back({m_entries[index].mesh, {}});
+            }
+            const int slot = static_cast<int>(m_modelBatches[static_cast<size_t>(batch)].instances.size());
+            m_modelBatches[static_cast<size_t>(batch)].instances.emplace_back();
+            m_entryModel[index] = {batch, slot};
+        }
+    }
+
     void Scene::Upload(GlRenderer& renderer)
     {
         renderer.SetBlocks(m_blocks, m_cull.ranges);
+        renderer.SetModels(m_modelBatches);
         renderer.SetShadows(BuildShadows(m_layout, m_anims));
         renderer.SetThumbs(BuildThumbQuads(m_layout, m_anims, m_thumbs));
         renderer.SetText(m_text);
@@ -141,6 +199,7 @@ namespace Gibson
         for (size_t index : moved)
         {
             WriteBlocks(index, &renderer);
+            WriteModel(index, &renderer);
             thumbMoved = thumbMoved || !m_entries[index].thumb.empty();
         }
         if (!moved.empty())
@@ -165,6 +224,7 @@ namespace Gibson
         item.x = x;
         item.z = z;
         WriteBlocks(i, &renderer);
+        WriteModel(i, &renderer);
         // Only placed entries move, and each has its own range.
         if (const int range = m_cull.rangeOf[i]; range >= 0 && m_cull.ranges[static_cast<size_t>(range)].count == static_cast<uint32_t>(item.partCount))
         {

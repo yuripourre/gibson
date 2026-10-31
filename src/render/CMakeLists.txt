@@ -13,6 +13,7 @@ gibson_package(render
         Scene.cpp
         Shaders.cpp
         TextAtlas.cpp
+        passes/ModelPass.cpp
         passes/BlockPass.cpp
         passes/FloorPass.cpp
         passes/FlowPass.cpp
@@ -22,6 +23,7 @@ gibson_package(render
         passes/ShadowPass.cpp
         passes/SkyPass.cpp
         Thumbs.cpp
+        scene/ModelWriter.cpp
         scene/BlockWriter.cpp
         scene/CullRanges.cpp
         scene/EntryAnimations.cpp

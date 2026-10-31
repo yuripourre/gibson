@@ -2,6 +2,7 @@
 
 #include "Entries.h"
 
+#include <algorithm>
 #include <gtest/gtest.h>
 
 namespace Gibson
@@ -43,8 +44,28 @@ namespace Gibson
 
     TEST(EntryMenu, ComesFromTheEntrysFormat)
     {
-        EXPECT_EQ(EntryMenu(TestFormats(), MakeEntry("Build", "command"), Place::World).front().front().label, "_Run");
-        EXPECT_EQ(Actions(EntryMenu(TestFormats(), MakeEntry("↑ Home", "gateway"), Place::Room)), (std::vector<std::string>{"open"}));
-        EXPECT_EQ(EntryMenu(TestFormats(), MakeEntry("Pictures", "folder"), Place::Room).front()[1].action, "show-in-files");
+        const Entry gateway = MakeEntry("↑ Home", "gateway");
+        EXPECT_EQ(Actions(EntryMenu(TestFormats(), gateway, Place::Room)), (std::vector<std::string>{"open"}));
+    }
+
+    TEST(EntryMenu, RoomFolderMenu)
+    {
+        const Entry folder = MakeEntry("Pictures", "folder");
+        EXPECT_EQ(EntryMenu(TestFormats(), folder, Place::Room).front()[1].action, "show-in-files");
+    }
+
+    TEST(EntryMenu, WorldCommandHasChangeLook)
+    {
+        const Entry command = MakeEntry("Build", "command");
+        const auto actions = Actions(EntryMenu(TestFormats(), command, Place::World));
+        EXPECT_NE(std::find(actions.begin(), actions.end(), "change-look"), actions.end());
+    }
+
+    TEST(EntryMenu, UnassignedIconCanBeAssigned)
+    {
+        const Entry icon = MakeEntry("Icon", "unassigned");
+        EXPECT_EQ(TestFormats().RoleOf(icon), Role::Unassigned);
+        const Menu menu = EntryMenu(TestFormats(), icon, Place::World);
+        EXPECT_EQ(menu[1][0].action, "assign-file");
     }
 }

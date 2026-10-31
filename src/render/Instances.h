@@ -15,7 +15,15 @@ namespace Gibson
         return Normalize({-0.4f, 1.0f, 0.35f});
     }
 
-    // One rounded block (or folder page), drawn as an instance of the unit box.
+    // One custom 3D mesh instance (same lighting as blocks).
+    struct ModelInstance
+    {
+        float position[3];
+        float scale;
+        float tint[3];
+        float glow;
+    };
+
     struct BlockInstance
     {
         float position[3];

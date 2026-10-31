@@ -20,6 +20,7 @@ namespace Gibson
     extern const ShaderSource QuadShader;
     extern const ShaderSource SkyShader;
     extern const ShaderSource FlowShader;
+    extern const ShaderSource ModelShader;
 
     // A linked program and the locations of every uniform the shaders use
     // (-1 where a program has no such uniform).

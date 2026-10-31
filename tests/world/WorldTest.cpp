@@ -35,13 +35,18 @@ namespace Gibson
         WorldObject url;
         url.type = ObjectType::Url;
         url.target = "https://example.com/a?b=c";
+        WorldObject icon;
+        icon.type = ObjectType::Unassigned;
+        icon.name = "Ship";
+        icon.model = "abc123";
         world.Add(PathAt("file:///home/someone/My%20Notes.txt", 0, 0));
         world.Add(command);
         world.Add(url);
+        world.Add(icon);
 
         World copy(dir / "copy.ini");
         ASSERT_TRUE(copy.LoadFromData(world.ToData()));
-        ASSERT_EQ(copy.Objects().size(), 3u);
+        ASSERT_EQ(copy.Objects().size(), 4u);
         const WorldObject& loaded = copy.Objects()[1];
         EXPECT_EQ(loaded.type, ObjectType::Command);
         EXPECT_EQ(loaded.name, "Build");
@@ -51,6 +56,8 @@ namespace Gibson
         EXPECT_FLOAT_EQ(loaded.z, -3.5f);
         EXPECT_EQ(copy.Objects()[0].target, "file:///home/someone/My%20Notes.txt");
         EXPECT_EQ(copy.Objects()[2].type, ObjectType::Url);
+        EXPECT_EQ(copy.Objects()[3].type, ObjectType::Unassigned);
+        EXPECT_EQ(copy.Objects()[3].model, "abc123");
     }
 
     TEST(World, SavesAndLoadsItsFile)

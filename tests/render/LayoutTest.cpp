@@ -1,8 +1,10 @@
 #include "Layout.h"
 
 #include "Entries.h"
+#include "ModelMesh.h"
 
 #include <gtest/gtest.h>
+#include <memory>
 
 namespace Gibson
 {
@@ -110,5 +112,17 @@ namespace Gibson
         EXPECT_FLOAT_EQ(layout.centerX, 0);
         EXPECT_FLOAT_EQ(layout.centerZ, 0);
         EXPECT_FLOAT_EQ(layout.width, Cell);
+    }
+
+    TEST(ShapeOf, MeshEntriesSkipBlocks)
+    {
+        Entry entry = MakeEntry("ship");
+        auto mesh = std::make_shared<ModelMesh>();
+        mesh->size = {1.2f, 1.5f, 0.8f};
+        entry.mesh = mesh;
+        const Shape shape = ShapeOf(entry, TestFormats());
+        EXPECT_EQ(shape.partCount, 0);
+        EXPECT_FLOAT_EQ(shape.top, 1.5f);
+        EXPECT_FLOAT_EQ(shape.footprint, 1.2f);
     }
 }

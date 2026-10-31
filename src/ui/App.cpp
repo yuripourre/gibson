@@ -35,6 +35,7 @@ namespace Gibson
         , lister{reader}
         , stats{reader}
         , world{config.world}
+        , models{config.models}
         , commands{config.terminal}
     {
         if (!this->options.root.empty())
@@ -135,6 +136,12 @@ namespace Gibson
             {"add-to-world", +[](GSimpleAction*, GVariant*, gpointer data) { Self(data)->m_worldActions->PinToWorld(Self(data)->m_app.menuUri); }, nullptr, nullptr, nullptr, {}},
             {"walk", +[](GSimpleAction*, GVariant*, gpointer data) { ToggleWalk(Self(data)->m_app); }, nullptr, nullptr, nullptr, {}},
             {"go-to", +[](GSimpleAction*, GVariant*, gpointer data) { Self(data)->m_navigator->GoToLocation(); }, nullptr, nullptr, nullptr, {}},
+            {"assign-file", +[](GSimpleAction*, GVariant*, gpointer data) { Self(data)->m_worldActions->AssignFile(Self(data)->m_app.menuUri, false); }, nullptr, nullptr, nullptr, {}},
+            {"assign-folder", +[](GSimpleAction*, GVariant*, gpointer data) { Self(data)->m_worldActions->AssignFile(Self(data)->m_app.menuUri, true); }, nullptr, nullptr, nullptr, {}},
+            {"assign-url", +[](GSimpleAction*, GVariant*, gpointer data) { Self(data)->m_worldActions->AssignUrl(Self(data)->m_app.menuUri); }, nullptr, nullptr, nullptr, {}},
+            {"assign-command", +[](GSimpleAction*, GVariant*, gpointer data) { Self(data)->m_worldActions->AssignCommand(Self(data)->m_app.menuUri); }, nullptr, nullptr, nullptr, {}},
+            {"change-look", +[](GSimpleAction*, GVariant*, gpointer data) { Self(data)->m_worldActions->ChangeLook(Self(data)->m_app.menuUri); }, nullptr, nullptr, nullptr, {}},
+            {"default-look", +[](GSimpleAction*, GVariant*, gpointer data) { Self(data)->m_worldActions->DefaultLook(Self(data)->m_app.menuUri); }, nullptr, nullptr, nullptr, {}},
         };
         GSimpleActionGroup* group = g_simple_action_group_new();
         g_action_map_add_action_entries(G_ACTION_MAP(group), actions, G_N_ELEMENTS(actions), this);

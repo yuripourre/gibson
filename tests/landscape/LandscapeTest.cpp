@@ -353,20 +353,28 @@ namespace Gibson
         snapshot.swapTotal = 8e9;
         snapshot.memPressure = 7;
         LandGeometry low, high;
-        BuildMemory(Here, {0.25f, 0}, snapshot, true, low);
-        BuildMemory(Here, {0.95f, 2}, snapshot, true, high);
+        BuildMemory(Here, {0.25f, 0.125f, 0}, snapshot, true, low);
+        BuildMemory(Here, {0.95f, 0.125f, 2}, snapshot, true, high);
         // A frame and a fill, beside the obelisk, fuller and redder.
-        ASSERT_EQ(low.blocks.size(), 2u);
+        ASSERT_EQ(low.blocks.size(), 4u);
         EXPECT_GT(low.blocks[0].position[0], Here.ox + 1.7f);
         EXPECT_GT(high.blocks[1].scale[1], low.blocks[1].scale[1]);
         EXPECT_NE(high.blocks[1].color[0], low.blocks[1].color[0]);
-        EXPECT_EQ(Texts(low), (std::vector<std::string>{"memory 25%"}));
-        EXPECT_EQ(Texts(high), (std::vector<std::string>{"memory 95%", "2 processes killed for memory"}));
+        EXPECT_EQ(Texts(low), (std::vector<std::string>{"ram 25%", "swap 13%"}));
+        EXPECT_EQ(Texts(high), (std::vector<std::string>{"ram 95%", "2 processes killed for memory", "swap 13%"}));
         EXPECT_FLOAT_EQ(high.labels[1].color.x, SignalsFor(true).alert.x);
-        ASSERT_EQ(high.boxes.size(), 1u);
+        ASSERT_EQ(high.boxes.size(), 2u);
         EXPECT_EQ(high.boxes[0].pick.title, "Memory");
         EXPECT_EQ(high.boxes[0].pick.detail,
-            "12 GB of 16 GB in use\nSwap 1.0 GB of 8.0 GB\nStalled waiting for memory 7% of the time\n2 processes killed for memory in the last hour");
+            "12 GB of 16 GB in use\nStalled waiting for memory 7% of the time\n2 processes killed for memory in the last hour");
+        // Swap stands beside it with its own card, and is left out without swap.
+        EXPECT_GT(high.blocks[2].position[0], high.blocks[0].position[0]);
+        EXPECT_EQ(high.boxes[1].pick.title, "Swap");
+        EXPECT_EQ(high.boxes[1].pick.detail, "1.0 GB of 8.0 GB in use");
+        snapshot.swapTotal = 0;
+        LandGeometry none;
+        BuildMemory(Here, {0.25f, 0, 0}, snapshot, true, none);
+        EXPECT_EQ(none.blocks.size(), 2u);
     }
 
     TEST(BuildSockets, ExposedPortsAreAmber)

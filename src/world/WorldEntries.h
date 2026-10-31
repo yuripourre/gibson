@@ -3,10 +3,13 @@
 #include "FormatNames.h"
 #include "Entry.h"
 #include "FormatRegistry.h"
+#include "ModelMesh.h"
 #include "World.h"
 
+#include <memory>
 #include <optional>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -14,8 +17,10 @@ namespace Gibson
 {
     // How command objects are known (they point at nothing on disk).
     constexpr const char* CommandScheme = "gibson-command:";
+    constexpr const char* UnassignedScheme = "gibson-unassigned:";
 
     std::string CommandUri(const std::string& id);
+    std::string UnassignedUri(const std::string& id);
     // Placed objects stand on a quarter-unit grid.
     float SnapToGrid(float coordinate);
     // What an object is known by in the scene: its file, its address or its command uri.
@@ -45,4 +50,12 @@ namespace Gibson
     // What dropped items become: file uris and absolute paths are paths, other
     // addresses are links; anything else is skipped.
     std::vector<WorldObject> ObjectsForDrop(const std::vector<std::string>& items);
+
+    struct SplitDrops
+    {
+        std::vector<std::string> models;
+        std::vector<std::string> other;
+    };
+    SplitDrops SplitModelDrops(const std::vector<std::string>& items);
+    void AttachMeshes(std::vector<Entry>& entries, const std::unordered_map<std::string, std::shared_ptr<const ModelMesh>>& meshes);
 }

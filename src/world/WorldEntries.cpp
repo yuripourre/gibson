@@ -1,5 +1,6 @@
 #include "WorldEntries.h"
 
+#include "IsModelFile.h"
 #include "Uris.h"
 
 #include <gio/gio.h>
@@ -14,6 +15,11 @@ namespace Gibson
         return CommandScheme + id;
     }
 
+    std::string UnassignedUri(const std::string& id)
+    {
+        return UnassignedScheme + id;
+    }
+
     float SnapToGrid(float coordinate)
     {
         constexpr float GridStep = 0.25f;
@@ -22,7 +28,15 @@ namespace Gibson
 
     std::string ObjectUri(const WorldObject& object)
     {
-        return object.type == ObjectType::Command ? CommandUri(object.id) : object.target;
+        switch (object.type)
+        {
+            case ObjectType::Command:
+                return CommandUri(object.id);
+            case ObjectType::Unassigned:
+                return UnassignedUri(object.id);
+            default:
+                return object.target;
+        }
     }
 
     std::vector<std::string> PathTargets(const std::vector<WorldObject>& objects)
@@ -61,9 +75,14 @@ namespace Gibson
                 case ObjectType::Command:
                     entry.format = formats.ByName(FormatNames::Command);
                     break;
+                case ObjectType::Unassigned:
+                    entry.format = formats.ByName(FormatNames::Unassigned);
+                    entry.name = object.name.empty() ? "Icon" : object.name;
+                    break;
             }
             entry.uri = ObjectUri(object);
             entry.id = object.id;
+            entry.model = object.model;
             if (!object.name.empty())
             {
                 entry.name = object.name;
@@ -160,5 +179,40 @@ namespace Gibson
             objects.push_back(std::move(object));
         }
         return objects;
+    }
+
+    SplitDrops SplitModelDrops(const std::vector<std::string>& items)
+    {
+        SplitDrops split;
+        for (const std::string& item : items)
+        {
+            g_autoptr(GFile) file = g_file_new_for_uri(item.c_str());
+            g_autofree char* path = g_file_get_path(file);
+            g_autofree char* base = path ? g_path_get_basename(path) : nullptr;
+            if (base != nullptr && IsModelFile(base))
+            {
+                split.models.push_back(item);
+            }
+            else
+            {
+                split.other.push_back(item);
+            }
+        }
+        return split;
+    }
+
+    void AttachMeshes(std::vector<Entry>& entries, const std::unordered_map<std::string, std::shared_ptr<const ModelMesh>>& meshes)
+    {
+        for (Entry& entry : entries)
+        {
+            if (entry.model.empty())
+            {
+                continue;
+            }
+            if (const auto it = meshes.find(entry.model); it != meshes.end())
+            {
+                entry.mesh = it->second;
+            }
+        }
     }
 }

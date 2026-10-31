@@ -39,6 +39,8 @@ namespace Gibson
         Link,
         // A shell command run in a terminal (world only).
         Command,
+        // A 3D icon with nothing assigned yet (world only).
+        Unassigned,
         // The way out of a room or the world, not something to rename or move.
         Gateway,
     };

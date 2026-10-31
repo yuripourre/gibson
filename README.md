@@ -72,6 +72,7 @@ layering fails to compile. Lowest first:
 |---|---|---|
 | `src/util` | | text, uri and number formatting helpers, vector math |
 | `src/model` | util | what is shown, as plain data: entries, the parts of a 3D model, the theme, and the file format interfaces with their `FormatRegistry` |
+| `src/meshes` | model, util | 3D model import: STL, OBJ and glTF; fit, simplify and cache |
 | `src/formats` | model | the built-in file formats, each a matcher, a 3D model and a view (`builtin/`, from the pieces in `models/` and `views/`) |
 | `src/system` | util | reading the machine: one `Probe` per source under `probes/` (through `HostFiles`, which tests fake), parsers per source (`MemoryParsers`, `NetParsers`, `CgroupParsers`…), `Advance` turning two samples into a snapshot, and `SystemMonitor` running the `Sampler` once a second; running commands (`CommandLaunch`, `CommandRunner`) |
 | `src/world` | model | the placed objects (`World`, `WorldEntries`), config, the folder path (`Navigation`), and the file system: `EntryReader` (a file → an `Entry`), `DirectoryLister`, `EntryStat`, `FolderWatcher`, `FileOps`, `Thumbnails` |
@@ -188,6 +189,7 @@ world never touches the file.
 | Right-click the floor | Add File, Add Folder, Add Web Link, Add Command, Walk Around, Refresh |
 | Right-click an object | Open or Run, Edit or Rename Label, Remove from World, Copy Path/Address/Command, Show in Files |
 | Drop files or links | from Files or a browser, onto the floor |
+| Drop 3D models | `.stl`, `.obj`, `.glb` or `.gltf` onto the floor (or onto an object to change its look): an unassigned icon appears until you assign it |
 | Breadcrumb on the floor | click a segment to jump back; "World" goes straight back to the world |
 | Backspace / mouse back, the ↑ gateway | up one folder, past the pinned one through its real parents up to `/`, then back to the world |
 | Ctrl+L | go to any folder by path (`~/x`, `/etc`, or a uri); Tab completes folder names, a file opens its folder with it selected |
@@ -218,10 +220,11 @@ max-items=2000
 telemetry=true                   # the live sky, obelisk, circuits, river and wall
 terminal=ptyxis --               # runs commands; default: the first of ptyxis, gnome-terminal, kgx, konsole found
 world=~/.config/gibson/world.ini # the placed objects
+models=~/.local/share/gibson/models # cached 3D looks
 ```
 
 `world.ini` is plain text, one `[object N]` group per object (type, name,
-target, command, cwd, x, z), and can be edited by hand while Gibson is not
+target, command, cwd, model, x, z), and can be edited by hand while Gibson is not
 running.
 
 The light/dark look follows GNOME's style setting.

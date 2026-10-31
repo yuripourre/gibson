@@ -1,9 +1,13 @@
 #include "FileActions.h"
 
+#include "ContextMenu.h"
+#include "FrameLoop.h"
+#include "Menus.h"
 #include "Navigator.h"
 #include "Clipboard.h"
 #include "NameDialog.h"
 #include "WorldActions.h"
+#include "WorldEntries.h"
 #include "WorldEntries.h"
 
 #include <iostream>
@@ -23,6 +27,13 @@ namespace Gibson
             return;
         }
         const Role role = m_app.formats.RoleOf(entries[index]);
+        if (role == Role::Unassigned)
+        {
+            m_app.menuUri = entries[index].uri;
+            const WindowPoint at = m_app.frames->ScreenPoint(m_app.scene.Anchor(index) + Vec3{0, 0.25f, 0});
+            ShowContextMenu(m_app.window->Area(), at.x, at.y, EntryMenu(m_app.formats, entries[index], Place::World));
+            return;
+        }
         if (role == Role::Container || role == Role::Gateway)
         {
             m_app.navigator->Enter(index);
@@ -125,8 +136,13 @@ namespace Gibson
     void FileActions::CopyPath(const std::string& uri)
     {
         const std::string target = uri.empty() ? m_app.navigator->Stack().back().uri : uri;
-        if (const WorldObject* object = m_app.worldActions->ObjectFor(target); object && object->type != ObjectType::Path)
+        if (const WorldObject* object = m_app.worldActions->ObjectFor(target);
+            object && (object->type == ObjectType::Unassigned || object->type != ObjectType::Path))
         {
+            if (object->type == ObjectType::Unassigned)
+            {
+                return;
+            }
             CopyToClipboard(m_app.window->Area(), object->type == ObjectType::Command ? object->command : object->target);
             return;
         }
@@ -142,7 +158,7 @@ namespace Gibson
     void FileActions::ShowInFiles(const std::string& uri, bool open)
     {
         const std::string target = uri.empty() ? m_app.navigator->Stack().back().uri : uri;
-        if (target == WorldUri || g_str_has_prefix(target.c_str(), CommandScheme))
+        if (target == WorldUri || g_str_has_prefix(target.c_str(), CommandScheme) || g_str_has_prefix(target.c_str(), UnassignedScheme))
         {
             return;
         }

@@ -26,6 +26,7 @@ namespace Gibson
         EXPECT_EQ(ObjectUri(Object(ObjectType::Path, "1", "file:///a")), "file:///a");
         EXPECT_EQ(ObjectUri(Object(ObjectType::Url, "2", "https://x.org")), "https://x.org");
         EXPECT_EQ(ObjectUri(Object(ObjectType::Command, "3", "")), "gibson-command:3");
+        EXPECT_EQ(ObjectUri(Object(ObjectType::Unassigned, "5", "")), "gibson-unassigned:5");
         EXPECT_EQ(CommandUri("9"), "gibson-command:9");
     }
 
@@ -130,5 +131,12 @@ namespace Gibson
         EXPECT_FLOAT_EQ(SnapToGrid(1.13f), 1.25f);
         EXPECT_FLOAT_EQ(SnapToGrid(-0.1f), 0);
         EXPECT_FLOAT_EQ(SnapToGrid(2.6f), 2.5f);
+    }
+
+    TEST(SplitModelDrops, SeparatesModelsFromOtherItems)
+    {
+        const SplitDrops split = SplitModelDrops({"file:///a/model.stl", "https://x.org", "file:///b.txt"});
+        ASSERT_EQ(split.models.size(), 1u);
+        EXPECT_EQ(split.other.size(), 2u);
     }
 }

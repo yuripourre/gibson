@@ -26,6 +26,8 @@ namespace Gibson
                     return "url";
                 case ObjectType::Command:
                     return "command";
+                case ObjectType::Unassigned:
+                    return "unassigned";
                 default:
                     return "path";
             }
@@ -40,6 +42,10 @@ namespace Gibson
             if (g_strcmp0(name, "command") == 0)
             {
                 return ObjectType::Command;
+            }
+            if (g_strcmp0(name, "unassigned") == 0)
+            {
+                return ObjectType::Unassigned;
             }
             return ObjectType::Path;
         }
@@ -107,6 +113,7 @@ namespace Gibson
             object.target = ReadString(file, group, "target");
             object.command = ReadString(file, group, "command");
             object.cwd = ReadString(file, group, "cwd");
+            object.model = ReadString(file, group, "model");
             object.x = ReadFloat(file, group, "x");
             object.z = ReadFloat(file, group, "z");
             m_nextId = std::max(m_nextId, std::atoi(object.id.c_str()) + 1);
@@ -168,6 +175,10 @@ namespace Gibson
                     g_key_file_set_string(file, g, "cwd", object.cwd.c_str());
                 }
             }
+            if (!object.model.empty())
+            {
+                g_key_file_set_string(file, g, "model", object.model.c_str());
+            }
             // Two decimals are plenty, and keep the file readable.
             char number[G_ASCII_DTOSTR_BUF_SIZE];
             g_key_file_set_value(file, g, "x", g_ascii_formatd(number, sizeof(number), "%.2f", object.x));
@@ -194,7 +205,7 @@ namespace Gibson
     {
         for (const WorldObject& object : m_objects)
         {
-            if (object.type != ObjectType::Command && object.target == target)
+            if (object.type != ObjectType::Command && object.type != ObjectType::Unassigned && object.target == target)
             {
                 return &object;
             }

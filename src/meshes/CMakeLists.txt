@@ -1,0 +1,13 @@
+gibson_package(meshes
+    SOURCES
+        GltfParser.cpp
+        IsModelFile.cpp
+        MeshCache.cpp
+        MeshFit.cpp
+        MeshSimplify.cpp
+        ObjParser.cpp
+        ParseModel.cpp
+        StlParser.cpp
+    DEPENDS
+        gibson_model
+        gibson_util)

@@ -42,13 +42,36 @@ void main() {
     float sun = max(dot(n, uSunDir), 0.0) * 0.4;
     vec3 toEye = normalize(uEye - vWorld);
     float spec = pow(max(dot(n, normalize(uSunDir + toEye)), 0.0), 32.0) * 0.05;
-    // Cheap contact darkening where blocks meet the floor.
     float ao = mix(0.78, 1.0, clamp(vWorld.y * 3.0, 0.0, 1.0));
     vec3 color = vColor * (ambient + sun) * ao + spec;
     float fog = clamp((distance(uEye, vWorld) - uFog.x) / (uFog.y - uFog.x), 0.0, 1.0);
     fragColor = vec4(mix(color, uFogColor, fog), 1.0);
 }
 )";
+
+        const char* ModelVertex = R"(
+layout(location = 0) in vec3 aPosition;
+layout(location = 1) in vec3 aNormal;
+layout(location = 2) in vec3 aColor;
+layout(location = 3) in vec3 iPosition;
+layout(location = 4) in float iScale;
+layout(location = 5) in vec3 iTint;
+layout(location = 6) in float iGlow;
+uniform mat4 uViewProj;
+out vec3 vWorld;
+out vec3 vNormal;
+out vec3 vColor;
+void main() {
+    vec3 pos = iPosition + vec3(aPosition.x * iScale, aPosition.y * iScale, aPosition.z * iScale);
+    vWorld = pos;
+    vNormal = aNormal;
+    vec3 base = aColor * iTint;
+    vColor = mix(base, vec3(1.0), iGlow);
+    gl_Position = uViewProj * vec4(pos, 1.0);
+}
+)";
+
+        const char* ModelFragment = BlockFragment;
 
         const char* FloorVertex = R"(
 uniform mat4 uViewProj;
@@ -280,6 +303,7 @@ void main() {
     const ShaderSource QuadShader{QuadVertex, QuadFragment};
     const ShaderSource SkyShader{SkyVertex, SkyFragment};
     const ShaderSource FlowShader{FlowVertex, FlowFragment};
+    const ShaderSource ModelShader{ModelVertex, ModelFragment};
 
     GlProgram Link(const ShaderSource& source, bool useEs)
     {

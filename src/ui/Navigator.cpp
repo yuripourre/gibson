@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <iostream>
+#include <unordered_set>
 
 namespace Gibson
 {
@@ -138,10 +139,36 @@ namespace Gibson
                 return;
             }
             WorldEntries world = WorldScene(objects, std::move(stats), m_app.config.root, m_app.formats);
-            Layout layout = PlacedLayout(world.entries, world.positions, m_app.formats);
-            Present({std::move(world.entries), std::move(layout), Crumbs(), "Right-click the floor to add files, links and commands", true}, mode,
-                focusUri, generation);
+            std::vector<std::string> keys;
+            std::unordered_set<std::string> seen;
+            for (const WorldObject& object : objects)
+            {
+                if (!object.model.empty() && seen.insert(object.model).second)
+                {
+                    keys.push_back(object.model);
+                }
+            }
+            if (keys.empty())
+            {
+                PresentWorld(std::move(world), mode, focusUri, generation);
+                return;
+            }
+            m_app.models.Load(keys, [this, generation, mode, focusUri, world = std::move(world)](auto meshes) mutable {
+                if (generation != m_generation || !InWorld())
+                {
+                    return;
+                }
+                AttachMeshes(world.entries, meshes);
+                PresentWorld(std::move(world), mode, focusUri, generation);
+            });
         });
+    }
+
+    void Navigator::PresentWorld(WorldEntries world, Mode mode, const std::string& focusUri, unsigned generation)
+    {
+        Layout layout = PlacedLayout(world.entries, world.positions, m_app.formats);
+        Present({std::move(world.entries), std::move(layout), Crumbs(), "Right-click the floor to add files, links and commands", true}, mode,
+            focusUri, generation);
     }
 
     void Navigator::Present(Scenery scenery, Mode mode, const std::string& focusUri, unsigned generation)

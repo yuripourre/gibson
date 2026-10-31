@@ -21,6 +21,7 @@ namespace Gibson
         bool telemetry{true};
         std::string terminal;
         std::string world;
+        std::string models;
 
         static Config Load();
         // Where things go when gibson.conf does not say: the desktop folder, the

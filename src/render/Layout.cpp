@@ -1,5 +1,7 @@
 #include "Layout.h"
 
+#include "ModelMesh.h"
+
 #include <algorithm>
 #include <cmath>
 
@@ -18,7 +20,16 @@ namespace Gibson
     Shape ShapeOf(const Entry& entry, const FormatRegistry& formats)
     {
         Shape shape;
-        formats.Of(entry).model->Build(entry, shape);
+        if (entry.mesh)
+        {
+            shape.footprint = std::max(entry.mesh->size.x, entry.mesh->size.z);
+            shape.top = entry.mesh->size.y;
+            shape.partCount = 0;
+        }
+        else
+        {
+            formats.Of(entry).model->Build(entry, shape);
+        }
         if (!entry.symlinkTarget.empty())
         {
             const float footprint = shape.footprint;
