@@ -66,7 +66,14 @@ namespace Gibson
         PeerStats stats;
         // 0..1 while files are moving to or from it, otherwise negative.
         float progress{-1};
+        // The file moving now.
         std::string progressNote;
+        // Across everything queued for it: files sent of all, other drops
+        // waiting, and what the next of them are called.
+        int filesDone{};
+        int filesTotal{};
+        int queued{};
+        std::vector<std::string> waiting;
     };
 
     // Whether the door is lit and can be entered.

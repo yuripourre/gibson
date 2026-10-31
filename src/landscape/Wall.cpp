@@ -1,6 +1,7 @@
 #include "Wall.h"
 
 #include "Format.h"
+#include "Station.h"
 #include "Theme.h"
 
 #include <algorithm>
@@ -15,6 +16,8 @@ namespace Gibson
         constexpr float WallWidth = 4.5f;
         constexpr float WallGapX = 0.8f;
         constexpr float WallHeight = 2.4f;
+        constexpr float WallDepth = 0.35f;
+        constexpr float WallInset = 0.3f;
         constexpr float LabelHeight = 0.28f;
     }
 
@@ -47,9 +50,7 @@ namespace Gibson
             const Disk& disk = disks[i];
             const float fill = fills[i];
             const float x = district.ox - span / 2 + WallWidth / 2 + static_cast<float>(i) * (WallWidth + WallGapX);
-            out.blocks.push_back(Block(x, 0, zw, WallWidth, WallHeight, 0.35f, frame));
-            const Vec3 color = Lighten(Lerp(signals.trace, signals.hot, std::clamp((fill - 0.7f) / 0.25f, 0.0f, 1.0f)), io[i]);
-            out.blocks.push_back(Block(x, 0, zw + 0.06f, WallWidth - 0.3f, 0.06f + (WallHeight - 0.2f) * fill, 0.4f, color));
+            BuildTank({x, 0, zw}, WallWidth, WallHeight, WallDepth, WallInset, fill, frame, DiskColor(signals, fill, io[i]), out);
             const std::string eta = FullInText(disk.fullIn);
             out.labels.push_back({disk.path + "  ·  " + Percent(fill) + " of " + FormatSize(disk.total) + (eta.empty() ? "" : "  ·  " + eta), x,
                 zw + 0.75f, LabelHeight, eta.empty() ? palette.subtext : signals.warn, 1});

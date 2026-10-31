@@ -1,5 +1,7 @@
 #include "Listener.h"
 
+#include <chrono>
+
 namespace Gibson
 {
     Listener::~Listener()
@@ -36,6 +38,9 @@ namespace Gibson
             g_socket_listener_close(G_SOCKET_LISTENER(m_service));
             g_clear_object(&m_service);
         }
+        // Let connections that are mid-way finish before what they use goes away.
+        std::unique_lock lock(m_mutex);
+        m_idle.wait_for(lock, std::chrono::milliseconds(StopWaitMs), [this] { return m_total == 0; });
     }
 
     bool Listener::Enter(const std::string& address)
@@ -58,6 +63,7 @@ namespace Gibson
         {
             m_perAddress.erase(address);
         }
+        m_idle.notify_all();
     }
 
     gboolean Listener::OnRun(GThreadedSocketService*, GSocketConnection* connection, GObject*, gpointer data)

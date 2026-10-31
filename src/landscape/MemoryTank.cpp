@@ -1,6 +1,7 @@
 #include "MemoryTank.h"
 
 #include "Format.h"
+#include "Station.h"
 #include "Theme.h"
 
 #include <string>
@@ -15,6 +16,7 @@ namespace Gibson
         constexpr float TankWidth = 0.85f;
         constexpr float TankHeight = 2.2f;
         constexpr float TankDepth = 0.3f;
+        constexpr float TankInset = 0.15f;
         constexpr float LabelHeight = 0.28f;
     }
 
@@ -33,11 +35,8 @@ namespace Gibson
         const Palette& palette = PaletteFor(dark);
         const Signals& signals = SignalsFor(dark);
         const Vec3 at = MemoryPlace(district);
-        // A frame behind and the fill in front of it, like a wall section.
-        out.blocks.push_back(Block(at.x, 0, at.z, TankWidth, TankHeight, TankDepth, signals.stone));
-        const float fill = 0.06f + (TankHeight - 0.2f) * state.used;
-        out.blocks.push_back(Block(at.x, 0, at.z + 0.06f, TankWidth - 0.15f, fill, TankDepth + 0.05f,
-            Pressure(signals.trace, signals, (state.used - 0.15f) / 0.85f)));
+        BuildTank(at, TankWidth, TankHeight, TankDepth, TankInset, state.used, signals.stone, Pressure(signals.trace, signals, (state.used - 0.15f) / 0.85f),
+            out);
 
         const float labelZ = at.z + TankDepth / 2 + 0.55f;
         out.labels.push_back({"ram " + Percent(state.used), at.x, labelZ, LabelHeight, palette.subtext, 1});
@@ -57,9 +56,8 @@ namespace Gibson
             return;
         }
         const Vec3 swap = SwapPlace(district);
-        out.blocks.push_back(Block(swap.x, 0, swap.z, TankWidth, TankHeight, TankDepth, signals.stone));
-        out.blocks.push_back(Block(swap.x, 0, swap.z + 0.06f, TankWidth - 0.15f, 0.06f + (TankHeight - 0.2f) * state.swap, TankDepth + 0.05f,
-            Pressure(signals.trace, signals, (state.swap - 0.15f) / 0.85f)));
+        BuildTank(swap, TankWidth, TankHeight, TankDepth, TankInset, state.swap, signals.stone,
+            Pressure(signals.trace, signals, (state.swap - 0.15f) / 0.85f), out);
         out.labels.push_back({"swap " + Percent(state.swap), swap.x, labelZ, LabelHeight, palette.subtext, 1});
         out.boxes.push_back({{swap.x - TankWidth / 2, 0, swap.z - TankDepth / 2}, {swap.x + TankWidth / 2, TankHeight, swap.z + TankDepth / 2 + 0.1f},
             {"Swap", FormatSize(s.swapUsed) + " of " + FormatSize(s.swapTotal) + " in use", {swap.x, TankHeight, swap.z}}});

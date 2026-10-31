@@ -70,6 +70,8 @@ namespace Gibson
         PeerStats m_sent;
         NotificationWatch m_notifications;
         std::map<uint32_t, std::function<void(const std::string&)>> m_handlers;
+        // The first thing that went wrong in each computer's line of sends.
+        std::map<std::string, std::string> m_sendErrors;
         std::shared_ptr<int> m_alive{std::make_shared<int>(0)};
     };
 

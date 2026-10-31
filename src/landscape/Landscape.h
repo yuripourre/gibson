@@ -65,6 +65,10 @@ namespace Gibson
         void SetArea(const Layout* layout);
         // A thin border around the folder pad on the floor.
         void SetPadBorder(std::optional<PadRect> pad);
+        // Files are being dragged over another computer's room: light up its pad.
+        void SetPadAccent(bool accent);
+        // Files are being dragged over a door (empty fingerprint: none).
+        void SetDrop(const std::string& fingerprint, bool accepted, const std::string& hint);
         void SetSnapshot(const SystemSnapshot& snapshot, float now);
         void SetCommands(std::vector<CommandMark> marks, const CommandRunner& runner, float now);
         void SetLinks(std::vector<LinkMark> links);
@@ -141,5 +145,6 @@ namespace Gibson
         std::vector<AtlasRect> m_rects;
         int m_atlasWidth{1}, m_atlasHeight{1};
         std::optional<PadRect> m_padBorder;
+        bool m_padAccent{};
     };
 }

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "AppContext.h"
+#include "DropTarget.h"
 #include "ObjectDrag.h"
 
 #include <string>
@@ -31,9 +32,16 @@ namespace Gibson
         void OnDragBegin(int button, double x, double y);
         void OnDrag(int button, double x, double y, double dx, double dy);
         void OnDragEnd() { m_drag.End(); }
+        // A drag of files is over (x, y); whether a drop there would be taken.
+        bool OnDragOver(double x, double y, int count);
+        void OnDragLeave();
         bool OnDrop(double x, double y, const std::vector<std::string>& items);
 
     private:
+        // What a drop at this ray would do.
+        DropDecision DecideAt(const Ray& ray, int index) const;
+        void ClearDropFeedback();
+
         AppContext& m_app;
         ObjectDrag m_drag;
     };

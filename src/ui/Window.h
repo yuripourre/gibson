@@ -37,6 +37,10 @@ namespace Gibson
             std::function<void()> focusLost;
             // Files (as uris) or text dropped at (x, y); returns whether taken.
             std::function<bool(double x, double y, const std::vector<std::string>& items)> drop;
+            // Something is being dragged over (x, y); `count` files when the
+            // source says (0 when not yet). Returns whether a drop would be taken.
+            std::function<bool(double x, double y, int count)> dragOver;
+            std::function<void()> dragLeave;
         };
 
         Window(GtkApplication* app, bool windowed, Callbacks callbacks);

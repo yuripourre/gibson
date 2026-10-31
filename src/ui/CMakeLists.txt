@@ -6,6 +6,7 @@ gibson_package(ui
         Clipboard.cpp
         ContextMenu.cpp
         Describe.cpp
+        DropTarget.cpp
         FileActions.cpp
         FormDialog.cpp
         FrameLoop.cpp

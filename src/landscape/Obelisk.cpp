@@ -1,6 +1,7 @@
 #include "Obelisk.h"
 
 #include "Format.h"
+#include "Station.h"
 #include "Theme.h"
 
 #include <algorithm>
@@ -13,11 +14,6 @@ namespace Gibson
     {
         constexpr float PlinthWidth = 3.4f;
         constexpr float PlinthHeight = 0.2f;
-        // The stepped pyramid on the plinth.
-        constexpr int Tiers = 4;
-        constexpr float BaseWidth = 1.15f;
-        constexpr float TierStep = 0.27f;
-        constexpr float TierHeight = 0.42f;
         constexpr float CoreRing = 1.25f;
         // Many cores stand on two rings instead.
         constexpr size_t OneRingCores = 16;
@@ -65,13 +61,7 @@ namespace Gibson
         // toward the top so the steps read.
         out.blocks.push_back(Block(ox, 0, oz, PlinthWidth, PlinthHeight, PlinthWidth, Pressure(signals.stone, signals, state.stall)));
         const Vec3 glow = state.celsius > 0 ? LoadColor(signals, HeatOf(state.celsius)) : LoadColor(signals, state.cpu);
-        for (int tier = 0; tier < Tiers; ++tier)
-        {
-            const float width = BaseWidth - static_cast<float>(tier) * TierStep;
-            out.blocks.push_back(Block(ox, PlinthHeight + static_cast<float>(tier) * TierHeight, oz, width, TierHeight, width,
-                Lighten(glow, 0.06f * static_cast<float>(tier))));
-        }
-        const float top = PlinthHeight + Tiers * TierHeight;
+        const float top = BuildPyramid(ox, PlinthHeight, oz, 1.0f, glow, out);
 
         // A pillar per core around the pyramid, the first one in front and
         // the rest going round clockwise as seen from above.
@@ -116,7 +106,7 @@ namespace Gibson
         {
             detail += "\n" + std::to_string(static_cast<int>(std::lround(s.packageTemp))) + " °C" + (s.throttling ? ", throttling" : "");
         }
-        out.boxes.push_back({{ox - BaseWidth / 2, 0, oz - BaseWidth / 2}, {ox + BaseWidth / 2, top, oz + BaseWidth / 2}, {"CPU", detail, {ox, top, oz}}});
+        out.boxes.push_back({{ox - PyramidBaseWidth / 2, 0, oz - PyramidBaseWidth / 2}, {ox + PyramidBaseWidth / 2, top, oz + PyramidBaseWidth / 2}, {"CPU", detail, {ox, top, oz}}});
         out.boxes.push_back({{ox - half, 0, oz - half}, {ox + half, PlinthHeight, oz + half}, {"CPU", detail, {ox, top, oz}}});
     }
 

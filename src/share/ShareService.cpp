@@ -350,8 +350,12 @@ namespace Gibson
             const auto progress = m_progress.find(view.fingerprint);
             if (progress != m_progress.end())
             {
-                view.progress = progress->second.first;
-                view.progressNote = progress->second.second;
+                view.progress = progress->second.fraction;
+                view.progressNote = progress->second.current;
+                view.filesDone = progress->second.filesDone;
+                view.filesTotal = progress->second.filesTotal;
+                view.queued = progress->second.queued;
+                view.waiting = progress->second.waiting;
             }
             views.push_back(std::move(view));
         }
@@ -704,6 +708,7 @@ namespace Gibson
             else if (verb == "GOODBYE")
             {
                 const bool asleep = frame.size() > 1 && frame[1] == "asleep";
+                CancelSending(fingerprint);
                 Post([this, fingerprint, asleep] {
                     if (m_table.OnGoodbye(fingerprint, asleep, Now()))
                     {
@@ -1009,6 +1014,7 @@ namespace Gibson
 
     void ShareService::Forget(const std::string& fingerprint)
     {
+        CancelSending(fingerprint);
         {
             std::lock_guard lock(m_bookMutex);
             m_book.Forget(fingerprint);

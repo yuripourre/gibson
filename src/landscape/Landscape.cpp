@@ -84,6 +84,23 @@ namespace Gibson
         m_dirty = true;
     }
 
+    void Landscape::SetPadAccent(bool accent)
+    {
+        if (accent != m_padAccent)
+        {
+            m_padAccent = accent;
+            m_dirty = true;
+        }
+    }
+
+    void Landscape::SetDrop(const std::string& fingerprint, bool accepted, const std::string& hint)
+    {
+        if (m_peersPart->SetDrop(fingerprint, accepted, hint))
+        {
+            m_dirty = true;
+        }
+    }
+
     void Landscape::Prepare(float now)
     {
         m_context.now = now;
@@ -258,7 +275,7 @@ namespace Gibson
         }
         if (m_padBorder)
         {
-            BuildPadBorder(*m_padBorder, m_context.dark, m_geometry);
+            BuildPadBorder(*m_padBorder, m_context.dark, m_geometry, m_padAccent);
         }
     }
 

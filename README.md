@@ -22,7 +22,7 @@ Around the world, the machine itself is laid out as a landscape:
 | Containers | the same for Docker and podman containers, to the left of the obelisk: long and low, with a lid in the engine's color and its mascot (a whale for Docker, a seal for podman) on the front; named by the engine only when a new one appears |
 | River | download (near lane) and upload (far lane), wider and faster with traffic, in a channel that never changes size, muddied amber as TCP retransmits; still below 32 kB/s |
 | Links | a lamp post per network interface on the near bank: lit while up, blue for a VPN, dark when down |
-| Doors | a door per computer on the same network running Gibson, on the near bank across from the lamp posts: yours first, then the paired ones, then those only heard of; lit while the computer is on, grey and marked "(turned off)", "Asleep" or "(not reachable)" when it is not, with three gauges behind it for its CPU, memory and fullest disk, and a bar along the foot while files move to it (see [Other computers](#other-computers)) |
+| Computers | your own door on the near bank across from the lamp posts, and every other computer on the network running Gibson as an island behind the wall: a pad with a CPU prism, a memory block and up to three disk blocks like yours, lit while it is on and grey, marked "(turned off)", "Asleep" or "(not reachable)" when it is not, with a door at its front edge for pairing, browsing and sending, and a bar along the foot of the door while files move to it (see [Other computers](#other-computers)) |
 | Wall | one section per disk, filled to how full it is, brighter while busy, its frame reddened by I/O stalls; a disk that will be full within a month at the last hour's pace says when |
 | Commands | while running: a heartbeat plate, a memory column (right), a CPU column (left), lines to the hosts it talks to, and a status line; a green or red flash when it exits |
 
@@ -213,7 +213,7 @@ open after it ends, so you can read its output; press Enter to close it.
 ## Other computers
 
 Run Gibson on two or more Linux computers on the same Wi-Fi or LAN and nothing
-else needs setting up: each one appears as a door on the others' near bank.
+else needs setting up: each one appears as an island behind the wall, with a door at its front edge.
 
 - **Browse.** Double-click a door (the first time it asks the other computer to
   pair, and both screens show the same six digits: accept only if they match)
@@ -224,9 +224,17 @@ else needs setting up: each one appears as a door on the others' near bank.
 - **Send.** Drop files or folders from Files onto a door, or anywhere in
   another computer's room. They arrive in `Received/<your name>/` in the
   other's shared folder (it is told with a notification), never over something
-  already there. Your own door opens your shared folder.
-- **See how they are.** A paired computer's door shows its CPU, memory and
-  fullest disk live, but only while your window is showing, and a computer
+  already there. Your own door opens your shared folder. While files are
+  dragged over, the door under the pointer lifts and glows green and says
+  "Send 3 files"; one that cannot take them says why ("Pair first", "Cannot
+  send now") and the cursor shows no drop. Drops to the same computer queue
+  in the order they were made over one connection: its door shows the whole
+  queue as one bar, "Sending 3 of 8 · photo.jpg", a small block for each
+  drop waiting, and the hover card lists the names that are next. One
+  notification says how it all went when the queue is empty; a drop that
+  fails does not stop the ones behind it.
+- **See how they are.** A paired computer's island shows its CPU prism, memory
+  block and fullest disks live, but only while your window is showing, and a computer
   that is off, asleep or out of reach is shown grey with that said, with when
   it was last seen.
 - **Right-click a door** for Pair and Open, Forget This Computer or Never Allow

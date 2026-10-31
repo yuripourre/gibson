@@ -224,6 +224,93 @@ namespace Gibson
         }
     }
 
+    TEST(Service, DropsToOneComputerLineUpAndEndWithOneSummary)
+    {
+        PairedPair pair;
+        ASSERT_TRUE(pair.Pair());
+        constexpr size_t BigBytes = 48 * 1024 * 1024;
+        pair.a.home.MakeFile("big.bin", std::string(BigBytes, 'x'));
+        pair.a.home.MakeFile("small1.txt", "1");
+        pair.a.home.MakeFile("small2.txt", "2");
+
+        std::vector<std::string> order;
+        std::vector<SendProgress> finished;
+        auto record = [&](const std::string& name) {
+            return [&, name](const SendProgress& progress) {
+                if (progress.finished)
+                {
+                    order.push_back(name);
+                    finished.push_back(progress);
+                }
+            };
+        };
+        const std::string target = pair.b.service->Fingerprint();
+        pair.a.service->Send(target, {pair.a.home / "big.bin"}, record("big"));
+        pair.a.service->Send(target, {pair.a.home / "small1.txt"}, record("small1"));
+        pair.a.service->Send(target, {pair.a.home / "small2.txt"}, record("small2"));
+
+        // While the big one moves, the door says two drops wait and counts every file.
+        bool sawQueue = false;
+        ASSERT_TRUE(TestSupport::RunUntil(
+            [&] {
+                const PeerView* other = pair.a.Other();
+                sawQueue = sawQueue || (other && other->queued > 0 && other->filesTotal >= 2);
+                return finished.size() == 3;
+            },
+            WaitMs * 4));
+        EXPECT_TRUE(sawQueue);
+        EXPECT_EQ(order, (std::vector<std::string>{"big", "small1", "small2"}));
+        for (const SendProgress& progress : finished)
+        {
+            EXPECT_TRUE(progress.ok) << progress.error;
+        }
+        EXPECT_FALSE(finished[0].queueDone);
+        EXPECT_FALSE(finished[1].queueDone);
+        EXPECT_TRUE(finished[2].queueDone);
+        EXPECT_EQ(finished[2].queueFiles, 3);
+        EXPECT_EQ(finished[2].queueFailures, 0);
+        const std::string sender = ShareFs::SafeFolderName(pair.a.service->SelfName(), pair.a.service->Fingerprint());
+        EXPECT_TRUE(g_file_test((pair.b.home / ("share/Received/" + sender + "/small2.txt")).c_str(), G_FILE_TEST_IS_REGULAR));
+        // The door goes quiet once the line is empty.
+        ASSERT_TRUE(TestSupport::RunUntil([&] { return pair.a.Other() && pair.a.Other()->progress < 0 && pair.a.Other()->queued == 0; }, WaitMs));
+    }
+
+    TEST(Service, ADropWithNothingToSendDoesNotDisturbTheLine)
+    {
+        PairedPair pair;
+        ASSERT_TRUE(pair.Pair());
+        pair.a.home.MakeFile("ok.txt", "fine");
+        pair.a.home.MakeFile(".dot", "skipped");
+        std::vector<SendProgress> finished;
+        const std::string target = pair.b.service->Fingerprint();
+        pair.a.service->Send(target, {pair.a.home / "ok.txt"}, [&](const SendProgress& p) { finished.push_back(p); });
+        pair.a.service->Send(target, {pair.a.home / ".dot"}, [&](const SendProgress& p) { finished.push_back(p); });
+        ASSERT_TRUE(TestSupport::RunUntil([&] { return finished.size() == 2; }, WaitMs));
+        const auto good = std::find_if(finished.begin(), finished.end(), [](const SendProgress& p) { return p.ok; });
+        const auto bad = std::find_if(finished.begin(), finished.end(), [](const SendProgress& p) { return !p.ok; });
+        ASSERT_NE(good, finished.end());
+        ASSERT_NE(bad, finished.end());
+        EXPECT_NE(bad->error.find("Nothing to send"), std::string::npos);
+    }
+
+    TEST(Service, WhenTheOtherComputerSaysGoodbyeTheLineStopsAndEmpties)
+    {
+        PairedPair pair;
+        ASSERT_TRUE(pair.Pair());
+        constexpr size_t BigBytes = 96 * 1024 * 1024;
+        pair.a.home.MakeFile("big.bin", std::string(BigBytes, 'y'));
+        pair.a.home.MakeFile("next.txt", "n");
+        std::vector<SendProgress> finished;
+        const std::string target = pair.b.service->Fingerprint();
+        pair.a.service->Send(target, {pair.a.home / "big.bin"}, [&](const SendProgress& p) { finished.push_back(p); });
+        pair.a.service->Send(target, {pair.a.home / "next.txt"}, [&](const SendProgress& p) { finished.push_back(p); });
+        ASSERT_TRUE(TestSupport::RunUntil([&] { return pair.a.Other() && pair.a.Other()->progress >= 0; }, WaitMs));
+        pair.b.service->SayGoodbye(false);
+        ASSERT_TRUE(TestSupport::RunUntil([&] { return finished.size() == 2; }, WaitMs * 2));
+        EXPECT_TRUE(finished.back().queueDone);
+        ASSERT_TRUE(TestSupport::RunUntil([&] { return !pair.a.Other() || pair.a.Other()->progress < 0; }, WaitMs));
+    }
+
     TEST(Service, StatsFlowOnlyToWatchers)
     {
         PairedPair pair;

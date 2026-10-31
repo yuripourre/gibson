@@ -110,6 +110,8 @@ namespace Gibson
         callbacks.key = [&keyboard](guint keyval, GdkModifierType state) { return keyboard.OnKey(keyval, state); };
         callbacks.keyReleased = [&keyboard](guint keyval) { keyboard.OnKeyReleased(keyval); };
         callbacks.focusLost = [&keyboard]() { keyboard.ReleaseKeys(); };
+        callbacks.dragOver = [&pointer](double x, double y, int count) { return pointer.OnDragOver(x, y, count); };
+        callbacks.dragLeave = [&pointer]() { pointer.OnDragLeave(); };
         callbacks.drop = [&pointer](double x, double y, const std::vector<std::string>& items) { return pointer.OnDrop(x, y, items); };
 
         m_app.window = std::make_unique<Window>(application, m_app.options.windowed, std::move(callbacks));

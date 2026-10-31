@@ -86,6 +86,11 @@ namespace Gibson
         bool finished{};
         bool ok{};
         std::string error;
+        // On a drop's last callback: it emptied the line of sends to that
+        // computer, with how many files went over in all, and how many drops failed.
+        bool queueDone{};
+        int queueFiles{};
+        int queueFailures{};
     };
 
     struct ShareSettings
@@ -158,6 +163,15 @@ namespace Gibson
     private:
         struct Link;
         struct PendingPair;
+        struct SendQueue;
+        // What the door shows of the sends to one computer.
+        struct SendStatus
+        {
+            float fraction{};
+            std::string current;
+            int filesDone{}, filesTotal{}, queued{};
+            std::vector<std::string> waiting;
+        };
 
         // Main thread.
         void Post(std::function<void()> work);
@@ -192,6 +206,10 @@ namespace Gibson
         void TrackChannel(Channel* channel, bool add);
 
         void Spawn(std::function<void()> work);
+        void RunSendQueue(const std::string& fingerprint, const std::shared_ptr<SendQueue>& queue, const std::string& address, uint16_t port);
+        void PostSendStatus(const std::string& fingerprint, const std::shared_ptr<SendQueue>& queue);
+        // The computer left or was forgotten: what is queued for it will not go.
+        void CancelSending(const std::string& fingerprint);
         // A received file changed the share: tell the watchers (worker threads).
         void BumpGenerationFromWorker();
 
@@ -222,7 +240,7 @@ namespace Gibson
         std::map<std::string, double> m_lastReply;
         PeerStats m_localStats;
         double m_lastStatsPush{};
-        std::map<std::string, std::pair<float, std::string>> m_progress;
+        std::map<std::string, SendStatus> m_progress;
         GFileMonitor* m_shareMonitor{};
         guint m_generationTimer{};
         std::atomic<uint32_t> m_generation{1};
@@ -246,6 +264,8 @@ namespace Gibson
         std::deque<double> m_promptTimes;
         std::map<std::string, double> m_cooldown;
         bool m_promptPending{};
+        std::mutex m_sendMutex;
+        std::map<std::string, std::shared_ptr<SendQueue>> m_sendQueues;
         std::mutex m_workMutex;
         std::condition_variable m_workDone;
         int m_workers{};

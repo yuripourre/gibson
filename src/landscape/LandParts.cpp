@@ -171,11 +171,13 @@ namespace Gibson
         return best;
     }
 
-    void BuildPadBorder(const PadRect& pad, bool dark, LandGeometry& out)
+    void BuildPadBorder(const PadRect& pad, bool dark, LandGeometry& out, bool accent)
     {
-        const Vec3 stone = dark ? Hex(0x4a4d55) : Hex(0xc8c4bc);
-        constexpr float h = 0.06f;
-        constexpr float w = 0.12f;
+        constexpr float AccentWidthFactor = 2.0f;
+        constexpr float AccentHeightFactor = 1.5f;
+        const Vec3 stone = accent ? SignalsFor(dark).ok : dark ? Hex(0x4a4d55) : Hex(0xc8c4bc);
+        const float h = accent ? 0.06f * AccentHeightFactor : 0.06f;
+        const float w = accent ? 0.12f * AccentWidthFactor : 0.12f;
         const float cx = (pad.minX + pad.maxX) / 2;
         const float cz = (pad.minZ + pad.maxZ) / 2;
         const float hw = (pad.maxX - pad.minX) / 2 + w;

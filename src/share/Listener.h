@@ -5,6 +5,7 @@
 
 #include "Channel.h"
 
+#include <condition_variable>
 #include <functional>
 #include <map>
 #include <memory>
@@ -40,6 +41,8 @@ namespace Gibson
         const Identity* m_identity{};
         Handler m_handler;
         std::mutex m_mutex;
+        std::condition_variable m_idle;
+        static constexpr int StopWaitMs = 1500;
         std::map<std::string, int> m_perAddress;
         int m_total{};
     };

@@ -4,11 +4,15 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <cstring>
 
 namespace Gibson
 {
     namespace
     {
+        // Taller than a pad, so it picks out the doors.
+        constexpr float DoorMinHeight = 0.5f;
+
         PeerView Peer(const std::string& fingerprint, const std::string& name, PeerState state, bool paired, bool self = false)
         {
             PeerView peer;
@@ -63,10 +67,16 @@ namespace Gibson
         }
         part.Set(peers);
         LandGeometry out;
-        EXPECT_EQ(Boxes(part, out), PeersPart::MaxDoors);
+        Boxes(part, out);
+        size_t doors = 0;
+        for (int i = 0; i < 12; ++i)
+        {
+            doors += std::count_if(out.boxes.begin(), out.boxes.end(), [&](const LandBox& box) { return box.pick.title == "P" + std::to_string(i) && box.max.y > DoorMinHeight; });
+        }
+        EXPECT_EQ(doors, PeersPart::MaxDoors);
     }
 
-    TEST(PeersPart, AnOffComputerIsGreyWithNoGaugesAndSaysSo)
+    TEST(PeersPart, AnOffComputerIsGreyAndSaysSo)
     {
         PeersPart part;
         PeerView off = Peer("b", "Bob", PeerState::Off, true);
@@ -86,12 +96,60 @@ namespace Gibson
         other.Set({on});
         Boxes(other, onOut);
 
-        EXPECT_LT(offOut.blocks.size(), onOut.blocks.size());
+        ASSERT_EQ(offOut.blocks.size(), onOut.blocks.size());
+        EXPECT_NE(std::memcmp(offOut.blocks.data(), onOut.blocks.data(), offOut.blocks.size() * sizeof(offOut.blocks[0])), 0);
         const auto turnedOff = std::find_if(offOut.labels.begin(), offOut.labels.end(), [](const LandLabel& l) { return l.text == "(turned off)"; });
         EXPECT_NE(turnedOff, offOut.labels.end());
         EXPECT_NE(offOut.boxes[0].pick.detail.find("(turned off)"), std::string::npos);
         EXPECT_TRUE(offOut.boxes[0].pick.uri.empty());
         EXPECT_FALSE(onOut.boxes[0].pick.uri.empty());
+    }
+
+    TEST(PeersPart, AnotherComputerIsAnIslandWithPrismMemoryAndDisks)
+    {
+        PeerView bob = Peer("b", "Bob", PeerState::Online, true);
+        bob.stats.known = true;
+        bob.stats.cpuPercent = 35;
+        bob.stats.cores = 8;
+        bob.stats.memUsed = 4e9;
+        bob.stats.memTotal = 16e9;
+        bob.stats.disks = {{"/", 50e9, 100e9}, {"/home", 90e9, 100e9}, {"/data", 10e9, 100e9}, {"/boot", 1e9, 2e9}, {"/mnt", 20e9, 100e9}};
+        PeersPart part;
+        part.Set({Peer("a", "Me", PeerState::Online, true, true), bob});
+        LandGeometry out;
+        Boxes(part, out);
+        const auto titled = [&](const std::string& title) {
+            return std::find_if(out.boxes.begin(), out.boxes.end(), [&](const LandBox& box) { return box.pick.title == title; });
+        };
+        ASSERT_NE(titled("Bob · CPU"), out.boxes.end());
+        EXPECT_NE(titled("Bob · CPU")->pick.detail.find("CPU 35% of 8 cores"), std::string::npos);
+        ASSERT_NE(titled("Bob · Memory"), out.boxes.end());
+        EXPECT_NE(titled("Bob · Memory")->pick.detail.find("of"), std::string::npos);
+        // The fullest disks first, no more than the cap.
+        ASSERT_NE(titled("Bob · /home"), out.boxes.end());
+        EXPECT_NE(titled("Bob · /boot"), out.boxes.end());
+        EXPECT_EQ(titled("Bob · /data"), out.boxes.end());
+        EXPECT_EQ(titled("Bob · /mnt"), out.boxes.end());
+        // Every piece of the island, and the door, answer to the same address.
+        for (const LandBox& box : out.boxes)
+        {
+            if (box.pick.title.find("Bob") == 0)
+            {
+                EXPECT_EQ(box.pick.uri, ShareScheme + std::string("b")) << box.pick.title;
+            }
+        }
+        // Your own computer has a door only.
+        EXPECT_EQ(titled("Me · CPU"), out.boxes.end());
+    }
+
+    TEST(PeersPart, AnIslandOfAComputerThatToldNothingHasNoDiskBlocks)
+    {
+        PeersPart part;
+        part.Set({Peer("b", "Bob", PeerState::Online, true)});
+        LandGeometry out;
+        Boxes(part, out);
+        EXPECT_EQ(std::count_if(out.boxes.begin(), out.boxes.end(), [](const LandBox& box) { return box.pick.title.find("Bob · /") == 0; }), 0);
+        EXPECT_NE(std::find_if(out.boxes.begin(), out.boxes.end(), [](const LandBox& box) { return box.pick.title == "Bob · CPU"; }), out.boxes.end());
     }
 
     TEST(PeersPart, HoverTextHasTheNumbers)
@@ -114,6 +172,67 @@ namespace Gibson
         const std::string detail = PeerDetail(Peer("c", "Zed", PeerState::Unpaired, false), 0);
         EXPECT_NE(detail.find("Not paired"), std::string::npos);
         EXPECT_NE(detail.find("pair"), std::string::npos);
+    }
+
+    TEST(PeersPart, ADragOverADoorLightsOnlyThatDoor)
+    {
+        PeersPart part;
+        part.Set({Peer("a", "Me", PeerState::Online, true, true), Peer("b", "Bob", PeerState::Online, true), Peer("c", "Amy", PeerState::Online, true)});
+        LandGeometry calm;
+        Boxes(part, calm);
+        EXPECT_TRUE(part.SetDrop("b", true, "Send 3 files"));
+        EXPECT_FALSE(part.SetDrop("b", true, "Send 3 files"));
+        LandGeometry lit;
+        Boxes(part, lit);
+        const auto hint = std::find_if(lit.labels.begin(), lit.labels.end(), [](const LandLabel& l) { return l.text == "Send 3 files"; });
+        EXPECT_NE(hint, lit.labels.end());
+        EXPECT_EQ(std::count_if(lit.labels.begin(), lit.labels.end(), [](const LandLabel& l) { return l.text == "Send 3 files"; }), 1);
+        EXPECT_FALSE(std::memcmp(calm.blocks.data(), lit.blocks.data(), calm.blocks.size() * sizeof(calm.blocks[0])) == 0);
+        part.SetDrop({}, false, {});
+        LandGeometry again;
+        Boxes(part, again);
+        ASSERT_EQ(again.blocks.size(), calm.blocks.size());
+        EXPECT_EQ(std::memcmp(calm.blocks.data(), again.blocks.data(), calm.blocks.size() * sizeof(calm.blocks[0])), 0);
+    }
+
+    TEST(PeersPart, ARefusedDoorSaysWhy)
+    {
+        PeersPart part;
+        part.Set({Peer("c", "Zed", PeerState::Unpaired, false)});
+        part.SetDrop("c", false, "Pair first");
+        LandGeometry out;
+        Boxes(part, out);
+        EXPECT_NE(std::find_if(out.labels.begin(), out.labels.end(), [](const LandLabel& l) { return l.text == "Pair first"; }), out.labels.end());
+    }
+
+    TEST(PeersPart, TheQueueShowsOnTheDoorAndInTheHoverCard)
+    {
+        PeersPart part;
+        PeerView peer = Peer("b", "Bob", PeerState::Online, true);
+        peer.progress = 0.4f;
+        peer.progressNote = "photo.jpg";
+        peer.filesDone = 2;
+        peer.filesTotal = 8;
+        peer.queued = 5;
+        peer.waiting = {"a.txt", "b.txt", "docs and 3 more"};
+        part.Set({peer});
+        LandGeometry out;
+        Boxes(part, out);
+        EXPECT_NE(std::find_if(out.labels.begin(), out.labels.end(), [](const LandLabel& l) { return l.text.find("Sending 3 of 8") == 0; }), out.labels.end());
+        const std::string detail = out.boxes[0].pick.detail;
+        EXPECT_NE(detail.find("Sending 3 of 8 · 40%"), std::string::npos);
+        EXPECT_NE(detail.find("photo.jpg"), std::string::npos);
+        EXPECT_NE(detail.find("Waiting: a.txt; b.txt; docs and 3 more;"), std::string::npos);
+        EXPECT_NE(detail.find("and 2 more drops"), std::string::npos);
+
+        PeersPart idle;
+        PeerView quiet = peer;
+        quiet.queued = 0;
+        quiet.waiting.clear();
+        idle.Set({quiet});
+        LandGeometry quietOut;
+        Boxes(idle, quietOut);
+        EXPECT_LT(quietOut.blocks.size(), out.blocks.size());
     }
 
     TEST(Landscape, DoorsNeedNoSnapshot)

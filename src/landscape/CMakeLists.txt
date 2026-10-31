@@ -11,6 +11,7 @@ gibson_package(landscape
         OpenWindows.cpp
         River.cpp
         Sky.cpp
+        Station.cpp
         Wall.cpp
         parts/AppsPart.cpp
         parts/CircuitsPart.cpp

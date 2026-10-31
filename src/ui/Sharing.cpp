@@ -558,19 +558,33 @@ namespace Gibson
             return;
         }
         const std::string name = PeerName(ref->fingerprint);
-        m_service->Send(ref->fingerprint, std::move(paths), [this, name, alive = std::weak_ptr<int>(m_alive)](const SendProgress& progress) {
+        const std::string fingerprint = ref->fingerprint;
+        // Drops to one computer line up in the service; the notes of the drops
+        // in a line are one summary when the line empties.
+        m_service->Send(fingerprint, std::move(paths), [this, name, fingerprint, alive = std::weak_ptr<int>(m_alive)](const SendProgress& progress) {
             if (alive.expired() || !progress.finished)
             {
                 return;
             }
-            const std::string shown = SanitizeText(name, MaxPeerNameBytes);
-            if (progress.ok)
+            if (!progress.ok && m_sendErrors[fingerprint].empty())
             {
-                Note("Sent to " + shown, std::to_string(progress.filesDone) + (progress.filesDone == 1 ? " file" : " files") + " arrived.", {}, nullptr);
+                m_sendErrors[fingerprint] = SanitizeText(progress.error, MaxNameBytes);
+            }
+            if (!progress.queueDone)
+            {
+                return;
+            }
+            const std::string shown = SanitizeText(name, MaxPeerNameBytes);
+            const std::string error = m_sendErrors[fingerprint];
+            m_sendErrors.erase(fingerprint);
+            const std::string files = std::to_string(progress.queueFiles) + (progress.queueFiles == 1 ? " file" : " files");
+            if (progress.queueFailures == 0)
+            {
+                Note("Sent to " + shown, files + " arrived.", {}, nullptr);
             }
             else
             {
-                Note("Could not send to " + shown, SanitizeText(progress.error, MaxNameBytes), {}, nullptr);
+                Note("Could not send everything to " + shown, error + (progress.queueFiles > 0 ? " (" + files + " did arrive.)" : std::string()), {}, nullptr);
             }
         });
     }

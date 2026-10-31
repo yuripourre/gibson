@@ -187,29 +187,87 @@ namespace Gibson
         m_app.frames->Animate();
     }
 
+    DropDecision PointerInput::DecideAt(const Ray& ray, int index) const
+    {
+        const PeerView* door = nullptr;
+        if (m_app.sharing && index < 0)
+        {
+            if (const auto pick = m_app.landscape.Pick(ray); pick && !pick->uri.empty())
+            {
+                const auto ref = ParseShareUri(pick->uri);
+                const auto& peers = m_app.sharing->Peers();
+                const auto found = std::find_if(peers.begin(), peers.end(), [&](const PeerView& p) { return ref && p.fingerprint == ref->fingerprint; });
+                door = found == peers.end() ? nullptr : &*found;
+            }
+        }
+        const auto room = ParseShareUri(m_app.navigator->Stack().back().uri);
+        return DecideDrop(door, room ? room->fingerprint : std::string());
+    }
+
+    void PointerInput::ClearDropFeedback()
+    {
+        m_app.landscape.SetDrop({}, false, {});
+        m_app.landscape.SetPadAccent(false);
+        m_app.frames->Ambient();
+    }
+
+    bool PointerInput::OnDragOver(double x, double y, int count)
+    {
+        if (m_app.navigator->Busy() || (!m_app.navigator->InWorld() && !m_app.scene.HasBrowsePad()))
+        {
+            ClearDropFeedback();
+            return false;
+        }
+        const Ray ray = m_app.frames->RayAt(x, y);
+        const DropDecision decision = DecideAt(ray, m_app.scene.PickEntry(ray));
+        const auto& peers = m_app.sharing ? m_app.sharing->Peers() : std::vector<PeerView>{};
+        const auto peer = std::find_if(peers.begin(), peers.end(), [&](const PeerView& p) { return p.fingerprint == decision.fingerprint; });
+        switch (decision.kind)
+        {
+        case DropKind::Door:
+            m_app.landscape.SetDrop(decision.fingerprint, true, DropHint(*peer, true, count));
+            m_app.landscape.SetPadAccent(false);
+            break;
+        case DropKind::Refused:
+            m_app.landscape.SetDrop(decision.fingerprint, false, DropHint(*peer, false, count));
+            m_app.landscape.SetPadAccent(false);
+            break;
+        case DropKind::Room:
+            m_app.landscape.SetDrop({}, false, {});
+            m_app.landscape.SetPadAccent(true);
+            break;
+        case DropKind::World:
+            m_app.landscape.SetDrop({}, false, {});
+            m_app.landscape.SetPadAccent(false);
+            break;
+        }
+        m_app.frames->Ambient();
+        return decision.kind != DropKind::Refused;
+    }
+
+    void PointerInput::OnDragLeave()
+    {
+        ClearDropFeedback();
+    }
+
     bool PointerInput::OnDrop(double x, double y, const std::vector<std::string>& items)
     {
+        ClearDropFeedback();
         if (m_app.navigator->Busy() || (!m_app.navigator->InWorld() && !m_app.scene.HasBrowsePad()))
         {
             return false;
         }
         const Ray ray = m_app.frames->RayAt(x, y);
         const int index = m_app.scene.PickEntry(ray);
-        if (m_app.sharing)
+        const DropDecision decision = DecideAt(ray, index);
+        if (decision.kind == DropKind::Refused)
         {
-            // Onto a door, or anywhere in another computer's room: send, don't add to the world.
-            const auto door = index < 0 ? m_app.landscape.Pick(ray) : std::nullopt;
-            const std::string& room = m_app.navigator->Stack().back().uri;
-            if (door && !door->uri.empty())
-            {
-                m_app.sharing->SendTo(door->uri, items);
-                return true;
-            }
-            if (IsShareUri(room))
-            {
-                m_app.sharing->SendTo(room, items);
-                return true;
-            }
+            return false;
+        }
+        if (decision.kind == DropKind::Door || decision.kind == DropKind::Room)
+        {
+            m_app.sharing->SendTo(MakeShareUri(decision.fingerprint, {}), items);
+            return true;
         }
         const SplitDrops split = SplitModelDrops(items);
         const auto floor = m_app.scene.PickFloor(ray);

@@ -12,7 +12,10 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
+#include <condition_variable>
+#include <deque>
 #include <iostream>
 #include <thread>
 
@@ -44,6 +47,11 @@ namespace Gibson
             std::string path;
             uint64_t size{};
         };
+
+        // How many separate drops may wait for one computer, and how many of
+        // their next ones are named on its door.
+        constexpr size_t MaxQueuedJobs = 64;
+        constexpr size_t MaxWaitingShown = 3;
 
         struct SendPlan
         {
@@ -97,6 +105,21 @@ namespace Gibson
                 // Links, devices and the like are not sent.
                 ++plan.skipped;
             }
+        }
+
+        struct SendJob
+        {
+            SendPlan plan;
+            std::function<void(const SendProgress&)> progress;
+            // What the door calls it: the first name, and how many more.
+            std::string label;
+        };
+
+        std::string LabelFor(const std::vector<std::string>& paths)
+        {
+            g_autofree char* base = g_path_get_basename(paths.front().c_str());
+            const std::string first = SanitizeText(base, MaxNameBytes);
+            return paths.size() == 1 ? first : first + " and " + std::to_string(paths.size() - 1) + " more";
         }
     }
 
@@ -275,99 +298,305 @@ namespace Gibson
         });
     }
 
+    // One computer's line of sends: drops join it, and one worker drains it
+    // over one connection. Touched by that worker, by planners and by the main
+    // thread, under m_sendMutex.
+    struct ShareService::SendQueue
+    {
+        std::deque<std::shared_ptr<SendJob>> pending;
+        bool running{};
+        std::atomic<bool> cancel{false};
+        // The totals of what is queued or moving now; cleared when the line empties.
+        int filesDone{}, filesTotal{};
+        uint64_t bytesDone{}, bytesTotal{};
+        // What came of it so far, for one summary when it empties.
+        int sessionFiles{}, sessionFailures{};
+        std::string current;
+        // Drops enter the line in the order they were dropped, however long each took to plan.
+        uint64_t nextTicket{}, servingTicket{};
+        std::condition_variable turn;
+    };
+
+    void ShareService::PostSendStatus(const std::string& fingerprint, const std::shared_ptr<SendQueue>& queue)
+    {
+        SendStatus status;
+        bool idle = false;
+        {
+            std::lock_guard lock(m_sendMutex);
+            status.fraction = queue->bytesTotal > 0
+                ? static_cast<float>(static_cast<double>(queue->bytesDone) / static_cast<double>(queue->bytesTotal))
+                : static_cast<float>(queue->filesDone) / static_cast<float>(std::max(1, queue->filesTotal));
+            status.fraction = std::min(1.0f, status.fraction);
+            status.current = queue->current;
+            status.filesDone = queue->filesDone;
+            status.filesTotal = queue->filesTotal;
+            status.queued = static_cast<int>(queue->pending.size());
+            for (const auto& job : queue->pending)
+            {
+                if (status.waiting.size() >= MaxWaitingShown)
+                {
+                    break;
+                }
+                status.waiting.push_back(job->label);
+            }
+            idle = queue->pending.empty() && queue->filesDone >= queue->filesTotal;
+        }
+        Post([this, fingerprint, status, idle] {
+            if (idle)
+            {
+                m_progress.erase(fingerprint);
+            }
+            else
+            {
+                m_progress[fingerprint] = status;
+            }
+            Publish();
+        });
+    }
+
+    void ShareService::CancelSending(const std::string& fingerprint)
+    {
+        std::lock_guard lock(m_sendMutex);
+        const auto found = m_sendQueues.find(fingerprint);
+        if (found != m_sendQueues.end() && found->second->running)
+        {
+            found->second->cancel = true;
+        }
+    }
+
     void ShareService::Send(const std::string& fingerprint, std::vector<std::string> paths, std::function<void(const SendProgress&)> progress)
     {
         std::string address;
         uint16_t port = 0;
-        if (!m_running || !m_table.Paired(fingerprint) || !m_table.Where(fingerprint, address, port))
+        if (!m_running || paths.empty() || !m_table.Paired(fingerprint) || !m_table.Where(fingerprint, address, port))
         {
             SendProgress failed;
             failed.finished = true;
+            failed.queueDone = true;
+            failed.queueFailures = 1;
             failed.error = "That computer cannot be reached.";
             progress(failed);
             return;
         }
-        Spawn([this, fingerprint, paths = std::move(paths), address, port, progress] {
-            auto finish = [this, fingerprint, progress](bool ok, const std::string& why, int done, int total) {
-                Post([this, fingerprint, progress, ok, why, done, total] {
-                    m_progress.erase(fingerprint);
-                    Publish();
-                    SendProgress last;
-                    last.fraction = ok ? 1.0f : 0.0f;
-                    last.filesDone = done;
-                    last.filesTotal = total;
-                    last.finished = true;
-                    last.ok = ok;
-                    last.error = why;
-                    progress(last);
+        // Drops get their place in line now, so a quick-to-plan drop cannot pass
+        // a big one that was dropped first.
+        std::shared_ptr<SendQueue> queue;
+        uint64_t ticket = 0;
+        {
+            std::lock_guard lock(m_sendMutex);
+            std::shared_ptr<SendQueue>& slot = m_sendQueues[fingerprint];
+            if (!slot)
+            {
+                slot = std::make_shared<SendQueue>();
+            }
+            queue = slot;
+            ticket = queue->nextTicket++;
+        }
+        Spawn([this, fingerprint, paths = std::move(paths), address, port, progress, queue, ticket] {
+            auto refuse = [&](const std::string& why) {
+                Post([progress, why] {
+                    SendProgress failed;
+                    failed.finished = true;
+                    failed.queueDone = true;
+                    failed.queueFailures = 1;
+                    failed.error = why;
+                    progress(failed);
                 });
             };
-            SendPlan plan;
+            auto job = std::make_shared<SendJob>();
             for (const std::string& path : paths)
             {
-                PlanPath(path, "", 0, plan);
+                PlanPath(path, "", 0, job->plan);
             }
-            if (plan.ops.empty())
+            job->progress = progress;
+            job->label = LabelFor(paths);
+            bool lead = false;
+            std::string refusal;
             {
-                finish(false, "Nothing to send (names starting with a dot, links and special files are skipped).", 0, 0);
-                return;
-            }
-            std::string error;
-            std::unique_ptr<Channel> channel(Channel::Connect(address, port, m_identity, fingerprint, error));
-            if (!channel)
-            {
-                finish(false, "Could not connect.", 0, plan.files);
-                return;
-            }
-            TrackChannel(channel.get(), true);
-            struct Untrack
-            {
-                ShareService* self;
-                Channel* channel;
-                ~Untrack() { self->TrackChannel(channel, false); }
-            } untrack{this, channel.get()};
-
-            uint64_t sentBytes = 0;
-            int sentFiles = 0;
-            double lastPost = 0;
-            float lastFraction = -1;
-            std::vector<char> buffer(ChunkBytes);
-            auto report = [&](const std::string& current, bool force) {
-                const float fraction = plan.bytes > 0 ? static_cast<float>(static_cast<double>(sentBytes) / static_cast<double>(plan.bytes))
-                                                       : static_cast<float>(sentFiles) / static_cast<float>(std::max(1, plan.files));
-                const double now = Now();
-                if (!force && (now - lastPost < ProgressMinGapSeconds || fraction - lastFraction < ProgressMinStep))
+                std::unique_lock lock(m_sendMutex);
+                queue->turn.wait(lock, [&] { return queue->servingTicket == ticket; });
+                if (job->plan.ops.empty())
                 {
-                    return;
+                    refusal = "Nothing to send (names starting with a dot, links and special files are skipped).";
                 }
-                lastPost = now;
-                lastFraction = fraction;
-                const int files = sentFiles, total = plan.files;
-                Post([this, fingerprint, progress, fraction, current, files, total] {
-                    m_progress[fingerprint] = {fraction, current};
-                    Publish();
-                    SendProgress now;
-                    now.fraction = fraction;
-                    now.current = current;
-                    now.filesDone = files;
-                    now.filesTotal = total;
-                    progress(now);
-                });
-            };
-
-            for (const SendOp& op : plan.ops)
+                else if (queue->pending.size() >= MaxQueuedJobs || queue->filesTotal - queue->filesDone + job->plan.files > MaxFilesPerSend)
+                {
+                    refusal = "Too many files are already waiting to be sent to that computer.";
+                }
+                else
+                {
+                    queue->filesTotal += job->plan.files;
+                    queue->bytesTotal += job->plan.bytes;
+                    queue->pending.push_back(job);
+                    lead = !queue->running;
+                    queue->running = true;
+                }
+                ++queue->servingTicket;
+                queue->turn.notify_all();
+            }
+            if (!refusal.empty())
             {
+                refuse(refusal);
+                return;
+            }
+            PostSendStatus(fingerprint, queue);
+            if (lead)
+            {
+                RunSendQueue(fingerprint, queue, address, port);
+            }
+        });
+    }
+
+    void ShareService::RunSendQueue(const std::string& fingerprint, const std::shared_ptr<SendQueue>& queue, const std::string& address, uint16_t port)
+    {
+        SendQueue& q = *queue;
+        std::unique_ptr<Channel> channel;
+        auto connect = [&] {
+            std::string error;
+            channel.reset(Channel::Connect(address, port, m_identity, fingerprint, error));
+            if (channel)
+            {
+                TrackChannel(channel.get(), true);
+            }
+            return channel != nullptr;
+        };
+        auto drop = [&] {
+            if (channel)
+            {
+                TrackChannel(channel.get(), false);
+                channel.reset();
+            }
+        };
+        auto cancelled = [&] { return q.cancel.load() || m_stopping.load(); };
+
+        std::vector<char> buffer(ChunkBytes);
+        double lastPost = 0;
+        auto report = [&] {
+            const double now = Now();
+            if (now - lastPost >= ProgressMinGapSeconds)
+            {
+                lastPost = now;
+                PostSendStatus(fingerprint, queue);
+            }
+        };
+
+        // One drop is over: what moved counts, what did not is written off, and
+        // its own callback hears how it went (with the line's summary if last).
+        auto endJob = [&](const SendJob& job, bool ok, const std::string& why, int sentFiles, int accountedFiles, uint64_t accountedBytes) {
+            bool last = false;
+            int summaryFiles = 0, failures = 0;
+            {
+                std::lock_guard lock(m_sendMutex);
+                q.bytesDone += job.plan.bytes - accountedBytes;
+                q.filesDone += job.plan.files - accountedFiles;
+                q.sessionFiles += sentFiles;
+                q.sessionFailures += ok ? 0 : 1;
+                last = q.pending.empty();
+                summaryFiles = q.sessionFiles;
+                failures = q.sessionFailures;
+            }
+            const int total = job.plan.files;
+            const auto callback = job.progress;
+            Post([callback, ok, why, sentFiles, total, last, summaryFiles, failures] {
+                SendProgress done;
+                done.fraction = ok ? 1.0f : 0.0f;
+                done.filesDone = sentFiles;
+                done.filesTotal = total;
+                done.finished = true;
+                done.ok = ok;
+                done.error = why;
+                done.queueDone = last;
+                done.queueFiles = summaryFiles;
+                done.queueFailures = failures;
+                callback(done);
+            });
+            PostSendStatus(fingerprint, queue);
+        };
+
+        while (true)
+        {
+            std::shared_ptr<SendJob> job;
+            {
+                std::lock_guard lock(m_sendMutex);
+                if (q.pending.empty())
+                {
+                    // Line empty: the next drop starts a fresh one.
+                    q.running = false;
+                    q.cancel = false;
+                    q.filesDone = q.filesTotal = 0;
+                    q.bytesDone = q.bytesTotal = 0;
+                    q.sessionFiles = q.sessionFailures = 0;
+                    q.current.clear();
+                }
+                else
+                {
+                    job = q.pending.front();
+                    q.pending.pop_front();
+                    q.current = job->label;
+                }
+            }
+            if (!job)
+            {
+                break;
+            }
+            // When nothing can be done any more, the rest of the line fails the same way.
+            auto failRest = [&](const std::string& why) {
+                while (true)
+                {
+                    std::shared_ptr<SendJob> next;
+                    {
+                        std::lock_guard lock(m_sendMutex);
+                        if (q.pending.empty())
+                        {
+                            break;
+                        }
+                        next = q.pending.front();
+                        q.pending.pop_front();
+                    }
+                    endJob(*next, false, why, 0, 0, 0);
+                }
+            };
+            if (cancelled())
+            {
+                endJob(*job, false, "The other computer went away.", 0, 0, 0);
+                failRest("The other computer went away.");
+                continue;
+            }
+            if (!channel && !connect())
+            {
+                endJob(*job, false, "Could not connect.", 0, 0, 0);
+                failRest("Could not connect.");
+                continue;
+            }
+
+            int sentFiles = 0, accountedFiles = 0;
+            uint64_t accountedBytes = 0;
+            bool failed = false;
+            std::string why;
+            for (const SendOp& op : job->plan.ops)
+            {
+                if (cancelled())
+                {
+                    why = "The other computer went away.";
+                    failed = true;
+                    break;
+                }
                 Fields reply;
                 if (op.makeFolder)
                 {
                     if (!channel->WriteFrame({"MKDIR", op.folder, op.name}) || !channel->ReadFrame(reply) || reply.empty() || reply[0] != "OK")
                     {
-                        finish(false, reply.size() > 1 ? reply[1] : "The other computer stopped answering.", sentFiles, plan.files);
-                        return;
+                        why = reply.size() > 1 ? reply[1] : "The other computer stopped answering.";
+                        failed = true;
+                        break;
                     }
                     continue;
                 }
-                report(op.name, true);
+                {
+                    std::lock_guard lock(m_sendMutex);
+                    q.current = op.name;
+                }
+                report();
                 const int fd = open(op.path.c_str(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
                 struct stat info;
                 if (fd < 0 || fstat(fd, &info) != 0 || !S_ISREG(info.st_mode) || static_cast<uint64_t>(info.st_size) != op.size)
@@ -377,20 +606,31 @@ namespace Gibson
                         close(fd);
                     }
                     // Changed since it was planned: leave it out, keep going.
-                    sentBytes += op.size;
+                    std::lock_guard lock(m_sendMutex);
+                    q.bytesDone += op.size;
+                    ++q.filesDone;
+                    accountedBytes += op.size;
+                    ++accountedFiles;
                     continue;
                 }
                 if (!channel->WriteFrame({"PUT", op.folder, op.name, std::to_string(op.size)}) || !channel->ReadFrame(reply) || reply.empty() ||
                     reply[0] != "OK")
                 {
                     close(fd);
-                    finish(false, reply.size() > 1 ? reply[1] : "The other computer stopped answering.", sentFiles, plan.files);
-                    return;
+                    why = reply.size() > 1 ? reply[1] : "The other computer stopped answering.";
+                    failed = true;
+                    break;
                 }
                 uint64_t left = op.size;
                 bool ok = true;
                 while (ok && left > 0)
                 {
+                    if (cancelled())
+                    {
+                        ok = false;
+                        why = "The other computer went away.";
+                        break;
+                    }
                     const ssize_t got = read(fd, buffer.data(), std::min<uint64_t>(left, buffer.size()));
                     if (got <= 0)
                     {
@@ -399,18 +639,45 @@ namespace Gibson
                     }
                     ok = channel->WriteAll(buffer.data(), static_cast<size_t>(got));
                     left -= static_cast<uint64_t>(got);
-                    sentBytes += static_cast<uint64_t>(got);
-                    report(op.name, false);
+                    {
+                        std::lock_guard lock(m_sendMutex);
+                        q.bytesDone += static_cast<uint64_t>(got);
+                    }
+                    accountedBytes += static_cast<uint64_t>(got);
+                    report();
                 }
                 close(fd);
                 if (!ok || !channel->ReadFrame(reply) || reply.empty() || reply[0] != "OK")
                 {
-                    finish(false, reply.size() > 1 ? reply[1] : "The transfer was cut short.", sentFiles, plan.files);
-                    return;
+                    if (why.empty())
+                    {
+                        why = reply.size() > 1 ? reply[1] : "The transfer was cut short.";
+                    }
+                    failed = true;
+                    break;
                 }
+                {
+                    std::lock_guard lock(m_sendMutex);
+                    ++q.filesDone;
+                }
+                ++accountedFiles;
                 ++sentFiles;
             }
-            finish(true, plan.skipped > 0 ? std::to_string(plan.skipped) + " items were skipped" : "", sentFiles, plan.files);
-        });
+            if (failed)
+            {
+                // The stream's state is unknown now: the next drop connects afresh.
+                drop();
+                endJob(*job, false, why, sentFiles, accountedFiles, accountedBytes);
+                if (cancelled())
+                {
+                    failRest(why);
+                }
+                continue;
+            }
+            endJob(*job, true, job->plan.skipped > 0 ? std::to_string(job->plan.skipped) + " items were skipped" : "", sentFiles,
+                accountedFiles, accountedBytes);
+        }
+        drop();
+        PostSendStatus(fingerprint, queue);
     }
 }

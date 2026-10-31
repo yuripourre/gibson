@@ -70,6 +70,7 @@ gibson_tests(landscape
     landscape/PeersPartTest.cpp)
 gibson_tests(ui
     ui/DescribeTest.cpp
+    ui/DropTargetTest.cpp
     ui/InputAndPlacesTest.cpp
     ui/KeymapTest.cpp
     ui/MenusTest.cpp

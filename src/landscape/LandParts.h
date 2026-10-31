@@ -117,6 +117,7 @@ namespace Gibson
     // The nearest box the ray hits.
     std::optional<LandPick> PickBox(const std::vector<LandBox>& boxes, const Ray& ray);
 
-    // A thin rim around the folder pad (not pickable).
-    void BuildPadBorder(const PadRect& pad, bool dark, LandGeometry& out);
+    // A thin rim around the folder pad (not pickable); bright and thicker when
+    // it is where a drag of files would land.
+    void BuildPadBorder(const PadRect& pad, bool dark, LandGeometry& out, bool accent = false);
 }
