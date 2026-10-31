@@ -43,6 +43,9 @@ const SHELL_IFACE = `
     <method name="FocusWindow">
       <arg type="t" name="id" direction="in"/>
     </method>
+    <method name="FocusApp">
+      <arg type="s" name="appId" direction="in"/>
+    </method>
     <method name="Notify">
       <arg type="s" name="title" direction="in"/>
       <arg type="s" name="body" direction="in"/>
@@ -121,6 +124,7 @@ export default class GibsonExtension extends Extension {
             ShowDesktop: () => this._showDesktop(),
             ListWindows: () => this._listWindows(),
             FocusWindow: id => this._focusWindow(id),
+            FocusApp: appId => this._focusApp(appId),
             Notify: (title, body, actions) => this._notify(title, body, actions),
         });
         this._dbus.export(Gio.DBus.session, SHELL_PATH);
@@ -362,6 +366,25 @@ export default class GibsonExtension extends Extension {
         if (!window)
             throw new Error(`No window ${id}`);
         Main.activateWindow(window);
+    }
+
+    // Raises a window of that app, or starts it when none is open.
+    _focusApp(appId) {
+        const id = appId.replace(/\.desktop$/, '');
+        const tracker = Shell.WindowTracker.get_default();
+        for (const window of global.display.get_tab_list(Meta.TabList.NORMAL_ALL, null)) {
+            if (window === this._desktopWindow)
+                continue;
+            const winApp = tracker.get_window_app(window)?.get_id()?.replace(/\.desktop$/, '') ?? '';
+            if (winApp === id) {
+                Main.activateWindow(window);
+                return;
+            }
+        }
+        const app = Shell.AppSystem.get_default().lookup_app(`${id}.desktop`);
+        if (!app)
+            throw new Error(`No app ${id}`);
+        app.activate();
     }
 
     // A notification from Gibson, with buttons: `actions` is id, label, id,

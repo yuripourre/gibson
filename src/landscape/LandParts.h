@@ -27,6 +27,9 @@ namespace Gibson
         uint64_t windowId{};
         // Double-clicking it goes to this place (another computer's share).
         std::string uri{};
+        // When windowId is 0, clicking focuses or starts this app
+        // (RunningApp::desktopId, e.g. "org.gnome.Nautilus").
+        std::string appId{};
     };
 
     struct LandLabel

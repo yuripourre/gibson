@@ -30,6 +30,9 @@ namespace Gibson
     // Raises and focuses that window; nothing else is opened or started.
     void FocusWindow(uint64_t id);
 
+    // Raises a window of that desktop app, or starts it when none is open.
+    void FocusApp(const std::string& desktopId);
+
     // A notification from the shell with buttons (`actions` are id and label
     // pairs). `done` gets true when it was shown, false when the shell cannot
     // (the extension that can is loaded at the next login), so the caller can

@@ -140,15 +140,17 @@ namespace Gibson
                 const Vec3 color = window->focused ? signals.ok : window->minimized ? signals.stone : Lighten(signals.trace, 0.25f);
                 out.blocks.push_back(Block(x, app.height + CapGap, z, Footprint, CapHeight, Footprint, color));
             }
+            float pickTop = app.height + (window ? CapGap + CapHeight : 0);
             if (!exact.desktopId.empty())
             {
                 // Standing on the building's top, facing the front.
-                const float top = app.height + (window ? CapGap + CapHeight : 0) + IconLift;
+                const float top = pickTop + IconLift;
                 out.icons.push_back({exact.desktopId, x, top + IconSize / 2, z, IconSize});
+                // The icon sits above the cap; clicks on it should still focus the app.
+                pickTop += IconLift + IconSize;
             }
-            out.boxes.push_back({{x - Footprint / 2, 0, z - Footprint / 2},
-                {x + Footprint / 2, app.height + (window ? CapGap + CapHeight : 0), z + Footprint / 2},
-                {title, detail, {x, app.height, z}, window ? window->id : 0}});
+            out.boxes.push_back({{x - Footprint / 2, 0, z - Footprint / 2}, {x + Footprint / 2, pickTop, z + Footprint / 2},
+                {title, detail, {x, app.height, z}, window ? window->id : 0, {}, exact.desktopId}});
         }
     }
 }

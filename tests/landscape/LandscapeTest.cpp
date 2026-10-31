@@ -499,6 +499,9 @@ namespace Gibson
         EXPECT_NE(out.boxes[1].pick.detail.find("minimized"), std::string::npos);
         // A service has no window: clicking it does nothing.
         EXPECT_EQ(out.boxes[2].pick.windowId, 0u);
+        // The pick box reaches above the cap through the app icon.
+        EXPECT_GT(out.boxes[0].max.y, apps[0].height + 0.06f + 0.03f);
+        EXPECT_GT(out.boxes[1].max.y, apps[1].height + 0.06f + 0.03f);
         // Each window's building carries its app's icon; the service has none.
         ASSERT_EQ(out.icons.size(), 2u);
         EXPECT_EQ(out.icons[0].appId, "org.gnome.Terminal");

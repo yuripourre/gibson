@@ -64,6 +64,10 @@ namespace Gibson
             {
                 FocusWindow(pick->windowId);
             }
+            else if (!pick->appId.empty())
+            {
+                FocusApp(pick->appId);
+            }
             return;
         }
         if (!m_app.options.windowed)

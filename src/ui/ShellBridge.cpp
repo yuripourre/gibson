@@ -97,6 +97,20 @@ namespace Gibson
         });
     }
 
+    void FocusApp(const std::string& desktopId)
+    {
+        if (desktopId.empty())
+        {
+            return;
+        }
+        CallShell("FocusApp", g_variant_new("(s)", desktopId.c_str()), [desktopId](GVariant*, const char* error) {
+            if (error)
+            {
+                std::cerr << "cannot focus app " << desktopId << ": " << error << std::endl;
+            }
+        });
+    }
+
     WindowWatch::~WindowWatch()
     {
         if (m_bus && m_subscription)
