@@ -33,7 +33,7 @@ namespace Gibson
         {
             m_app.menuUri = entries[index].uri;
             const WindowPoint at = m_app.frames->ScreenPoint(m_app.scene.Anchor(index) + Vec3{0, 0.25f, 0});
-            ShowContextMenu(m_app.window->Area(), at.x, at.y, EntryMenu(m_app.formats, entries[index], Place::World));
+            ShowContextMenu(m_app.window->Overlay(), at.x, at.y, EntryMenu(m_app.formats, entries[index], Place::World));
             return;
         }
         if (traits.OpensAsRoom())

@@ -60,7 +60,7 @@ namespace Gibson
         return listed;
     }
 
-    BrowseScene ComposeBrowseScene(WorldEntries world, std::vector<Entry> listed, const Folder& up, float padCenterX, float padBackZ,
+    BrowseScene ComposeBrowseScene(WorldEntries world, std::vector<Entry> listed, const Folder& up, float padLeftX, float padBackZ,
         const std::vector<WorldObject>& objects, const FormatRegistry& formats, const ObjectKindRegistry& kinds)
     {
         BrowseScene scene;
@@ -70,12 +70,30 @@ namespace Gibson
         scene.padStart = world.entries.size();
         scene.entries = std::move(world.entries);
         scene.entries.insert(scene.entries.end(), padEntries.begin(), padEntries.end());
-        Layout padGrid = ComputeLayout(padEntries, formats);
-        for (Item& item : padGrid.items)
+
+        // The way up stands in the header row at the grid's right edge; the
+        // folder's own entries form the grid below, from the top-left corner.
+        const std::vector<Entry> gridEntries(padEntries.begin() + 1, padEntries.end());
+        Layout grid = ComputeLayout(gridEntries, formats);
+        for (Item& item : grid.items)
         {
-            item.index += static_cast<int>(scene.padStart);
+            item.index += static_cast<int>(scene.padStart) + 1;
         }
-        padGrid = AlignGridLayout(std::move(padGrid), padCenterX, padBackZ);
+        grid = AlignGridTopLeft(std::move(grid), padLeftX, padBackZ + PadHeaderDepth);
+        float gridRight = padLeftX + Cell;
+        for (const Item& item : grid.items)
+        {
+            gridRight = std::max(gridRight, item.x + item.footprint / 2);
+        }
+        Item gateway = ComputeLayout({padEntries.front()}, formats).items.front();
+        gateway.index = static_cast<int>(scene.padStart);
+        gateway.x = gridRight - gateway.footprint / 2;
+        gateway.z = padBackZ + gateway.footprint / 2;
+
+        Layout padGrid;
+        padGrid.items.push_back(gateway);
+        padGrid.items.insert(padGrid.items.end(), grid.items.begin(), grid.items.end());
+        FinishLayoutBounds(padGrid);
         scene.padLayout = padGrid;
         scene.pad = PadBounds(padGrid);
         scene.layout = MergeWorldAndPadLayouts(scene.worldLayout, padGrid, scene.padStart);

@@ -29,7 +29,7 @@ namespace Gibson
                     }
                     WorldEntries world = m_world.Scene(shared->objects, std::move(stats));
                     m_world.LoadModels(std::move(world), shared->objects, current, [this, shared, listing, done](WorldEntries ready) {
-                        done(ComposeBrowseScene(std::move(ready), std::move(listing->entries), shared->up, shared->padCenterX, shared->padBackZ,
+                        done(ComposeBrowseScene(std::move(ready), std::move(listing->entries), shared->up, shared->padLeftX, shared->padBackZ,
                                  shared->objects, m_app.formats, m_app.world.Kinds()),
                             {});
                     });

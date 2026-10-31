@@ -28,7 +28,7 @@ namespace Gibson
     //   sky       memory in use (calm → amber → red), swap as haze, pressure darkens it
     //   obelisk   the CPU: a stepped pyramid glowing with package heat, ringed by a pillar
     //             per core, taller and hotter with load; the plinth reddens with CPU
-    //             stalls, and a red dashed ring goes round it while the CPU throttles
+    //             stalls
     //   memory    a tank beside it, filled to the memory in use; a red line under it
     //             counts processes killed for memory
     //   circuits  a trace per remote host; pulses for new connections, red sparks for failures

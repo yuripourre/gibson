@@ -167,9 +167,16 @@ namespace Gibson
         EXPECT_NEAR(floor->z, 5, 1e-4f);
         EXPECT_FALSE(PickFloor({{0, 1, 0}, {0, 1, 0}}));
         const CrumbBar crumbs{{{0, 1}, {2, 3}}, 5, 0.25f};
-        EXPECT_EQ(PickCrumb(crumbs, {{2.5f, 10, 5}, {0, -1, 0}}), 1);
-        EXPECT_EQ(PickCrumb(crumbs, {{1.5f, 10, 5}, {0, -1, 0}}), -1);
-        EXPECT_EQ(PickCrumb(crumbs, {{2.5f, 10, 7}, {0, -1, 0}}), -1);
+        const float y = 0.25f + BillboardLift;
+        const Vec3 second{2.5f, y, 5};
+        auto Aim = [](Vec3 at, Vec3 eye) { return Ray{eye, Normalize(at - eye)}; };
+        EXPECT_EQ(PickCrumb(crumbs, Aim(second, {2.5f, y + 2, 8})), 1);
+        // From the side the quad turns to face the ray.
+        EXPECT_EQ(PickCrumb(crumbs, Aim(second, {6, y, 5})), 1);
+        // Straight down onto the center: the quad lies flat and still hits.
+        EXPECT_EQ(PickCrumb(crumbs, Aim(second, {2.5f, 10, 5})), 1);
+        EXPECT_EQ(PickCrumb(crumbs, Aim({1.5f, y, 5}, {1.5f, y + 2, 8})), -1);
+        EXPECT_EQ(PickCrumb(crumbs, Aim({2.5f, y + 2, 5}, {2.5f, y + 2, 8})), -1);
         EXPECT_FLOAT_EQ(AnchorOf(layout, anims, 0).y, layout.items[0].top);
     }
 

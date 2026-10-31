@@ -80,19 +80,7 @@ namespace Gibson
                 {"Core " + std::to_string(i), Percent(busy) + " busy", {x, PlinthHeight + height, z}}});
         }
 
-        // Throttling: a red dashed ring around the plinth.
         const float half = PlinthWidth / 2;
-        if (state.throttling)
-        {
-            const float r = half + 0.2f;
-            const float corners[5][2] = {{-r, -r}, {r, -r}, {r, r}, {-r, r}, {-r, -r}};
-            for (int i = 0; i < 4; ++i)
-            {
-                out.flows.push_back(Flow(ox + corners[i][0], oz + corners[i][1], ox + corners[i + 1][0], oz + corners[i + 1][1], 0.09f, FlowKind::Dashes,
-                    0, 0, signals.alert, 0.95f));
-            }
-        }
-
         float peak = 0;
         for (float core : s.cores)
         {

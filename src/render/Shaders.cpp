@@ -148,13 +148,31 @@ layout(location = 1) in vec3 iAxisU;
 layout(location = 2) in vec3 iAxisV;
 layout(location = 3) in vec4 iUv;
 layout(location = 4) in vec4 iColor;
+layout(location = 5) in float iBillboard;
 uniform mat4 uViewProj;
+uniform vec3 uEye;
 out vec2 vUv;
 out vec4 vColor;
 out vec3 vWorld;
 void main() {
     vec2 corner = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1)) * 2.0 - 1.0;
-    vWorld = iCenter + iAxisU * corner.x + iAxisV * corner.y;
+    vec3 axisU = iAxisU;
+    vec3 axisV = iAxisV;
+    // Same basis as FrameFacing: face the eye, world up keeps text upright.
+    if (iBillboard > 0.5) {
+        float halfW = length(iAxisU);
+        float halfH = length(iAxisV);
+        vec3 toEye = uEye - iCenter;
+        float toLen = length(toEye);
+        vec3 forward = toLen > 1e-4 ? toEye / toLen : vec3(0.0, 0.0, 1.0);
+        vec3 right = cross(vec3(0.0, 1.0, 0.0), forward);
+        float rightLen = length(right);
+        right = rightLen < 1e-4 ? vec3(1.0, 0.0, 0.0) : right / rightLen;
+        vec3 up = cross(forward, right);
+        axisU = right * halfW;
+        axisV = up * halfH;
+    }
+    vWorld = iCenter + axisU * corner.x + axisV * corner.y;
     // Texture rows run top-down; +axisV is the top edge.
     vUv = vec2(mix(iUv.x, iUv.z, corner.x * 0.5 + 0.5), mix(iUv.w, iUv.y, corner.y * 0.5 + 0.5));
     vColor = iColor;

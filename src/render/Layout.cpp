@@ -187,25 +187,23 @@ namespace Gibson
     std::pair<float, float> PadAnchorBehind(const Layout& worldLayout)
     {
         const float frontZ = worldLayout.centerZ + worldLayout.depth / 2;
-        return {worldLayout.centerX, frontZ + Cell};
+        return {worldLayout.centerX - worldLayout.width / 2, frontZ + Cell};
     }
 
-    Layout AlignGridLayout(Layout grid, float centerX, float backZ)
+    Layout AlignGridTopLeft(Layout grid, float leftX, float backZ)
     {
-        float minX = 1e30f, maxX = -1e30f, minZ = 1e30f;
+        if (grid.items.empty())
+        {
+            return grid;
+        }
+        float minX = 1e30f, minZ = 1e30f;
         for (const Item& item : grid.items)
         {
             const float half = item.footprint / 2;
             minX = std::min(minX, item.x - half);
-            maxX = std::max(maxX, item.x + half);
             minZ = std::min(minZ, item.z - half);
         }
-        if (grid.items.empty())
-        {
-            minX = maxX = 0;
-            minZ = 0;
-        }
-        ShiftLayout(grid, centerX - (minX + maxX) / 2, backZ - minZ);
+        ShiftLayout(grid, leftX - minX, backZ - minZ);
         FinishLayoutBounds(grid);
         return grid;
     }

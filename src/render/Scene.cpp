@@ -76,6 +76,21 @@ namespace Gibson
         }
     }
 
+    std::optional<CrumbPlacement> Scene::CrumbSpot() const
+    {
+        constexpr float GatewayGap = 0.3f;
+        if (!m_hasBrowsePad)
+        {
+            return std::nullopt;
+        }
+        const Item* gateway = LayoutItemFor(m_padLayout, static_cast<int>(m_padStart));
+        if (gateway == nullptr)
+        {
+            return std::nullopt;
+        }
+        return CrumbPlacement{gateway->x - gateway->footprint / 2 - GatewayGap, gateway->z};
+    }
+
     void Scene::SetTheme(bool dark)
     {
         m_dark = dark;

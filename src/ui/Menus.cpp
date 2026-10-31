@@ -74,6 +74,14 @@ namespace Gibson
                     look.push_back({"_Default Look", "default-look"});
                 }
                 menu.insert(menu.begin(), look);
+            },
+            [](const FormatRegistry& formats, const Entry& entry, Place place, Menu& menu) {
+                if (place != Place::World || entry.id.empty() || entry.model.empty() || formats.RoleOf(entry) == Role::Unassigned)
+                {
+                    return;
+                }
+                menu.insert(menu.begin(), MenuSection{{"Reassign to _File…", "assign-file"}, {"Reassign to F_older…", "assign-folder"},
+                                              {"Reassign to _Web Link…", "assign-url"}, {"Reassign to _Command…", "assign-command"}});
             }};
         return contributors;
     }

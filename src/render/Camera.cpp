@@ -53,8 +53,7 @@ namespace Gibson
 
     Mat4 Camera::Projection(float aspect) const
     {
-        // A near plane that follows the zoom keeps depth precise for text lying
-        // on the floor.
+        // A near plane that follows the zoom keeps depth precise up close.
         const float t = Blend();
         const float zNear = std::max(0.3f, pose.radius * 0.02f) * (1 - t) + WalkNear * t;
         const float zFar = (pose.radius * 8 + 50) * (1 - t) + WalkFar * t;

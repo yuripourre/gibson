@@ -142,24 +142,32 @@ namespace Gibson
         EXPECT_FALSE(InsidePad(pad, 2, 3));
     }
 
-    TEST(AlignGridLayout, PutsTheBackEdgeWhereAsked)
+    TEST(AlignGridTopLeft, PutsTheTopLeftCornerWhereAsked)
     {
-        Layout grid = ComputeLayout({MakeEntry("a"), MakeEntry("b")}, TestFormats());
-        grid = AlignGridLayout(std::move(grid), 5, 10);
-        float minZ = 1e30f;
-        for (const Item& item : grid.items)
+        for (int count : {1, 2, 7})
         {
-            minZ = std::min(minZ, item.z - item.footprint / 2);
+            std::vector<Entry> entries;
+            for (int i = 0; i < count; ++i)
+            {
+                entries.push_back(MakeEntry("e" + std::to_string(i)));
+            }
+            const Layout grid = AlignGridTopLeft(ComputeLayout(entries, TestFormats()), 5, 10);
+            float minX = 1e30f, minZ = 1e30f;
+            for (const Item& item : grid.items)
+            {
+                minX = std::min(minX, item.x - item.footprint / 2);
+                minZ = std::min(minZ, item.z - item.footprint / 2);
+            }
+            EXPECT_NEAR(minX, 5, 0.01f);
+            EXPECT_NEAR(minZ, 10, 0.01f);
         }
-        EXPECT_NEAR(minZ, 10, 0.01f);
-        EXPECT_NEAR(grid.centerX, 5, 0.01f);
     }
 
     TEST(PadAnchorBehind, SitsInFrontOfTheWorld)
     {
         const Layout world = PlacedLayout({MakeEntry("a"), MakeEntry("b")}, {{0, 0}, {4, 0}}, TestFormats());
         const auto [cx, backZ] = PadAnchorBehind(world);
-        EXPECT_FLOAT_EQ(cx, world.centerX);
+        EXPECT_FLOAT_EQ(cx, world.centerX - world.width / 2);
         EXPECT_FLOAT_EQ(backZ, world.centerZ + world.depth / 2 + Cell);
     }
 }

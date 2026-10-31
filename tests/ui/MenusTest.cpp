@@ -94,4 +94,20 @@ namespace Gibson
         const auto actions = Actions(menu);
         EXPECT_EQ(std::find(actions.begin(), actions.end(), "change-look"), actions.end());
     }
+
+    TEST(EntryMenu, ModelIconsCanBeReassigned)
+    {
+        Entry folder = MakeEntry("Docs", "folder");
+        folder.id = "1";
+        auto actions = Actions(EntryMenu(TestFormats(), folder, Place::World));
+        EXPECT_EQ(std::find(actions.begin(), actions.end(), "assign-url"), actions.end());
+        folder.model = "key";
+        actions = Actions(EntryMenu(TestFormats(), folder, Place::World));
+        EXPECT_NE(std::find(actions.begin(), actions.end(), "assign-url"), actions.end());
+        Entry icon = MakeEntry("Icon", "unassigned");
+        icon.id = "2";
+        icon.model = "key";
+        const auto iconActions = Actions(EntryMenu(TestFormats(), icon, Place::World));
+        EXPECT_EQ(std::count(iconActions.begin(), iconActions.end(), "assign-file"), 1);
+    }
 }

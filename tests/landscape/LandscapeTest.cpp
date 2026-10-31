@@ -337,19 +337,15 @@ namespace Gibson
         snapshot.throttling = true;
         LandGeometry calm, hot;
         BuildObelisk(Here, {{0.1f}, 0.1f}, snapshot, true, calm);
-        BuildObelisk(Here, {{0.1f}, 0.1f, 90, StallLevel(25), true}, snapshot, true, hot);
-        const Signals& signals = SignalsFor(true);
+        BuildObelisk(Here, {{0.1f}, 0.1f, 90, StallLevel(25)}, snapshot, true, hot);
         // The plinth and every step change; the pillar does not.
         for (int part = 0; part < 5; ++part)
         {
             EXPECT_NE(calm.blocks[part].color[0], hot.blocks[part].color[0]) << part;
         }
         EXPECT_FLOAT_EQ(calm.blocks[5].color[0], hot.blocks[5].color[0]);
-        // Throttling: a red dashed ring round the plinth, no hat.
         EXPECT_TRUE(calm.flows.empty());
-        ASSERT_EQ(hot.flows.size(), 4u);
-        EXPECT_EQ(hot.flows[0].params[1], static_cast<float>(FlowKind::Dashes));
-        EXPECT_FLOAT_EQ(hot.flows[0].color[0], signals.alert.x);
+        EXPECT_TRUE(hot.flows.empty());
         EXPECT_EQ(Texts(hot), (std::vector<std::string>{"CPU 10%  ·  90 °C"}));
         EXPECT_NE(hot.boxes.back().pick.detail.find("91 °C, throttling"), std::string::npos);
         EXPECT_NE(hot.boxes.back().pick.detail.find("Stalled waiting for CPU"), std::string::npos);
@@ -672,20 +668,22 @@ namespace Gibson
         EXPECT_EQ(pulses.size(), 2u);
     }
 
-    TEST(QuadsForLabels, LaysTextFlatOrUpright)
+    TEST(QuadsForLabels, FacesTheCamera)
     {
         const std::vector<LandLabel> labels{{"flat", 1, 2, 0.5f, {1, 0, 0}, 1}, {"8080", 3, 4, 0.4f, {0, 1, 0}, 0.5f, true, 0.36f}};
         const std::vector<AtlasRect> rects{{0, 0, 100, 50}, {0, 50, 40, 20}};
         const std::vector<QuadInstance> quads = QuadsForLabels(labels, rects, 200, 100);
         ASSERT_EQ(quads.size(), 2u);
-        // Width keeps the text's aspect: 0.5 high, twice as wide.
+        // Width keeps the text's aspect: 0.5 high, twice as wide. It stands on the floor.
         EXPECT_FLOAT_EQ(quads[0].axisU[0], 0.5f);
-        EXPECT_FLOAT_EQ(quads[0].axisV[2], -0.25f);
+        EXPECT_FLOAT_EQ(quads[0].axisV[1], 0.25f);
+        EXPECT_FLOAT_EQ(quads[0].center[1], 0.25f + BillboardLift);
+        EXPECT_FLOAT_EQ(quads[0].billboard, BillboardQuad);
         EXPECT_FLOAT_EQ(quads[0].uv[2], 0.5f);
-        // Upright: up the y axis, at its height.
+        // A plate label keeps its height and still faces the camera.
         EXPECT_FLOAT_EQ(quads[1].axisU[0], 0.4f);
         EXPECT_FLOAT_EQ(quads[1].axisV[1], 0.2f);
-        EXPECT_FLOAT_EQ(quads[1].axisV[2], 0);
+        EXPECT_FLOAT_EQ(quads[1].billboard, BillboardQuad);
         EXPECT_FLOAT_EQ(quads[1].center[1], 0.36f);
         EXPECT_FLOAT_EQ(quads[1].uv[1], 0.5f);
         EXPECT_FLOAT_EQ(quads[1].color[3], 0.5f);

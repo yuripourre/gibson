@@ -22,7 +22,6 @@ namespace Gibson
         int celsius{};
         // The CPU stall level for Pressure (StallLevel).
         float stall{};
-        bool throttling{};
     };
 
     // 0 at 45 °C or below, 1 at 95 °C or above.
@@ -31,8 +30,7 @@ namespace Gibson
     // The obelisk, the CPU: a stepped pyramid on a plinth, ringed by a pillar
     // per core that stands taller and hotter with load. The pyramid glows
     // with the package's heat (with the load when there is no sensor), the
-    // plinth reddens as tasks stall waiting for CPU, and a red dashed ring
-    // goes round it while the CPU throttles. Its label shows the load and
+    // plinth reddens as tasks stall waiting for CPU. Its label shows the load and
     // temperature; the hover cards hold the exact `snapshot`.
     void BuildObelisk(const District& district, const ObeliskState& state, const SystemSnapshot& snapshot, bool dark, LandGeometry& out);
 

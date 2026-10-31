@@ -66,6 +66,7 @@ namespace Gibson
             WorldObject updated = pending->icon;
             updated.kind = ObjectKinds::Path;
             updated.target = target;
+            updated.name.clear();
             updated.command.clear();
             updated.cwd.clear();
             pending->self->Finish(pending->icon, updated);
@@ -93,9 +94,12 @@ namespace Gibson
         const WorldObject icon = *found;
         // The dialog starts from the icon's name only.
         WorldObject seed = icon;
-        seed.target.clear();
-        seed.command.clear();
-        seed.cwd.clear();
+        if (icon.kind == ObjectKinds::Unassigned)
+        {
+            seed.target.clear();
+            seed.command.clear();
+            seed.cwd.clear();
+        }
         ui->Ask(m_app.window->Gtk(), AskMode::Assign, seed, icon.name, [this, icon](WorldObject updated) { Finish(icon, std::move(updated)); });
     }
 

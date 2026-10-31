@@ -20,7 +20,7 @@ namespace Gibson
         std::vector<WorldObject> objects;
         // The folder to go up to (the pad's door).
         Folder up;
-        float padCenterX{};
+        float padLeftX{};
         float padBackZ{};
     };
 

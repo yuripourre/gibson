@@ -135,7 +135,7 @@ namespace Gibson
         EXPECT_EQ(part.MotionAt(f.context, 10 + FlashSeconds + 1), Motion::None);
     }
 
-    TEST(CpuPart, HoldsTheThrottlingRingForAWhile)
+    TEST(CpuPart, QuantizesPackageTemperatureOnTheLabel)
     {
         Fixture f;
         CpuPart part;
@@ -143,17 +143,7 @@ namespace Gibson
         s.cores = {0.5f};
         s.cpu = 0.5f;
         s.packageTemp = 81;
-        s.throttling = true;
-        f.context.now = 100;
         f.Update(part, s);
-        s.throttling = false;
-        f.context.now = 100 + CpuPart::ThrottleHold / 2;
-        f.Update(part, s);
-        EXPECT_EQ(f.Build(part).flows.size(), 4u);
-        f.context.now = 100 + CpuPart::ThrottleHold + 1;
-        f.Update(part, s);
-        EXPECT_TRUE(f.Build(part).flows.empty());
-        // The label shows the temperature in 5 °C steps.
         EXPECT_EQ(f.Build(part).labels[0].text, "CPU 50%  ·  80 °C");
     }
 

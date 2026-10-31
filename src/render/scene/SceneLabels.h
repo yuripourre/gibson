@@ -5,13 +5,15 @@
 #include "Layout.h"
 #include "TextAtlas.h"
 
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
 
 namespace Gibson
 {
-    // Where the breadcrumb lies on the floor, segment by segment.
+    // Where the breadcrumb stands, segment by segment. Each segment's x
+    // extent is its width; the quads face the camera.
     struct CrumbBar
     {
         // Each segment's x extent, left to right.
@@ -20,14 +22,19 @@ namespace Gibson
         float halfHeight{};
     };
 
+    // Where a breadcrumb ends instead of running along the front edge: its
+    // right end and its z, with the text laid out leftward from there.
+    struct CrumbPlacement
+    {
+        float rightX{};
+        float z{};
+    };
+
     // The names under the entries (or a note when there are none) and the
-    // breadcrumb along the front, as text quads from a rasterized atlas.
+    // breadcrumb along the front, as camera-facing text quads.
     class SceneLabels
     {
     public:
-        // Text lies this far above the floor.
-        static constexpr float TextLift = 0.012f;
-
         // What to rasterize: one label per entry (or the `emptyNote`), then the
         // breadcrumb segments, then the separator.
         static std::vector<TextRequest> Requests(const std::vector<Entry>& entries, const std::vector<std::string>& crumbs,
@@ -39,8 +46,8 @@ namespace Gibson
 
         // Quads for the labels and the breadcrumb (none until the atlas
         // matches `entryCount`); also lays out the breadcrumb bar.
-        // When `crumbLayout` is set, the breadcrumb follows the pad, not the whole scene.
-        std::vector<QuadInstance> Build(const Layout& layout, size_t entryCount, bool dark, const Layout* crumbLayout = nullptr);
+        // When `placement` is set, the breadcrumb ends there (the pad's header).
+        std::vector<QuadInstance> Build(const Layout& layout, size_t entryCount, bool dark, const std::optional<CrumbPlacement>& placement = std::nullopt);
         const CrumbBar& Crumbs() const { return m_crumbs; }
 
     private:

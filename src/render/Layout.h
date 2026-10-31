@@ -63,12 +63,15 @@ namespace Gibson
     void ShiftLayout(Layout& layout, float dx, float dz);
     void FinishLayoutBounds(Layout& layout);
 
-    // Where the pad's back edge sits in front of the world (center x, back z).
+    // The room above the pad's grid for the way up and the breadcrumb.
+    constexpr float PadHeaderDepth = 2.6f;
+
+    // Where the pad's top-left corner sits in front of the world (left x, back z).
     std::pair<float, float> PadAnchorBehind(const Layout& worldLayout);
 
-    // A grid layout centered on the origin, shifted so its back edge is at backZ
-    // and its center x is centerX. Item indices are unchanged.
-    Layout AlignGridLayout(Layout grid, float centerX, float backZ);
+    // A grid layout shifted so its left edge is at leftX and its back edge at
+    // backZ. Item indices are unchanged.
+    Layout AlignGridTopLeft(Layout grid, float leftX, float backZ);
 
     // World items first, then pad items; each item.index is its entry index.
     Layout MergeWorldAndPadLayouts(Layout world, Layout pad, size_t worldEntryCount);

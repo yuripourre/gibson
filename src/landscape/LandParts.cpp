@@ -143,14 +143,9 @@ namespace Gibson
             const float u0 = static_cast<float>(r.x) / static_cast<float>(atlasWidth), v0 = static_cast<float>(r.y) / static_cast<float>(atlasHeight);
             const float u1 = static_cast<float>(r.x + r.w) / static_cast<float>(atlasWidth);
             const float v1 = static_cast<float>(r.y + r.h) / static_cast<float>(atlasHeight);
-            if (label.upright)
-            {
-                quads.push_back({{label.x, label.y, label.z}, {w / 2, 0, 0}, {0, label.height / 2, 0}, {u0, v0, u1, v1},
-                    {label.color.x, label.color.y, label.color.z, label.alpha}});
-                continue;
-            }
-            quads.push_back({{label.x, 0.012f, label.z}, {w / 2, 0, 0}, {0, 0, -label.height / 2}, {u0, v0, u1, v1},
-                {label.color.x, label.color.y, label.color.z, label.alpha}});
+            const float y = label.upright ? label.y : label.height / 2 + BillboardLift;
+            quads.push_back({{label.x, y, label.z}, {w / 2, 0, 0}, {0, label.height / 2, 0}, {u0, v0, u1, v1},
+                {label.color.x, label.color.y, label.color.z, label.alpha}, BillboardQuad});
         }
         return quads;
     }

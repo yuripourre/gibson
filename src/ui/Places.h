@@ -49,6 +49,6 @@ namespace Gibson
         size_t padStart{};
         PadRect pad{};
     };
-    BrowseScene ComposeBrowseScene(WorldEntries world, std::vector<Entry> listed, const Folder& up, float padCenterX, float padBackZ,
+    BrowseScene ComposeBrowseScene(WorldEntries world, std::vector<Entry> listed, const Folder& up, float padLeftX, float padBackZ,
         const std::vector<WorldObject>& objects, const FormatRegistry& formats, const ObjectKindRegistry& kinds = BuiltinKinds());
 }

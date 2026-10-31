@@ -14,10 +14,11 @@ namespace Gibson
     {
         std::set<std::string> appearing;
         std::string selectedUri = focusUri;
-        if (arrival == Arrival::Refresh)
+        const bool starting = arrival == Arrival::Start;
+        if (!starting)
         {
             appearing = AppearingUris(m_app.scene.Entries(), scenery.entries);
-            if (selectedUri.empty())
+            if (selectedUri.empty() && arrival == Arrival::Refresh)
             {
                 selectedUri = m_app.highlights->SelectedUri();
             }
@@ -33,7 +34,7 @@ namespace Gibson
         {
             m_app.scene.ClearBrowsePad();
         }
-        m_app.scene.SetEntries(std::move(scenery.entries), appearing, arrival != Arrival::Refresh, scenery.placed ? &*scenery.placed : nullptr);
+        m_app.scene.SetEntries(std::move(scenery.entries), appearing, starting, scenery.placed ? &*scenery.placed : nullptr);
         m_app.scene.SetTheme(m_app.dark);
         m_app.scene.SetHighlight(-1, m_app.scene.IndexOf(selectedUri));
         m_app.scene.Upload(m_app.renderer);
@@ -66,7 +67,7 @@ namespace Gibson
             });
         }
 
-        if (arrival != Arrival::Refresh && !scenery.hasBrowsePad)
+        if (starting)
         {
             const CameraPose home = Camera::HomePose(m_app.scene.GetLayout());
             m_app.camera.pose = ArrivalStart(home, arrival);

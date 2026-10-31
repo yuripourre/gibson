@@ -12,13 +12,15 @@ namespace Gibson
         constexpr float LabelGap = 0.36f;
         constexpr float CrumbFontPx = 44;
         constexpr float CrumbHeight = 0.5f;
+        constexpr float CrumbFrontOffset = 0.9f;
+        constexpr float CrumbIndent = 0.2f;
 
-        QuadInstance FlatQuad(float cx, float cz, float w, float h, const AtlasRect& r, int atlasW, int atlasH, Vec3 color)
+        QuadInstance TextQuad(float cx, float cz, float w, float h, const AtlasRect& r, int atlasW, int atlasH, Vec3 color)
         {
-            return {{cx, SceneLabels::TextLift, cz}, {w / 2, 0, 0}, {0, 0, -h / 2},
+            return {{cx, h / 2 + BillboardLift, cz}, {w / 2, 0, 0}, {0, h / 2, 0},
                 {static_cast<float>(r.x) / atlasW, static_cast<float>(r.y) / atlasH, static_cast<float>(r.x + r.w) / atlasW,
                     static_cast<float>(r.y + r.h) / atlasH},
-                {color.x, color.y, color.z, 1}};
+                {color.x, color.y, color.z, 1}, BillboardQuad};
         }
     }
 
@@ -58,7 +60,7 @@ namespace Gibson
         m_crumbs = {};
     }
 
-    std::vector<QuadInstance> SceneLabels::Build(const Layout& layout, size_t entryCount, bool dark, const Layout* crumbLayout)
+    std::vector<QuadInstance> SceneLabels::Build(const Layout& layout, size_t entryCount, bool dark, const std::optional<CrumbPlacement>& placement)
     {
         std::vector<QuadInstance> quads;
         m_crumbs.segments.clear();
@@ -69,36 +71,51 @@ namespace Gibson
         }
         const Palette& palette = PaletteFor(dark);
         const int W = m_width, H = m_height;
-        const Layout& crumbsOn = crumbLayout != nullptr ? *crumbLayout : layout;
 
         if (entryCount == 0)
         {
             const AtlasRect& r = m_rects[0];
-            quads.push_back(FlatQuad(crumbsOn.centerX, crumbsOn.centerZ, LabelHeight * r.w / r.h, LabelHeight, r, W, H, palette.subtext));
+            quads.push_back(TextQuad(layout.centerX, layout.centerZ, LabelHeight * r.w / r.h, LabelHeight, r, W, H, palette.subtext));
         }
         for (const Item& item : layout.items)
         {
             const AtlasRect& r = m_rects[static_cast<size_t>(item.index)];
             const float w = LabelHeight * r.w / r.h;
-            quads.push_back(FlatQuad(item.x, item.z + item.footprint / 2 + LabelGap + LabelHeight / 2, w, LabelHeight, r, W, H, palette.text));
+            quads.push_back(TextQuad(item.x, item.z + item.footprint / 2 + LabelGap, w, LabelHeight, r, W, H, palette.text));
         }
 
-        // Breadcrumb along the front edge, left-aligned with the grid.
-        m_crumbs.z = crumbsOn.centerZ + crumbsOn.depth / 2 + 0.9f;
-        m_crumbs.halfHeight = CrumbHeight / 2;
         const AtlasRect& separator = m_rects.back();
         const float separatorWidth = CrumbHeight * separator.w / separator.h;
-        float x = crumbsOn.centerX - crumbsOn.width / 2 + 0.2f;
+        float total = 0;
+        for (size_t i = 0; i < m_crumbCount; ++i)
+        {
+            const AtlasRect& r = m_rects[labelCount + i];
+            total += CrumbHeight * r.w / r.h + (i + 1 < m_crumbCount ? separatorWidth : 0);
+        }
+        float x;
+        if (placement)
+        {
+            // Ends at the pad's header, right-aligned.
+            m_crumbs.z = placement->z;
+            x = placement->rightX - total;
+        }
+        else
+        {
+            // Along the front edge, left-aligned with the grid.
+            m_crumbs.z = layout.centerZ + layout.depth / 2 + CrumbFrontOffset;
+            x = layout.centerX - layout.width / 2 + CrumbIndent;
+        }
+        m_crumbs.halfHeight = CrumbHeight / 2;
         for (size_t i = 0; i < m_crumbCount; ++i)
         {
             const AtlasRect& r = m_rects[labelCount + i];
             const float w = CrumbHeight * r.w / r.h;
-            quads.push_back(FlatQuad(x + w / 2, m_crumbs.z, w, CrumbHeight, r, W, H, palette.text));
+            quads.push_back(TextQuad(x + w / 2, m_crumbs.z, w, CrumbHeight, r, W, H, palette.text));
             m_crumbs.segments.emplace_back(x, x + w);
             x += w;
             if (i + 1 < m_crumbCount)
             {
-                quads.push_back(FlatQuad(x + separatorWidth / 2, m_crumbs.z, separatorWidth, CrumbHeight, separator, W, H, palette.separator));
+                quads.push_back(TextQuad(x + separatorWidth / 2, m_crumbs.z, separatorWidth, CrumbHeight, separator, W, H, palette.separator));
                 x += separatorWidth;
             }
         }

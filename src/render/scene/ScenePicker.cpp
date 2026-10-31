@@ -42,28 +42,22 @@ namespace Gibson
 
     int PickCrumb(const CrumbBar& crumbs, const Ray& ray)
     {
-        if (crumbs.segments.empty() || std::fabs(ray.direction.y) < 1e-6f)
-        {
-            return -1;
-        }
-        const float t = (SceneLabels::TextLift - ray.origin.y) / ray.direction.y;
-        if (t < 0)
-        {
-            return -1;
-        }
-        const Vec3 hit = ray.origin + ray.direction * t;
-        if (std::fabs(hit.z - crumbs.z) > crumbs.halfHeight)
-        {
-            return -1;
-        }
+        int best = -1;
+        float bestT = 1e30f;
+        const float y = crumbs.halfHeight + BillboardLift;
         for (size_t i = 0; i < crumbs.segments.size(); ++i)
         {
-            if (hit.x >= crumbs.segments[i].first && hit.x <= crumbs.segments[i].second)
+            const float x0 = crumbs.segments[i].first;
+            const float x1 = crumbs.segments[i].second;
+            const Vec3 center{(x0 + x1) / 2, y, crumbs.z};
+            const float t = IntersectBillboard(ray, center, std::fabs(x1 - x0) / 2, crumbs.halfHeight);
+            if (t >= 0 && t < bestT)
             {
-                return static_cast<int>(i);
+                bestT = t;
+                best = static_cast<int>(i);
             }
         }
-        return -1;
+        return best;
     }
 
     Vec3 AnchorOf(const Layout& layout, const EntryAnimations& anims, int index)

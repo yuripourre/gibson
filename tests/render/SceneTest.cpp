@@ -172,10 +172,17 @@ namespace Gibson
         const Layout& layout = scene.GetLayout();
         const float z = layout.centerZ + layout.depth / 2 + 0.9f;
         const float left = layout.centerX - layout.width / 2 + 0.2f;
-        EXPECT_EQ(scene.PickCrumb(Down(left + 0.1f, z)), 0);
         // Each crumb is 0.5 high and 5 times as wide; the separator sits between them.
-        EXPECT_EQ(scene.PickCrumb(Down(left + 2.5f + 2.5f + 0.1f, z)), 1);
-        EXPECT_EQ(scene.PickCrumb(Down(left + 0.1f, z + 2)), -1);
+        constexpr float CrumbWidth = 2.5f;
+        constexpr float CrumbHalfHeight = 0.25f;
+        const float y = CrumbHalfHeight + BillboardLift;
+        auto Aim = [&](float x) {
+            const Vec3 at{x, y, z};
+            return Ray{{x, y + 1.5f, z + 4}, Normalize(at - Vec3{x, y + 1.5f, z + 4})};
+        };
+        EXPECT_EQ(scene.PickCrumb(Aim(left + CrumbWidth / 2)), 0);
+        EXPECT_EQ(scene.PickCrumb(Aim(left + CrumbWidth * 2 + CrumbWidth / 2)), 1);
+        EXPECT_EQ(scene.PickCrumb(Aim(left + CrumbWidth / 2 + 40)), -1);
     }
 
     TEST(Scene, ThumbnailRequestsComeFromEntriesWithImages)

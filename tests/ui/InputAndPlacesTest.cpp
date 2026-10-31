@@ -119,5 +119,10 @@ namespace Gibson
         EXPECT_EQ(scene.entries[0].id, "1");
         EXPECT_EQ(TestFormats().RoleOf(scene.entries[1]), Role::Gateway);
         EXPECT_EQ(scene.entries[2].uri, "file:///tmp/only.txt");
+        const Item* gateway = LayoutItemFor(scene.padLayout, 1);
+        const Item* file = LayoutItemFor(scene.padLayout, 2);
+        ASSERT_NE(gateway, nullptr);
+        ASSERT_NE(file, nullptr);
+        EXPECT_LT(gateway->z, file->z);
     }
 }

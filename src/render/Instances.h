@@ -41,8 +41,15 @@ namespace Gibson
         float blur;
     };
 
+    // `billboard` set: the quad turns to face the camera. The axis lengths are
+    // the half width and half height; +axisV stays the top edge.
+    inline constexpr float BillboardQuad = 1;
+    // How far a floor billboard's base sits above the ground.
+    inline constexpr float BillboardLift = 0.012f;
+
     // A textured quad: center ± axisU spans the texture's width, center ± axisV
-    // its height (+axisV is the top edge).
+    // its height (+axisV is the top edge). A billboard ignores the axis
+    // directions and uses their lengths as half extents.
     struct QuadInstance
     {
         float center[3];
@@ -50,7 +57,52 @@ namespace Gibson
         float axisV[3];
         float uv[4];
         float color[4];
+        float billboard{};
     };
+
+    // Right and up for a quad at `center` facing `eye`. World up keeps the
+    // text from rolling. The quad shader uses the same basis.
+    struct BillboardFrame
+    {
+        Vec3 right;
+        Vec3 up;
+    };
+
+    inline BillboardFrame FrameFacing(Vec3 center, Vec3 eye)
+    {
+        constexpr float Degenerate = 1e-4f;
+        const Vec3 toEye = eye - center;
+        const float len = Length(toEye);
+        const Vec3 forward = len > Degenerate ? toEye * (1.0f / len) : Vec3{0, 0, 1};
+        Vec3 right = Cross({0, 1, 0}, forward);
+        const float rightLen = Length(right);
+        right = rightLen < Degenerate ? Vec3{1, 0, 0} : right * (1.0f / rightLen);
+        return {right, Cross(forward, right)};
+    }
+
+    // Distance along the ray to that camera-facing quad, or negative on a miss.
+    inline float IntersectBillboard(const Ray& ray, Vec3 center, float halfU, float halfV)
+    {
+        constexpr float Parallel = 1e-6f;
+        const BillboardFrame frame = FrameFacing(center, ray.origin);
+        const Vec3 normal = Cross(frame.right, frame.up);
+        const float denom = Dot(ray.direction, normal);
+        if (std::fabs(denom) < Parallel)
+        {
+            return -1;
+        }
+        const float t = Dot(center - ray.origin, normal) / denom;
+        if (t < 0)
+        {
+            return -1;
+        }
+        const Vec3 delta = ray.origin + ray.direction * t - center;
+        if (std::fabs(Dot(delta, frame.right)) > halfU || std::fabs(Dot(delta, frame.up)) > halfV)
+        {
+            return -1;
+        }
+        return t;
+    }
 
     // A strip lying on the floor from `segment` (x0, z0) to (x1, z1).
     enum class FlowKind

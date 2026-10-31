@@ -29,6 +29,7 @@ namespace Gibson
         InstanceAttribute(2, 3, stride, base + offsetof(QuadInstance, axisV));
         InstanceAttribute(3, 4, stride, base + offsetof(QuadInstance, uv));
         InstanceAttribute(4, 4, stride, base + offsetof(QuadInstance, color));
+        InstanceAttribute(5, 1, stride, base + offsetof(QuadInstance, billboard));
     }
 
     void ShadowAttributes(GLuint vbo, size_t base)

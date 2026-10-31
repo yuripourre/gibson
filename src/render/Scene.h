@@ -92,8 +92,10 @@ namespace Gibson
         void RebuildModelBatches();
         void RebuildText()
         {
-            m_text = m_labels.Build(m_layout, m_entries.size(), m_dark, m_hasBrowsePad ? &m_padLayout : nullptr);
+            m_text = m_labels.Build(m_layout, m_entries.size(), m_dark, CrumbSpot());
         }
+        // While browsing: the crumb ends just left of the way up, in the pad's header.
+        std::optional<CrumbPlacement> CrumbSpot() const;
 
         const FormatRegistry& m_formats;
         BlockWriter m_writer;

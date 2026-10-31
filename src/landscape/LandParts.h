@@ -35,8 +35,8 @@ namespace Gibson
         float x, z, height;
         Vec3 color;
         float alpha;
-        // Text upright on a face looking toward +z, centered at height `y`,
-        // rather than lying on the floor.
+        // Centered at height `y` (on a plate or a face). Otherwise the label
+        // stands on the floor at (x, z). Either way it faces the camera.
         bool upright{};
         float y{};
     };
@@ -107,7 +107,7 @@ namespace Gibson
     // ones in the order given, up to `max` slots. Empty strings are free slots.
     void AssignSlots(std::vector<std::string>& slots, const std::vector<std::string>& names, size_t max);
 
-    // The labels as atlas quads, lying on the floor or upright. `rects` matches `labels`.
+    // The labels as camera-facing atlas quads. `rects` matches `labels`.
     std::vector<QuadInstance> QuadsForLabels(const std::vector<LandLabel>& labels, const std::vector<AtlasRect>& rects, int atlasWidth, int atlasHeight);
 
     // The icons as atlas quads; `tiles` holds each app's picture by its id.

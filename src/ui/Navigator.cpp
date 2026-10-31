@@ -95,7 +95,7 @@ namespace Gibson
         request.uri = uri;
         request.objects = m_app.world.Objects();
         request.up = m_stack.UpStack().back();
-        request.padCenterX = m_padAnchor->first;
+        request.padLeftX = m_padAnchor->first;
         request.padBackZ = m_padAnchor->second;
         m_browseLoader.Load(
             std::move(request), [this, generation] { return generation == m_generation && !InWorld(); },
@@ -196,7 +196,7 @@ namespace Gibson
         if (InWorld())
         {
             m_padAnchor = PadAnchorBehind(m_app.scene.DistrictLayout());
-            next = m_stack.StackFor(entries[index].uri, gateway ? std::string{} : entries[index].name);
+            next = m_stack.StackFor(entries[index].uri);
         }
         else if (m_app.scene.IsPadEntry(index))
         {
@@ -204,7 +204,7 @@ namespace Gibson
         }
         else
         {
-            next = m_stack.StackFor(entries[index].uri, gateway ? std::string{} : entries[index].name);
+            next = m_stack.StackFor(entries[index].uri);
         }
         m_stack.Set(std::move(next));
         Show(Mode::Enter);
