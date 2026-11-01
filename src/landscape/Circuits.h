@@ -44,8 +44,13 @@ namespace Gibson
     // most `max`. `owners` maps socket inodes to the command holding them.
     std::vector<Remote> AggregateRemotes(const std::vector<Socket>& sockets, const std::map<uint64_t, std::string>& owners, size_t max);
 
-    // Where a host stands: a stable spot on the half-circle behind the obelisk.
+    // Where a host would like to stand: a stable cell of the grid behind the pad.
     Vec3 NodePosition(const District& district, const std::string& address);
+
+    // Where the wires of `remotes` end: `peerAnchors` for other Gibson
+    // computers, and for the rest their cell, or the next free one when
+    // another host holds it. For RemoteNodePosition.
+    std::map<std::string, Vec3> WireEnds(const District& district, const std::vector<Remote>& remotes, const std::map<std::string, Vec3>& peerAnchors);
 
     // Where a host's wires end: at its island when it is another Gibson
     // computer (`peerAnchors`, by address), else at its node.

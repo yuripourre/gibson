@@ -3,7 +3,10 @@
 #include "Format.h"
 #include "River.h"
 
+#include <glib.h>
+
 #include <algorithm>
+#include <cmath>
 
 namespace Gibson
 {
@@ -13,19 +16,30 @@ namespace Gibson
         constexpr float TierLighten = 0.06f;
         constexpr float FillFloor = 0.06f;
         constexpr float FillTrim = 0.2f;
-        constexpr float FillFront = 0.06f;
-        constexpr float FillBulge = 0.05f;
+        constexpr float TankBack = 0.05f;
+        constexpr float TankRail = 0.06f;
+        constexpr float TankCap = 0.06f;
+        constexpr float TankFoot = 0.05f;
+        constexpr float FillGlowFloor = 0.05f;
+        constexpr float FillGlowSpan = 0.3f;
+        constexpr float BackPanelShade = 0.75f;
+        constexpr float FrameLighten = 0.12f;
         constexpr float WarmFrom = 0.7f;
         constexpr float WarmSpan = 0.25f;
         constexpr float VideoWarmFrom = 0.5f;
         constexpr float VideoWarmSpan = 0.45f;
 
         constexpr float IslandStep = 6.0f;
-        constexpr float LocalPadWidth = 12.0f;
-        constexpr float LocalPadDepth = 5.5f;
+        constexpr float LocalPadDepth = 4.2f;
+        constexpr float LocalPieceZ = 0.0f;
+        // Every tank a column of its own, the nearest clear of the outer core ring.
+        constexpr float LocalColumnX = 2.35f;
+        constexpr float LocalColumnStep = 1.0f;
+        constexpr float LocalPadMargin = 0.45f;
+        constexpr size_t MaxDiskLabelChars = 8;
         constexpr float IslandPadWidth = 5.0f;
         constexpr float IslandPadDepth = 4.4f;
-        constexpr float PadHeight = 0.1f;
+        constexpr float PadHeight = 0.16f;
         constexpr float PadLighten = 0.06f;
         constexpr float PieceZ = -0.5f;
         constexpr float MemoryX = -1.7f;
@@ -34,26 +48,33 @@ namespace Gibson
         constexpr float DiskX = 1.3f;
         constexpr float DiskStep = 0.6f;
         constexpr float BaseTankWidth = 0.85f;
-        constexpr float BaseTankHeight = 2.2f;
-        constexpr float BaseTankDepth = 0.3f;
+        constexpr float BaseTankHeight = 1.8f;
+        constexpr float BaseTankDepth = 0.45f;
         constexpr float BaseTankInset = 0.15f;
         constexpr float MemoryPressureFloor = 0.15f;
         constexpr float MemoryPressureSpan = 0.85f;
         constexpr size_t MaxIslandDisks = 3;
 
-        StationScale MakeScale(float size, float padWidth, float padDepth, size_t maxDisks)
+        // The reach of `columns` tanks beside the CPU, at least the narrowest pad.
+        float ReachOf(size_t columns)
+        {
+            return columns == 0 ? StationMinHalfWidth
+                                : std::max(StationMinHalfWidth, LocalColumnX + static_cast<float>(columns - 1) * LocalColumnStep + BaseTankWidth / 2 + LocalPadMargin);
+        }
+
+        StationScale MakeScale(float size, float padWidth, float padDepth, float pieceZ, size_t maxDisks, float memoryX, float videoX, float swapGap, float diskX, float diskStep)
         {
             return {size,
                 padWidth,
                 padDepth,
                 PadHeight,
                 PadLighten,
-                PieceZ,
-                MemoryX * size,
-                VideoX * size,
-                SwapGap * size,
-                DiskX * size,
-                DiskStep * size,
+                pieceZ,
+                memoryX * size,
+                videoX * size,
+                swapGap * size,
+                diskX * size,
+                diskStep * size,
                 BaseTankWidth * size,
                 BaseTankHeight * size,
                 BaseTankDepth * size,
@@ -66,12 +87,12 @@ namespace Gibson
 
     StationScale LocalScale()
     {
-        return MakeScale(1.0f, LocalPadWidth, LocalPadDepth, 64);
+        return MakeScale(1.0f, 2 * StationMinHalfWidth, LocalPadDepth, LocalPieceZ, 64, -LocalColumnX, LocalVideoX(false), -LocalColumnStep, LocalColumnX, LocalColumnStep);
     }
 
     StationScale IslandScale()
     {
-        return MakeScale(0.8f, IslandPadWidth, IslandPadDepth, MaxIslandDisks);
+        return MakeScale(0.8f, IslandPadWidth, IslandPadDepth, PieceZ, MaxIslandDisks, MemoryX, VideoX, SwapGap, DiskX, DiskStep);
     }
 
     float PeerIslandBackGap()
@@ -82,6 +103,39 @@ namespace Gibson
     Vec3 LocalStationCenter(const District& district)
     {
         return {district.ox, 0, district.oz};
+    }
+
+    void FitStation(District& district, const SystemSnapshot& snapshot)
+    {
+        // Memory, then swap and video outward on the left; the disks on the right.
+        district.padLeft = ReachOf(1 + (snapshot.swapTotal > 0 ? 1 : 0) + (snapshot.vramTotal > 0 ? 1 : 0));
+        district.padRight = ReachOf(snapshot.disks.size());
+    }
+
+    float LocalVideoX(bool hasSwap)
+    {
+        return -LocalColumnX - LocalColumnStep * (hasSwap ? 2.0f : 1.0f);
+    }
+
+    std::string DiskLabelName(const std::string& path)
+    {
+        const size_t slash = path.find_last_not_of('/') == std::string::npos ? std::string::npos : path.rfind('/', path.find_last_not_of('/'));
+        std::string name = slash == std::string::npos ? path : path.substr(slash + 1);
+        while (name.size() > 1 && name.back() == '/')
+        {
+            name.pop_back();
+        }
+        if (!g_utf8_validate(name.c_str(), -1, nullptr) || g_utf8_strlen(name.c_str(), -1) <= static_cast<glong>(MaxDiskLabelChars))
+        {
+            return name;
+        }
+        g_autofree char* start = g_utf8_substring(name.c_str(), 0, MaxDiskLabelChars - 1);
+        return std::string(start) + "…";
+    }
+
+    LandLabel PadLabel(std::string text, float x, float z, float height, Vec3 color, float alpha)
+    {
+        return {std::move(text), x, z, height, color, alpha, true, PadHeight + height / 2 + BillboardLift};
     }
 
     Vec3 IslandCenter(const District& district, size_t slot, size_t maxSlots)
@@ -110,8 +164,17 @@ namespace Gibson
 
     void BuildTank(Vec3 at, float width, float height, float depth, float inset, float fill, Vec3 frame, Vec3 color, LandGeometry& out)
     {
-        out.blocks.push_back(Block(at.x, at.y, at.z, width, height, depth, frame));
-        out.blocks.push_back(Block(at.x, at.y, at.z + FillFront, width - inset, FillFloor + (height - FillTrim) * fill, depth + FillBulge, color));
+        // A back panel and the fill first; then the open frame around them,
+        // so the fill reads as a column of its own and not as paint on a slab.
+        const float back = at.z - depth / 2 + TankBack / 2;
+        const float front = at.z + TankBack / 2;
+        out.blocks.push_back(Block(at.x, at.y, back, width - TankRail, height, TankBack, frame * BackPanelShade));
+        out.blocks.push_back(Lit(Block(at.x, at.y + TankFoot, front, width - inset, FillFloor + (height - TankFoot - FillTrim) * fill, depth - TankBack, color), FillGlowFloor + FillGlowSpan * fill));
+        const Vec3 metal = Lighten(frame, FrameLighten);
+        out.blocks.push_back(Block(at.x, at.y, at.z, width, TankFoot, depth, metal));
+        out.blocks.push_back(Block(at.x, at.y + height, at.z, width, TankCap, depth, metal));
+        out.blocks.push_back(Block(at.x - width / 2 + TankRail / 2, at.y, at.z - depth / 2 + TankRail / 2, TankRail, height, TankRail, metal));
+        out.blocks.push_back(Block(at.x + width / 2 - TankRail / 2, at.y, at.z - depth / 2 + TankRail / 2, TankRail, height, TankRail, metal));
     }
 
     Vec3 DiskColor(const Signals& signals, float fill, float io)
@@ -127,6 +190,7 @@ namespace Gibson
     void BuildStationPad(float x, float z, const StationScale& scale, Vec3 color, LandGeometry& out)
     {
         out.blocks.push_back(Block(x, 0, z, scale.padWidth, scale.padHeight, scale.padDepth, color));
+        out.pads.push_back({x - scale.padWidth / 2, x + scale.padWidth / 2, z - scale.padDepth / 2, z + scale.padDepth / 2, scale.padHeight});
     }
 
     void BuildStationDisks(float rowX, float rowZ, float baseY, const StationScale& scale, Vec3 frame, const Signals& signals,
@@ -151,7 +215,7 @@ namespace Gibson
             if (!disk.label.empty())
             {
                 const Vec3 color = disk.labelColor.x == 0 && disk.labelColor.y == 0 && disk.labelColor.z == 0 ? signals.trace : disk.labelColor;
-                out.labels.push_back({disk.label, dx, rowZ + scale.tankDepth / 2 + 0.55f, 0.28f, color, disk.labelAlpha});
+                out.labels.push_back(PadLabel(disk.label, dx, rowZ + scale.tankDepth / 2 + TankLabelGap, TankLabelHeight, color, disk.labelAlpha));
             }
         }
     }

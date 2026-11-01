@@ -8,16 +8,11 @@
 
 namespace Gibson
 {
-    namespace
-    {
-        constexpr float LabelHeight = 0.28f;
-    }
-
-    Vec3 VideoPlace(const District& district)
+    Vec3 VideoPlace(const District& district, bool hasSwap)
     {
         const StationScale scale = LocalScale();
         const Vec3 center = LocalStationCenter(district);
-        return {center.x + scale.videoX, scale.padHeight, center.z + scale.pieceZ};
+        return {center.x + LocalVideoX(hasSwap), scale.padHeight, center.z + scale.pieceZ};
     }
 
     void BuildVideo(const District& district, const VideoState& state, const SystemSnapshot& s, bool dark, LandGeometry& out)
@@ -28,12 +23,14 @@ namespace Gibson
         }
         const Palette& palette = PaletteFor(dark);
         const Signals& signals = SignalsFor(dark);
-        const StationScale scale = LocalScale();
+        StationScale scale = LocalScale();
+        const bool hasSwap = s.swapTotal > 0;
+        scale.videoX = LocalVideoX(hasSwap);
         const Vec3 center = LocalStationCenter(district);
         BuildStationVideo(center.x, center.z, scale, true, state.used, signals, out);
-        const Vec3 at = VideoPlace(district);
-        const float labelZ = at.z + scale.tankDepth / 2 + 0.55f;
-        out.labels.push_back({"vram " + Percent(state.used), at.x, labelZ, LabelHeight, palette.subtext, 1});
+        const Vec3 at = VideoPlace(district, hasSwap);
+        const float labelZ = at.z + scale.tankDepth / 2 + TankLabelGap;
+        out.labels.push_back(PadLabel("vram " + Percent(state.used), at.x, labelZ, TankLabelHeight, palette.subtext));
         std::string detail = FormatSize(s.vramUsed) + " of " + FormatSize(s.vramTotal);
         if (!s.vramName.empty())
         {

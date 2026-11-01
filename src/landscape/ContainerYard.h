@@ -21,7 +21,7 @@ namespace Gibson
         RunningContainer exact;
     };
 
-    // A container per place in two rows to the left of the obelisk, mirroring
+    // A container per place in a block to the left of the pad, mirroring
     // the apps: long and low like a shipping container, as tall as its memory
     // (MemoryHeight), hotter with CPU, with a lid in its engine's color and
     // its mascot painted on the front (a whale for Docker, a seal for podman).

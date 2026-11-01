@@ -28,7 +28,7 @@ namespace Gibson
             StationDisk entry;
             entry.fill = fill;
             entry.io = io[i];
-            entry.label = disk.path + "  ·  " + Percent(fill) + " of " + FormatSize(disk.total);
+            entry.label = DiskLabelName(disk.path) + " " + Percent(fill);
             entry.hoverTitle = disk.path;
             entry.hoverDetail = FormatSize(disk.used) + " of " + FormatSize(disk.total) + " used (" + Percent(fill) + ")\n" +
                 FormatRate(disk.ioRate) + " disk I/O · I/O stalled " + std::to_string(static_cast<int>(stalled)) + "%";

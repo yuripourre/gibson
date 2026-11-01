@@ -9,10 +9,13 @@ namespace Gibson
 {
     namespace
     {
-        constexpr float FirstColumn = 4.2f;
+        constexpr float PadGap = 1.05f;
         constexpr float ColumnStep = 1.15f;
-        constexpr float FrontRow = 2.9f;
-        constexpr float RowStep = 1.25f;
+        constexpr size_t Rows = 4;
+        constexpr float FrontRow = 1.6f;
+        constexpr float RowStep = 1.05f;
+        constexpr float MatDepth = 4.2f;
+        constexpr float MatMargin = 0.25f;
         constexpr float BoxLength = 0.8f;
         constexpr float BoxDepth = 0.45f;
         constexpr float Lid = 0.05f;
@@ -24,6 +27,17 @@ namespace Gibson
     {
         const Palette& palette = PaletteFor(dark);
         const Signals& signals = SignalsFor(dark);
+        size_t columns = 0;
+        for (size_t slot = 0; slot < containers.size(); ++slot)
+        {
+            columns = containers[slot].name.empty() ? columns : slot / Rows + 1;
+        }
+        if (columns > 0)
+        {
+            const float from = district.ox - district.padLeft - PadGap + BoxLength / 2 + MatMargin;
+            const float to = from - static_cast<float>(columns - 1) * ColumnStep - BoxLength - 2 * MatMargin;
+            out.flows.push_back(Flow(from, district.oz, to, district.oz, MatDepth, FlowKind::Trace, 0, 0, signals.haze, dark ? 0.3f : 0.4f));
+        }
         for (size_t slot = 0; slot < containers.size(); ++slot)
         {
             const LandContainer& container = containers[slot];
@@ -31,9 +45,9 @@ namespace Gibson
             {
                 continue;
             }
-            // Front row first, filling outward from the obelisk.
-            const float x = district.ox - FirstColumn - static_cast<float>(slot / 2) * ColumnStep;
-            const float z = district.oz + FrontRow - static_cast<float>(slot % 2) * RowStep;
+            // As deep as the pad: each column from the front back, then the next one outward.
+            const float x = district.ox - district.padLeft - PadGap - static_cast<float>(slot / Rows) * ColumnStep;
+            const float z = district.oz + FrontRow - static_cast<float>(slot % Rows) * RowStep;
             const RunningContainer& exact = container.exact;
             out.blocks.push_back(Block(x, 0, z, BoxLength, container.height, BoxDepth, LoadColor(signals, container.load)));
             const bool podman = exact.engine == "podman";

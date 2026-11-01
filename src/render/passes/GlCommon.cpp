@@ -41,6 +41,7 @@ namespace Gibson
         InstanceAttribute(2, 1, stride, base + offsetof(ShadowInstance, radius));
         InstanceAttribute(3, 1, stride, base + offsetof(ShadowInstance, opacity));
         InstanceAttribute(4, 1, stride, base + offsetof(ShadowInstance, blur));
+        InstanceAttribute(5, 1, stride, base + offsetof(ShadowInstance, y));
     }
 
     void GlowAttributes(GLuint vbo, size_t base)
@@ -52,6 +53,7 @@ namespace Gibson
         InstanceAttribute(2, 1, stride, base + offsetof(GlowInstance, radius));
         InstanceAttribute(3, 1, stride, base + offsetof(GlowInstance, blur));
         InstanceAttribute(4, 4, stride, base + offsetof(GlowInstance, color));
+        InstanceAttribute(5, 1, stride, base + offsetof(GlowInstance, y));
     }
 
     void FlowAttributes(GLuint vbo, size_t base)

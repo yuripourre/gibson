@@ -41,6 +41,8 @@ namespace Gibson
         float radius;
         float opacity;
         float blur;
+        // The height of what it lies on: 0 for the floor.
+        float y{};
     };
 
     // Colored light from something lit, lying soft on the floor around it.
@@ -51,6 +53,8 @@ namespace Gibson
         float radius;
         float blur;
         float color[4];
+        // The height of what it lies on: 0 for the floor.
+        float y{};
     };
 
     // `billboard` set: the quad turns to face the camera. The axis lengths are

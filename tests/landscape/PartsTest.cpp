@@ -243,7 +243,8 @@ namespace Gibson
         ASSERT_FALSE(out.blocks.empty());
         const Vec3 station = LocalStationCenter(f.context.district);
         EXPECT_NEAR(out.blocks[0].position[0], station.x + LocalScale().diskX, 0.01f);
-        EXPECT_NEAR(out.blocks[0].position[2], station.z + LocalScale().pieceZ, 0.01f);
+        // The tank's foot, centered on its place.
+        EXPECT_NEAR(out.blocks[2].position[2], station.z + LocalScale().pieceZ, 0.01f);
         // The links stand between the station and the water.
         EXPECT_LT(f.Build(links).labels[0].z, out.blocks[0].position[2]);
     }

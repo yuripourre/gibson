@@ -63,8 +63,16 @@ namespace Gibson
         LandPick pick;
     };
 
+    // A slab things stand on: what stands on it shades and lights its top.
+    struct LandPad
+    {
+        float minX{}, maxX{}, minZ{}, maxZ{};
+        float height{};
+    };
+
     struct LandGeometry
     {
+        std::vector<LandPad> pads;
         std::vector<BlockInstance> blocks;
         // Derived from `blocks` (LandShadows), so they redraw when the blocks do.
         std::vector<ShadowInstance> shadows;
@@ -79,11 +87,20 @@ namespace Gibson
     };
 
     // Where the landscape stands: the obelisk at (ox, oz), behind the world.
+    // The narrowest this machine's pad gets: room for a full row of port plates.
+    inline constexpr float StationMinHalfWidth = 4.5f;
+    // How many columns the apps' block can have, and how many it has at most.
+    inline constexpr size_t MaxAppColumns = 6;
+
     struct District
     {
         float ox{}, oz{};
         // The world's width, so the river reaches past it.
         float worldWidth{};
+        // How far this machine's pad reaches each side of its center (FitStation).
+        float padLeft{StationMinHalfWidth}, padRight{StationMinHalfWidth};
+        // The columns the apps' block has now, so its wires leave right past it.
+        size_t appColumns{MaxAppColumns};
     };
     District DistrictBehind(float centerX, float centerZ, float width, float depth);
 
@@ -94,11 +111,11 @@ namespace Gibson
     FlowInstance Flow(float x0, float z0, float x1, float z1, float width, FlowKind kind, float speed, float phase, Vec3 color, float alpha);
     // A soft shadow for each block standing on the floor, thrown away from the
     // sun. Flat plates, thin posts and whatever stands on another block get none.
-    std::vector<ShadowInstance> LandShadows(const std::vector<BlockInstance>& blocks);
+    std::vector<ShadowInstance> LandShadows(const std::vector<BlockInstance>& blocks, const std::vector<LandPad>& pads = {});
     // The block shining by its own light: 0 is lit by the sun alone, 1 only by itself.
     BlockInstance Lit(BlockInstance block, float emissive);
     // Light on the floor around each block that shines, in its color.
-    std::vector<GlowInstance> LandGlows(const std::vector<BlockInstance>& blocks);
+    std::vector<GlowInstance> LandGlows(const std::vector<BlockInstance>& blocks, const std::vector<LandPad>& pads = {});
     Vec3 Lighten(Vec3 color, float amount);
     // Stone when idle, the trace color by half load, hot at full.
     Vec3 LoadColor(const Signals& signals, float load);

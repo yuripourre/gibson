@@ -145,10 +145,31 @@ namespace Gibson
         EXPECT_FLOAT_EQ(a.x, b.x);
         EXPECT_FLOAT_EQ(a.z, b.z);
         EXPECT_LT(a.z, Here.oz);
-        const float distance = std::hypot(a.x - Here.ox, a.z - Here.oz);
-        // Clear of the memory tank beside the obelisk.
-        EXPECT_GE(distance, 3.6f);
-        EXPECT_LE(distance, 6.4f + 1e-4f);
+        // Clear of the pad behind which it stands.
+        EXPECT_LT(a.z, Here.oz - LocalScale().padDepth / 2);
+    }
+
+    TEST(WireEnds, GivesEveryHostACellOfItsOwn)
+    {
+        std::vector<Remote> remotes;
+        for (int i = 0; i < 24; ++i)
+        {
+            Remote remote;
+            remote.address = "10.0.0." + std::to_string(i);
+            remotes.push_back(remote);
+        }
+        const std::map<std::string, Vec3> ends = WireEnds(Here, remotes, {{"10.0.0.3", {1, 0, -40}}});
+        ASSERT_EQ(ends.size(), remotes.size());
+        EXPECT_FLOAT_EQ(ends.at("10.0.0.3").z, -40);
+        std::set<std::pair<float, float>> cells;
+        for (const auto& [address, place] : ends)
+        {
+            cells.insert({place.x, place.z});
+        }
+        EXPECT_EQ(cells.size(), ends.size());
+        // A lone host stands in the cell it asks for.
+        const Remote& lone = remotes[5];
+        EXPECT_FLOAT_EQ(WireEnds(Here, {lone}, {}).at(lone.address).x, NodePosition(Here, lone.address).x);
     }
 
     TEST(ObeliskWirePath, LeavesTheBackThenTurns)
@@ -372,8 +393,8 @@ namespace Gibson
         snapshot.memTotal = 16e9;
         LandGeometry out;
         BuildObelisk(Here, {{0.1f, 0.9f, 0.5f, 0.2f}, 0.4f}, snapshot, true, out);
-        // Pad, four steps of the pyramid, then four pillars; the busy core's stands taller.
-        ASSERT_EQ(out.blocks.size(), 9u);
+        // Pad, four steps of the pyramid, four pillars, then the deck; the busy core's stands taller.
+        ASSERT_EQ(out.blocks.size(), 10u);
         for (size_t step = 2; step < 5; ++step)
         {
             EXPECT_LT(out.blocks[step].scale[0], out.blocks[step - 1].scale[0]);
@@ -387,8 +408,11 @@ namespace Gibson
             const float dz = out.blocks[i].position[2] - (Here.oz + LocalScale().pieceZ);
             EXPECT_GT(std::hypot(dx, dz), 1);
         }
-        // The first core stands in front of the pyramid row.
-        EXPECT_GT(out.blocks[5].position[2], Here.oz + LocalScale().pieceZ);
+        // All stand beside or behind the pyramid, leaving its front clear.
+        for (size_t i = 5; i < 9; ++i)
+        {
+            EXPECT_LT(out.blocks[i].position[2], Here.oz + LocalScale().pieceZ + 0.5f);
+        }
         // CPU alone: memory has its own tank.
         EXPECT_EQ(Texts(out), (std::vector<std::string>{"CPU 40%"}));
         ASSERT_EQ(out.boxes.size(), 6u);
@@ -406,7 +430,7 @@ namespace Gibson
         snapshot.cores = cores;
         LandGeometry out;
         BuildObelisk(Here, {cores, 0.5f}, snapshot, true, out);
-        ASSERT_EQ(out.blocks.size(), 37u);
+        ASSERT_EQ(out.blocks.size(), 38u);
         const float pz = Here.oz + LocalScale().pieceZ;
         const float outer = std::hypot(out.blocks[5].position[0] - Here.ox, out.blocks[5].position[2] - pz);
         const float inner = std::hypot(out.blocks[6].position[0] - Here.ox, out.blocks[6].position[2] - pz);
@@ -453,8 +477,9 @@ namespace Gibson
         LandGeometry low, high;
         BuildMemory(Here, {0.25f, 0.125f, 0}, snapshot, true, low);
         BuildMemory(Here, {0.95f, 0.125f, 2}, snapshot, true, high);
-        // A frame and a fill, left of the obelisk on the station pad, fuller and redder.
-        ASSERT_EQ(low.blocks.size(), 4u);
+        // Memory and swap tanks, left of the obelisk on the station pad, fuller and redder.
+        constexpr size_t TankBlocks = 6;
+        ASSERT_EQ(low.blocks.size(), 2 * TankBlocks);
         EXPECT_LT(low.blocks[0].position[0], Here.ox - 1.5f);
         EXPECT_GT(high.blocks[1].scale[1], low.blocks[1].scale[1]);
         EXPECT_NE(high.blocks[1].color[0], low.blocks[1].color[0]);
@@ -465,25 +490,25 @@ namespace Gibson
         EXPECT_EQ(high.boxes[0].pick.title, "Memory");
         EXPECT_EQ(high.boxes[0].pick.detail,
             "12 GB of 16 GB in use\nStalled waiting for memory 7% of the time\n2 processes killed for memory in the last hour");
-        // Swap stands beside it with its own card, and is left out without swap.
-        EXPECT_GT(high.blocks[2].position[0], high.blocks[0].position[0]);
+        // Swap stands beside it, further out, with its own card, and is left out without swap.
+        EXPECT_LT(high.blocks[TankBlocks].position[0], high.blocks[0].position[0]);
         EXPECT_EQ(high.boxes[1].pick.title, "Swap");
         EXPECT_EQ(high.boxes[1].pick.detail, "1.0 GB of 8.0 GB in use");
         snapshot.swapTotal = 0;
         LandGeometry none;
         BuildMemory(Here, {0.25f, 0, 0}, snapshot, true, none);
-        EXPECT_EQ(none.blocks.size(), 2u);
+        EXPECT_EQ(none.blocks.size(), TankBlocks);
     }
 
     TEST(BuildSockets, ExposedPortsAreAmber)
     {
         LandGeometry out;
         BuildSockets(Here, {"53", "8080"}, {"8080"}, true, out);
-        const Signals& signals = SignalsFor(true);
         const TextColors& text = TextColorsFor(true);
         EXPECT_FLOAT_EQ(out.labels[0].color.x, text.ok.x);
         EXPECT_FLOAT_EQ(out.labels[1].color.x, text.warn.x);
-        EXPECT_FLOAT_EQ(out.blocks[2].color[0], signals.warn.x);
+        // The lit bar under the plate says the same.
+        EXPECT_FLOAT_EQ(out.blocks[2].color[0], text.warn.x);
         EXPECT_NE(out.boxes[1].pick.detail.find("other machines"), std::string::npos);
         EXPECT_NE(out.boxes[0].pick.detail.find("this machine only"), std::string::npos);
     }
@@ -686,7 +711,7 @@ namespace Gibson
         LandGeometry calm, stalled;
         BuildWall(Here, -30, disks, {0.8f}, {0}, 0, 0, true, calm);
         BuildWall(Here, -30, disks, {0.8f}, {0}, StallLevel(30), 30, true, stalled);
-        EXPECT_EQ(Texts(calm), (std::vector<std::string>{"/  ·  80% of 500 GB"}));
+        EXPECT_EQ(Texts(calm), (std::vector<std::string>{"/ 80%"}));
         EXPECT_EQ(calm.boxes[0].pick.detail.find("full in"), std::string::npos);
         EXPECT_NE(calm.blocks[0].color[0], stalled.blocks[0].color[0]);
         EXPECT_NE(stalled.boxes[0].pick.detail.find("I/O stalled 30%"), std::string::npos);
@@ -697,10 +722,11 @@ namespace Gibson
         const std::vector<Disk> disks{{"/", 500e9, 400e9, 0}, {"/home", 1e12, 1e11, 5e6}};
         LandGeometry out;
         BuildWall(Here, -30, disks, {0.8f, 0.1f}, {0, 0.1f}, 0, 0, true, out);
-        EXPECT_EQ(out.blocks.size(), 4u);
-        EXPECT_EQ(Texts(out), (std::vector<std::string>{"/  ·  80% of 500 GB", "/home  ·  10% of 1.0 TB"}));
+        constexpr size_t TankBlocks = 6;
+        EXPECT_EQ(out.blocks.size(), 2 * TankBlocks);
+        EXPECT_EQ(Texts(out), (std::vector<std::string>{"/ 80%", "home 10%"}));
         // Fuller sections stand taller.
-        EXPECT_GT(out.blocks[1].scale[1], out.blocks[3].scale[1]);
+        EXPECT_GT(out.blocks[1].scale[1], out.blocks[TankBlocks + 1].scale[1]);
         // In front of the river's edge.
         EXPECT_GT(out.blocks[0].position[2], -30);
     }
@@ -911,7 +937,7 @@ namespace Gibson
         EXPECT_TRUE(Has(texts, "22"));
         EXPECT_TRUE(Has(texts, "8123"));
         EXPECT_TRUE(Has(texts, "a"));
-        EXPECT_TRUE(Has(texts, "/  ·  50% of 100 GB"));
+        EXPECT_TRUE(Has(texts, "/ 50%"));
         EXPECT_TRUE(Has(texts, "Terminal"));
         EXPECT_FALSE(Has(texts, "tiny"));
         EXPECT_FALSE(landscape.Geometry().boxes.empty());

@@ -1,5 +1,6 @@
 #include "Landscape.h"
 
+#include "Station.h"
 
 #include <glib.h>
 
@@ -41,6 +42,10 @@ namespace Gibson
         if (layout)
         {
             m_context.district = DistrictBehind(layout->centerX, layout->centerZ, layout->width, layout->depth);
+            if (m_hasSnapshot)
+            {
+                FitStation(m_context.district, m_snapshot);
+            }
         }
         else
         {
@@ -84,6 +89,7 @@ namespace Gibson
         m_context.firstSample = !m_hasSnapshot;
         m_snapshot = snapshot;
         m_hasSnapshot = true;
+        FitStation(m_context.district, m_snapshot);
         Prepare(now);
         for (const auto& part : m_parts)
         {
@@ -241,8 +247,8 @@ namespace Gibson
         {
             BuildPadBorder(*m_padBorder, m_context.dark, m_geometry, m_padAccent);
         }
-        m_geometry.shadows = LandShadows(m_geometry.blocks);
-        m_geometry.glows = LandGlows(m_geometry.blocks);
+        m_geometry.shadows = LandShadows(m_geometry.blocks, m_geometry.pads);
+        m_geometry.glows = LandGlows(m_geometry.blocks, m_geometry.pads);
     }
 
     void Landscape::Upload(GlRenderer& renderer)

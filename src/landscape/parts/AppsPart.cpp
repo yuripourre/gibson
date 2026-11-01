@@ -55,6 +55,7 @@ namespace Gibson
                 }
             }
         }
+        context.district.appColumns = AppColumnsUsed(m_apps);
         context.appWireOrigins.clear();
         std::set<std::string> published;
         for (size_t i = 0; i < m_apps.size(); ++i)
@@ -72,6 +73,8 @@ namespace Gibson
 
     void AppsPart::Build(LandContext& context, LandGeometry& out) const
     {
+        // The area may have been set anew since the last sample.
+        context.district.appColumns = AppColumnsUsed(m_apps);
         BuildApps(context.district, m_apps, m_windows, context.dark, out);
     }
 }

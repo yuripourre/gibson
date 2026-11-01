@@ -22,6 +22,18 @@ namespace Gibson
         constexpr float ObeliskLaneHalfWidth = 3.2f;
         constexpr float WireLanePitch = 0.18f;
         constexpr float TraceWidth = 0.07f;
+        constexpr uint32_t HostColumns = 14;
+        constexpr float HostColumnStep = 1.4f;
+        constexpr uint32_t HostRows = 4;
+        constexpr float HostFirstRow = 3.5f;
+        constexpr float HostRowStep = 1.15f;
+
+        // Rows from the pad's back edge toward the river, clear of the peers' islands.
+        Vec3 HostCellPlace(const District& district, uint32_t cell)
+        {
+            const float column = static_cast<float>(cell % HostColumns) - static_cast<float>(HostColumns - 1) / 2;
+            return {district.ox + column * HostColumnStep, 0, district.oz - HostFirstRow - static_cast<float>(cell / HostColumns) * HostRowStep};
+        }
 
         float ObeliskLaneX(const District& district, const std::string& address)
         {
@@ -129,10 +141,34 @@ namespace Gibson
 
     Vec3 NodePosition(const District& district, const std::string& address)
     {
-        // The back half-circle, so traces fan away from the world.
-        const float angle = Pi * (1.08f + 0.84f * Unit(Hash(address)));
-        const float radius = 3.6f + 2.8f * Unit(Hash(address, 7));
-        return {district.ox + std::cos(angle) * radius, 0, district.oz + std::sin(angle) * radius};
+        return HostCellPlace(district, Hash(address) % HostColumns + (Hash(address, 7) % HostRows) * HostColumns);
+    }
+
+    std::map<std::string, Vec3> WireEnds(const District& district, const std::vector<Remote>& remotes, const std::map<std::string, Vec3>& peerAnchors)
+    {
+        std::map<std::string, Vec3> ends = peerAnchors;
+        std::vector<std::string> addresses;
+        for (const Remote& remote : remotes)
+        {
+            if (!peerAnchors.count(remote.address))
+            {
+                addresses.push_back(remote.address);
+            }
+        }
+        // In a fixed order, so hosts settle the same way whatever order they came in.
+        std::sort(addresses.begin(), addresses.end());
+        std::set<uint32_t> taken;
+        for (const std::string& address : addresses)
+        {
+            uint32_t cell = Hash(address) % HostColumns + (Hash(address, 7) % HostRows) * HostColumns;
+            for (uint32_t tries = 0; tries < HostColumns * HostRows && taken.count(cell); ++tries)
+            {
+                cell = (cell + 1) % (HostColumns * HostRows);
+            }
+            taken.insert(cell);
+            ends[address] = HostCellPlace(district, cell);
+        }
+        return ends;
     }
 
     Vec3 RemoteNodePosition(const District& district, const std::string& address, const std::map<std::string, Vec3>& peerAnchors)
@@ -201,6 +237,7 @@ namespace Gibson
         const std::set<std::string>& known, const SystemSnapshot& snapshot, float now, const Signals& signals, const Random& random,
         const std::map<std::string, Vec3>& peerAnchors, const std::map<std::string, AppWireOrigin>& appOrigins)
     {
+        const std::map<std::string, Vec3> ends = WireEnds(district, remotes, peerAnchors);
         int budget = MaxPulsesPerSample;
         float start = now;
         int outward = snapshot.activeOpens;
@@ -209,7 +246,7 @@ namespace Gibson
         {
             if (budget > 0 && !known.count(remote.address) && !remote.incoming)
             {
-                const Vec3 node = RemoteNodePosition(district, remote.address, peerAnchors);
+                const Vec3 node = RemoteNodePosition(district, remote.address, ends);
                 const WirePath path = HostWirePath(district, remote, node, SingleAppOrigin(remote, appOrigins));
                 AddWirePathPulse(pulses, path, true, start, outColor);
                 start += 0.12f;
@@ -222,7 +259,7 @@ namespace Gibson
             for (; outward > 0 && budget > 0; --outward, --budget)
             {
                 const Remote& remote = remotes[Pick(random, remotes.size())];
-                const Vec3 node = RemoteNodePosition(district, remote.address, peerAnchors);
+                const Vec3 node = RemoteNodePosition(district, remote.address, ends);
                 const WirePath path = HostWirePath(district, remote, node, SingleAppOrigin(remote, appOrigins));
                 AddWirePathPulse(pulses, path, true, start, outColor);
                 start += 0.12f;
@@ -238,7 +275,7 @@ namespace Gibson
             for (int i = 0; i < snapshot.passiveOpens && budget > 0; ++i, --budget)
             {
                 const Remote& remote = incoming.empty() ? remotes[Pick(random, remotes.size())] : *incoming[Pick(random, incoming.size())];
-                const Vec3 node = RemoteNodePosition(district, remote.address, peerAnchors);
+                const Vec3 node = RemoteNodePosition(district, remote.address, ends);
                 const WirePath path = HostWirePath(district, remote, node, SingleAppOrigin(remote, appOrigins));
                 AddWirePathPulse(pulses, path, false, start, signals.up);
                 start += 0.12f;
@@ -258,11 +295,12 @@ namespace Gibson
     {
         const Palette& palette = PaletteFor(dark);
         const Signals& signals = SignalsFor(dark);
+        const std::map<std::string, Vec3> ends = WireEnds(district, remotes, peerAnchors);
         int labelled = 0;
         for (const Remote& remote : remotes)
         {
             const bool atPeer = peerAnchors.count(remote.address) > 0;
-            const Vec3 node = RemoteNodePosition(district, remote.address, peerAnchors);
+            const Vec3 node = RemoteNodePosition(district, remote.address, ends);
             const bool pending = remote.established == 0;
             const Vec3 color = pending ? MarkerColor(dark) : remote.incoming ? signals.up : signals.trace;
             const float alpha = std::min(0.95f, 0.45f + 0.08f * static_cast<float>(remote.count));

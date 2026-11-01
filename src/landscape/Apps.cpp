@@ -12,10 +12,13 @@ namespace Gibson
     {
         constexpr double SmallMemory = 20e6;
         constexpr float SmallLoad = 0.01f;
-        constexpr float FirstColumn = 4.2f;
+        constexpr float PadGap = 0.9f;
         constexpr float ColumnStep = 1.15f;
-        constexpr float FrontRow = 2.9f;
-        constexpr float RowStep = 1.25f;
+        constexpr size_t Rows = 4;
+        constexpr float FrontRow = 1.6f;
+        constexpr float RowStep = 1.05f;
+        constexpr float MatDepth = 4.2f;
+        constexpr float MatMargin = 0.35f;
         constexpr float Footprint = 0.5f;
         constexpr float LabelHeight = 0.15f;
         constexpr float CapHeight = 0.06f;
@@ -33,16 +36,26 @@ namespace Gibson
 
     Vec3 AppPlace(const District& district, size_t slot)
     {
-        // Front row first, filling outward from the obelisk.
-        return {district.ox + FirstColumn + static_cast<float>(slot / 2) * ColumnStep, 0,
-            district.oz + FrontRow - static_cast<float>(slot % 2) * RowStep};
+        // As deep as the pad: each column from the front back, then the next one outward.
+        return {district.ox + district.padRight + PadGap + static_cast<float>(slot / Rows) * ColumnStep, 0,
+            district.oz + FrontRow - static_cast<float>(slot % Rows) * RowStep};
     }
 
     float AppWireGutterX(const District& district)
     {
         constexpr float GutterMargin = 0.35f;
-        const float lastColumn = static_cast<float>((MaxApps - 1) / 2);
-        return district.ox + FirstColumn + lastColumn * ColumnStep + GutterMargin;
+        const float lastColumn = static_cast<float>(std::max<size_t>(district.appColumns, 1) - 1);
+        return district.ox + district.padRight + PadGap + lastColumn * ColumnStep + GutterMargin;
+    }
+
+    size_t AppColumnsUsed(const std::vector<LandApp>& apps)
+    {
+        size_t columns = 0;
+        for (size_t slot = 0; slot < apps.size(); ++slot)
+        {
+            columns = apps[slot].name.empty() ? columns : slot / Rows + 1;
+        }
+        return columns;
     }
 
     std::string AppKey(const std::string& app, uint64_t windowId)
@@ -122,6 +135,13 @@ namespace Gibson
     {
         const Palette& palette = PaletteFor(dark);
         const Signals& signals = SignalsFor(dark);
+        if (const size_t columns = AppColumnsUsed(apps); columns > 0)
+        {
+            const float z = district.oz;
+            const float from = district.ox + district.padRight + PadGap - Footprint / 2 - MatMargin;
+            const float to = from + static_cast<float>(columns - 1) * ColumnStep + Footprint + 2 * MatMargin;
+            out.flows.push_back(Flow(from, z, to, z, MatDepth, FlowKind::Trace, 0, 0, signals.haze, dark ? 0.3f : 0.4f));
+        }
         for (size_t slot = 0; slot < apps.size(); ++slot)
         {
             const LandApp& app = apps[slot];

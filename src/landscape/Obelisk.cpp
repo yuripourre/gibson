@@ -12,24 +12,36 @@ namespace Gibson
 {
     namespace
     {
-        constexpr float CoreRing = 1.25f;
+        // Behind the CPU and around its sides, so nothing stands in front of it.
+        constexpr float CoreRing = 1.3f;
         constexpr size_t OneRingCores = 16;
-        constexpr float InnerRing = 1.0f;
-        constexpr float OuterRing = 1.5f;
+        constexpr float InnerRing = 1.15f;
+        constexpr float OuterRing = 1.65f;
+        constexpr float ArcOverhang = 0.25f;
         constexpr float CoreBase = 0.35f;
-        constexpr float CoreRise = 1.6f;
+        // At full load about the pyramid's height, a backdrop and not a wall.
+        constexpr float CoreRise = 1.3f;
         constexpr float LabelHeight = 0.28f;
-        constexpr float LabelGap = 3.6f;
-
-        constexpr float SocketRing = 3;
-        constexpr float PostHeight = 0.2f;
-        constexpr float PostWidth = 0.06f;
-        constexpr float PlateWidth = 0.48f;
+        // Along the pad's front: the port plates, then the CPU's label before them.
+        constexpr float LabelGap = 1.6f;
+        constexpr float SocketRow = 1.05f;
+        // The deck over the rim, which alone shows the stall.
+        constexpr float DeckHeight = 0.02f;
+        constexpr float DeckInset = 0.08f;
+        constexpr float RimLighten = 0.14f;
+        constexpr float SocketStep = 0.5f;
+        constexpr float PostHeight = 0.05f;
+        constexpr float StatusGlow = 0.35f;
+        constexpr float PlateWidth = 0.46f;
         constexpr float PlateHeight = 0.3f;
         constexpr float PlateDepth = 0.06f;
-        constexpr float NumberHeight = 0.13f;
+        constexpr float NumberHeight = 0.16f;
+        // Clear of the plate when the number leans toward the camera.
+        constexpr float NumberGap = 0.12f;
+        constexpr float NumberRaise = 0.03f;
 
-        size_t ArcPlace(size_t slot)
+        // From the middle of the row outward, so a few ports stay together.
+        size_t RowPlace(size_t slot)
         {
             const size_t middle = MaxListening / 2;
             const size_t step = (slot + 1) / 2;
@@ -50,22 +62,31 @@ namespace Gibson
         const Vec3 center = LocalStationCenter(district);
         const float ox = center.x;
         const float oz = center.z;
-        const Vec3 padColor = Lighten(Pressure(signals.stone, signals, state.stall), scale.padLighten);
-        BuildStationPad(ox, oz, scale, padColor, out);
+        const Vec3 rimColor = Lighten(Pressure(signals.stone, signals, state.stall), RimLighten);
+        // Only as wide as what stands on it, so it is not centered on the CPU.
+        const float padMinX = ox - district.padLeft, padMaxX = ox + district.padRight;
+        StationScale pad = scale;
+        pad.padWidth = padMaxX - padMinX;
+        pad.padHeight = scale.padHeight;
+        BuildStationPad((padMinX + padMaxX) / 2, oz, pad, rimColor, out);
 
         const float pz = oz + scale.pieceZ;
         const Vec3 glow = state.celsius > 0 ? LoadColor(signals, HeatOf(state.celsius)) : LoadColor(signals, state.cpu);
         const float heat = state.celsius > 0 ? HeatOf(state.celsius) : state.cpu;
         const float top = BuildPyramid(ox, scale.padHeight, pz, scale.size, glow, out, 0.15f + 0.35f * heat);
 
+        const float deckWidth = pad.padWidth - 2 * DeckInset;
         const std::vector<float>& cores = state.cores;
         const size_t count = cores.size();
         const bool twoRings = count > OneRingCores;
         for (size_t i = 0; i < count; ++i)
         {
             const float radius = twoRings ? (i % 2 == 0 ? OuterRing : InnerRing) : CoreRing;
-            const float angle = Pi / 2 - 2 * Pi * static_cast<float>(i) / static_cast<float>(count);
-            const float width = std::min(0.3f, 2 * Pi * radius / static_cast<float>(twoRings ? (count + 1) / 2 : count) * 0.55f);
+            // Around the back, from the left side to the right, core 0 first.
+            const float span = Pi + 2 * ArcOverhang;
+            const float along = count > 1 ? static_cast<float>(i) / static_cast<float>(count - 1) : 0.5f;
+            const float angle = Pi - ArcOverhang + span * along;
+            const float width = std::min(0.28f, span * radius / static_cast<float>(twoRings ? (count + 1) / 2 : count) * 0.7f);
             const float height = CoreBase + cores[i] * CoreRise;
             const float x = ox + std::cos(angle) * radius;
             const float z = pz + std::sin(angle) * radius;
@@ -80,8 +101,8 @@ namespace Gibson
         {
             peak = std::max(peak, core);
         }
-        out.labels.push_back({"CPU " + Percent(state.cpu) + (state.celsius > 0 ? "  ·  " + std::to_string(state.celsius) + " °C" : ""), ox,
-            oz + LabelGap, LabelHeight, palette.subtext, 1});
+        out.labels.push_back(PadLabel("CPU " + Percent(state.cpu) + (state.celsius > 0 ? "  ·  " + std::to_string(state.celsius) + " °C" : ""), ox,
+            oz + LabelGap, LabelHeight, palette.subtext));
         std::string detail = Percent(s.cpu) + " busy over " + std::to_string(s.cores.size()) + " cores, busiest " + Percent(peak) + "\n" +
             "Stalled waiting for CPU " + std::to_string(static_cast<int>(s.cpuPressure)) + "% of the time";
         if (s.packageTemp > 0)
@@ -90,7 +111,9 @@ namespace Gibson
         }
         const float half = PyramidBaseWidth * scale.size / 2;
         out.boxes.push_back({{ox - half, 0, pz - half}, {ox + half, top, pz + half}, {"CPU", detail, {ox, top, pz}}});
-        out.boxes.push_back({{ox - scale.padWidth / 2, 0, oz - scale.padDepth / 2}, {ox + scale.padWidth / 2, scale.padHeight, oz + scale.padDepth / 2},
+        // Last, to keep the pieces' order; flush with the pad's top, so what stands there meets it.
+        out.blocks.push_back(Block((padMinX + padMaxX) / 2, scale.padHeight - DeckHeight, oz, deckWidth, DeckHeight + 0.001f, scale.padDepth - 2 * DeckInset, Lighten(signals.stone, scale.padLighten)));
+        out.boxes.push_back({{padMinX, 0, oz - scale.padDepth / 2}, {padMaxX, scale.padHeight, oz + scale.padDepth / 2},
             {"CPU", detail, {ox, top, pz}}});
     }
 
@@ -98,6 +121,7 @@ namespace Gibson
         LandGeometry& out)
     {
         const Signals& signals = SignalsFor(dark);
+        const StationScale scale = LocalScale();
         const Vec3 center = LocalStationCenter(district);
         for (size_t slot = 0; slot < std::min(slots.size(), MaxListening); ++slot)
         {
@@ -106,17 +130,16 @@ namespace Gibson
             {
                 continue;
             }
-            const float along = static_cast<float>(ArcPlace(slot)) / static_cast<float>(MaxListening - 1);
-            const float angle = Pi * (0.06f + 0.88f * along);
-            const float px = center.x + std::cos(angle) * SocketRing;
-            const float pz = center.z + std::sin(angle) * SocketRing;
+            const float px = center.x + (static_cast<float>(RowPlace(slot)) - static_cast<float>(MaxListening - 1) / 2) * SocketStep;
+            const float pz = center.z + SocketRow;
             const bool open = exposed.count(port) > 0;
-            const Vec3 color = open ? signals.warn : signals.ok;
-            out.blocks.push_back(Block(px, 0, pz, PostWidth, PostHeight, PostWidth, color));
-            out.blocks.push_back(Block(px, PostHeight, pz, PlateWidth, PlateHeight, PlateDepth, signals.stone));
             const TextColors& text = TextColorsFor(dark);
-            out.labels.push_back({port, px, pz + PlateDepth / 2 + 0.01f, NumberHeight, open ? text.warn : text.ok, 1, true, PostHeight + PlateHeight / 2});
-            const float top = PostHeight + PlateHeight;
+            const Vec3 color = open ? text.warn : signals.ok;
+            const float plateY = scale.padHeight + PostHeight;
+            out.blocks.push_back(Lit(Block(px, scale.padHeight, pz, PlateWidth, PostHeight, PlateDepth * 2, color), StatusGlow));
+            out.blocks.push_back(Block(px, plateY, pz, PlateWidth, PlateHeight, PlateDepth, signals.stone));
+            out.labels.push_back({port, px, pz + PlateDepth / 2 + NumberGap, NumberHeight, open ? text.warn : text.ok, 1, true, plateY + PlateHeight / 2 + NumberRaise});
+            const float top = plateY + PlateHeight;
             out.boxes.push_back({{px - PlateWidth / 2, 0, pz - PlateDepth}, {px + PlateWidth / 2, top, pz + PlateDepth},
                 {"Port " + port,
                     open ? "Listening on the network: other machines can reach it" : "Listening on this machine only",

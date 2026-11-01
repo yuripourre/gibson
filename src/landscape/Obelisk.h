@@ -27,15 +27,15 @@ namespace Gibson
     // 0 at 45 °C or below, 1 at 95 °C or above.
     float HeatOf(double celsius);
 
-    // The obelisk, the CPU: a stepped pyramid on a plinth, ringed by a pillar
-    // per core that stands taller and hotter with load. The pyramid glows
-    // with the package's heat (with the load when there is no sensor), the
-    // plinth reddens as tasks stall waiting for CPU. Its label shows the load and
+    // The obelisk, the CPU: a stepped pyramid on a plinth, with a pillar per
+    // core in an arc behind it that stands taller and hotter with load. The
+    // pyramid glows with the package's heat (with the load when there is no
+    // sensor), the plinth's rim reddens as tasks stall waiting for CPU. Its label shows the load and
     // temperature; the hover cards hold the exact `snapshot`.
     void BuildObelisk(const District& district, const ObeliskState& state, const SystemSnapshot& snapshot, bool dark, LandGeometry& out);
 
-    // A plate on a post per listening port, on an arc in front of the
-    // obelisk, with the port number painted on its face. `slots` are port
+    // A plate on a post per listening port, in a row along the pad's front,
+    // with the port number painted on its face. `slots` are port
     // numbers by place (AssignSlots), empty where a place is free, so a port
     // keeps its place while others come and go. Ports in `exposed` (reachable
     // from other machines) are amber, the rest green.

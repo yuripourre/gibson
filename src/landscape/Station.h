@@ -20,6 +20,8 @@ namespace Gibson
     constexpr float PyramidTierHeight = 0.42f;
 
     // Layout and size for a station pad (local full size, remote island scale).
+    // The local pad gives each tank its own column clear of the core pillars;
+    // an island has no pillars and only a few tanks, so it packs them closer.
     struct StationScale
     {
         float size{};
@@ -51,6 +53,23 @@ namespace Gibson
 
     // Where this machine's station pad is centered.
     Vec3 LocalStationCenter(const District& district);
+
+    // Sizes the pad to what stands on it, from the tanks this machine has.
+    void FitStation(District& district, const SystemSnapshot& snapshot);
+
+    // Where the local video tank stands from the pad's center: past the swap
+    // tank when there is one, else in its place.
+    float LocalVideoX(bool hasSwap);
+
+    // A disk's name on the floor: the last part of its path, kept short.
+    std::string DiskLabelName(const std::string& path);
+
+    // The tanks' labels: height, and gap from the tank's front to the label's center.
+    inline constexpr float TankLabelHeight = 0.2f;
+    inline constexpr float TankLabelGap = 0.4f;
+
+    // A floor label standing on the pad, where the floor's height would sink it.
+    LandLabel PadLabel(std::string text, float x, float z, float height, Vec3 color, float alpha = 1);
 
     // Where a peer island pad is centered.
     Vec3 IslandCenter(const District& district, size_t slot, size_t maxSlots);
