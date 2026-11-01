@@ -11,8 +11,8 @@ namespace Gibson
 {
     namespace
     {
-        // Behind the river's far edge.
-        constexpr float WallGap = 4;
+        // In front of the river's near edge, clear of the link posts.
+        constexpr float WallAhead = 3;
         constexpr float WallWidth = 4.5f;
         constexpr float WallGapX = 0.8f;
         constexpr float WallHeight = 2.4f;
@@ -42,7 +42,7 @@ namespace Gibson
         const Vec3 frame = Pressure(SignalsFor(dark).stone, SignalsFor(dark), stall);
         const Palette& palette = PaletteFor(dark);
         const Signals& signals = SignalsFor(dark);
-        const float zw = z - WallGap;
+        const float zw = z + WallAhead;
         const size_t count = std::min({disks.size(), fills.size(), io.size()});
         const float span = static_cast<float>(count) * WallWidth + (count > 0 ? static_cast<float>(count - 1) * WallGapX : 0);
         for (size_t i = 0; i < count; ++i)

@@ -27,14 +27,18 @@ namespace Gibson
     // 0 below 1% of segments retransmitted, 1 from 10%.
     float RetransmitStrain(float retransmit);
 
-    // The river channel's far edge (z): where the wall starts. Fixed for a
+    // The river channel's far edge (z). Fixed for a
     // district; traffic does not move it. Same value BuildRiver returns.
     float RiverFarEdge(const District& district);
+
+    // The channel's near edge (z), toward the obelisk: the disk wall and the
+    // other computers stand in front of it.
+    float RiverNearEdge(const District& district);
 
     // The river behind the obelisk: download lane nearer, upload lane behind,
     // growing apart from the middle of a channel that is always as wide as
     // both in flood, reaching well past the world. Returns the channel's far
-    // edge (z), where the wall starts; it does not depend on the traffic.
+    // edge (z); it does not depend on the traffic.
     float BuildRiver(const District& district, const RiverLanes& lanes, const SystemSnapshot& snapshot, size_t hosts, bool dark,
         LandGeometry& out);
 

@@ -22,6 +22,9 @@ namespace Gibson
     // the group cannot be seen.
     std::string ForegroundCommand(const std::vector<ProcessStat>& processes);
 
+    // ppid from a `/proc/pid/stat` line, or empty when it cannot be read.
+    std::string Ppid(std::string_view stat);
+
     // `.DirIcon` of the AppImage whose executable is mounted at
     // `/tmp/.mount_NameXXXX/...`. Empty when `exe` is not inside one.
     std::string AppImageDirIcon(std::string_view exe);

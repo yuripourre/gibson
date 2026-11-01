@@ -22,6 +22,9 @@ namespace Gibson
         bool established{};
         bool outgoing{};
         uint64_t inode{};
+        // From /proc/pid/comm and the parent app unit under app.slice or session.slice.
+        std::string process;
+        std::string app;
     };
 
     struct Disk

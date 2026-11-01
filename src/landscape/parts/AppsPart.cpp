@@ -1,5 +1,9 @@
 #include "AppsPart.h"
 
+#include "Apps.h"
+
+#include <set>
+
 namespace Gibson
 {
     void AppsPart::Update(const SystemSnapshot& s, LandContext& context)
@@ -50,6 +54,19 @@ namespace Gibson
                     Snap(m_apps[i].load, std::min(1.0f, app.cpu), 0.1f);
                 }
             }
+        }
+        context.appWireOrigins.clear();
+        std::set<std::string> published;
+        for (size_t i = 0; i < m_apps.size(); ++i)
+        {
+            const LandApp& app = m_apps[i];
+            if (app.name.empty() || published.count(app.name))
+            {
+                continue;
+            }
+            published.insert(app.name);
+            const AppIconChoice icon = AppIconChoiceFor(app.exact);
+            context.appWireOrigins[app.name] = {AppPlace(context.district, i), icon.id, icon.file, icon.fallback};
         }
     }
 

@@ -38,6 +38,13 @@ namespace Gibson
             district.oz + FrontRow - static_cast<float>(slot % 2) * RowStep};
     }
 
+    float AppWireGutterX(const District& district)
+    {
+        constexpr float GutterMargin = 0.35f;
+        const float lastColumn = static_cast<float>((MaxApps - 1) / 2);
+        return district.ox + FirstColumn + lastColumn * ColumnStep + GutterMargin;
+    }
+
     std::string AppKey(const std::string& app, uint64_t windowId)
     {
         return windowId == 0 ? app : app + KeySeparator + std::to_string(windowId);
@@ -103,6 +110,13 @@ namespace Gibson
         return names;
     }
 
+    AppIconChoice AppIconChoiceFor(const RunningApp& app)
+    {
+        const bool command = !app.foreground.empty();
+        return {command ? app.foreground : app.desktopId.empty() ? app.iconFile : app.desktopId, command ? std::string{} : app.iconFile,
+            command ? app.desktopId : std::string{}};
+    }
+
     void BuildApps(const District& district, const std::vector<LandApp>& apps, const std::vector<OpenWindow>& windows, bool dark,
         LandGeometry& out)
     {
@@ -147,16 +161,14 @@ namespace Gibson
                 out.blocks.push_back(Block(x, app.height + CapGap, z, Footprint, CapHeight, Footprint, color));
             }
             float pickTop = app.height + (window ? CapGap + CapHeight : 0);
-            const bool command = !exact.foreground.empty();
-            const std::string iconId = command ? exact.foreground : exact.desktopId.empty() ? exact.iconFile : exact.desktopId;
-            if (!iconId.empty())
+            const AppIconChoice icon = AppIconChoiceFor(exact);
+            if (!icon.id.empty())
             {
                 // Standing on the building's top, facing the front. A terminal
                 // wears the command it is running; the desktop id stays what a
                 // click focuses, and what we fall back to when that command has no picture.
                 const float top = pickTop + IconLift;
-                out.icons.push_back({iconId, x, top + IconSize / 2, z, IconSize, command ? std::string{} : exact.iconFile,
-                    command ? exact.desktopId : std::string{}});
+                out.icons.push_back({icon.id, x, top + IconSize / 2, z, IconSize, icon.file, icon.fallback});
                 // The icon sits above the cap; clicks on it should still focus the app.
                 pickTop += IconLift + IconSize;
             }

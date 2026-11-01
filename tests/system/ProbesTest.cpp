@@ -7,6 +7,7 @@
 #include "probes/MemoryProbe.h"
 #include "probes/NetworkProbe.h"
 #include "probes/PressureProbe.h"
+#include "probes/SocketOwnerProbe.h"
 #include "probes/ThermalProbe.h"
 
 #include "FakeFiles.h"
@@ -110,6 +111,45 @@ namespace Gibson
         EXPECT_EQ(sample.listening, (std::vector<int>{53, 8123}));
         EXPECT_EQ(sample.exposed, (std::vector<int>{8123}));
         EXPECT_EQ(sample.sockets.size(), 3u);
+    }
+
+    TEST(SocketOwnerProbe, NamesTheProcessAndParentApp)
+    {
+        FakeFiles files;
+        const std::string scope = std::string(Manager) + "app.slice/app-claude-1.scope/";
+        AddCgroup(files, scope, 1, 1, 1);
+        files.Add(scope + "cgroup.procs", "42\n");
+        files.Add("/proc/42/comm", "claude\n");
+        files.Add("/proc/42/cgroup", "0::/user.slice/user-1000.slice/user@1000.service/app.slice/app-claude-1.scope\n");
+        files.AddLink("/proc/42/fd/3", "socket:[100]");
+        SystemSample sample;
+        sample.sockets.push_back({.remote = "93.184.216.34", .remotePort = 443, .localPort = 40000, .established = true, .outgoing = true, .inode = 100});
+        SocketOwnerProbe probe{files, Manager};
+        probe.Read(sample);
+        ASSERT_EQ(sample.sockets.size(), 1u);
+        EXPECT_EQ(sample.sockets[0].process, "claude");
+        EXPECT_EQ(sample.sockets[0].app, "app-claude-1.scope");
+        files.AddLink("/proc/42/fd/3", "pipe:[1]");
+        probe.Read(sample);
+        EXPECT_EQ(sample.sockets[0].process, "claude");
+    }
+
+    TEST(SocketOwnerProbe, ATerminalSessionCountsAsTheTerminalSlice)
+    {
+        FakeFiles files;
+        const std::string slice = std::string(Manager) + "session.slice/app-org.gnome.Terminal.slice/";
+        AddCgroup(files, slice, 1, 1, 1);
+        const std::string scope = slice + "vte-spawn-1.scope/";
+        files.Add(scope + "cgroup.procs", "20\n");
+        files.Add("/proc/20/comm", "claude\n");
+        files.Add("/proc/20/cgroup",
+            "0::/user.slice/user-1000.slice/user@1000.service/session.slice/app-org.gnome.Terminal.slice/vte-spawn-1.scope\n");
+        files.AddLink("/proc/20/fd/4", "socket:[200]");
+        SystemSample sample;
+        sample.sockets.push_back({.remote = "1.2.3.4", .remotePort = 443, .localPort = 40001, .established = true, .outgoing = true, .inode = 200});
+        SocketOwnerProbe probe{files, Manager};
+        probe.Read(sample);
+        EXPECT_EQ(sample.sockets[0].app, "app-org.gnome.Terminal.slice");
     }
 
     TEST(LinkProbe, ShowsRealInterfacesAndSpotsVpns)

@@ -41,7 +41,7 @@ namespace Gibson
     //             it is on, with its CPU, memory and disk as gauges behind it
     //   river     download and upload lanes in a fixed channel, wider and faster with
     //             traffic, muddied by retransmissions
-    //   wall      a section per disk, filled to how full it is, frames reddened by I/O
+    //   wall      in front of the river, a section per disk, filled to how full it is, frames reddened by I/O
     //             stalls, saying when a filling disk will be full
     //   commands  memory and CPU gauges, a heartbeat while running, a flash on exit
     //

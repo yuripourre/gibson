@@ -23,6 +23,21 @@ namespace Gibson
         std::vector<int> ports;
         // Ids of the commands talking to it.
         std::vector<std::string> commands;
+        // Distinct process names (comm), for the hover card.
+        std::vector<std::string> processes;
+        // Shown app name → how many sockets it holds here.
+        std::map<std::string, int> appCounts;
+        int commandCount{};
+        int unattributed{};
+    };
+
+    // Where an app building stands and which icon it wears.
+    struct AppWireOrigin
+    {
+        Vec3 place;
+        std::string iconId;
+        std::string iconFile;
+        std::string iconFallback;
     };
 
     // Hosts by connection count, busiest first (ties in address order), at
@@ -35,6 +50,18 @@ namespace Gibson
     // Where a host's wires end: at its island when it is another Gibson
     // computer (`peerAnchors`, by address), else at its node.
     Vec3 RemoteNodePosition(const District& district, const std::string& address, const std::map<std::string, Vec3>& peerAnchors);
+
+    // An orthogonal polyline on the floor, from origin to destination.
+    struct WirePath
+    {
+        std::vector<Vec3> points;
+    };
+
+    // From an app building, through the gutter beside the app row.
+    WirePath AppWirePath(const District& district, const std::string& address, Vec3 appPlace, Vec3 destination);
+
+    // From the back of the obelisk, on a lane spread by `address`.
+    WirePath ObeliskWirePath(const District& district, const std::string& address, Vec3 destination);
 
     // A trace from the obelisk to a node: out of its back to (cx, cz), then across.
     struct Route
@@ -52,8 +79,8 @@ namespace Gibson
         float width;
     };
     void AddPulse(std::vector<Pulse>& pulses, float x0, float z0, float x1, float z1, float start, Vec3 color, float width);
-    // Along a host's route, outward or inward.
-    void AddRoutePulse(std::vector<Pulse>& pulses, const District& district, Vec3 node, bool outward, float start, Vec3 color);
+    // Along a wire path, outward or inward.
+    void AddWirePathPulse(std::vector<Pulse>& pulses, const WirePath& path, bool outward, float start, Vec3 color, float width = 0.16f);
 
     // Pulses for one sample's TCP events: new hosts first, then the rest of
     // the new connections on hosts picked at random, incoming ones inward, and
@@ -61,12 +88,13 @@ namespace Gibson
     // previous sample had.
     void SpawnConnectionPulses(std::vector<Pulse>& pulses, const District& district, const std::vector<Remote>& remotes,
         const std::set<std::string>& known, const SystemSnapshot& snapshot, float now, const Signals& signals, const Random& random,
-        const std::map<std::string, Vec3>& peerAnchors = {});
+        const std::map<std::string, Vec3>& peerAnchors = {}, const std::map<std::string, AppWireOrigin>& appOrigins = {});
 
     // Hosts and the traces to them (dashed while still connecting), the first
     // six labelled, and the pulses in flight. Hosts that are other Gibson
     // computers (`peerAnchors`) get traces to their island and no node of
     // their own.
     void BuildCircuits(const District& district, const std::vector<Remote>& remotes, const std::vector<Pulse>& pulses, bool dark,
-        LandGeometry& out, const std::map<std::string, Vec3>& peerAnchors = {});
+        LandGeometry& out, const std::map<std::string, Vec3>& peerAnchors = {},
+        const std::map<std::string, AppWireOrigin>& appOrigins = {});
 }

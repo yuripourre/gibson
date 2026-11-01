@@ -176,4 +176,20 @@ namespace Gibson
         UnitApp app = ReadUnit(unit);
         return app.launched ? std::move(app.id) : std::string{};
     }
+
+    std::string ParentAppUnit(std::string_view cgroupPath)
+    {
+        for (const char* slice : {"/app.slice/", "/session.slice/"})
+        {
+            const size_t at = cgroupPath.find(slice);
+            if (at == std::string_view::npos)
+            {
+                continue;
+            }
+            const size_t start = at + std::char_traits<char>::length(slice);
+            const size_t end = cgroupPath.find('/', start);
+            return std::string(cgroupPath.substr(start, end == std::string_view::npos ? end : end - start));
+        }
+        return {};
+    }
 }

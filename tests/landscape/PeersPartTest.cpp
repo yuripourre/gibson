@@ -182,10 +182,10 @@ namespace Gibson
         ASSERT_EQ(anchors.size(), 1u);
         ASSERT_EQ(anchors.count("192.168.1.20"), 1u);
         EXPECT_LT(anchors.at("192.168.1.20").z, district.oz - 10);
-        EXPECT_LT(IslandFrontEdge(anchors.at("192.168.1.20")), RiverFarEdge(district));
+        EXPECT_GT(IslandFrontEdge(anchors.at("192.168.1.20")), RiverNearEdge(district));
     }
 
-    TEST(PeersPart, IslandsStayBehindTheRiverWhenTheDistrictMovesBack)
+    TEST(PeersPart, IslandsStayInFrontOfTheRiverWhenTheDistrictMovesBack)
     {
         PeerView bob = Peer("b", "Bob", PeerState::Online, true);
         bob.address = "192.168.1.20";
@@ -202,9 +202,9 @@ namespace Gibson
 
         const Vec3 center = IslandCenter(farBack, 0);
         const float front = IslandFrontEdge(center);
-        const float staleFront = RiverFarEdge(near) - 13.0f;
-        EXPECT_LT(front, RiverFarEdge(farBack));
-        EXPECT_LT(front, staleFront);
+        const float nearFront = IslandFrontEdge(IslandCenter(near, 0));
+        EXPECT_GT(front, RiverNearEdge(farBack));
+        EXPECT_LT(front, nearFront);
     }
 
     TEST(PeersPart, HoverTextHasTheNumbers)

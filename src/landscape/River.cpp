@@ -11,7 +11,7 @@ namespace Gibson
     namespace
     {
         // Distance back (-z) from the obelisk.
-        constexpr float RiverGap = 11.5f;
+        constexpr float RiverGap = 21.5f;
         constexpr double StillRate = 32 * 1024;
         constexpr float LabelHeight = 0.28f;
         // Link posts, in front of the near bank.
@@ -51,6 +51,12 @@ namespace Gibson
     {
         const float zr = district.oz - RiverGap;
         return zr - Bed / 2;
+    }
+
+    float RiverNearEdge(const District& district)
+    {
+        const float zr = district.oz - RiverGap;
+        return zr + Bed / 2;
     }
 
     float BuildRiver(const District& district, const RiverLanes& lanes, const SystemSnapshot& s, size_t hosts, bool dark, LandGeometry& out)

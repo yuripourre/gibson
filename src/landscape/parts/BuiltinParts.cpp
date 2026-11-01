@@ -25,16 +25,14 @@ namespace Gibson
         add(std::make_unique<SymlinksPart>(), built.symlinks);
         // The peers' islands come first: the wires of the circuits end there.
         add(std::make_unique<PeersPart>(), built.peers);
+        add(std::make_unique<AppsPart>(), built.apps);
         // Circuits hand the remote hosts on to the command gauges.
         parts.push_back(std::make_unique<CircuitsPart>());
         parts.push_back(std::make_unique<CommandGaugesPart>());
         parts.push_back(std::make_unique<CpuPart>());
-        // Apps say which of them lost memory before the memory tank counts kills.
-        add(std::make_unique<AppsPart>(), built.apps);
         parts.push_back(std::make_unique<MemoryPart>());
         parts.push_back(std::make_unique<SocketsPart>());
         parts.push_back(std::make_unique<ContainersPart>());
-        // The river hands its far edge on to the wall.
         parts.push_back(std::make_unique<RiverPart>());
         parts.push_back(std::make_unique<LinksPart>());
         parts.push_back(std::make_unique<WallPart>());

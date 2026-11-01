@@ -39,6 +39,12 @@ namespace Gibson
         return DiskSpace{static_cast<double>(stats.f_blocks) * block, static_cast<double>(stats.f_blocks - stats.f_bfree) * block};
     }
 
+    std::string HostFiles::Link(const std::string& path) const
+    {
+        g_autofree char* target = g_file_read_link(path.c_str(), nullptr);
+        return target ? std::string(target) : std::string{};
+    }
+
     std::string HostFiles::Resolve(const std::string& path) const
     {
         char resolved[PATH_MAX];

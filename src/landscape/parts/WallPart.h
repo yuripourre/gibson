@@ -6,8 +6,8 @@
 
 namespace Gibson
 {
-    // The wall behind the river: a section per disk, filled and lit, its
-    // frames reddened by I/O stalls. Runs after RiverPart, which says where.
+    // The wall in front of the river: a section per disk, filled and lit, its
+    // frames reddened by I/O stalls. It stands at the river's near edge.
     class WallPart : public LandPart
     {
     public:

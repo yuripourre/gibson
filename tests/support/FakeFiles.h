@@ -24,12 +24,27 @@ namespace Gibson::TestSupport
             return found == m_files.end() ? std::string{} : found->second;
         }
 
+        std::string Link(const std::string& path) const override
+        {
+            const auto found = m_links.find(path);
+            return found == m_links.end() ? std::string{} : found->second;
+        }
+
         std::vector<std::string> List(const std::string& folder) const override
         {
             const std::string prefix = folder.ends_with('/') ? folder : folder + "/";
             std::set<std::string> names;
             for (const auto& [path, contents] : m_files)
             {
+                if (path.starts_with(prefix))
+                {
+                    const std::string rest = path.substr(prefix.size());
+                    names.insert(rest.substr(0, rest.find('/')));
+                }
+            }
+            for (const auto& [path, target] : m_links)
+            {
+                (void)target;
                 if (path.starts_with(prefix))
                 {
                     const std::string rest = path.substr(prefix.size());

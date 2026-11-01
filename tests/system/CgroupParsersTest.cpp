@@ -32,6 +32,14 @@ namespace Gibson
         EXPECT_EQ(AppDesktopId("org.gnome.Shell@wayland.service"), "");
     }
 
+    TEST(ParentAppUnit, FindsTheUnitUnderAppOrSessionSlice)
+    {
+        EXPECT_EQ(ParentAppUnit("/user.slice/user-1000.slice/user@1000.service/app.slice/app-claude-1.scope"), "app-claude-1.scope");
+        EXPECT_EQ(ParentAppUnit("/user.slice/user-1000.slice/user@1000.service/session.slice/app-org.gnome.Terminal.slice/vte-spawn-1.scope"),
+            "app-org.gnome.Terminal.slice");
+        EXPECT_TRUE(ParentAppUnit("/system.slice/docker-abc.scope").empty());
+    }
+
     TEST(ContainerScope, FindsDockerAndPodman)
     {
         EXPECT_EQ(ContainerScope("docker-0123abcd.scope"), (std::pair<std::string, std::string>{"docker", "0123abcd"}));

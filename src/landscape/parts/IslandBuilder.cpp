@@ -15,8 +15,9 @@ namespace Gibson
     namespace
     {
         constexpr float IslandStep = 6.0f;
-        constexpr float IslandGap = 9.0f;
-        constexpr float WallBehind = 4.0f;
+        // Between the river's near edge and the back of a pad: the disk wall
+        // and its labels stand in this gap.
+        constexpr float IslandBackGap = 4.5f;
         constexpr float PadWidth = 5.0f;
         constexpr float PadHeight = 0.1f;
         constexpr float PadLighten = 0.06f;
@@ -63,8 +64,8 @@ namespace Gibson
 
     Vec3 IslandCenter(const District& district, size_t slot)
     {
-        const float back = RiverFarEdge(district) - WallBehind - IslandGap;
-        return {district.ox + (static_cast<float>(slot) - static_cast<float>(PeerSlots::MaxDoors - 1) / 2.0f) * IslandStep, 0, back - IslandPadDepth / 2};
+        const float back = RiverNearEdge(district) + IslandBackGap;
+        return {district.ox + (static_cast<float>(slot) - static_cast<float>(PeerSlots::MaxDoors - 1) / 2.0f) * IslandStep, 0, back + IslandPadDepth / 2};
     }
 
     float IslandFrontEdge(const Vec3& center)

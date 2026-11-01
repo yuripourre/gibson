@@ -16,14 +16,14 @@ Around the world, the machine itself is laid out as a landscape:
 | Sky | memory in use: calm, then amber, then red; swap shows as haze, memory pressure darkens it |
 | Obelisk | the CPU: a stepped pyramid glowing with the CPU package's temperature, ringed by a pillar per core, taller and hotter with load; the plinth reddens as tasks stall waiting for CPU, and a red dashed ring goes round it while the CPU throttles |
 | Memory | a tank beside the obelisk, filled to the memory in use, amber then red as it fills; a red line under it counts processes killed for lack of memory in the last hour (with sparks off the app that lost the memory) |
-| Circuits | a trace to every remote host with a TCP connection; pulses run out for new connections and in for accepted ones, red sparks mark failed attempts and resets, dashed traces are still connecting |
+| Circuits | a trace from the app that opened each connection to its server, wearing that app's icon when it is the only one talking there; pulses run out for new connections and in for accepted ones, red sparks mark failed attempts and resets, dashed traces are still connecting |
 | Sockets | small plates in front of the obelisk, one per listening port, with the port number painted on: green when only this machine can reach it, amber when it listens on the network; a port keeps its place while others come and go |
 | Apps | a building per app and session service (from the user's cgroups, a few tiny reads each), as tall as its memory, hotter with CPU, named on the floor; an app keeps its place until it exits. A terminal wears the icon of the one command running in it, and an AppImage the icon from its mount |
 | Containers | the same for Docker and podman containers, to the left of the obelisk: long and low, with a lid in the engine's color and its mascot (a whale for Docker, a seal for podman) on the front; named by the engine only when a new one appears |
 | River | download (near lane) and upload (far lane), wider and faster with traffic, in a channel that never changes size, muddied amber as TCP retransmits; still below 32 kB/s |
 | Links | a lamp post per network interface on the near bank: lit while up, blue for a VPN, dark when down |
-| Computers | every other computer on the network running Gibson as an island behind the wall, with the network wires to it ending there: a pad with a CPU prism, a memory block and up to three disk blocks like yours, lit while it is on and grey, marked "(turned off)", "Asleep" or "(not reachable)" when it is not, with a door at its front edge for pairing, browsing and sending, and its address when paired, and a bar along the foot of the door while files move to it (see [Other computers](#other-computers)) |
-| Wall | one section per disk, filled to how full it is, brighter while busy, its frame reddened by I/O stalls; a disk that will be full within a month at the last hour's pace says when |
+| Computers | every other computer on the network running Gibson as an island in front of the wall, with the network wires to it ending there: a pad with a CPU prism, a memory block and up to three disk blocks like yours, lit while it is on and grey, marked "(turned off)", "Asleep" or "(not reachable)" when it is not, with a door at its front edge for pairing, browsing and sending, and its address when paired, and a bar along the foot of the door while files move to it (see [Other computers](#other-computers)) |
+| Wall | in front of the river, one section per disk, filled to how full it is, brighter while busy, its frame reddened by I/O stalls; a disk that will be full within a month at the last hour's pace says when |
 | Commands | while running: a heartbeat plate, a memory column (right), a CPU column (left), lines to the hosts it talks to, and a status line; a green or red flash when it exits |
 
 Hover anything for the exact numbers.
@@ -140,8 +140,8 @@ Show the new value with a `LandPart` under `src/landscape/parts/`:
 whether it needs frames. Add it to `MakeBuiltinParts` (`parts/BuiltinParts.cpp`,
 in the order it should run), or call `Landscape::AddPart`; its blocks become a
 culling range of their own. Parts share a
-`LandContext`, so one can hand a value on to a later one (the river tells the
-wall where it ends).
+`LandContext`, so one can hand a value on to a later one (the circuits hand
+their remote hosts on to the command gauges).
 
 ### A menu action
 
@@ -261,7 +261,7 @@ open after it ends, so you can read its output; press Enter to close it.
 ## Other computers
 
 Run Gibson on two or more Linux computers on the same Wi-Fi or LAN and nothing
-else needs setting up: each one appears as an island behind the wall, with a door at its front edge.
+else needs setting up: each one appears as an island in front of the wall, with a door at its front edge.
 
 - **Browse.** Double-click a door (the first time it asks the other computer to
   pair, and both screens show the same six digits: accept only if they match)

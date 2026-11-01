@@ -38,4 +38,8 @@ namespace Gibson
     // "app-org.gnome.Terminal.slice" → "org.gnome.Terminal". Empty for
     // services, which have no window to bring forward.
     std::string AppDesktopId(std::string_view unit);
+
+    // The unit directly under app.slice or session.slice in a unified cgroup
+    // path (`/user.slice/.../app.slice/app-firefox.scope/...`), or empty.
+    std::string ParentAppUnit(std::string_view cgroupPath);
 }

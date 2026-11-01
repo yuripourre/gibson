@@ -4,6 +4,40 @@ namespace Gibson
 {
     namespace
     {
+        std::string FieldAfterComm(std::string_view stat, int want)
+        {
+            const size_t close = stat.rfind(')');
+            if (close == std::string_view::npos)
+            {
+                return {};
+            }
+            std::string_view rest = stat.substr(close + 1);
+            int field = 0;
+            size_t at = 0;
+            while (at < rest.size() && field <= want)
+            {
+                while (at < rest.size() && (rest[at] == ' ' || rest[at] == '\n'))
+                {
+                    ++at;
+                }
+                const size_t start = at;
+                while (at < rest.size() && rest[at] != ' ' && rest[at] != '\n')
+                {
+                    ++at;
+                }
+                if (start == at)
+                {
+                    break;
+                }
+                if (field == want)
+                {
+                    return std::string(rest.substr(start, at - start));
+                }
+                ++field;
+            }
+            return {};
+        }
+
         // In `/proc/pid/stat`, fields after the comm (which ends at the last ')').
         // tpgid is the 6th of those: state, ppid, pgrp, session, tty_nr, tpgid.
         constexpr int TpgidField = 5;
@@ -30,40 +64,15 @@ namespace Gibson
             return false;
         }
 
-        // The foreground process group id from a stat line, or empty.
         std::string Tpgid(std::string_view stat)
         {
-            const size_t close = stat.rfind(')');
-            if (close == std::string_view::npos)
-            {
-                return {};
-            }
-            std::string_view rest = stat.substr(close + 1);
-            int field = 0;
-            size_t at = 0;
-            while (at < rest.size() && field <= TpgidField)
-            {
-                while (at < rest.size() && (rest[at] == ' ' || rest[at] == '\n'))
-                {
-                    ++at;
-                }
-                const size_t start = at;
-                while (at < rest.size() && rest[at] != ' ' && rest[at] != '\n')
-                {
-                    ++at;
-                }
-                if (start == at)
-                {
-                    break;
-                }
-                if (field == TpgidField)
-                {
-                    return std::string(rest.substr(start, at - start));
-                }
-                ++field;
-            }
-            return {};
+            return FieldAfterComm(stat, TpgidField);
         }
+    }
+
+    std::string Ppid(std::string_view stat)
+    {
+        return FieldAfterComm(stat, 1);
     }
 
     std::string ForegroundCommand(const std::vector<ProcessStat>& processes)

@@ -25,6 +25,12 @@ namespace Gibson
         EXPECT_EQ(ForegroundCommand(processes), "my app");
     }
 
+    TEST(Ppid, IsTheSecondFieldAfterComm)
+    {
+        EXPECT_EQ(Ppid("42 (claude) S 10 42 10 0 20\n"), "10");
+        EXPECT_TRUE(Ppid("not a stat").empty());
+    }
+
     TEST(AppImageDirIcon, IsTheMountsDirIcon)
     {
         EXPECT_EQ(AppImageDirIcon("/tmp/.mount_CursorLbBcaf/usr/share/cursor/cursor"), "/tmp/.mount_CursorLbBcaf/.DirIcon");

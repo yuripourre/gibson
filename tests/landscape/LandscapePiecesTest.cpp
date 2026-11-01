@@ -1,6 +1,7 @@
 #include "LandAtlas.h"
 #include "RedrawTracker.h"
 #include "parts/BuiltinParts.h"
+#include "parts/CircuitsPart.h"
 #include "parts/PeerSlots.h"
 
 #include <gtest/gtest.h>
@@ -139,6 +140,16 @@ namespace Gibson
         };
         EXPECT_LT(at(built.peers), built.parts.size());
         EXPECT_LT(at(built.peers), at(built.apps));
+        size_t circuits = built.parts.size();
+        for (size_t i = 0; i < built.parts.size(); ++i)
+        {
+            if (dynamic_cast<const CircuitsPart*>(built.parts[i].get()) != nullptr)
+            {
+                circuits = i;
+                break;
+            }
+        }
+        EXPECT_LT(at(built.apps), circuits);
     }
 
     TEST(LandShadows, ABlockOnTheFloorThrowsOneAwayFromTheSun)

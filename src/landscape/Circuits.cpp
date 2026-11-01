@@ -1,7 +1,12 @@
 #include "Circuits.h"
 
+#include "Apps.h"
+#include "CgroupParsers.h"
+#include "Theme.h"
+
 #include <algorithm>
 #include <cmath>
+#include <optional>
 
 namespace Gibson
 {
@@ -11,6 +16,56 @@ namespace Gibson
         constexpr int MaxPulsesPerSample = 10;
         constexpr int MaxSparks = 6;
         constexpr int LabelledHosts = 6;
+        constexpr int MaxProcessNames = 8;
+        constexpr float StationIconSize = 0.28f;
+        constexpr float ObeliskBackOffset = 0.9f;
+        constexpr float ObeliskLaneHalfWidth = 3.2f;
+        constexpr float WireLanePitch = 0.18f;
+        constexpr float TraceWidth = 0.07f;
+
+        float ObeliskLaneX(const District& district, const std::string& address)
+        {
+            const float lane = Unit(Hash(address));
+            return district.ox + (lane * 2.0f - 1.0f) * ObeliskLaneHalfWidth;
+        }
+
+        float GutterX(const District& district, const std::string& address)
+        {
+            return AppWireGutterX(district) + Unit(Hash(address, 11)) * WireLanePitch;
+        }
+
+        void EmitWirePath(LandGeometry& out, const WirePath& path, FlowKind kind, Vec3 color, float alpha)
+        {
+            for (size_t i = 1; i < path.points.size(); ++i)
+            {
+                const Vec3& a = path.points[i - 1];
+                const Vec3& b = path.points[i];
+                out.flows.push_back(Flow(a.x, a.z, b.x, b.z, TraceWidth, kind, 0, 0, color, alpha));
+            }
+        }
+
+        std::optional<Vec3> SingleAppOrigin(const Remote& remote, const std::map<std::string, AppWireOrigin>& appOrigins)
+        {
+            if (remote.appCounts.size() != 1 || remote.commandCount != 0 || remote.unattributed != 0)
+            {
+                return std::nullopt;
+            }
+            const auto origin = appOrigins.find(remote.appCounts.begin()->first);
+            if (origin == appOrigins.end())
+            {
+                return std::nullopt;
+            }
+            return origin->second.place;
+        }
+
+        WirePath HostWirePath(const District& district, const Remote& remote, Vec3 destination, const std::optional<Vec3>& appOrigin)
+        {
+            if (appOrigin)
+            {
+                return AppWirePath(district, remote.address, *appOrigin, destination);
+            }
+            return ObeliskWirePath(district, remote.address, destination);
+        }
 
         int Pick(const Random& random, size_t count)
         {
@@ -38,6 +93,25 @@ namespace Gibson
                 std::find(remote.commands.begin(), remote.commands.end(), owner->second) == remote.commands.end())
             {
                 remote.commands.push_back(owner->second);
+            }
+            if (owners.count(socket.inode))
+            {
+                ++remote.commandCount;
+                continue;
+            }
+            if (!socket.app.empty())
+            {
+                ++remote.appCounts[AppName(socket.app)];
+            }
+            else
+            {
+                ++remote.unattributed;
+            }
+            if (!socket.process.empty() &&
+                std::find(remote.processes.begin(), remote.processes.end(), socket.process) == remote.processes.end() &&
+                remote.processes.size() < MaxProcessNames)
+            {
+                remote.processes.push_back(socket.process);
             }
         }
         std::vector<Remote> remotes;
@@ -67,11 +141,23 @@ namespace Gibson
         return anchor != peerAnchors.end() ? anchor->second : NodePosition(district, address);
     }
 
+    WirePath AppWirePath(const District& district, const std::string& address, Vec3 appPlace, Vec3 destination)
+    {
+        const float gutter = GutterX(district, address);
+        return {{appPlace, {gutter, 0, appPlace.z}, {gutter, 0, destination.z}, destination}};
+    }
+
+    WirePath ObeliskWirePath(const District& district, const std::string& address, Vec3 destination)
+    {
+        const float sx = ObeliskLaneX(district, address);
+        const float back = district.oz - ObeliskBackOffset;
+        return {{{sx, 0, back}, {sx, 0, destination.z}, destination}};
+    }
+
     Route RouteTo(const District& district, Vec3 node)
     {
-        const float side = std::clamp((node.x - district.ox) / 6.4f, -1.0f, 1.0f);
-        const float sx = district.ox + side * 0.8f;
-        return {sx, district.oz - 0.9f, sx, node.z};
+        const WirePath path = ObeliskWirePath(district, std::to_string(node.x) + "," + std::to_string(node.z), node);
+        return {path.points[0].x, path.points[0].z, path.points[1].x, path.points[1].z};
     }
 
     void AddPulse(std::vector<Pulse>& pulses, float x0, float z0, float x1, float z1, float start, Vec3 color, float width)
@@ -80,26 +166,40 @@ namespace Gibson
         pulses.push_back({x0, z0, x1, z1, start, duration, color, width});
     }
 
-    void AddRoutePulse(std::vector<Pulse>& pulses, const District& district, Vec3 node, bool outward, float start, Vec3 color)
+    void AddWirePathPulse(std::vector<Pulse>& pulses, const WirePath& path, bool outward, float start, Vec3 color, float width)
     {
-        const Route r = RouteTo(district, node);
-        const float first = std::max(0.12f, std::fabs(r.cz - r.sz) / PulseSpeed);
-        const float second = std::max(0.12f, std::fabs(node.x - r.cx) / PulseSpeed);
+        if (path.points.size() < 2)
+        {
+            return;
+        }
+        float at = start;
         if (outward)
         {
-            AddPulse(pulses, r.sx, r.sz, r.cx, r.cz, start, color, 0.16f);
-            AddPulse(pulses, r.cx, r.cz, node.x, node.z, start + first, color, 0.16f);
+            for (size_t i = 1; i < path.points.size(); ++i)
+            {
+                const Vec3& a = path.points[i - 1];
+                const Vec3& b = path.points[i];
+                const float duration = std::max(0.12f, std::hypot(b.x - a.x, b.z - a.z) / PulseSpeed);
+                AddPulse(pulses, a.x, a.z, b.x, b.z, at, color, width);
+                at += duration;
+            }
         }
         else
         {
-            AddPulse(pulses, node.x, node.z, r.cx, r.cz, start, color, 0.16f);
-            AddPulse(pulses, r.cx, r.cz, r.sx, r.sz, start + second, color, 0.16f);
+            for (size_t i = path.points.size(); i > 1; --i)
+            {
+                const Vec3& a = path.points[i - 1];
+                const Vec3& b = path.points[i - 2];
+                const float duration = std::max(0.12f, std::hypot(b.x - a.x, b.z - a.z) / PulseSpeed);
+                AddPulse(pulses, a.x, a.z, b.x, b.z, at, color, width);
+                at += duration;
+            }
         }
     }
 
     void SpawnConnectionPulses(std::vector<Pulse>& pulses, const District& district, const std::vector<Remote>& remotes,
         const std::set<std::string>& known, const SystemSnapshot& snapshot, float now, const Signals& signals, const Random& random,
-        const std::map<std::string, Vec3>& peerAnchors)
+        const std::map<std::string, Vec3>& peerAnchors, const std::map<std::string, AppWireOrigin>& appOrigins)
     {
         int budget = MaxPulsesPerSample;
         float start = now;
@@ -109,7 +209,9 @@ namespace Gibson
         {
             if (budget > 0 && !known.count(remote.address) && !remote.incoming)
             {
-                AddRoutePulse(pulses, district, RemoteNodePosition(district, remote.address, peerAnchors), true, start, outColor);
+                const Vec3 node = RemoteNodePosition(district, remote.address, peerAnchors);
+                const WirePath path = HostWirePath(district, remote, node, SingleAppOrigin(remote, appOrigins));
+                AddWirePathPulse(pulses, path, true, start, outColor);
                 start += 0.12f;
                 --budget;
                 --outward;
@@ -120,7 +222,9 @@ namespace Gibson
             for (; outward > 0 && budget > 0; --outward, --budget)
             {
                 const Remote& remote = remotes[Pick(random, remotes.size())];
-                AddRoutePulse(pulses, district, RemoteNodePosition(district, remote.address, peerAnchors), true, start, outColor);
+                const Vec3 node = RemoteNodePosition(district, remote.address, peerAnchors);
+                const WirePath path = HostWirePath(district, remote, node, SingleAppOrigin(remote, appOrigins));
+                AddWirePathPulse(pulses, path, true, start, outColor);
                 start += 0.12f;
             }
             std::vector<const Remote*> incoming;
@@ -134,7 +238,9 @@ namespace Gibson
             for (int i = 0; i < snapshot.passiveOpens && budget > 0; ++i, --budget)
             {
                 const Remote& remote = incoming.empty() ? remotes[Pick(random, remotes.size())] : *incoming[Pick(random, incoming.size())];
-                AddRoutePulse(pulses, district, RemoteNodePosition(district, remote.address, peerAnchors), false, start, signals.up);
+                const Vec3 node = RemoteNodePosition(district, remote.address, peerAnchors);
+                const WirePath path = HostWirePath(district, remote, node, SingleAppOrigin(remote, appOrigins));
+                AddWirePathPulse(pulses, path, false, start, signals.up);
                 start += 0.12f;
             }
         }
@@ -148,7 +254,7 @@ namespace Gibson
     }
 
     void BuildCircuits(const District& district, const std::vector<Remote>& remotes, const std::vector<Pulse>& pulses, bool dark,
-        LandGeometry& out, const std::map<std::string, Vec3>& peerAnchors)
+        LandGeometry& out, const std::map<std::string, Vec3>& peerAnchors, const std::map<std::string, AppWireOrigin>& appOrigins)
     {
         const Palette& palette = PaletteFor(dark);
         const Signals& signals = SignalsFor(dark);
@@ -157,13 +263,37 @@ namespace Gibson
         {
             const bool atPeer = peerAnchors.count(remote.address) > 0;
             const Vec3 node = RemoteNodePosition(district, remote.address, peerAnchors);
-            const Route r = RouteTo(district, node);
             const bool pending = remote.established == 0;
             const Vec3 color = pending ? MarkerColor(dark) : remote.incoming ? signals.up : signals.trace;
             const float alpha = std::min(0.95f, 0.45f + 0.08f * static_cast<float>(remote.count));
             const FlowKind kind = pending ? FlowKind::Dashes : FlowKind::Trace;
-            out.flows.push_back(Flow(r.sx, r.sz, r.cx, r.cz, 0.07f, kind, 0, 0, color, alpha));
-            out.flows.push_back(Flow(r.cx, r.cz, node.x, node.z, 0.07f, kind, 0, 0, color, alpha));
+
+            const bool commandOnly = remote.commandCount == remote.count;
+            bool needObelisk = remote.unattributed > 0;
+            for (const auto& [app, count] : remote.appCounts)
+            {
+                (void)count;
+                if (!appOrigins.count(app))
+                {
+                    needObelisk = true;
+                }
+            }
+            if (!commandOnly)
+            {
+                for (const auto& [app, count] : remote.appCounts)
+                {
+                    (void)count;
+                    const auto origin = appOrigins.find(app);
+                    if (origin != appOrigins.end())
+                    {
+                        EmitWirePath(out, AppWirePath(district, remote.address, origin->second.place, node), kind, color, alpha);
+                    }
+                }
+                if (needObelisk || remote.appCounts.empty())
+                {
+                    EmitWirePath(out, ObeliskWirePath(district, remote.address, node), kind, color, alpha);
+                }
+            }
             if (atPeer)
             {
                 continue;
@@ -177,11 +307,32 @@ namespace Gibson
             {
                 ports += (ports.empty() ? "port " : ", ") + std::to_string(port);
             }
-            const std::string detail = std::to_string(remote.count) + (remote.count == 1 ? " connection" : " connections") +
+            std::string detail = std::to_string(remote.count) + (remote.count == 1 ? " connection" : " connections") +
                 (pending ? ", still connecting" : remote.established < remote.count ? ", some connecting" : "") +
                 (remote.incoming ? " (incoming)" : "") + " · " + ports;
+            if (!remote.processes.empty())
+            {
+                detail += "\n";
+                for (size_t i = 0; i < remote.processes.size(); ++i)
+                {
+                    if (i > 0)
+                    {
+                        detail += ", ";
+                    }
+                    detail += remote.processes[i];
+                }
+            }
             out.boxes.push_back({{node.x - size / 2, 0, node.z - size / 2}, {node.x + size / 2, height, node.z + size / 2},
                 {remote.address, detail, {node.x, height, node.z}}});
+            if (remote.appCounts.size() == 1 && remote.commandCount == 0 && remote.unattributed == 0)
+            {
+                const auto origin = appOrigins.find(remote.appCounts.begin()->first);
+                if (origin != appOrigins.end() && !origin->second.iconId.empty())
+                {
+                    out.icons.push_back({origin->second.iconId, node.x, height + StationIconSize / 2, node.z, StationIconSize, origin->second.iconFile,
+                        origin->second.iconFallback});
+                }
+            }
             if (labelled < LabelledHosts)
             {
                 out.labels.push_back({remote.address, node.x, node.z + size / 2 + 0.25f, 0.2f, palette.subtext, 0.85f});

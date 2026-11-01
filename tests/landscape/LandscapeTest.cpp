@@ -1,4 +1,5 @@
 #include "Apps.h"
+#include "Circuits.h"
 #include "ContainerYard.h"
 #include "Landscape.h"
 #include "MemoryTank.h"
@@ -49,6 +50,15 @@ namespace Gibson
         Random Fixed(double value)
         {
             return [value]() { return value; };
+        }
+
+        void ExpectFlowChain(const std::vector<FlowInstance>& flows, size_t begin, size_t count)
+        {
+            for (size_t i = begin + 1; i < begin + count; ++i)
+            {
+                EXPECT_FLOAT_EQ(flows[i - 1].segment[2], flows[i].segment[0]);
+                EXPECT_FLOAT_EQ(flows[i - 1].segment[3], flows[i].segment[1]);
+            }
         }
     }
 
@@ -140,13 +150,27 @@ namespace Gibson
         EXPECT_LE(distance, 6.4f + 1e-4f);
     }
 
-    TEST(RouteTo, LeavesTheBackThenTurns)
+    TEST(ObeliskWirePath, LeavesTheBackThenTurns)
     {
-        const Route route = RouteTo(Here, {5, 0, -15});
-        EXPECT_FLOAT_EQ(route.sz, Here.oz - 0.9f);
-        EXPECT_FLOAT_EQ(route.cx, route.sx);
-        EXPECT_FLOAT_EQ(route.cz, -15);
-        EXPECT_GT(route.sx, Here.ox);
+        const Vec3 node{5, 0, -15};
+        const WirePath path = ObeliskWirePath(Here, "93.184.216.34", node);
+        ASSERT_EQ(path.points.size(), 3u);
+        EXPECT_FLOAT_EQ(path.points[0].z, Here.oz - 0.9f);
+        EXPECT_FLOAT_EQ(path.points[1].x, path.points[0].x);
+        EXPECT_FLOAT_EQ(path.points[1].z, node.z);
+        EXPECT_FLOAT_EQ(path.points[2].x, node.x);
+        EXPECT_FLOAT_EQ(path.points[2].z, node.z);
+    }
+
+    TEST(RouteTo, MatchesObeliskWirePath)
+    {
+        const Vec3 node{5, 0, -15};
+        const Route route = RouteTo(Here, node);
+        const WirePath path = ObeliskWirePath(Here, std::to_string(node.x) + "," + std::to_string(node.z), node);
+        EXPECT_FLOAT_EQ(route.sx, path.points[0].x);
+        EXPECT_FLOAT_EQ(route.sz, path.points[0].z);
+        EXPECT_FLOAT_EQ(route.cx, path.points[1].x);
+        EXPECT_FLOAT_EQ(route.cz, path.points[1].z);
     }
 
     TEST(SpawnConnectionPulses, NewHostsGetAPulseOut)
@@ -216,6 +240,10 @@ namespace Gibson
         BuildCircuits(Here, remotes, {}, true, out, anchors);
         // Two legs for each host, but only the other host stands as a node.
         EXPECT_EQ(out.flows.size(), 4u);
+        ExpectFlowChain(out.flows, 0, 2);
+        ExpectFlowChain(out.flows, 2, 2);
+        EXPECT_FLOAT_EQ(out.flows[1].segment[2], anchors.at("a").x);
+        EXPECT_FLOAT_EQ(out.flows[1].segment[3], anchors.at("a").z);
         EXPECT_EQ(out.blocks.size(), 1u);
         EXPECT_EQ(out.boxes.size(), 1u);
         EXPECT_EQ(Texts(out), (std::vector<std::string>{"b"}));
@@ -232,6 +260,61 @@ namespace Gibson
         BuildCircuits(Here, AggregateRemotes(sockets, {}, 24), {}, true, out);
         EXPECT_EQ(out.labels.size(), 6u);
         EXPECT_EQ(out.boxes.size(), 10u);
+    }
+
+    TEST(BuildCircuits, DrawsFromAnAppAndWearsItsIcon)
+    {
+        std::map<std::string, AppWireOrigin> origins{{"Terminal", {Vec3{5, 0, -12}, "claude", "", "org.gnome.Terminal"}}};
+        Remote remote;
+        remote.address = "93.184.216.34";
+        remote.count = 1;
+        remote.established = 1;
+        remote.ports = {443};
+        remote.appCounts["Terminal"] = 1;
+        LandGeometry out;
+        BuildCircuits(Here, {remote}, {}, true, out, {}, origins);
+        const Vec3 node = NodePosition(Here, remote.address);
+        ASSERT_EQ(out.flows.size(), 3u);
+        ExpectFlowChain(out.flows, 0, 3);
+        EXPECT_FLOAT_EQ(out.flows[0].segment[0], origins.at("Terminal").place.x);
+        EXPECT_FLOAT_EQ(out.flows[0].segment[1], origins.at("Terminal").place.z);
+        EXPECT_FLOAT_EQ(out.flows[2].segment[2], node.x);
+        EXPECT_FLOAT_EQ(out.flows[2].segment[3], node.z);
+        EXPECT_EQ(out.icons.size(), 1u);
+        EXPECT_EQ(out.icons[0].appId, "claude");
+    }
+
+    TEST(BuildCircuits, TwoAppsShareAHostWithoutAnIcon)
+    {
+        std::map<std::string, AppWireOrigin> origins{{"Firefox", {Vec3{4, 0, -12}, "firefox", "", ""}},
+            {"Terminal", {Vec3{5, 0, -12}, "claude", "", ""}}};
+        Remote remote;
+        remote.address = "a";
+        remote.count = 2;
+        remote.established = 2;
+        remote.ports = {443};
+        remote.appCounts["Firefox"] = 1;
+        remote.appCounts["Terminal"] = 1;
+        LandGeometry out;
+        BuildCircuits(Here, {remote}, {}, true, out, {}, origins);
+        EXPECT_EQ(out.flows.size(), 6u);
+        ExpectFlowChain(out.flows, 0, 3);
+        ExpectFlowChain(out.flows, 3, 3);
+        EXPECT_TRUE(out.icons.empty());
+    }
+
+    TEST(BuildCircuits, UnownedHostsStillLeaveTheObelisk)
+    {
+        Remote remote;
+        remote.address = "a";
+        remote.count = 1;
+        remote.established = 1;
+        remote.unattributed = 1;
+        remote.ports = {443};
+        LandGeometry out;
+        BuildCircuits(Here, {remote}, {}, true, out);
+        ASSERT_EQ(out.flows.size(), 2u);
+        EXPECT_FLOAT_EQ(out.flows[0].segment[1], Here.oz - 0.9f);
     }
 
     TEST(BuildSockets, PaintsEachNumberOnItsPlate)
@@ -619,7 +702,8 @@ namespace Gibson
         EXPECT_EQ(Texts(out), (std::vector<std::string>{"/  ·  80% of 500 GB", "/home  ·  10% of 1.0 TB"}));
         // Fuller sections stand taller.
         EXPECT_GT(out.blocks[1].scale[1], out.blocks[3].scale[1]);
-        EXPECT_LT(out.blocks[0].position[2], -30);
+        // In front of the river's edge.
+        EXPECT_GT(out.blocks[0].position[2], -30);
     }
 
     TEST(SkyFor, PressureDarkensIt)

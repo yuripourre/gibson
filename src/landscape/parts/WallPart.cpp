@@ -1,5 +1,6 @@
 #include "WallPart.h"
 
+#include "River.h"
 #include "Wall.h"
 
 #include <algorithm>
@@ -22,7 +23,7 @@ namespace Gibson
 
     void WallPart::Build(LandContext& context, LandGeometry& out) const
     {
-        BuildWall(context.district, context.riverBack, context.snapshot->disks, m_fill, m_io, m_stall, context.snapshot->ioPressure, context.dark,
+        BuildWall(context.district, RiverNearEdge(context.district), context.snapshot->disks, m_fill, m_io, m_stall, context.snapshot->ioPressure, context.dark,
             out);
     }
 }

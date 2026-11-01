@@ -20,6 +20,7 @@ gibson_package(system
         probes/LinkProbe.cpp
         probes/MemoryProbe.cpp
         probes/NetworkProbe.cpp
+        probes/SocketOwnerProbe.cpp
         probes/PressureProbe.cpp
         probes/ThermalProbe.cpp
     DEPENDS

@@ -238,10 +238,11 @@ namespace Gibson
         f.Update(links, s);
         f.Update(wall, s);
         EXPECT_EQ(f.Build(links).labels[0].text, "wlan0");
-        f.context.riverBack = -40;
         const LandGeometry out = f.Build(wall);
         ASSERT_FALSE(out.blocks.empty());
-        EXPECT_LT(out.blocks[0].position[2], -40);
+        EXPECT_GT(out.blocks[0].position[2], RiverNearEdge(f.context.district));
+        // The links stand between the wall and the water.
+        EXPECT_LT(f.Build(links).labels[0].z, out.blocks[0].position[2]);
     }
 
     TEST(Landscape, RunsAddedPartsAndPacesFramesByTheirMotion)

@@ -11,7 +11,7 @@
 namespace Gibson
 {
     // The other computers running Gibson on the network, each an island in a
-    // row behind the wall: a pad with its CPU prism, memory block and disk
+    // row in front of the disk wall: a pad with its CPU prism, memory block and disk
     // blocks like this machine's, in stone while it is off or out of reach,
     // and a door at the front edge that pairs, browses and takes dropped
     // files. This computer shows none: its own district is it. Which place

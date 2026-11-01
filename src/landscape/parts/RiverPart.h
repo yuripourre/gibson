@@ -6,7 +6,7 @@
 namespace Gibson
 {
     // The river: download and upload lanes, flowing with traffic, muddied by
-    // retransmissions; hands on its far edge for the wall.
+    // retransmissions.
     class RiverPart : public LandPart
     {
     public:
