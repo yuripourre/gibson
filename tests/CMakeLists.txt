@@ -35,7 +35,6 @@ gibson_tests(system
     system/CommandLaunchTest.cpp
     system/CpuParsersTest.cpp
     system/DiskParsersTest.cpp
-    system/FillTrendTest.cpp
     system/MemoryParsersTest.cpp
     system/NetParsersTest.cpp
     system/ProcessParsersTest.cpp

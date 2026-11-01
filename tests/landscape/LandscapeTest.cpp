@@ -680,20 +680,16 @@ namespace Gibson
         EXPECT_EQ(out.boxes[0].pick.detail, "nginx · docker\n64 MB · 30% CPU · 3 processes");
     }
 
-    TEST(BuildWall, SaysWhenAFillingDiskWillBeFullAndReddensWithStalls)
+    TEST(BuildWall, ReddensWithStalls)
     {
-        std::vector<Disk> disks{{"/", 500e9, 400e9, 0}};
-        disks[0].fullIn = 12 * 86400 + 3000;
+        const std::vector<Disk> disks{{"/", 500e9, 400e9, 0}};
         LandGeometry calm, stalled;
         BuildWall(Here, -30, disks, {0.8f}, {0}, 0, 0, true, calm);
         BuildWall(Here, -30, disks, {0.8f}, {0}, StallLevel(30), 30, true, stalled);
-        EXPECT_EQ(Texts(calm), (std::vector<std::string>{"/  ·  80% of 500 GB  ·  full in ~12 days"}));
+        EXPECT_EQ(Texts(calm), (std::vector<std::string>{"/  ·  80% of 500 GB"}));
+        EXPECT_EQ(calm.boxes[0].pick.detail.find("full in"), std::string::npos);
         EXPECT_NE(calm.blocks[0].color[0], stalled.blocks[0].color[0]);
         EXPECT_NE(stalled.boxes[0].pick.detail.find("I/O stalled 30%"), std::string::npos);
-        EXPECT_EQ(FullInText(0), "");
-        EXPECT_EQ(FullInText(1800), "full in ~1 hour");
-        EXPECT_EQ(FullInText(5 * 3600), "full in ~5 hours");
-        EXPECT_EQ(FullInText(3 * 86400), "full in ~3 days");
     }
 
     TEST(BuildWall, BuildsASectionPerDisk)

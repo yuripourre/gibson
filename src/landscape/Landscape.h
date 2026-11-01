@@ -42,7 +42,7 @@ namespace Gibson
     //   river     download and upload lanes in a fixed channel, wider and faster with
     //             traffic, muddied by retransmissions
     //   wall      in front of the river, a section per disk, filled to how full it is, frames reddened by I/O
-    //             stalls, saying when a filling disk will be full
+    //             stalls
     //   commands  memory and CPU gauges, a heartbeat while running, a flash on exit
     //
     // Each part is a LandPart under parts/ (SkyPart, CpuPart, MemoryPart,

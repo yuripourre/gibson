@@ -1,12 +1,9 @@
 #pragma once
 
-#include "FillTrend.h"
-
 #include <glib.h>
 
 #include <cstdint>
 #include <functional>
-#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -34,9 +31,6 @@ namespace Gibson
         double used{};
         // Bytes per second read plus written on its device.
         double ioRate{};
-        // Seconds until full at the last hour's pace; 0 when not filling
-        // (or not within 30 days).
-        double fullIn{};
     };
 
     // A network interface worth showing (not loopback, bridges or veths).
@@ -163,8 +157,6 @@ namespace Gibson
         // Made on the first sample, so a monitor never started reads nothing.
         std::shared_ptr<Host> m_host;
         std::shared_ptr<SystemSample> m_previous;
-        // How each disk (by mount path) has been filling.
-        std::map<std::string, FillTrend> m_trends;
         SystemSnapshot m_snapshot;
         bool m_hasSnapshot{};
     };

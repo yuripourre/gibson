@@ -6,7 +6,6 @@ gibson_package(system
         CommandRunner.cpp
         CpuParsers.cpp
         DiskParsers.cpp
-        FillTrend.cpp
         HostFiles.cpp
         MemoryParsers.cpp
         NetParsers.cpp

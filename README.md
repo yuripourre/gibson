@@ -23,7 +23,7 @@ Around the world, the machine itself is laid out as a landscape:
 | River | download (near lane) and upload (far lane), wider and faster with traffic, in a channel that never changes size, muddied amber as TCP retransmits; still below 32 kB/s |
 | Links | a lamp post per network interface on the near bank: lit while up, blue for a VPN, dark when down |
 | Computers | every other Gibson on the network as a smaller copy of the same station on a pad in front of the river: CPU pyramid, memory block and up to three disk blocks, with a door at the front edge for pairing, browsing and sending (see [Other computers](#other-computers)) |
-| Wall | (on the station pad) one tank per disk in the row beside the CPU, filled to how full it is, brighter while busy, frames reddened by I/O stalls; a disk that will be full within a month at the last hour's pace says when |
+| Wall | (on the station pad) one tank per disk in the row beside the CPU, filled to how full it is, brighter while busy, frames reddened by I/O stalls |
 | Commands | while running: a heartbeat plate, a memory column (right), a CPU column (left), lines to the hosts it talks to, and a status line; a green or red flash when it exits |
 
 Hover anything for the exact numbers.

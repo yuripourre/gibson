@@ -110,12 +110,6 @@ namespace Gibson
             return;
         }
         m_snapshot = Advance(*previous, *sample);
-        for (Disk& disk : m_snapshot.disks)
-        {
-            FillTrend& trend = m_trends[disk.path];
-            trend.Add(sample->time, disk.used);
-            disk.fullIn = trend.FullIn(sample->time, disk.used, disk.total);
-        }
         m_hasSnapshot = true;
         m_changed(m_snapshot);
     }
