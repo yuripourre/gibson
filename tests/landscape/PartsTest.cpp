@@ -262,7 +262,7 @@ namespace Gibson
         EXPECT_TRUE(landscape.NeedsFrames(0));
         EXPECT_EQ(landscape.FrameIntervalMs(0), 83u);
         part->motion = Motion::Smooth;
-        EXPECT_EQ(landscape.FrameIntervalMs(0), 33u);
+        EXPECT_EQ(landscape.FrameIntervalMs(0), 50u);
         // A part that changes with time is rebuilt every step.
         part->changing = true;
         const int before = part->builds;

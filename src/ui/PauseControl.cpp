@@ -28,6 +28,7 @@ namespace Gibson
         m_app.marks->ApplyRunning();
         if (!paused)
         {
+            m_resumed();
             m_app.marks->CommandTimer();
             m_app.frames->Animate();
             m_app.frames->Ambient();

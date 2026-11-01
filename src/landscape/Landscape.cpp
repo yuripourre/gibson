@@ -9,7 +9,7 @@ namespace Gibson
 {
     namespace
     {
-        constexpr unsigned SmoothMs = 33;
+        constexpr unsigned SmoothMs = 50;
         constexpr unsigned HeartbeatMs = 83;
     }
 
@@ -151,7 +151,8 @@ namespace Gibson
     void Landscape::SetWindows(std::vector<OpenWindow> windows)
     {
         m_appsPart->SetWindows(std::move(windows));
-        m_dirty = true;
+        // Windows move and retitle all the time; most of it shows nothing here.
+        Refresh(m_context.now);
     }
 
     bool Landscape::ChangesOverTime(float now) const

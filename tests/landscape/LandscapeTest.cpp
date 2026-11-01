@@ -885,6 +885,46 @@ namespace Gibson
         EXPECT_FALSE(landscape.NeedsFrames(1));
     }
 
+    TEST(Landscape, ASpinnerInAWindowTitleNeedsNoFrames)
+    {
+        Landscape landscape;
+        Layout layout;
+        landscape.SetArea(&layout);
+        SystemSnapshot snapshot;
+        snapshot.apps.push_back({"Terminal", 2e8, 0, 3, "org.gnome.Terminal"});
+        landscape.SetWindows({{11, "◐ build", "org.gnome.Terminal", true, false}});
+        landscape.SetSnapshot(snapshot, 0);
+        GlRenderer sink;
+        landscape.Step(0, sink);
+        ASSERT_FALSE(landscape.NeedsFrames(0));
+        ASSERT_TRUE(Has(Texts(landscape.Geometry()), "build"));
+
+        landscape.SetWindows({{11, "◑ build", "org.gnome.Terminal", true, false}});
+        EXPECT_FALSE(landscape.NeedsFrames(0));
+
+        // What can be seen still redraws: other words, and the focus lamp.
+        landscape.SetWindows({{11, "◑ test", "org.gnome.Terminal", true, false}});
+        EXPECT_TRUE(landscape.NeedsFrames(0));
+        EXPECT_TRUE(Has(Texts(landscape.Geometry()), "test"));
+        landscape.Step(0, sink);
+        landscape.SetWindows({{11, "◑ test", "org.gnome.Terminal", false, false}});
+        EXPECT_TRUE(landscape.NeedsFrames(0));
+    }
+
+    TEST(WithoutLeadingSymbols, DropsAnimatedSymbolsAndKeepsTheRest)
+    {
+        EXPECT_EQ(WithoutLeadingSymbols("◐ Reducing usage"), "Reducing usage");
+        EXPECT_EQ(WithoutLeadingSymbols("⠋ npm test"), "npm test");
+        EXPECT_EQ(WithoutLeadingSymbols("⏱️ timer"), "timer");
+        EXPECT_EQ(WithoutLeadingSymbols("◐"), "");
+        // ASCII in front means something, and letters of any script are words.
+        EXPECT_EQ(WithoutLeadingSymbols("~/git"), "~/git");
+        EXPECT_EQ(WithoutLeadingSymbols("* build"), "* build");
+        EXPECT_EQ(WithoutLeadingSymbols("日本語"), "日本語");
+        EXPECT_EQ(WithoutLeadingSymbols("Éa ◐"), "Éa ◐");
+        EXPECT_EQ(WithoutLeadingSymbols(""), "");
+    }
+
     TEST(Landscape, TrafficMakesTheRiverFlow)
     {
         Landscape landscape;
@@ -896,7 +936,7 @@ namespace Gibson
         GlRenderer sink;
         landscape.Step(0, sink);
         EXPECT_TRUE(landscape.NeedsFrames(0));
-        EXPECT_EQ(landscape.FrameIntervalMs(0), 33u);
+        EXPECT_EQ(landscape.FrameIntervalMs(0), 50u);
     }
 
     TEST(Landscape, NewHostsSendPulsesFromTheSecondSample)

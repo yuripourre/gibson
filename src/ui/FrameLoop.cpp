@@ -11,6 +11,10 @@ namespace Gibson
     {
         // The landscape's clock is rebased every hour to keep float precision.
         constexpr double ClockSpan = 3600;
+        // Ticks come at the display's refresh, 480 Hz on some panels. Moving
+        // the camera needs no more frames than this, whatever the panel.
+        constexpr gint64 MovingFrameUs = G_USEC_PER_SEC / 120;
+        constexpr guint MovingFrameMs = 8;
     }
 
     FrameLoop::FrameLoop(AppContext& app)
@@ -33,6 +37,11 @@ namespace Gibson
                 gtk_widget_remove_tick_callback(m_app.window->Area(), m_tick);
             }
             m_tick = 0;
+        }
+        if (m_tickWait)
+        {
+            g_source_remove(m_tickWait);
+            m_tickWait = 0;
         }
         if (m_ambientTimer)
         {
@@ -57,11 +66,12 @@ namespace Gibson
 
     void FrameLoop::Animate()
     {
-        if (m_app.paused || m_tick || !m_app.window)
+        if (m_app.paused || m_tick || m_tickWait || !m_app.window)
         {
             return;
         }
         m_lastFrameTime = 0;
+        m_fasterThanCap = false;
         m_tick = gtk_widget_add_tick_callback(m_app.window->Area(), &FrameLoop::OnTick, this, nullptr);
     }
 
@@ -70,10 +80,13 @@ namespace Gibson
         auto* self = static_cast<FrameLoop*>(data);
         const gint64 now = gdk_frame_clock_get_frame_time(clock);
         const float seconds = self->m_lastFrameTime ? std::min(0.05f, (now - self->m_lastFrameTime) / 1e6f) : 1 / 60.0f;
+        self->m_fasterThanCap = self->m_fasterThanCap || (self->m_lastFrameTime && now - self->m_lastFrameTime < MovingFrameUs);
         self->m_lastFrameTime = now;
 
         const bool cameraMoving = self->m_app.camera.Step(seconds);
         const bool sceneMoving = self->m_app.scene.Step(seconds, self->m_app.renderer);
+        // Every tick draws: on Wayland a tick that does not leaves the frame
+        // clock waiting for a frame callback that never comes.
         self->Invalidate();
         if (!cameraMoving && !sceneMoving)
         {
@@ -81,7 +94,22 @@ namespace Gibson
             self->m_tick = 0;
             return G_SOURCE_REMOVE;
         }
+        if (self->m_fasterThanCap)
+        {
+            // The display outruns the cap: sit out the ticks until the next frame is due.
+            self->m_tick = 0;
+            self->m_tickWait = g_timeout_add(MovingFrameMs, &FrameLoop::OnTickWait, self);
+            return G_SOURCE_REMOVE;
+        }
         return G_SOURCE_CONTINUE;
+    }
+
+    gboolean FrameLoop::OnTickWait(gpointer data)
+    {
+        auto* self = static_cast<FrameLoop*>(data);
+        self->m_tickWait = 0;
+        self->m_tick = gtk_widget_add_tick_callback(self->m_app.window->Area(), &FrameLoop::OnTick, self, nullptr);
+        return G_SOURCE_REMOVE;
     }
 
     // The landscape's water, pulses and heartbeats run on a capped timer of
@@ -92,7 +120,13 @@ namespace Gibson
         {
             return;
         }
-        m_ambientInterval = m_app.landscape.FrameIntervalMs(Clock());
+        // Called on every sample: most change nothing, and owe no frame.
+        const float now = Clock();
+        if (!m_app.landscape.NeedsFrames(now))
+        {
+            return;
+        }
+        m_ambientInterval = m_app.landscape.FrameIntervalMs(now);
         m_ambientTimer = g_timeout_add(m_ambientInterval, &FrameLoop::OnAmbient, this);
     }
 

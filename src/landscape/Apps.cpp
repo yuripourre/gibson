@@ -139,7 +139,8 @@ namespace Gibson
                 detail += "\nClick to focus it";
             }
             const std::string title = window && !window->title.empty() ? window->title : app.name;
-            out.labels.push_back({ShortLabel(title), x, z + Footprint / 2 + 0.2f, LabelHeight, palette.subtext, 1});
+            const std::string shown = WithoutLeadingSymbols(title);
+            out.labels.push_back({ShortLabel(shown.empty() ? app.name : shown), x, z + Footprint / 2 + 0.2f, LabelHeight, palette.subtext, 1});
             if (window)
             {
                 const Vec3 color = window->focused ? signals.ok : window->minimized ? signals.stone : Lighten(signals.trace, 0.25f);

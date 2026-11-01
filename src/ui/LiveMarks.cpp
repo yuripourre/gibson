@@ -8,6 +8,11 @@
 
 namespace Gibson
 {
+    namespace
+    {
+        constexpr gint64 LabelsPaceUs = 2 * G_USEC_PER_SEC;
+    }
+
     LiveMarks::LiveMarks(AppContext& app)
         : m_app{app}
     {
@@ -16,6 +21,10 @@ namespace Gibson
     LiveMarks::~LiveMarks()
     {
         StopCommandTimer();
+        if (m_labelsTimer)
+        {
+            g_source_remove(m_labelsTimer);
+        }
     }
 
     void LiveMarks::StopCommandTimer()
@@ -81,6 +90,22 @@ namespace Gibson
         {
             return;
         }
+        // The first change shows at once; those right behind it wait their turn.
+        const gint64 now = g_get_monotonic_time();
+        if (now < m_labelsAllowedAt)
+        {
+            if (!m_labelsTimer)
+            {
+                m_labelsTimer = g_timeout_add(static_cast<guint>((m_labelsAllowedAt - now) / 1000) + 1, [](gpointer data) -> gboolean {
+                    auto* self = static_cast<LiveMarks*>(data);
+                    self->m_labelsTimer = 0;
+                    self->SyncLandLabels();
+                    return G_SOURCE_REMOVE;
+                }, this);
+            }
+            return;
+        }
+        m_labelsAllowedAt = now + LabelsPaceUs;
         m_landKeyRequested = key;
         RasterizeText(m_app.landscape.LabelRequests(), [this, key](std::shared_ptr<TextImage> image) {
             // A newer set of labels may be on its way; this one is stale then.

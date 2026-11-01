@@ -57,6 +57,7 @@ namespace Gibson
         void OnThemeChanged(bool dark);
         // Asks the shell for the open windows and shows them on the apps.
         void RefreshWindows();
+        void OnResumed();
 
         AppContext m_app;
         // Every menu action, from the parts below. Outlives the window's action group.

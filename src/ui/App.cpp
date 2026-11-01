@@ -45,7 +45,7 @@ namespace Gibson
         , m_pointer{std::make_unique<PointerInput>(m_app)}
         , m_keyboard{std::make_unique<KeyboardInput>(m_app)}
         , m_theme{[this](bool dark) { OnThemeChanged(dark); }}
-        , m_pause{m_app, [this]() { m_keyboard->ReleaseKeys(); }}
+        , m_pause{m_app, [this]() { m_keyboard->ReleaseKeys(); }, [this]() { OnResumed(); }}
         , m_sharing{std::make_unique<Sharing>(m_app)}
     {
         m_app.frames = m_frames.get();
@@ -119,10 +119,18 @@ namespace Gibson
             m_app.monitor.Start([this](const SystemSnapshot& snapshot) {
                 m_app.landscape.SetSnapshot(snapshot, m_frames->Clock());
                 m_sharing->OnSnapshot(snapshot);
+                // A picture can change with nothing else to redraw.
+                m_marks->SyncLandIcons();
                 m_frames->Ambient();
             });
-            // The apps' open windows, asked for again whenever they change.
-            m_windows.Start([this]() { RefreshWindows(); });
+            // The apps' open windows, asked for again whenever they change;
+            // while covered nobody sees them, so once on resuming instead.
+            m_windows.Start([this]() {
+                if (!m_app.paused)
+                {
+                    RefreshWindows();
+                }
+            });
             RefreshWindows();
         }
 
@@ -168,12 +176,21 @@ namespace Gibson
         m_frames->Capture(path);
     }
 
+    void App::OnResumed()
+    {
+        if (m_app.config.telemetry)
+        {
+            RefreshWindows();
+        }
+    }
+
     void App::RefreshWindows()
     {
         ListWindows([this](std::optional<std::vector<OpenWindow>> windows) {
             if (windows)
             {
                 m_app.landscape.SetWindows(std::move(*windows));
+                m_marks->SyncLandIcons();
                 m_frames->Ambient();
             }
         });

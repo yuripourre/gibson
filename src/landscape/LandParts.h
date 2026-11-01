@@ -117,6 +117,11 @@ namespace Gibson
     // `name` cut to 13 characters with an ellipsis, for a label under a small block.
     std::string ShortLabel(const std::string& name);
 
+    // `title` without the symbols in front of it. Programs animate a spinner
+    // there ("◐ Building"), which would otherwise redraw the labels every tick.
+    // ASCII stays: "~/src" and "* build" mean something.
+    std::string WithoutLeadingSymbols(const std::string& title);
+
     // Closes a part: the blocks added since `firstBlock` become one range.
     void MarkPart(LandGeometry& out, size_t firstBlock);
 

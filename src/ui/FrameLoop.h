@@ -43,11 +43,16 @@ namespace Gibson
 
     private:
         static gboolean OnTick(GtkWidget* widget, GdkFrameClock* clock, gpointer data);
+        static gboolean OnTickWait(gpointer data);
         static gboolean OnAmbient(gpointer data);
 
         AppContext& m_app;
         guint m_tick{};
         gint64 m_lastFrameTime{};
+        // Waiting out the display's ticks between frames, when it is faster
+        // than the cap on moving frames.
+        guint m_tickWait{};
+        bool m_fasterThanCap{};
         guint m_ambientTimer{};
         unsigned m_ambientInterval{};
         gint64 m_clockStart{};

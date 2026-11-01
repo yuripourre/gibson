@@ -138,6 +138,34 @@ namespace Gibson
         return std::string(start) + "…";
     }
 
+    std::string WithoutLeadingSymbols(const std::string& title)
+    {
+        const char* start = title.c_str();
+        if (!g_utf8_validate(start, -1, nullptr))
+        {
+            return title;
+        }
+        const char* rest = start;
+        while (*rest != '\0')
+        {
+            const gunichar c = g_utf8_get_char(rest);
+            if (c < 0x80 || g_unichar_isalnum(c))
+            {
+                break;
+            }
+            rest = g_utf8_next_char(rest);
+        }
+        if (rest == start)
+        {
+            return title;
+        }
+        while (*rest == ' ')
+        {
+            ++rest;
+        }
+        return rest;
+    }
+
     void MarkPart(LandGeometry& out, size_t firstBlock)
     {
         if (out.blocks.size() > firstBlock)

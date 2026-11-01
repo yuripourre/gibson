@@ -26,6 +26,7 @@ namespace Gibson
         {
             m_landKeyRequested.clear();
             m_iconsKeyRequested.clear();
+            m_labelsAllowedAt = 0;
         }
         // Samples commands once a second, only while one is active.
         void CommandTimer();
@@ -38,5 +39,9 @@ namespace Gibson
         std::string m_landKeyRequested;
         std::string m_iconsKeyRequested;
         guint m_commandTimer{};
+        // Every label is laid out and rasterized again for any change, so a
+        // title or status that keeps changing is followed only at this pace.
+        gint64 m_labelsAllowedAt{};
+        guint m_labelsTimer{};
     };
 }

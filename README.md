@@ -35,7 +35,10 @@ GPU, and never touches a discrete one. Blocks are drawn in runs (a grid row,
 a placed object, a part of the landscape) and a run out of view or past the
 fog is skipped. The landscape samples the system once a
 second and redraws only when a value moves a whole step; water, pulses and
-heartbeats animate on a capped timer only while there is real activity. With
+heartbeats animate on a capped timer only while there is real activity. The camera draws at
+most 120 frames a second, whatever the display's refresh. Labels
+are rasterized again at most every two seconds, and a spinner in a window's
+title does not count as a change. With
 `telemetry=false` it goes back to zero frames and zero wakeups while idle.
 
 ## How it works
