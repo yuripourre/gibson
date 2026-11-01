@@ -72,5 +72,8 @@ namespace Gibson
             int processes{};
         };
         std::vector<Container> containers;
+        double vramUsed{};
+        double vramTotal{};
+        std::string vramName;
     };
 }

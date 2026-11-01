@@ -11,6 +11,7 @@
 #include "parts/SocketsPart.h"
 #include "parts/SymlinksPart.h"
 #include "parts/WallPart.h"
+#include "Station.h"
 
 #include <gtest/gtest.h>
 
@@ -240,8 +241,10 @@ namespace Gibson
         EXPECT_EQ(f.Build(links).labels[0].text, "wlan0");
         const LandGeometry out = f.Build(wall);
         ASSERT_FALSE(out.blocks.empty());
-        EXPECT_GT(out.blocks[0].position[2], RiverNearEdge(f.context.district));
-        // The links stand between the wall and the water.
+        const Vec3 station = LocalStationCenter(f.context.district);
+        EXPECT_NEAR(out.blocks[0].position[0], station.x + LocalScale().diskX, 0.01f);
+        EXPECT_NEAR(out.blocks[0].position[2], station.z + LocalScale().pieceZ, 0.01f);
+        // The links stand between the station and the water.
         EXPECT_LT(f.Build(links).labels[0].z, out.blocks[0].position[2]);
     }
 

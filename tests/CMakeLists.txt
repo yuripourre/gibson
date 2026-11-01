@@ -39,7 +39,8 @@ gibson_tests(system
     system/MemoryParsersTest.cpp
     system/NetParsersTest.cpp
     system/ProcessParsersTest.cpp
-    system/ProbesTest.cpp)
+    system/ProbesTest.cpp
+    system/VideoParsersTest.cpp)
 gibson_tests(world
     world/ConfigTest.cpp
     world/EntryReaderTest.cpp
@@ -78,7 +79,8 @@ gibson_tests(landscape
     landscape/LandscapePiecesTest.cpp
     landscape/LandscapeTest.cpp
     landscape/PartsTest.cpp
-    landscape/PeersPartTest.cpp)
+    landscape/PeersPartTest.cpp
+    landscape/StationLayoutTest.cpp)
 gibson_tests(ui
     ui/ActionRegistryTest.cpp
     ui/AppIconsTest.cpp

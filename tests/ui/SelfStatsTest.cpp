@@ -66,4 +66,16 @@ namespace Gibson
         more.cores.resize(8);
         EXPECT_TRUE(WorthSending(sent, StatsFromSnapshot(more)));
     }
+
+    TEST(SelfStats, VramStepsLikeMemory)
+    {
+        SystemSnapshot snapshot = Snapshot(0, 0);
+        snapshot.vramTotal = 1000;
+        snapshot.vramUsed = 403;
+        snapshot.vramName = "GPU";
+        const PeerStats stats = StatsFromSnapshot(snapshot);
+        EXPECT_DOUBLE_EQ(stats.vramUsed, 400);
+        EXPECT_DOUBLE_EQ(stats.vramTotal, 1000);
+        EXPECT_EQ(stats.vramName, "GPU");
+    }
 }

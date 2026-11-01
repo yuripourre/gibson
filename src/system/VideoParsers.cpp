@@ -1,0 +1,192 @@
+#include "VideoParsers.h"
+
+#include "Text.h"
+
+#include <algorithm>
+#include <cctype>
+#include <cstdlib>
+#include <map>
+#include <string>
+
+namespace Gibson
+{
+    namespace
+    {
+        constexpr const char* NvidiaGpus = "/proc/driver/nvidia/gpus/";
+
+        bool IsPid(std::string_view name)
+        {
+            return !name.empty() && std::all_of(name.begin(), name.end(), [](unsigned char c) { return std::isdigit(c) != 0; });
+        }
+
+        uint64_t KiBLineBytes(std::string_view line)
+        {
+            const auto words = Words(line);
+            if (words.empty())
+            {
+                return 0;
+            }
+            const uint64_t kib = ToNumber(words[0]);
+            return kib * 1024;
+        }
+
+        std::string FieldAfter(std::string_view text, std::string_view key)
+        {
+            const std::string prefix = std::string(key) + ":";
+            for (const std::string& line : Lines(text))
+            {
+                if (line.starts_with(prefix))
+                {
+                    std::string value = line.substr(prefix.size());
+                    while (!value.empty() && value.front() == '\t')
+                    {
+                        value.erase(value.begin());
+                    }
+                    return value;
+                }
+            }
+            return {};
+        }
+
+        bool VramFdinfoLine(std::string_view key)
+        {
+            return key == "drm-memory-vram" || key == "drm-resident-vram";
+        }
+    }
+
+    uint64_t ParseVramBytes(std::string_view text)
+    {
+        return ToNumber(text);
+    }
+
+    uint64_t LargestPciBarBytes(std::string_view resource)
+    {
+        uint64_t largest = 0;
+        for (const std::string& line : Lines(resource))
+        {
+            const auto words = Words(line);
+            if (words.size() < 2)
+            {
+                continue;
+            }
+            char* end = nullptr;
+            const uint64_t start = std::strtoull(words[0].c_str(), &end, 16);
+            if (end == words[0].c_str())
+            {
+                continue;
+            }
+            end = nullptr;
+            const uint64_t endAddr = std::strtoull(words[1].c_str(), &end, 16);
+            if (end == words[1].c_str() || endAddr < start)
+            {
+                continue;
+            }
+            largest = std::max(largest, endAddr - start + 1);
+        }
+        return largest;
+    }
+
+    uint64_t SumFdinfoVramForPdev(const HostFiles& files, std::string_view pdev)
+    {
+        std::map<std::string, uint64_t> perClient;
+        for (const std::string& pid : files.List("/proc"))
+        {
+            if (!IsPid(pid))
+            {
+                continue;
+            }
+            const std::string fdinfoDir = "/proc/" + pid + "/fdinfo";
+            for (const std::string& fd : files.List(fdinfoDir))
+            {
+                const std::string text = files.Read(fdinfoDir + "/" + fd);
+                if (text.empty())
+                {
+                    continue;
+                }
+                if (FieldAfter(text, "drm-pdev") != pdev)
+                {
+                    continue;
+                }
+                uint64_t bytes = 0;
+                for (const std::string& line : Lines(text))
+                {
+                    const auto colon = line.find(':');
+                    if (colon == std::string::npos)
+                    {
+                        continue;
+                    }
+                    const std::string key = line.substr(0, colon);
+                    if (!VramFdinfoLine(key))
+                    {
+                        continue;
+                    }
+                    bytes = std::max(bytes, KiBLineBytes(line.substr(colon + 1)));
+                }
+                if (bytes == 0)
+                {
+                    continue;
+                }
+                const std::string client = FieldAfter(text, "drm-client-id");
+                const std::string key = client.empty() ? pid + ":" + fd : client;
+                perClient[key] = std::max(perClient[key], bytes);
+            }
+        }
+        uint64_t total = 0;
+        for (const auto& [client, bytes] : perClient)
+        {
+            (void)client;
+            total += bytes;
+        }
+        return total;
+    }
+
+    std::string NvidiaModelName(const HostFiles& files)
+    {
+        for (const std::string& gpu : files.List(NvidiaGpus))
+        {
+            const std::string info = files.Read(NvidiaGpus + gpu + "/information");
+            for (const std::string& line : Lines(info))
+            {
+                constexpr std::string_view prefix = "Model:";
+                if (line.starts_with(prefix))
+                {
+                    std::string model = line.substr(prefix.size());
+                    while (!model.empty() && (model.front() == ' ' || model.front() == '\t'))
+                    {
+                        model.erase(model.begin());
+                    }
+                    return model;
+                }
+            }
+        }
+        return {};
+    }
+
+    std::string VramStatsDiskName(std::string_view model)
+    {
+        if (model.empty())
+        {
+            return std::string(VramStatsPrefix);
+        }
+        return std::string(VramStatsPrefix) + " " + std::string(model);
+    }
+
+    bool IsVramStatsDiskName(std::string_view name)
+    {
+        return name == VramStatsPrefix || name.starts_with(std::string(VramStatsPrefix) + " ");
+    }
+
+    std::string VramModelFromStatsDiskName(std::string_view name)
+    {
+        if (name == VramStatsPrefix)
+        {
+            return {};
+        }
+        constexpr std::string_view prefix = "vram ";
+        if (name.starts_with(prefix))
+        {
+            return std::string(name.substr(prefix.size()));
+        }
+        return {};
+    }
+}

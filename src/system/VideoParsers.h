@@ -1,0 +1,33 @@
+#pragma once
+
+#include "HostFiles.h"
+
+#include <cstdint>
+#include <string>
+#include <string_view>
+
+namespace Gibson
+{
+    // A byte count from mem_info_vram_* (0 when missing or unreadable).
+    uint64_t ParseVramBytes(std::string_view text);
+
+    // The largest PCI memory window in a drm device `resource` file (bytes).
+    uint64_t LargestPciBarBytes(std::string_view resource);
+
+    // Sum of VRAM attributed to unique drm-client-id values on `pdev`
+    // (for example 0000:01:00.0), from /proc/*/fdinfo/*.
+    uint64_t SumFdinfoVramForPdev(const HostFiles& files, std::string_view pdev);
+
+    // The model name from /proc/driver/nvidia/gpus/*/information, or empty.
+    std::string NvidiaModelName(const HostFiles& files);
+
+    // Wire name for a STATS disk triple carrying VRAM.
+    std::string VramStatsDiskName(std::string_view model);
+    constexpr std::string_view VramStatsPrefix = "vram";
+
+    // Whether a STATS disk name carries VRAM instead of a mount.
+    bool IsVramStatsDiskName(std::string_view name);
+    // The model part after the "vram " prefix; empty when the name is just "vram".
+    std::string VramModelFromStatsDiskName(std::string_view name);
+
+}

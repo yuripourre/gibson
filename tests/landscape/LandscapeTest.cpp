@@ -6,6 +6,7 @@
 #include "Obelisk.h"
 #include "River.h"
 #include "Sky.h"
+#include "Station.h"
 #include "Wall.h"
 
 #include <gtest/gtest.h>
@@ -371,7 +372,7 @@ namespace Gibson
         snapshot.memTotal = 16e9;
         LandGeometry out;
         BuildObelisk(Here, {{0.1f, 0.9f, 0.5f, 0.2f}, 0.4f}, snapshot, true, out);
-        // Plinth, four steps of the pyramid, then four pillars; the busy core's stands taller.
+        // Pad, four steps of the pyramid, then four pillars; the busy core's stands taller.
         ASSERT_EQ(out.blocks.size(), 9u);
         for (size_t step = 2; step < 5; ++step)
         {
@@ -382,11 +383,12 @@ namespace Gibson
         // Apart from each other and from the pyramid.
         for (size_t i = 5; i < 9; ++i)
         {
-            const float dx = out.blocks[i].position[0] - Here.ox, dz = out.blocks[i].position[2] - Here.oz;
+            const float dx = out.blocks[i].position[0] - Here.ox;
+            const float dz = out.blocks[i].position[2] - (Here.oz + LocalScale().pieceZ);
             EXPECT_GT(std::hypot(dx, dz), 1);
         }
-        // The first core stands in front.
-        EXPECT_GT(out.blocks[5].position[2], Here.oz);
+        // The first core stands in front of the pyramid row.
+        EXPECT_GT(out.blocks[5].position[2], Here.oz + LocalScale().pieceZ);
         // CPU alone: memory has its own tank.
         EXPECT_EQ(Texts(out), (std::vector<std::string>{"CPU 40%"}));
         ASSERT_EQ(out.boxes.size(), 6u);
@@ -405,8 +407,9 @@ namespace Gibson
         LandGeometry out;
         BuildObelisk(Here, {cores, 0.5f}, snapshot, true, out);
         ASSERT_EQ(out.blocks.size(), 37u);
-        const float outer = std::hypot(out.blocks[5].position[0] - Here.ox, out.blocks[5].position[2] - Here.oz);
-        const float inner = std::hypot(out.blocks[6].position[0] - Here.ox, out.blocks[6].position[2] - Here.oz);
+        const float pz = Here.oz + LocalScale().pieceZ;
+        const float outer = std::hypot(out.blocks[5].position[0] - Here.ox, out.blocks[5].position[2] - pz);
+        const float inner = std::hypot(out.blocks[6].position[0] - Here.ox, out.blocks[6].position[2] - pz);
         EXPECT_GT(outer, inner + 0.3f);
         // The inner ring clears the pyramid's base.
         EXPECT_GT(inner - out.blocks[6].scale[0] / 2, out.blocks[1].scale[0] / 2);
@@ -450,9 +453,9 @@ namespace Gibson
         LandGeometry low, high;
         BuildMemory(Here, {0.25f, 0.125f, 0}, snapshot, true, low);
         BuildMemory(Here, {0.95f, 0.125f, 2}, snapshot, true, high);
-        // A frame and a fill, beside the obelisk, fuller and redder.
+        // A frame and a fill, left of the obelisk on the station pad, fuller and redder.
         ASSERT_EQ(low.blocks.size(), 4u);
-        EXPECT_GT(low.blocks[0].position[0], Here.ox + 1.7f);
+        EXPECT_LT(low.blocks[0].position[0], Here.ox - 1.5f);
         EXPECT_GT(high.blocks[1].scale[1], low.blocks[1].scale[1]);
         EXPECT_NE(high.blocks[1].color[0], low.blocks[1].color[0]);
         EXPECT_EQ(Texts(low), (std::vector<std::string>{"ram 25%", "swap 13%"}));

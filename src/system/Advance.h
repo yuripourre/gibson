@@ -24,6 +24,8 @@ namespace Gibson
     // Units become apps by AppName, those with the same name added up.
     void AdvanceApps(const SystemSample& previous, const SystemSample& current, double seconds, SystemSnapshot& snapshot);
     void AdvanceContainers(const SystemSample& previous, const SystemSample& current, double seconds, SystemSnapshot& snapshot);
+    // Dedicated GPU VRAM from the later sample.
+    void AdvanceVideo(const SystemSample& previous, const SystemSample& current, SystemSnapshot& snapshot);
 
     // What a step reads: two samples and the time between them.
     struct AdvanceInput

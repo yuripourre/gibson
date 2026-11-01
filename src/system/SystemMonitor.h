@@ -129,6 +129,11 @@ namespace Gibson
         // What runs in the session, by name, from the user's cgroups.
         std::vector<RunningApp> apps;
         std::vector<RunningContainer> containers;
+
+        // Dedicated GPU VRAM (0 when none or unknown).
+        double vramUsed{};
+        double vramTotal{};
+        std::string vramName;
     };
 
     // Samples the system about once a second on a worker thread, while

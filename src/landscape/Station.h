@@ -1,7 +1,12 @@
 #pragma once
 
 #include "LandParts.h"
+#include "SystemMonitor.h"
 #include "Theme.h"
+
+#include <cstddef>
+#include <string>
+#include <vector>
 
 namespace Gibson
 {
@@ -14,6 +19,45 @@ namespace Gibson
     constexpr float PyramidBaseWidth = 1.15f;
     constexpr float PyramidTierHeight = 0.42f;
 
+    // Layout and size for a station pad (local full size, remote island scale).
+    struct StationScale
+    {
+        float size{};
+        float padWidth{};
+        float padDepth{};
+        float padHeight{};
+        float padLighten{};
+        // Where CPU, memory and disks sit on the pad (offsets from pad center).
+        float pieceZ{};
+        float memoryX{};
+        float videoX{};
+        float swapGapX{};
+        float diskX{};
+        float diskStep{};
+        float tankWidth{};
+        float tankHeight{};
+        float tankDepth{};
+        float tankInset{};
+        float memoryPressureFloor{};
+        float memoryPressureSpan{};
+        size_t maxDisks{};
+    };
+
+    StationScale LocalScale();
+    StationScale IslandScale();
+
+    // Gap from the river's near bank to the back edge of a peer island pad.
+    float PeerIslandBackGap();
+
+    // Where this machine's station pad is centered.
+    Vec3 LocalStationCenter(const District& district);
+
+    // Where a peer island pad is centered.
+    Vec3 IslandCenter(const District& district, size_t slot, size_t maxSlots);
+
+    // The z of a pad's front edge (door side, toward the camera).
+    float StationFrontEdge(Vec3 padCenter, float padDepth);
+
     // Stands the pyramid on `baseY` at (x, z), each tier a little lighter than
     // the one below so the steps read. Returns the height of its top.
     float BuildPyramid(float x, float baseY, float z, float scale, Vec3 glow, LandGeometry& out, float emissive = 0);
@@ -24,4 +68,33 @@ namespace Gibson
 
     // A disk's fill: the trace color, warming past 70% full, lit by `io`.
     Vec3 DiskColor(const Signals& signals, float fill, float io);
+
+    Vec3 VideoFillColor(const Signals& signals, float fill);
+
+    void BuildStationPad(float x, float z, const StationScale& scale, Vec3 color, LandGeometry& out);
+
+    struct StationDisk
+    {
+        std::string label;
+        float fill{};
+        float io{};
+        std::string hoverTitle;
+        std::string hoverDetail;
+        Vec3 pickAnchor{};
+        Vec3 labelColor{};
+        float labelAlpha{1};
+    };
+
+    // Tanks in a row along +x from the first center; shared by local and peer stations.
+    void BuildStationDisks(float rowX, float rowZ, float baseY, const StationScale& scale, Vec3 frame, const Signals& signals,
+        const std::vector<StationDisk>& disks, LandGeometry& out, const std::string& target = {});
+
+    // CPU + memory (+ swap when `swapFill` >= 0) on a pad at (x, z).
+    float BuildStationCore(float x, float z, const StationScale& scale, bool lit, Vec3 padColor, float cpuLoad, float memoryFill, float swapFill,
+        const Signals& signals, LandGeometry& out, std::vector<LandBox>* boxes = nullptr, const std::string& namePrefix = {},
+        const std::string& target = {}, const std::string& cpuDetail = {}, const std::string& memoryDetail = {},
+        const std::string& swapDetail = {});
+
+    void BuildStationVideo(float x, float z, const StationScale& scale, bool lit, float vramFill, const Signals& signals, LandGeometry& out,
+        std::vector<LandBox>* boxes = nullptr, const std::string& namePrefix = {}, const std::string& target = {}, const std::string& detail = {});
 }

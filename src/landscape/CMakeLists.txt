@@ -8,6 +8,7 @@ gibson_package(landscape
         LandAtlas.cpp
         Landscape.cpp
         MemoryTank.cpp
+        VideoTank.cpp
         Obelisk.cpp
         OpenWindows.cpp
         RedrawTracker.cpp
@@ -25,6 +26,7 @@ gibson_package(landscape
         parts/IslandBuilder.cpp
         parts/LinksPart.cpp
         parts/MemoryPart.cpp
+        parts/VideoPart.cpp
         parts/PeerSlots.cpp
         parts/PeerText.cpp
         parts/PeersPart.cpp

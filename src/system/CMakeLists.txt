@@ -11,6 +11,7 @@ gibson_package(system
         MemoryParsers.cpp
         NetParsers.cpp
         ProcessParsers.cpp
+        VideoParsers.cpp
         Sampler.cpp
         SystemMonitor.cpp
         probes/AppProbe.cpp
@@ -23,6 +24,7 @@ gibson_package(system
         probes/SocketOwnerProbe.cpp
         probes/PressureProbe.cpp
         probes/ThermalProbe.cpp
+        probes/VideoProbe.cpp
     DEPENDS
         gibson_util
         PkgConfig::GLIB)

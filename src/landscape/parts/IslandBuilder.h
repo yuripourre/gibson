@@ -2,17 +2,13 @@
 
 #include "LandParts.h"
 #include "Peer.h"
+#include "Station.h"
 #include "Theme.h"
 
 #include <string>
 
 namespace Gibson
 {
-    // How deep an island's pad is (its door stands at the front edge).
-    constexpr float IslandPadDepth = 4.4f;
-
-    // Where the island at a place stands: in a row in front of the disk wall and the river.
-    Vec3 IslandCenter(const District& district, size_t slot);
     // The z of the pad's front edge, where the door goes.
     float IslandFrontEdge(const Vec3& center);
 

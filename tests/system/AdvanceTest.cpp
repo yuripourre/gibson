@@ -4,6 +4,18 @@
 
 namespace Gibson
 {
+    TEST(Advance, CopiesDedicatedVramFromTheLaterSample)
+    {
+        SystemSample before, after;
+        after.vramTotal = 16e9;
+        after.vramUsed = 4e9;
+        after.vramName = "Test GPU";
+        const SystemSnapshot s = Advance(before, after);
+        EXPECT_DOUBLE_EQ(s.vramTotal, 16e9);
+        EXPECT_DOUBLE_EQ(s.vramUsed, 4e9);
+        EXPECT_EQ(s.vramName, "Test GPU");
+    }
+
     TEST(Advance, ComputesLevelsFromTheLaterSample)
     {
         SystemSample before, after;
@@ -193,6 +205,6 @@ namespace Gibson
 
     TEST(Advance, TheBuiltinStepsCoverEveryConcern)
     {
-        EXPECT_EQ(BuiltinAdvanceSteps().size(), 6u);
+        EXPECT_EQ(BuiltinAdvanceSteps().size(), 7u);
     }
 }

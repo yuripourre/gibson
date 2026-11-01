@@ -1,6 +1,7 @@
 #include "Wire.h"
 
 #include "Names.h"
+#include "VideoParsers.h"
 
 #include <glib.h>
 
@@ -101,6 +102,12 @@ namespace Gibson
             fields.push_back(Count(stats.disks[i].used));
             fields.push_back(Count(stats.disks[i].total));
         }
+        if (stats.vramTotal > 0)
+        {
+            fields.push_back(SanitizeText(VramStatsDiskName(stats.vramName), MaxDiskName));
+            fields.push_back(Count(stats.vramUsed));
+            fields.push_back(Count(stats.vramTotal));
+        }
         return fields;
     }
 
@@ -117,11 +124,17 @@ namespace Gibson
         stats.memUsed = std::min(ClampedBytes(fields[3]), stats.memTotal);
         for (size_t i = StatsHeaderFields; i + DiskFields <= fields.size() && stats.disks.size() < MaxPeerDisks; i += DiskFields)
         {
-            PeerDisk disk;
-            disk.name = SanitizeText(fields[i], MaxDiskName);
-            disk.total = ClampedBytes(fields[i + 2]);
-            disk.used = std::min(ClampedBytes(fields[i + 1]), disk.total);
-            stats.disks.push_back(std::move(disk));
+            const std::string name = SanitizeText(fields[i], MaxDiskName);
+            const double total = ClampedBytes(fields[i + 2]);
+            const double used = std::min(ClampedBytes(fields[i + 1]), total);
+            if (IsVramStatsDiskName(name))
+            {
+                stats.vramTotal = total;
+                stats.vramUsed = used;
+                stats.vramName = VramModelFromStatsDiskName(name);
+                continue;
+            }
+            stats.disks.push_back({name, used, total});
         }
         stats.known = true;
         return stats;

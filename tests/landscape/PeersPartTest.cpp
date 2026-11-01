@@ -1,7 +1,9 @@
 #include "Landscape.h"
 #include "parts/IslandBuilder.h"
+#include "parts/PeerSlots.h"
 #include "parts/PeersPart.h"
 #include "River.h"
+#include "Station.h"
 
 #include <gtest/gtest.h>
 
@@ -145,6 +147,24 @@ namespace Gibson
         EXPECT_EQ(titled("Me · CPU"), out.boxes.end());
     }
 
+    TEST(PeersPart, AnIslandShowsVideoWhenThePeerReportsIt)
+    {
+        PeerView bob = Peer("b", "Bob", PeerState::Online, true);
+        bob.stats.known = true;
+        bob.stats.vramUsed = 2e9;
+        bob.stats.vramTotal = 8e9;
+        bob.stats.vramName = "RTX";
+        PeersPart part;
+        part.Set({bob});
+        LandGeometry out;
+        Boxes(part, out);
+        const auto titled = [&](const std::string& title) {
+            return std::find_if(out.boxes.begin(), out.boxes.end(), [&](const LandBox& box) { return box.pick.title == title; });
+        };
+        ASSERT_NE(titled("Bob · Video"), out.boxes.end());
+        EXPECT_NE(titled("Bob · Video")->pick.detail.find("RTX"), std::string::npos);
+    }
+
     TEST(PeersPart, AnIslandOfAComputerThatToldNothingHasNoDiskBlocks)
     {
         PeersPart part;
@@ -200,9 +220,9 @@ namespace Gibson
         LandGeometry out;
         part.Build(context, out);
 
-        const Vec3 center = IslandCenter(farBack, 0);
+        const Vec3 center = IslandCenter(farBack, 0, PeerSlots::MaxDoors);
         const float front = IslandFrontEdge(center);
-        const float nearFront = IslandFrontEdge(IslandCenter(near, 0));
+        const float nearFront = IslandFrontEdge(IslandCenter(near, 0, PeerSlots::MaxDoors));
         EXPECT_GT(front, RiverNearEdge(farBack));
         EXPECT_LT(front, nearFront);
     }

@@ -11,6 +11,7 @@
 #include "probes/PressureProbe.h"
 #include "probes/SocketOwnerProbe.h"
 #include "probes/ThermalProbe.h"
+#include "probes/VideoProbe.h"
 
 #include <unistd.h>
 
@@ -41,6 +42,7 @@ namespace Gibson
         probes.push_back(std::make_unique<PressureProbe>(files));
         probes.push_back(std::make_unique<CpuProbe>(files));
         probes.push_back(std::make_unique<ThermalProbe>(files));
+        probes.push_back(std::make_unique<VideoProbe>(files));
         probes.push_back(std::make_unique<NetworkProbe>(files));
         probes.push_back(std::make_unique<SocketOwnerProbe>(files, manager));
         probes.push_back(std::make_unique<LinkProbe>(files));

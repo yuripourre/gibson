@@ -43,6 +43,9 @@ namespace Gibson
         int cores{};
         double memUsed{};
         double memTotal{};
+        double vramUsed{};
+        double vramTotal{};
+        std::string vramName;
         std::vector<PeerDisk> disks;
         bool known{};
 

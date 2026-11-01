@@ -106,4 +106,35 @@ namespace Gibson
         EXPECT_TRUE(OnLink(ParseIpv4("130.15.5.9"), ifaces));
         EXPECT_FALSE(OnLink(ParseIpv4("130.15.8.9"), ifaces));
     }
+
+    TEST(Stats, VramRidesAsTheLastDiskTriple)
+    {
+        PeerStats stats;
+        stats.known = true;
+        stats.cpuPercent = 10;
+        stats.cores = 8;
+        stats.memUsed = 4e9;
+        stats.memTotal = 16e9;
+        stats.disks = {{"/", 50e9, 100e9}};
+        stats.vramUsed = 2e9;
+        stats.vramTotal = 8e9;
+        stats.vramName = "RTX";
+        const Fields encoded = EncodeStats(stats);
+        const std::optional<PeerStats> parsed = ParseStats(encoded);
+        ASSERT_TRUE(parsed.has_value());
+        ASSERT_EQ(parsed->disks.size(), 1u);
+        EXPECT_EQ(parsed->disks[0].name, "/");
+        EXPECT_DOUBLE_EQ(parsed->vramUsed, 2e9);
+        EXPECT_DOUBLE_EQ(parsed->vramTotal, 8e9);
+        EXPECT_EQ(parsed->vramName, "RTX");
+    }
+
+    TEST(Stats, OldFramesStillParseWithoutVramFields)
+    {
+        const Fields fields{"STATS", "20", "4", "4000000000", "16000000000", "/", "50000000000", "100000000000"};
+        const std::optional<PeerStats> parsed = ParseStats(fields);
+        ASSERT_TRUE(parsed.has_value());
+        EXPECT_EQ(parsed->vramTotal, 0);
+        EXPECT_EQ(parsed->disks.size(), 1u);
+    }
 }

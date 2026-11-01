@@ -16,7 +16,7 @@ namespace Gibson
             const PeerView* peer = m_slots.At(slot);
             if (peer != nullptr && !peer->self && !peer->address.empty())
             {
-                anchors[peer->address] = IslandCenter(district, slot);
+                anchors[peer->address] = IslandCenter(district, slot, PeerSlots::MaxDoors);
             }
         }
         return anchors;
@@ -55,7 +55,7 @@ namespace Gibson
             }
             const PeerView& peer = *found;
             const bool lit = Reachable(peer);
-            const Vec3 island = IslandCenter(context.district, slot);
+            const Vec3 island = IslandCenter(context.district, slot, PeerSlots::MaxDoors);
             const std::string target = lit || !peer.paired ? ShareScheme + peer.fingerprint : std::string();
             const std::string detail = PeerDetail(peer, now);
             DoorDrop drop;

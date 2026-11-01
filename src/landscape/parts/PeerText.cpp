@@ -74,6 +74,14 @@ namespace Gibson
                 text += " of " + std::to_string(stats.cores) + " cores";
             }
             text += "\nMemory " + FormatSize(stats.memUsed) + " of " + FormatSize(stats.memTotal);
+            if (stats.vramTotal > 0)
+            {
+                text += "\nVideo " + FormatSize(stats.vramUsed) + " of " + FormatSize(stats.vramTotal);
+                if (!stats.vramName.empty())
+                {
+                    text += " · " + stats.vramName;
+                }
+            }
             for (const PeerDisk& disk : stats.disks)
             {
                 text += "\n" + disk.name + " " + FormatSize(disk.used) + " of " + FormatSize(disk.total);

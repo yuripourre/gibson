@@ -9,6 +9,7 @@
 #include "probes/PressureProbe.h"
 #include "probes/SocketOwnerProbe.h"
 #include "probes/ThermalProbe.h"
+#include "probes/VideoProbe.h"
 
 #include "FakeFiles.h"
 #include "ProcFixtures.h"
@@ -48,6 +49,20 @@ namespace Gibson
         EXPECT_DOUBLE_EQ(sample.memTotal, 16000000.0 * 1024);
         EXPECT_DOUBLE_EQ(sample.swapFree, 7000000.0 * 1024);
         EXPECT_EQ(sample.oomKills, 3u);
+    }
+
+    TEST(VideoProbe, ReadsMemInfoOnDedicatedCards)
+    {
+        FakeFiles files;
+        files.AddLink("/sys/class/drm/card0/device", "/sys/devices/pci/0000:01:00.0");
+        files.Add("/sys/devices/pci/0000:01:00.0", "");
+        files.Add("/sys/devices/pci/0000:01:00.0/mem_info_vram_total", "8589934592\n");
+        files.Add("/sys/devices/pci/0000:01:00.0/mem_info_vram_used", "1073741824\n");
+        files.AddLink("/sys/devices/pci/0000:01:00.0/driver", "amdgpu");
+        const SystemSample sample = ReadWith(VideoProbe{files});
+        EXPECT_DOUBLE_EQ(sample.vramTotal, 8589934592);
+        EXPECT_DOUBLE_EQ(sample.vramUsed, 1073741824);
+        EXPECT_EQ(sample.vramName, "amdgpu");
     }
 
     TEST(PressureProbe, ReadsAllThreeStalls)

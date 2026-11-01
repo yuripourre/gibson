@@ -8,6 +8,7 @@
 #include "MemoryPart.h"
 #include "RiverPart.h"
 #include "SocketsPart.h"
+#include "VideoPart.h"
 #include "WallPart.h"
 
 namespace Gibson
@@ -31,6 +32,7 @@ namespace Gibson
         parts.push_back(std::make_unique<CommandGaugesPart>());
         parts.push_back(std::make_unique<CpuPart>());
         parts.push_back(std::make_unique<MemoryPart>());
+        parts.push_back(std::make_unique<VideoPart>());
         parts.push_back(std::make_unique<SocketsPart>());
         parts.push_back(std::make_unique<ContainersPart>());
         parts.push_back(std::make_unique<RiverPart>());

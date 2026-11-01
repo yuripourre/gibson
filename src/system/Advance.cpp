@@ -171,6 +171,14 @@ namespace Gibson
         }
     }
 
+    void AdvanceVideo(const SystemSample& previous, const SystemSample& current, SystemSnapshot& s)
+    {
+        (void)previous;
+        s.vramTotal = current.vramTotal;
+        s.vramUsed = std::min(current.vramUsed, current.vramTotal);
+        s.vramName = current.vramName;
+    }
+
     const std::vector<AdvanceStep>& BuiltinAdvanceSteps()
     {
         static const std::vector<AdvanceStep> steps{
@@ -180,6 +188,7 @@ namespace Gibson
             [](const AdvanceInput& in, SystemSnapshot& s) { AdvanceDisks(in.previous, in.current, in.seconds, s); },
             [](const AdvanceInput& in, SystemSnapshot& s) { AdvanceApps(in.previous, in.current, in.seconds, s); },
             [](const AdvanceInput& in, SystemSnapshot& s) { AdvanceContainers(in.previous, in.current, in.seconds, s); },
+            [](const AdvanceInput& in, SystemSnapshot& s) { AdvanceVideo(in.previous, in.current, s); },
         };
         return steps;
     }

@@ -30,6 +30,12 @@ namespace Gibson
         stats.cores = static_cast<int>(snapshot.cores.size());
         stats.memTotal = snapshot.memTotal;
         stats.memUsed = Stepped(snapshot.memUsed, snapshot.memTotal, FillStepPercent);
+        if (snapshot.vramTotal > 0)
+        {
+            stats.vramTotal = snapshot.vramTotal;
+            stats.vramUsed = Stepped(snapshot.vramUsed, snapshot.vramTotal, FillStepPercent);
+            stats.vramName = snapshot.vramName;
+        }
         for (const Disk& disk : snapshot.disks)
         {
             if (stats.disks.size() >= MaxPeerDisks)
@@ -51,12 +57,14 @@ namespace Gibson
 
     bool WorthSending(const PeerStats& sent, const PeerStats& next)
     {
-        if (!sent.known || sent.cores != next.cores || sent.memTotal != next.memTotal || sent.disks.size() != next.disks.size())
+        if (!sent.known || sent.cores != next.cores || sent.memTotal != next.memTotal || sent.disks.size() != next.disks.size() ||
+            sent.vramTotal != next.vramTotal || sent.vramName != next.vramName)
         {
             return true;
         }
         if (std::abs(next.cpuPercent - sent.cpuPercent) >= CpuStepPercent * SendThresholdSteps ||
-            Moved(sent.memUsed, next.memUsed, next.memTotal, FillStepPercent))
+            Moved(sent.memUsed, next.memUsed, next.memTotal, FillStepPercent) ||
+            Moved(sent.vramUsed, next.vramUsed, next.vramTotal, FillStepPercent))
         {
             return true;
         }
