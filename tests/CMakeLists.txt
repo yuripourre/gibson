@@ -43,6 +43,7 @@ gibson_tests(system
 gibson_tests(world
     world/ConfigTest.cpp
     world/EntryReaderTest.cpp
+    world/ThumbnailsTest.cpp
     world/FileSystemTest.cpp
     world/NavigationTest.cpp
     world/ObjectKindsTest.cpp

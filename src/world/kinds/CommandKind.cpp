@@ -1,6 +1,7 @@
 #include "kinds/BuiltinKinds.h"
 
 #include "FormatNames.h"
+#include "Thumbnails.h"
 #include "WorldEntries.h"
 
 namespace Gibson
@@ -19,9 +20,10 @@ namespace Gibson
             std::string_view Id() const override { return ObjectKinds::Command; }
             bool HasTarget() const override { return false; }
             std::string Uri(const WorldObject& object) const override { return CommandUri(object.id); }
-            void Describe(const WorldObject&, Entry& entry, const FormatRegistry& formats) const override
+            void Describe(const WorldObject& object, Entry& entry, const FormatRegistry& formats) const override
             {
                 entry.format = formats.ByName(FormatNames::Command);
+                FillCommandAppIcon(entry, object.command);
             }
             std::optional<std::string> CopyText(const WorldObject& object) const override { return object.command; }
 

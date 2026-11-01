@@ -4,11 +4,63 @@
 
 #include <gio/gdesktopappinfo.h>
 
+#include <cstring>
+
 namespace Gibson
 {
     namespace
     {
         constexpr goffset MaxDirectImageSize = 8 * 1024 * 1024;
+
+        bool IsEnvAssignment(const char* arg)
+        {
+            const char* equals = std::strchr(arg, '=');
+            return equals != nullptr && equals != arg;
+        }
+
+        void StoreIconOnEntry(Entry& entry, GIcon* icon)
+        {
+            if (icon == nullptr)
+            {
+                return;
+            }
+            if (G_IS_FILE_ICON(icon))
+            {
+                g_autofree char* iconPath = g_file_get_path(g_file_icon_get_file(G_FILE_ICON(icon)));
+                entry.thumb = iconPath ? iconPath : "";
+                return;
+            }
+            g_autofree char* serialized = g_icon_to_string(icon);
+            entry.icon = serialized ? serialized : "";
+        }
+
+        GAppInfo* ShownAppForProgram(std::string_view program)
+        {
+            if (program.empty())
+            {
+                return nullptr;
+            }
+            g_autoptr(GList) apps = g_app_info_get_all();
+            for (GList* link = apps; link != nullptr; link = link->next)
+            {
+                GAppInfo* app = G_APP_INFO(link->data);
+                const char* executable = g_app_info_get_executable(app);
+                if (executable == nullptr)
+                {
+                    continue;
+                }
+                g_autofree char* base = g_path_get_basename(executable);
+                if (base == nullptr || program != base)
+                {
+                    continue;
+                }
+                if (g_app_info_should_show(app))
+                {
+                    return app;
+                }
+            }
+            return nullptr;
+        }
     }
 
     std::string ThumbnailFor(GFileInfo* info, GFile* file)
@@ -40,18 +92,55 @@ namespace Gibson
             return;
         }
         g_autoptr(GDesktopAppInfo) app = g_desktop_app_info_new_from_filename(path);
-        GIcon* icon = app ? g_app_info_get_icon(G_APP_INFO(app)) : nullptr;
-        if (icon == nullptr)
+        StoreIconOnEntry(entry, app ? g_app_info_get_icon(G_APP_INFO(app)) : nullptr);
+    }
+
+    std::string CommandProgramBasename(std::string_view command)
+    {
+        if (command.empty())
+        {
+            return {};
+        }
+        gint argc = 0;
+        g_auto(GStrv) argv = nullptr;
+        g_autoptr(GError) error = nullptr;
+        if (!g_shell_parse_argv(std::string(command).c_str(), &argc, &argv, &error))
+        {
+            return {};
+        }
+        for (int i = 0; i < argc; ++i)
+        {
+            if (IsEnvAssignment(argv[i]))
+            {
+                continue;
+            }
+            g_autofree char* base = g_path_get_basename(argv[i]);
+            return base ? base : "";
+        }
+        return {};
+    }
+
+    std::optional<size_t> PickCommandAppCandidate(std::string_view program,
+        const std::vector<std::pair<std::string, bool>>& candidates)
+    {
+        for (size_t i = 0; i < candidates.size(); ++i)
+        {
+            if (candidates[i].first == program && candidates[i].second)
+            {
+                return i;
+            }
+        }
+        return std::nullopt;
+    }
+
+    void FillCommandAppIcon(Entry& entry, std::string_view command)
+    {
+        const std::string program = CommandProgramBasename(command);
+        GAppInfo* app = ShownAppForProgram(program);
+        if (app == nullptr)
         {
             return;
         }
-        if (G_IS_FILE_ICON(icon))
-        {
-            g_autofree char* iconPath = g_file_get_path(g_file_icon_get_file(G_FILE_ICON(icon)));
-            entry.thumb = iconPath ? iconPath : "";
-            return;
-        }
-        g_autofree char* serialized = g_icon_to_string(icon);
-        entry.icon = serialized ? serialized : "";
+        StoreIconOnEntry(entry, g_app_info_get_icon(app));
     }
 }
