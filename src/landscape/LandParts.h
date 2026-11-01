@@ -44,8 +44,8 @@ namespace Gibson
         float y{};
     };
 
-    // An app's picture standing upright on a face looking toward +z, centered
-    // at (x, y, z), `size` across at most.
+    // An app's picture standing upright above its building, facing the camera,
+    // centered at (x, y, z), `size` across at most.
     struct LandIcon
     {
         std::string appId;

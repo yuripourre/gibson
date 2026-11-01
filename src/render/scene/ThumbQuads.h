@@ -1,6 +1,7 @@
 #pragma once
 
 #include "EntryAnimations.h"
+#include "FormatRegistry.h"
 #include "Instances.h"
 #include "Layout.h"
 
@@ -17,6 +18,8 @@ namespace Gibson
         float aspect;
     };
 
-    // Each picture lying on its block's top, inset and keeping its aspect.
-    std::vector<QuadInstance> BuildThumbQuads(const Layout& layout, const EntryAnimations& anims, const std::vector<Thumb>& thumbs);
+    // Each picture on its block: flat on top, or an upright billboard on a
+    // command monolith's screen.
+    std::vector<QuadInstance> BuildThumbQuads(const Layout& layout, const EntryAnimations& anims, const std::vector<Thumb>& thumbs,
+        const std::vector<Entry>& entries, const FormatRegistry& formats);
 }

@@ -7,6 +7,7 @@
 #include "scene/ThumbQuads.h"
 
 #include "Entries.h"
+#include "FormatNames.h"
 
 #include <gtest/gtest.h>
 
@@ -118,10 +119,23 @@ namespace Gibson
     TEST(BuildThumbQuads, KeepsThePicturesAspectOnTop)
     {
         const Layout layout = TwoInARow();
-        const auto quads = BuildThumbQuads(layout, Resting(2), {{0, 0, 0, 1, 1, 2.0f}});
+        const std::vector<Entry> entries{MakeEntry("a"), MakeEntry("b", "folder", 0, 8)};
+        const auto quads = BuildThumbQuads(layout, Resting(2), {{0, 0, 0, 1, 1, 2.0f}}, entries, TestFormats());
         ASSERT_EQ(quads.size(), 1u);
         // Twice as wide as tall, above the block.
         EXPECT_FLOAT_EQ(quads[0].axisU[0], -2 * quads[0].axisV[2]);
+        EXPECT_GT(quads[0].center[1], layout.items[0].top);
+        EXPECT_FLOAT_EQ(quads[0].billboard, 0);
+    }
+
+    TEST(BuildThumbQuads, CommandsWearBillboardsOnTheScreen)
+    {
+        Entry command = MakeEntry("firefox", FormatNames::Command);
+        const Layout layout = PlacedLayout({command}, {{0, 0}}, TestFormats());
+        const auto quads = BuildThumbQuads(layout, Resting(1), {{0, 0, 0, 1, 1, 1.0f}}, {command}, TestFormats());
+        ASSERT_EQ(quads.size(), 1u);
+        EXPECT_FLOAT_EQ(quads[0].billboard, BillboardQuad);
+        EXPECT_FLOAT_EQ(quads[0].axisV[1], quads[0].axisU[0]);
         EXPECT_GT(quads[0].center[1], layout.items[0].top);
     }
 
