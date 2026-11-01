@@ -5,7 +5,7 @@
 
 namespace Gibson
 {
-    // Shows the picture on top.
+    // Shows the picture as a billboard above the block.
     FileFormat ImageFormat()
     {
         return {"image", {Role::File, true}, std::make_unique<MimeMatcher>(MimeMatcher::Rules{{}, {"image/"}, {}}),

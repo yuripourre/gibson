@@ -167,7 +167,7 @@ namespace Gibson
                 m_thumbs.push_back({tile.entry, tile.u0, tile.v0, tile.u1, tile.v1, tile.aspect});
             }
         }
-        renderer.SetThumbs(BuildThumbQuads(m_layout, m_anims, m_thumbs, m_entries, m_formats));
+        renderer.SetThumbs(BuildThumbQuads(m_layout, m_anims, m_thumbs));
     }
 
     void Scene::WriteModel(size_t index, GlRenderer* renderer)
@@ -229,7 +229,7 @@ namespace Gibson
         renderer.SetBlocks(m_blocks, m_cull.ranges);
         renderer.SetModels(m_modelBatches);
         renderer.SetShadows(BuildShadows(m_layout, m_anims));
-        renderer.SetThumbs(BuildThumbQuads(m_layout, m_anims, m_thumbs, m_entries, m_formats));
+        renderer.SetThumbs(BuildThumbQuads(m_layout, m_anims, m_thumbs));
         renderer.SetText(m_text);
     }
 
@@ -248,7 +248,7 @@ namespace Gibson
             renderer.SetShadows(BuildShadows(m_layout, m_anims));
             if (thumbMoved)
             {
-                renderer.SetThumbs(BuildThumbQuads(m_layout, m_anims, m_thumbs, m_entries, m_formats));
+                renderer.SetThumbs(BuildThumbQuads(m_layout, m_anims, m_thumbs));
             }
         }
         return !moved.empty();
@@ -275,7 +275,7 @@ namespace Gibson
         renderer.SetShadows(BuildShadows(m_layout, m_anims));
         if (!m_entries[static_cast<size_t>(index)].thumb.empty())
         {
-            renderer.SetThumbs(BuildThumbQuads(m_layout, m_anims, m_thumbs, m_entries, m_formats));
+            renderer.SetThumbs(BuildThumbQuads(m_layout, m_anims, m_thumbs));
         }
         // The layout's bounds stay as they were, so the breadcrumb holds
         // still while the label follows the block.

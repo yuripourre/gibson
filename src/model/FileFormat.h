@@ -48,9 +48,9 @@ namespace Gibson
     struct FormatTraits
     {
         Role role{Role::File};
-        // Show a thumbnail of the file (cached, or the file itself) on top.
+        // Show a thumbnail of the file (cached, or the file itself) as a billboard.
         bool thumbnail{};
-        // Show the app's icon on top (launchers).
+        // Show the app's icon as a billboard (launchers).
         bool appIcon{};
 
         // What the app does with an entry of this format. Callers ask these
