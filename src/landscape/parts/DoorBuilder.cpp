@@ -29,7 +29,7 @@ namespace Gibson
     }
 
     void BuildDoor(const PeerView& peer, float x, float frontZ, bool lit, const std::string& target, const std::string& detail, const DoorDrop& drop,
-        const Palette& palette, const Signals& signals, LandGeometry& out)
+        const Palette& palette, const Signals& signals, const TextColors& textColors, LandGeometry& out)
     {
         const float z = frontZ - FrameDepth / 2;
         const Vec3 lamp = peer.state == PeerState::Online ? signals.ok
@@ -46,7 +46,7 @@ namespace Gibson
         const float frameHeight = welcome ? FrameHeight + DropLift : FrameHeight;
         out.blocks.push_back(Block(x, 0, z, FrameWidth, frameHeight, FrameDepth, welcome ? signals.ok : signals.stone));
         out.blocks.push_back(Block(x, frameHeight, z, PanelWidth, PanelHeight, PanelDepth, panel));
-        out.blocks.push_back(Block(x, frameHeight + PanelHeight, z, LampSize, LampSize, LampSize, lamp));
+        out.blocks.push_back(Lit(Block(x, frameHeight + PanelHeight, z, LampSize, LampSize, LampSize, lamp), peer.state == PeerState::Online ? 0.9f : 0));
         if (peer.progress >= 0)
         {
             out.blocks.push_back(Block(x, frameHeight, z + FrameDepth / 2, PanelWidth * std::clamp(peer.progress, 0.0f, 1.0f), BarHeight,
@@ -58,12 +58,12 @@ namespace Gibson
             out.blocks.push_back(Block(x - PanelWidth / 2 + BadgeSize / 2 + static_cast<float>(i) * (BadgeSize + BadgeGap), frameHeight + PanelHeight + BadgeGap,
                 z, BadgeSize, BadgeSize, BadgeSize, signals.trace));
         }
-        const Vec3 text = lit ? palette.subtext : signals.stone;
+        const Vec3 text = lit ? palette.subtext : textColors.muted;
         out.labels.push_back({ShortLabel(peer.name), x, z + NameLabelGap, NameLabelHeight, text, 1});
         const std::string state = PeerStateText(peer);
         if (dropping && !drop.hint.empty())
         {
-            out.labels.push_back({drop.hint, x, z + StateLabelGap, NameLabelHeight, welcome ? signals.ok : signals.alert, 1});
+            out.labels.push_back({drop.hint, x, z + StateLabelGap, NameLabelHeight, welcome ? textColors.ok : textColors.alert, 1});
         }
         else if (peer.progress >= 0)
         {
@@ -72,7 +72,7 @@ namespace Gibson
         }
         else if (!state.empty() && !(peer.state == PeerState::Online))
         {
-            out.labels.push_back({state, x, z + StateLabelGap, NameLabelHeight, signals.stone, 1});
+            out.labels.push_back({state, x, z + StateLabelGap, NameLabelHeight, textColors.muted, 1});
         }
         const float top = frameHeight + PanelHeight + LampSize;
         out.boxes.push_back({{x - FrameWidth / 2, 0, z - FrameDepth / 2}, {x + FrameWidth / 2, top, z + FrameDepth / 2},

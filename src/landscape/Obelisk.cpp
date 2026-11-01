@@ -61,7 +61,8 @@ namespace Gibson
         // toward the top so the steps read.
         out.blocks.push_back(Block(ox, 0, oz, PlinthWidth, PlinthHeight, PlinthWidth, Pressure(signals.stone, signals, state.stall)));
         const Vec3 glow = state.celsius > 0 ? LoadColor(signals, HeatOf(state.celsius)) : LoadColor(signals, state.cpu);
-        const float top = BuildPyramid(ox, PlinthHeight, oz, 1.0f, glow, out);
+        const float heat = state.celsius > 0 ? HeatOf(state.celsius) : state.cpu;
+        const float top = BuildPyramid(ox, PlinthHeight, oz, 1.0f, glow, out, 0.15f + 0.35f * heat);
 
         // A pillar per core around the pyramid, the first one in front and
         // the rest going round clockwise as seen from above.
@@ -74,7 +75,7 @@ namespace Gibson
             const float width = std::min(0.3f, 2 * Pi * radius / static_cast<float>(twoRings ? (count + 1) / 2 : count) * 0.55f);
             const float height = CoreBase + cores[i] * CoreRise;
             const float x = ox + std::cos(angle) * radius, z = oz + std::sin(angle) * radius;
-            out.blocks.push_back(Block(x, PlinthHeight, z, width, height, width, LoadColor(signals, cores[i])));
+            out.blocks.push_back(Lit(Block(x, PlinthHeight, z, width, height, width, LoadColor(signals, cores[i])), cores[i] * 0.5f));
             const float busy = i < s.cores.size() ? s.cores[i] : cores[i];
             out.boxes.push_back({{x - width / 2, PlinthHeight, z - width / 2}, {x + width / 2, PlinthHeight + height, z + width / 2},
                 {"Core " + std::to_string(i), Percent(busy) + " busy", {x, PlinthHeight + height, z}}});
@@ -119,7 +120,8 @@ namespace Gibson
             out.blocks.push_back(Block(px, 0, pz, PostWidth, PostHeight, PostWidth, color));
             out.blocks.push_back(Block(px, PostHeight, pz, PlateWidth, PlateHeight, PlateDepth, signals.stone));
             // The number painted on the plate's front.
-            out.labels.push_back({port, px, pz + PlateDepth / 2 + 0.01f, NumberHeight, color, 1, true, PostHeight + PlateHeight / 2});
+            const TextColors& text = TextColorsFor(dark);
+            out.labels.push_back({port, px, pz + PlateDepth / 2 + 0.01f, NumberHeight, open ? text.warn : text.ok, 1, true, PostHeight + PlateHeight / 2});
             const float top = PostHeight + PlateHeight;
             out.boxes.push_back({{px - PlateWidth / 2, 0, pz - PlateDepth}, {px + PlateWidth / 2, top, pz + PlateDepth},
                 {"Port " + port,

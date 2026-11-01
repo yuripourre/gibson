@@ -16,7 +16,7 @@ namespace Gibson
 
     // Stands the pyramid on `baseY` at (x, z), each tier a little lighter than
     // the one below so the steps read. Returns the height of its top.
-    float BuildPyramid(float x, float baseY, float z, float scale, Vec3 glow, LandGeometry& out);
+    float BuildPyramid(float x, float baseY, float z, float scale, Vec3 glow, LandGeometry& out, float emissive = 0);
 
     // A frame with a fill in front of it, like a wall section: `fill` (0..1)
     // of the height, `inset` narrower than the frame.

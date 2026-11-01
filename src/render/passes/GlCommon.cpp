@@ -43,6 +43,17 @@ namespace Gibson
         InstanceAttribute(4, 1, stride, base + offsetof(ShadowInstance, blur));
     }
 
+    void GlowAttributes(GLuint vbo, size_t base)
+    {
+        glBindBuffer(GL_ARRAY_BUFFER, vbo);
+        constexpr GLsizei stride = sizeof(GlowInstance);
+        InstanceAttribute(0, 2, stride, base + offsetof(GlowInstance, center));
+        InstanceAttribute(1, 2, stride, base + offsetof(GlowInstance, halfSize));
+        InstanceAttribute(2, 1, stride, base + offsetof(GlowInstance, radius));
+        InstanceAttribute(3, 1, stride, base + offsetof(GlowInstance, blur));
+        InstanceAttribute(4, 4, stride, base + offsetof(GlowInstance, color));
+    }
+
     void FlowAttributes(GLuint vbo, size_t base)
     {
         glBindBuffer(GL_ARRAY_BUFFER, vbo);
@@ -66,5 +77,6 @@ namespace Gibson
         InstanceAttribute(2, 3, stride, base + offsetof(BlockInstance, position));
         InstanceAttribute(3, 3, stride, base + offsetof(BlockInstance, scale));
         InstanceAttribute(4, 3, stride, base + offsetof(BlockInstance, color));
+        InstanceAttribute(5, 1, stride, base + offsetof(BlockInstance, emissive));
     }
 }

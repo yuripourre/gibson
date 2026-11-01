@@ -66,6 +66,10 @@ namespace Gibson
     struct LandGeometry
     {
         std::vector<BlockInstance> blocks;
+        // Derived from `blocks` (LandShadows), so they redraw when the blocks do.
+        std::vector<ShadowInstance> shadows;
+        // Likewise (LandGlows).
+        std::vector<GlowInstance> glows;
         std::vector<FlowInstance> flows;
         std::vector<LandLabel> labels;
         std::vector<LandIcon> icons;
@@ -88,6 +92,13 @@ namespace Gibson
 
     BlockInstance Block(float x, float y, float z, float sx, float sy, float sz, Vec3 color);
     FlowInstance Flow(float x0, float z0, float x1, float z1, float width, FlowKind kind, float speed, float phase, Vec3 color, float alpha);
+    // A soft shadow for each block standing on the floor, thrown away from the
+    // sun. Flat plates, thin posts and whatever stands on another block get none.
+    std::vector<ShadowInstance> LandShadows(const std::vector<BlockInstance>& blocks);
+    // The block shining by its own light: 0 is lit by the sun alone, 1 only by itself.
+    BlockInstance Lit(BlockInstance block, float emissive);
+    // Light on the floor around each block that shines, in its color.
+    std::vector<GlowInstance> LandGlows(const std::vector<BlockInstance>& blocks);
     Vec3 Lighten(Vec3 color, float amount);
     // Stone when idle, the trace color by half load, hot at full.
     Vec3 LoadColor(const Signals& signals, float load);

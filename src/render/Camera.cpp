@@ -41,6 +41,11 @@ namespace Gibson
         return Lerp(OrbitPosition(), walk.eye, Blend());
     }
 
+    Vec3 Camera::Focus() const
+    {
+        return Lerp(pose.target, walk.eye, Blend());
+    }
+
     Mat4 Camera::View() const
     {
         // Blend both the eye and the point looked at, so switching modes

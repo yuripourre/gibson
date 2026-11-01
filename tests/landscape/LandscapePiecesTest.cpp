@@ -140,4 +140,59 @@ namespace Gibson
         EXPECT_LT(at(built.peers), built.parts.size());
         EXPECT_LT(at(built.peers), at(built.apps));
     }
+
+    TEST(LandShadows, ABlockOnTheFloorThrowsOneAwayFromTheSun)
+    {
+        const std::vector<ShadowInstance> shadows = LandShadows({Block(2, 0, 3, 1, 2, 0.5f, {1, 1, 1})});
+        ASSERT_EQ(shadows.size(), 1u);
+        EXPECT_FLOAT_EQ(shadows[0].halfSize[0], 0.5f);
+        EXPECT_FLOAT_EQ(shadows[0].halfSize[1], 0.25f);
+        // The sun is front-left, so the shadow falls behind and to the right.
+        EXPECT_GT(shadows[0].center[0], 2);
+        EXPECT_LT(shadows[0].center[1], 3);
+    }
+
+    TEST(LandShadows, SkipsWhatWouldNotShow)
+    {
+        const std::vector<BlockInstance> blocks{
+            Block(0, 0.2f, 0, 1, 2, 1, {1, 1, 1}),  // standing on another block
+            Block(0, 0, 0, 1, 0.03f, 1, {1, 1, 1}), // a plate on the floor
+            Block(0, 0, 0, 0.08f, 1, 0.08f, {1, 1, 1}), // a thin post
+        };
+        EXPECT_TRUE(LandShadows(blocks).empty());
+    }
+
+    TEST(LandShadows, AreSoftButNeverBlurry)
+    {
+        const std::vector<ShadowInstance> shadows = LandShadows({Block(0, 0, 0, 1, 50, 1, {1, 1, 1})});
+        ASSERT_EQ(shadows.size(), 1u);
+        EXPECT_LE(shadows[0].blur, 0.8f);
+        EXPECT_LE(shadows[0].opacity, 1.0f);
+    }
+
+    TEST(LandGlows, OnlyWhatShinesLightsTheFloor)
+    {
+        const std::vector<GlowInstance> glows =
+            LandGlows({Block(0, 0, 0, 1, 1, 1, {1, 1, 1}), Lit(Block(4, 0.5f, 5, 2, 1, 1, {0.5f, 0.25f, 0.125f}), 0.1f), Lit(Block(4, 0.5f, 5, 2, 1, 1, {0.5f, 0.25f, 0.125f}), 1)});
+        ASSERT_EQ(glows.size(), 1u);
+        EXPECT_FLOAT_EQ(glows[0].center[0], 4);
+        EXPECT_FLOAT_EQ(glows[0].center[1], 5);
+        EXPECT_FLOAT_EQ(glows[0].color[0], 0.5f);
+        EXPECT_GT(glows[0].color[3], 0);
+        EXPECT_LT(glows[0].color[3], 0.5f);
+    }
+
+    TEST(LandGlows, BrighterBlocksGlowMore)
+    {
+        const std::vector<GlowInstance> glows = LandGlows({Lit(Block(0, 0, 0, 1, 1, 1, {1, 1, 1}), 0.4f), Lit(Block(0, 0, 0, 1, 1, 1, {1, 1, 1}), 0.8f)});
+        ASSERT_EQ(glows.size(), 2u);
+        EXPECT_LT(glows[0].color[3], glows[1].color[3]);
+    }
+
+    TEST(Lit, StaysInRange)
+    {
+        EXPECT_FLOAT_EQ(Lit(Block(0, 0, 0, 1, 1, 1, {1, 1, 1}), 2).emissive, 1);
+        EXPECT_FLOAT_EQ(Lit(Block(0, 0, 0, 1, 1, 1, {1, 1, 1}), -1).emissive, 0);
+        EXPECT_FLOAT_EQ(Block(0, 0, 0, 1, 1, 1, {1, 1, 1}).emissive, 0);
+    }
 }

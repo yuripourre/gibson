@@ -13,14 +13,17 @@ layout(location = 1) in vec3 aNormal;
 layout(location = 2) in vec3 iPosition;
 layout(location = 3) in vec3 iScale;
 layout(location = 4) in vec3 iColor;
+layout(location = 5) in float iEmissive;
 uniform mat4 uViewProj;
 out vec3 vWorld;
 out vec3 vNormal;
 out vec3 vColor;
+out float vEmissive;
 void main() {
     vWorld = iPosition + aPosition * iScale;
     vNormal = aNormal;
     vColor = iColor;
+    vEmissive = iEmissive;
     gl_Position = uViewProj * vec4(vWorld, 1.0);
 }
 )";
@@ -29,6 +32,7 @@ void main() {
 in vec3 vWorld;
 in vec3 vNormal;
 in vec3 vColor;
+in float vEmissive;
 uniform vec3 uEye;
 uniform vec3 uSunDir;
 uniform vec3 uSkyDir;
@@ -43,7 +47,7 @@ void main() {
     vec3 toEye = normalize(uEye - vWorld);
     float spec = pow(max(dot(n, normalize(uSunDir + toEye)), 0.0), 32.0) * 0.05;
     float ao = mix(0.78, 1.0, clamp(vWorld.y * 3.0, 0.0, 1.0));
-    vec3 color = vColor * (ambient + sun) * ao + spec;
+    vec3 color = mix(vColor * (ambient + sun) * ao + spec, vColor, vEmissive);
     float fog = clamp((distance(uEye, vWorld) - uFog.x) / (uFog.y - uFog.x), 0.0, 1.0);
     fragColor = vec4(mix(color, uFogColor, fog), 1.0);
 }
@@ -61,7 +65,9 @@ uniform mat4 uViewProj;
 out vec3 vWorld;
 out vec3 vNormal;
 out vec3 vColor;
+out float vEmissive;
 void main() {
+    vEmissive = 0.0;
     vec3 pos = iPosition + vec3(aPosition.x * iScale, aPosition.y * iScale, aPosition.z * iScale);
     vWorld = pos;
     vNormal = aNormal;
@@ -89,10 +95,17 @@ uniform vec3 uEye;
 uniform vec3 uFloor;
 uniform vec3 uFogColor;
 uniform vec2 uFog;
+uniform vec3 uFocus;
+uniform float uFloorGlow;
 out vec4 fragColor;
 void main() {
+    // A pool of light around what the camera is looking at.
+    float pool = 1.0 - smoothstep(0.0, uFog.x * 0.6, distance(uFocus.xz, vWorld.xz));
+    vec3 floorColor = uFloor * (1.0 + uFloorGlow * pool);
     float fog = clamp((distance(uEye, vWorld) - uFog.x) / (uFog.y - uFog.x), 0.0, 1.0);
-    fragColor = vec4(mix(uFloor, uFogColor, fog), 1.0);
+    // Dithered: this gradient spans only a few 8-bit levels, and would band.
+    float noise = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+    fragColor = vec4(mix(floorColor, uFogColor, fog) + (noise - 0.5) / 255.0, 1.0);
 }
 )";
 
@@ -139,6 +152,50 @@ void main() {
     float alpha = vOpacity * (1.0 - smoothstep(-vBlur * 0.5, vBlur, d));
     float fog = clamp((distance(uEye, vWorld) - uFog.x) / (uFog.y - uFog.x), 0.0, 1.0);
     fragColor = vec4(0.0, 0.0, 0.0, alpha * uStrength * (1.0 - fog));
+}
+)";
+
+        const char* GlowVertex = R"(
+layout(location = 0) in vec2 iCenter;
+layout(location = 1) in vec2 iHalf;
+layout(location = 2) in float iRadius;
+layout(location = 3) in float iBlur;
+layout(location = 4) in vec4 iColor;
+uniform mat4 uViewProj;
+out vec2 vLocal;
+out vec3 vWorld;
+flat out vec2 vHalf;
+flat out float vRadius;
+flat out float vBlur;
+flat out vec4 vColor;
+void main() {
+    vec2 corner = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1)) * 2.0 - 1.0;
+    vLocal = corner * (iHalf + iBlur);
+    vWorld = vec3(iCenter.x + vLocal.x, 0.004, iCenter.y + vLocal.y);
+    vHalf = iHalf;
+    vRadius = iRadius;
+    vBlur = iBlur;
+    vColor = iColor;
+    gl_Position = uViewProj * vec4(vWorld, 1.0);
+}
+)";
+
+        const char* GlowFragment = R"(
+in vec2 vLocal;
+in vec3 vWorld;
+flat in vec2 vHalf;
+flat in float vRadius;
+flat in float vBlur;
+flat in vec4 vColor;
+uniform vec3 uEye;
+uniform vec2 uFog;
+out vec4 fragColor;
+void main() {
+    vec2 q = abs(vLocal) - (vHalf - vRadius);
+    float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - vRadius;
+    float alpha = vColor.a * (1.0 - smoothstep(-vBlur * 0.5, vBlur, d));
+    float fog = clamp((distance(uEye, vWorld) - uFog.x) / (uFog.y - uFog.x), 0.0, 1.0);
+    fragColor = vec4(vColor.rgb, alpha * (1.0 - fog));
 }
 )";
 
@@ -194,6 +251,13 @@ void main() {
     vec4 texel = texture(uTexture, vUv);
     // Mode 0: coverage-only text tinted by the instance color. Mode 1: image.
     vec4 color = uMode == 0 ? vec4(vColor.rgb, texel.r * vColor.a) : vec4(texel.rgb, texel.a * vColor.a);
+    if (uMode == 0) {
+        // Text too small to read fades away: how many texels of the atlas land
+        // on one pixel says how small it is, whatever the camera is doing.
+        vec2 texels = vUv * vec2(textureSize(uTexture, 0));
+        float footprint = max(length(dFdx(texels)), length(dFdy(texels)));
+        color.a *= 1.0 - smoothstep(4.5, 7.0, footprint);
+    }
     float fog = clamp((distance(uEye, vWorld) - uFog.x) / (uFog.y - uFog.x), 0.0, 1.0);
     fragColor = vec4(mix(color.rgb, uFogColor, fog), color.a);
 }
@@ -221,7 +285,9 @@ out vec4 fragColor;
 void main() {
     vec3 dir = normalize(vFar - uEye);
     float up = smoothstep(-0.02, 0.55, dir.y);
-    fragColor = vec4(mix(uFogColor, uSkyTop, up), 1.0);
+    // Dithered: this gradient spans only a few 8-bit levels, and would band.
+    float noise = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+    fragColor = vec4(mix(uFogColor, uSkyTop, up) + (noise - 0.5) / 255.0, 1.0);
 }
 )";
 
@@ -289,7 +355,12 @@ void main() {
         alpha *= tail * live;
         color = mix(color, vec3(1.0), 0.35 * tail);
     } else if (vParams.y > 2.5) {
-        alpha *= step(0.45, fract(s * 2.2));
+        // Antialiased dashes that settle to their average when too small to resolve.
+        float dashes = s * 2.2;
+        float w = fwidth(dashes);
+        float f = fract(dashes);
+        float dash = smoothstep(0.45 - w, 0.45 + w, f) * (1.0 - smoothstep(1.0 - w, 1.0, f));
+        alpha *= mix(dash, 0.55, smoothstep(0.3, 0.8, w));
     }
     float fog = clamp((distance(uEye, vWorld) - uFog.x) / (uFog.y - uFog.x), 0.0, 1.0);
     fragColor = vec4(mix(color, uFogColor, fog), alpha * (1.0 - fog * 0.6));
@@ -318,6 +389,7 @@ void main() {
     const ShaderSource BlockShader{BlockVertex, BlockFragment};
     const ShaderSource FloorShader{FloorVertex, FloorFragment};
     const ShaderSource ShadowShader{ShadowVertex, ShadowFragment};
+    const ShaderSource GlowShader{GlowVertex, GlowFragment};
     const ShaderSource QuadShader{QuadVertex, QuadFragment};
     const ShaderSource SkyShader{SkyVertex, SkyFragment};
     const ShaderSource FlowShader{FlowVertex, FlowFragment};
@@ -357,6 +429,8 @@ void main() {
         p.invViewProj = glGetUniformLocation(p.id, "uInvViewProj");
         p.skyTop = glGetUniformLocation(p.id, "uSkyTop");
         p.time = glGetUniformLocation(p.id, "uTime");
+        p.focus = glGetUniformLocation(p.id, "uFocus");
+        p.floorGlow = glGetUniformLocation(p.id, "uFloorGlow");
         return p;
     }
 }

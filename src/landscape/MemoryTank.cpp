@@ -45,7 +45,7 @@ namespace Gibson
         if (state.killed > 0)
         {
             const std::string killed = std::to_string(state.killed) + (state.killed == 1 ? " process" : " processes") + " killed for memory";
-            out.labels.push_back({killed, at.x, labelZ + LabelHeight + 0.15f, LabelHeight, signals.alert, 1});
+            out.labels.push_back({killed, at.x, labelZ + LabelHeight + 0.15f, LabelHeight, TextColorsFor(dark).alert, 1});
             detail += "\n" + killed + " in the last hour";
         }
         out.boxes.push_back({{at.x - TankWidth / 2, 0, at.z - TankDepth / 2}, {at.x + TankWidth / 2, TankHeight, at.z + TankDepth / 2 + 0.1f},

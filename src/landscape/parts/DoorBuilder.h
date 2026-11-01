@@ -20,5 +20,5 @@ namespace Gibson
     // lamp for its state, a bar for a send under way, a block per drop
     // waiting, its labels, and the box that answers to `target`.
     void BuildDoor(const PeerView& peer, float x, float frontZ, bool lit, const std::string& target, const std::string& detail, const DoorDrop& drop,
-        const Palette& palette, const Signals& signals, LandGeometry& out);
+        const Palette& palette, const Signals& signals, const TextColors& textColors, LandGeometry& out);
 }

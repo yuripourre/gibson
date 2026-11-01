@@ -20,7 +20,8 @@ gibson_tests(util
     util/UrisTest.cpp)
 gibson_tests(model
     model/FormatRegistryTest.cpp
-    model/ShapeTest.cpp)
+    model/ShapeTest.cpp
+    model/ThemeTest.cpp)
 gibson_tests(meshes
     meshes/MeshesTest.cpp)
 gibson_tests(formats

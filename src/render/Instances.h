@@ -29,6 +29,8 @@ namespace Gibson
         float position[3];
         float scale[3];
         float color[3];
+        // 0..1: how much it shines by its own light rather than the sun's.
+        float emissive{};
     };
 
     // A soft rounded-rectangle shadow lying on the floor under a block.
@@ -39,6 +41,16 @@ namespace Gibson
         float radius;
         float opacity;
         float blur;
+    };
+
+    // Colored light from something lit, lying soft on the floor around it.
+    struct GlowInstance
+    {
+        float center[2];
+        float halfSize[2];
+        float radius;
+        float blur;
+        float color[4];
     };
 
     // `billboard` set: the quad turns to face the camera. The axis lengths are
@@ -137,5 +149,7 @@ namespace Gibson
         Vec3 skyTop;
         // Seconds, for flowing water and pulses.
         float time;
+        // What the camera is looking at; the floor is lit around it.
+        Vec3 focus;
     };
 }

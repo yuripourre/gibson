@@ -53,7 +53,7 @@ namespace Gibson
             BuildTank({x, 0, zw}, WallWidth, WallHeight, WallDepth, WallInset, fill, frame, DiskColor(signals, fill, io[i]), out);
             const std::string eta = FullInText(disk.fullIn);
             out.labels.push_back({disk.path + "  ·  " + Percent(fill) + " of " + FormatSize(disk.total) + (eta.empty() ? "" : "  ·  " + eta), x,
-                zw + 0.75f, LabelHeight, eta.empty() ? palette.subtext : signals.warn, 1});
+                zw + 0.75f, LabelHeight, eta.empty() ? palette.subtext : TextColorsFor(dark).warn, 1});
             out.boxes.push_back({{x - WallWidth / 2, 0, zw - 0.2f}, {x + WallWidth / 2, WallHeight, zw + 0.3f},
                 {disk.path,
                     FormatSize(disk.used) + " of " + FormatSize(disk.total) + " used (" + Percent(fill) + ")" + (eta.empty() ? "" : ", " + eta) +

@@ -18,6 +18,7 @@ gibson_package(render
         passes/FloorPass.cpp
         passes/FlowPass.cpp
         passes/GlCommon.cpp
+        passes/GlowPass.cpp
         passes/MsaaTarget.cpp
         passes/QuadPass.cpp
         passes/ShadowPass.cpp

@@ -30,6 +30,65 @@ namespace Gibson
         return {{x0, z0, x1, z1}, {width, static_cast<float>(kind), speed, phase}, {color.x, color.y, color.z, alpha}};
     }
 
+    std::vector<ShadowInstance> LandShadows(const std::vector<BlockInstance>& blocks)
+    {
+        constexpr float OnFloor = 0.01f;
+        constexpr float MinHeight = 0.15f;
+        constexpr float MinWidth = 0.12f;
+        constexpr float MaxBlur = 0.8f;
+        const Vec3 sun = SunDirection();
+        const float dx = -sun.x / sun.y;
+        const float dz = -sun.z / sun.y;
+
+        std::vector<ShadowInstance> shadows;
+        for (const BlockInstance& block : blocks)
+        {
+            const float width = block.scale[0], height = block.scale[1], depth = block.scale[2];
+            if (block.position[1] > OnFloor || height < MinHeight || std::min(width, depth) < MinWidth)
+            {
+                continue;
+            }
+            // The same shape as a file block's shadow (BuildShadows).
+            const float reach = height * 0.3f;
+            shadows.push_back({{block.position[0] + dx * reach, block.position[2] + dz * reach},
+                {width / 2, depth / 2},
+                std::min(width, depth) * 0.16f,
+                std::min(1.0f, 0.55f + height * 0.12f),
+                std::min(MaxBlur, 0.18f + height * 0.18f)});
+        }
+        return shadows;
+    }
+
+    BlockInstance Lit(BlockInstance block, float emissive)
+    {
+        block.emissive = std::clamp(emissive, 0.0f, 1.0f);
+        return block;
+    }
+
+    std::vector<GlowInstance> LandGlows(const std::vector<BlockInstance>& blocks)
+    {
+        // Below this it would not show on the floor anyway.
+        constexpr float Faintest = 0.2f;
+        constexpr float Strength = 0.16f;
+        std::vector<GlowInstance> glows;
+        for (const BlockInstance& block : blocks)
+        {
+            if (block.emissive < Faintest)
+            {
+                continue;
+            }
+            const float width = block.scale[0], depth = block.scale[2];
+            // Wide enough to reach past whatever the block stands on.
+            const float blur = std::max(0.5f, std::max(width, depth) * 0.9f) + block.position[1] * 0.35f;
+            glows.push_back({{block.position[0], block.position[2]},
+                {width / 2, depth / 2},
+                std::min(width, depth) * 0.16f,
+                blur,
+                {block.color[0], block.color[1], block.color[2], Strength * block.emissive}});
+        }
+        return glows;
+    }
+
     Vec3 Lighten(Vec3 color, float amount)
     {
         return color + (Vec3{1, 1, 1} - color) * std::clamp(amount, 0.0f, 1.0f);

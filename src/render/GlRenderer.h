@@ -11,6 +11,7 @@
 #include "passes/FlowPass.h"
 #include "passes/MsaaTarget.h"
 #include "passes/QuadPass.h"
+#include "passes/GlowPass.h"
 #include "passes/ShadowPass.h"
 #include "passes/SkyPass.h"
 
@@ -59,6 +60,8 @@ namespace Gibson
 
         // The live landscape: its own blocks, floor strips and labels, replaced wholesale.
         void SetLandBlocks(std::vector<BlockInstance> blocks, std::vector<InstanceRange> ranges = {}) { m_blocks.SetLandBlocks(std::move(blocks), std::move(ranges)); }
+        void SetLandShadows(std::vector<ShadowInstance> shadows) { m_shadows.SetLandShadows(std::move(shadows)); }
+        void SetGlows(std::vector<GlowInstance> glows) { m_glows.SetGlows(std::move(glows)); }
         void SetFlows(std::vector<FlowInstance> flows) { m_flows.SetFlows(std::move(flows)); }
         void SetLandText(std::vector<QuadInstance> quads) { m_quads.SetLandText(std::move(quads)); }
         void SetLandIcons(std::vector<QuadInstance> quads) { m_quads.SetLandIcons(std::move(quads)); }
@@ -79,6 +82,7 @@ namespace Gibson
         BlockPass m_blocks;
         ModelPass m_models;
         ShadowPass m_shadows;
+        GlowPass m_glows;
         FlowPass m_flows;
         QuadPass m_quads;
         // In drawing order.

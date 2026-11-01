@@ -24,12 +24,14 @@ namespace Gibson
         Vec3 separator;
         Vec3 hemiGround;
         float shadowStrength;
+        // How much brighter the floor is around what the camera looks at.
+        float floorGlow;
     };
 
     constexpr Palette DarkPalette{
-        Hex(0x1c1d20), Hex(0x24262a), Hex(0xe6e4e0), Hex(0x8f9197), Hex(0x5f6268), Hex(0x3a3c42), 0.55f};
+        Hex(0x1c1d20), Hex(0x24262a), Hex(0xe6e4e0), Hex(0x8f9197), Hex(0x5f6268), Hex(0x3a3c42), 0.55f, 0.14f};
     constexpr Palette LightPalette{
-        Hex(0xf2efe9), Hex(0xe8e4dc), Hex(0x45433f), Hex(0x8f8c84), Hex(0xb3afa6), Hex(0xbdb8ae), 0.32f};
+        Hex(0xf2efe9), Hex(0xe8e4dc), Hex(0x45433f), Hex(0x6d6a63), Hex(0xb3afa6), Hex(0xbdb8ae), 0.32f, 0.035f};
 
     inline const Palette& PaletteFor(bool dark)
     {
@@ -73,6 +75,28 @@ namespace Gibson
     inline const Signals& SignalsFor(bool dark)
     {
         return dark ? DarkSignals : LightSignals;
+    }
+
+    // The signals as text. The tints above suit a sky or a surface, but many
+    // are too close to the floor to read; these keep at least 4:1 against it
+    // (`muted`, for what is meant to recede, about 3:1) and 3:1 against the
+    // stone of a plate, except `muted`, which is never on one.
+    struct TextColors
+    {
+        Vec3 alert;
+        Vec3 warn;
+        Vec3 ok;
+        Vec3 down;
+        Vec3 up;
+        Vec3 muted;
+    };
+
+    constexpr TextColors DarkTextColors{Hex(0xe0805a), Hex(0xdcb46a), Hex(0x7fd6a0), Hex(0x5fb4d8), Hex(0xc78be0), Hex(0x74777d)};
+    constexpr TextColors LightTextColors{Hex(0xa83a24), Hex(0x80590f), Hex(0x2c7a50), Hex(0x24709a), Hex(0x8346a8), Hex(0x85827a)};
+
+    inline const TextColors& TextColorsFor(bool dark)
+    {
+        return dark ? DarkTextColors : LightTextColors;
     }
 
     // Where `level` (0..1) of something worrying sits between calm, warn and alert.

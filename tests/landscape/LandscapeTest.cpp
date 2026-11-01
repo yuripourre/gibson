@@ -374,7 +374,7 @@ namespace Gibson
         EXPECT_NE(high.blocks[1].color[0], low.blocks[1].color[0]);
         EXPECT_EQ(Texts(low), (std::vector<std::string>{"ram 25%", "swap 13%"}));
         EXPECT_EQ(Texts(high), (std::vector<std::string>{"ram 95%", "2 processes killed for memory", "swap 13%"}));
-        EXPECT_FLOAT_EQ(high.labels[1].color.x, SignalsFor(true).alert.x);
+        EXPECT_FLOAT_EQ(high.labels[1].color.x, TextColorsFor(true).alert.x);
         ASSERT_EQ(high.boxes.size(), 2u);
         EXPECT_EQ(high.boxes[0].pick.title, "Memory");
         EXPECT_EQ(high.boxes[0].pick.detail,
@@ -394,8 +394,9 @@ namespace Gibson
         LandGeometry out;
         BuildSockets(Here, {"53", "8080"}, {"8080"}, true, out);
         const Signals& signals = SignalsFor(true);
-        EXPECT_FLOAT_EQ(out.labels[0].color.x, signals.ok.x);
-        EXPECT_FLOAT_EQ(out.labels[1].color.x, signals.warn.x);
+        const TextColors& text = TextColorsFor(true);
+        EXPECT_FLOAT_EQ(out.labels[0].color.x, text.ok.x);
+        EXPECT_FLOAT_EQ(out.labels[1].color.x, text.warn.x);
         EXPECT_FLOAT_EQ(out.blocks[2].color[0], signals.warn.x);
         EXPECT_NE(out.boxes[1].pick.detail.find("other machines"), std::string::npos);
         EXPECT_NE(out.boxes[0].pick.detail.find("this machine only"), std::string::npos);

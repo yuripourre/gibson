@@ -96,8 +96,9 @@ namespace Gibson
 
             if (known)
             {
-                const Vec3 color = active                                                                 ? accent
-                    : state.status == CommandState::Status::Exited && state.exitCode != 0 ? signals.hot
+                const TextColors& text = TextColorsFor(dark);
+                const Vec3 color = active                                                                 ? text.ok
+                    : state.status == CommandState::Status::Exited && state.exitCode != 0 ? text.alert
                                                                                           : palette.subtext;
                 out.labels.push_back({CommandStatusText(state, command.connections, nowUs), x, z + 1.4f, 0.22f, color, 1});
             }

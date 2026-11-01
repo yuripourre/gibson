@@ -38,6 +38,9 @@ namespace Gibson
         WalkPose walk{{0, EyeHeight, 8}, -Pi / 2, -0.12f};
 
         Vec3 Position() const;
+        // The point on the floor at the middle of attention: the orbit target,
+        // or where the walker stands.
+        Vec3 Focus() const;
         Mat4 View() const;
         Mat4 Projection(float aspect) const;
         // Distance range over which the scene fades into the sky.

@@ -73,8 +73,8 @@ namespace Gibson
             errors += link.errors;
             drops += link.drops;
         }
-        out.labels.push_back({"↓ " + RateText(s.rxRate), ox - 3, zr + Bed / 2 + 0.45f, LabelHeight, signals.down, 1});
-        out.labels.push_back({"↑ " + RateText(s.txRate), ox + 3, zr + Bed / 2 + 0.45f, LabelHeight, signals.up, 1});
+        out.labels.push_back({"↓ " + RateText(s.rxRate), ox - 3, zr + Bed / 2 + 0.45f, LabelHeight, TextColorsFor(dark).down, 1});
+        out.labels.push_back({"↑ " + RateText(s.txRate), ox + 3, zr + Bed / 2 + 0.45f, LabelHeight, TextColorsFor(dark).up, 1});
         out.boxes.push_back({{ox - reach, 0, zr - Bed / 2}, {ox + reach, 0.25f, zr + Bed / 2},
             {"Network",
                 "↓ " + FormatRate(s.rxRate) + "  ↑ " + FormatRate(s.txRate) + "\n" + std::to_string(s.sockets.size()) + " connections to " +
@@ -100,7 +100,7 @@ namespace Gibson
             const float x = district.ox + FirstLink + static_cast<float>(slot) * LinkStep;
             const Vec3 lamp = !link->up ? signals.stone : link->vpn ? signals.up : signals.ok;
             out.blocks.push_back(Block(x, 0, z, 0.08f, PostHeight, 0.08f, signals.stone));
-            out.blocks.push_back(Block(x, PostHeight, z, LampSize, LampSize, LampSize, lamp));
+            out.blocks.push_back(Lit(Block(x, PostHeight, z, LampSize, LampSize, LampSize, lamp), link->up ? 0.9f : 0));
             out.labels.push_back({link->name, x, z + 0.4f, 0.16f, palette.subtext, 1});
             const float top = PostHeight + LampSize;
             out.boxes.push_back({{x - LampSize, 0, z - LampSize}, {x + LampSize, top, z + LampSize},

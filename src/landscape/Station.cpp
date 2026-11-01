@@ -16,13 +16,13 @@ namespace Gibson
         constexpr float WarmSpan = 0.25f;
     }
 
-    float BuildPyramid(float x, float baseY, float z, float scale, Vec3 glow, LandGeometry& out)
+    float BuildPyramid(float x, float baseY, float z, float scale, Vec3 glow, LandGeometry& out, float emissive)
     {
         for (int tier = 0; tier < PyramidTiers; ++tier)
         {
             const float width = (PyramidBaseWidth - static_cast<float>(tier) * TierStep) * scale;
-            out.blocks.push_back(Block(x, baseY + static_cast<float>(tier) * PyramidTierHeight * scale, z, width, PyramidTierHeight * scale, width,
-                Lighten(glow, TierLighten * static_cast<float>(tier))));
+            out.blocks.push_back(Lit(Block(x, baseY + static_cast<float>(tier) * PyramidTierHeight * scale, z, width, PyramidTierHeight * scale, width,
+                Lighten(glow, TierLighten * static_cast<float>(tier))), emissive));
         }
         return baseY + static_cast<float>(PyramidTiers) * PyramidTierHeight * scale;
     }

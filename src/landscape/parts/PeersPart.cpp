@@ -63,7 +63,7 @@ namespace Gibson
             drop.welcome = drop.dropping && m_dropAccepted;
             drop.hint = m_dropHint;
             // Each island has its door at the front edge.
-            BuildDoor(peer, island.x, IslandFrontEdge(island), lit, target, detail, drop, palette, signals, out);
+            BuildDoor(peer, island.x, IslandFrontEdge(island), lit, target, detail, drop, palette, signals, TextColorsFor(context.dark), out);
             BuildIsland(peer, island.x, island.z, lit, target, detail, signals, out);
         }
     }

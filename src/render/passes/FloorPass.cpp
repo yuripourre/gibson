@@ -25,6 +25,8 @@ namespace Gibson
         SetCommonUniforms(m_program, frame);
         const Vec3 floor = frame.palette->floor;
         glUniform3f(m_program.floorColor, floor.x, floor.y, floor.z);
+        glUniform3f(m_program.focus, frame.focus.x, frame.focus.y, frame.focus.z);
+        glUniform1f(m_program.floorGlow, frame.palette->floorGlow);
         glBindVertexArray(m_vao);
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
     }

@@ -50,7 +50,7 @@ GNOME Shell extension
   workspace's windows when gibson asks (org.gnome.Shell, /io/github/yuripourre/Gibson/Shell)
 
 gibson (C++20, GTK 4, one process)
-  GtkGLArea ── instanced OpenGL: sky, floor, contact shadows, blocks, flowing strips, thumbnails, text
+  GtkGLArea ── instanced OpenGL: sky, floor, contact shadows, floor glows, blocks, flowing strips, thumbnails, text
   Gio        ── listing and lookups (worker thread), watching, open, trash, rename, new folder
   Pango      ── names, breadcrumb and live labels, rasterized into atlases off the main thread
   GTK        ── context menu (popover), dialogs, file chooser, drop target, hover card

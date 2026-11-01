@@ -23,6 +23,7 @@ namespace Gibson
     // Each instance type's attributes, reading from byte `base` of `vbo`.
     void QuadAttributes(GLuint vbo, size_t base);
     void ShadowAttributes(GLuint vbo, size_t base);
+    void GlowAttributes(GLuint vbo, size_t base);
     void FlowAttributes(GLuint vbo, size_t base);
     // The shared mesh's vertices, then the instance's position, scale and color.
     void BlockAttributes(GLuint meshVbo, GLuint meshIbo, GLuint vbo, size_t base);

@@ -145,7 +145,7 @@ namespace Gibson
         const float aspect = static_cast<float>(width) / height;
         const Mat4 view = m_app.camera.View();
         FrameParams frame{m_app.camera.Projection(aspect) * view, m_app.camera.Position(), &PaletteFor(m_app.dark), m_app.camera.FogStart(),
-            m_app.camera.FogEnd(), m_app.landscape.Horizon(), m_app.landscape.Zenith(), Clock()};
+            m_app.camera.FogEnd(), m_app.landscape.Horizon(), m_app.landscape.Zenith(), Clock(), m_app.camera.Focus()};
         m_app.renderer.Render(frame, width, height);
         if (!m_capturePath.empty())
         {

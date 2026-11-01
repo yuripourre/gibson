@@ -240,11 +240,15 @@ namespace Gibson
         {
             BuildPadBorder(*m_padBorder, m_context.dark, m_geometry, m_padAccent);
         }
+        m_geometry.shadows = LandShadows(m_geometry.blocks);
+        m_geometry.glows = LandGlows(m_geometry.blocks);
     }
 
     void Landscape::Upload(GlRenderer& renderer)
     {
         renderer.SetLandBlocks(m_geometry.blocks, m_geometry.blockRanges);
+        renderer.SetLandShadows(m_geometry.shadows);
+        renderer.SetGlows(m_geometry.glows);
         renderer.SetFlows(m_geometry.flows);
         m_atlas.Upload(m_geometry, renderer);
     }
