@@ -47,6 +47,7 @@ namespace Gibson
         , m_theme{[this](bool dark) { OnThemeChanged(dark); }}
         , m_pause{m_app, [this]() { m_keyboard->ReleaseKeys(); }, [this]() { OnResumed(); }}
         , m_sharing{std::make_unique<Sharing>(m_app)}
+        , m_previews{std::make_unique<WindowPreviews>(m_app)}
     {
         m_app.frames = m_frames.get();
         m_app.highlights = m_highlights.get();
@@ -55,6 +56,7 @@ namespace Gibson
         m_app.files = m_files.get();
         m_app.worldActions = m_worldActions.get();
         m_app.sharing = m_sharing.get();
+        m_app.previews = m_previews.get();
 
         m_app.dark = m_theme.IsDark();
         m_app.landscape.SetTheme(m_app.dark);
@@ -70,6 +72,8 @@ namespace Gibson
             m_marks->ForgetLabels();
             m_marks->SyncLandLabels();
             m_marks->SyncLandIcons();
+            m_previews->Realized();
+            m_previews->Sync();
         };
         callbacks.unrealize = [this]() {
             m_app.realized = false;
@@ -103,6 +107,7 @@ namespace Gibson
         m_worldActions->Register(m_actions);
         m_sharing->Register(m_actions);
         RegisterWalkAction(m_actions, m_app);
+        m_previews->Register(m_actions);
         InstallActions(GTK_WIDGET(m_app.window->Gtk()), m_actions, [this]() { return m_app.menuUri; });
 
         m_app.commands.SetChanged([this](const std::string&) {
@@ -121,6 +126,7 @@ namespace Gibson
                 m_sharing->OnSnapshot(snapshot);
                 // A picture can change with nothing else to redraw.
                 m_marks->SyncLandIcons();
+                m_previews->Sync();
                 m_frames->Ambient();
             });
             // The apps' open windows, asked for again whenever they change;
@@ -140,6 +146,8 @@ namespace Gibson
 
     App::~App()
     {
+        m_previews.reset();
+        m_app.previews = nullptr;
         m_sharing.reset();
         m_app.sharing = nullptr;
         m_highlights->CancelCard();
@@ -191,6 +199,7 @@ namespace Gibson
             {
                 m_app.landscape.SetWindows(std::move(*windows));
                 m_marks->SyncLandIcons();
+                m_previews->Sync();
                 m_frames->Ambient();
             }
         });

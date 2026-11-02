@@ -7,6 +7,7 @@
 #include "Navigator.h"
 #include "Selection.h"
 #include "Walking.h"
+#include "WindowPreviews.h"
 #include "WorldActions.h"
 
 #include <memory>
@@ -80,6 +81,9 @@ namespace Gibson
                 break;
             case KeyCommand::GoTo:
                 m_app.navigator->GoToLocation();
+                break;
+            case KeyCommand::ToggleWindowPreviews:
+                m_app.previews->Toggle();
                 break;
         }
         return true;

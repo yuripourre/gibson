@@ -17,6 +17,9 @@ namespace Gibson
         bool walking{};
         // A room with somewhere to go up to.
         bool canGoUp{};
+        // The windows' live pictures can be turned on and off, and whether they are on.
+        bool canToggleWindows{};
+        bool windowsShown{};
     };
 
     // The floor's menu: adding things to the world, or acting on the folder.

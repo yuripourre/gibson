@@ -10,6 +10,7 @@
 #include "ShareUri.h"
 #include "Sharing.h"
 #include "ShellBridge.h"
+#include "WindowPreviews.h"
 #include "WorldActions.h"
 #include "WorldEntries.h"
 
@@ -166,7 +167,7 @@ namespace Gibson
             {
                 worldFloor = !InsidePad(m_app.scene.BrowsePad(), m_app.menuPoint->x, m_app.menuPoint->z);
             }
-            menu = FloorMenu({worldFloor, m_app.camera.Walking(), m_app.navigator->Stack().size() > 1});
+            menu = FloorMenu({worldFloor, m_app.camera.Walking(), m_app.navigator->Stack().size() > 1, m_app.previews->Available(), m_app.previews->Shown()});
         }
         ShowContextMenu(m_app.window->Overlay(), x, y, menu);
     }

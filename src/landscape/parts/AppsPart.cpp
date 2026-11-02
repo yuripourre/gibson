@@ -75,6 +75,6 @@ namespace Gibson
     {
         // The area may have been set anew since the last sample.
         context.district.appColumns = AppColumnsUsed(m_apps);
-        BuildApps(context.district, m_apps, m_windows, context.dark, out);
+        BuildApps(context.district, m_apps, m_windows, context.dark, out, m_previewed);
     }
 }

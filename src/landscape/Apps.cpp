@@ -130,8 +130,28 @@ namespace Gibson
             command ? app.desktopId : std::string{}};
     }
 
+    std::vector<uint64_t> WantedPreviews(const std::vector<LandScreen>& screens, size_t max, const std::function<bool(const LandScreen&)>& visible)
+    {
+        std::vector<const LandScreen*> shown;
+        for (const LandScreen& screen : screens)
+        {
+            if (visible(screen))
+            {
+                shown.push_back(&screen);
+            }
+        }
+        std::stable_sort(shown.begin(), shown.end(), [](const LandScreen* a, const LandScreen* b) { return a->recency < b->recency; });
+        std::vector<uint64_t> ids;
+        for (size_t i = 0; i < shown.size() && i < max; ++i)
+        {
+            ids.push_back(shown[i]->windowId);
+        }
+        return ids;
+    }
+
     void BuildApps(const District& district, const std::vector<LandApp>& apps, const std::vector<OpenWindow>& windows, bool dark,
-        LandGeometry& out)
+        LandGeometry& out,
+        const std::set<uint64_t>& previewed)
     {
         const Palette& palette = PaletteFor(dark);
         const Signals& signals = SignalsFor(dark);
@@ -192,8 +212,18 @@ namespace Gibson
                 // The icon sits above the cap; clicks on it should still focus the app.
                 pickTop += IconLift + IconSize;
             }
-            out.boxes.push_back({{x - Footprint / 2, 0, z - Footprint / 2}, {x + Footprint / 2, pickTop, z + Footprint / 2},
-                {title, detail, {x, app.height, z}, window ? window->id : 0, {}, exact.desktopId}});
+            const LandPick pick{title, detail, {x, app.height, z}, window ? window->id : 0, {}, exact.desktopId};
+            out.boxes.push_back({{x - Footprint / 2, 0, z - Footprint / 2}, {x + Footprint / 2, pickTop, z + Footprint / 2}, pick});
+            if (window)
+            {
+                // Above the icon, which stays put whether or not a picture has come.
+                const float bottom = pickTop + IconLift;
+                out.screens.push_back({window->id, x, bottom, z, static_cast<size_t>(window - windows.data())});
+                if (previewed.count(window->id) != 0)
+                {
+                    out.boxes.push_back({{x - ScreenSize / 2, bottom, z - Footprint / 2}, {x + ScreenSize / 2, bottom + ScreenSize, z + Footprint / 2}, pick});
+                }
+            }
         }
     }
 }

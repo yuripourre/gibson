@@ -1,6 +1,7 @@
 #pragma once
 
 #include <map>
+#include <optional>
 #include <string>
 
 namespace Gibson
@@ -12,6 +13,7 @@ namespace Gibson
     //   show-hidden=false
     //   max-items=2000
     //   telemetry=true             the live sky, obelisk, river and wall
+    //   window-previews=true       live pictures of the open windows above their buildings
     //   terminal=ptyxis --         what runs command objects
     //   world=~/.config/gibson/world.ini
     //   sharing=true               be found by, and pair with, other Gibsons on the network
@@ -27,6 +29,7 @@ namespace Gibson
         bool showHidden{false};
         int maxItems{2000};
         bool telemetry{true};
+        bool windowPreviews{true};
         std::string terminal;
         std::string world;
         std::string models;
@@ -46,5 +49,12 @@ namespace Gibson
         // gibson.conf's text applied over `defaults`; "~" expands to `home`, and a
         // root that is not a folder is ignored.
         static Config Parse(const std::string& data, Config defaults, const std::string& home);
+
+        // Remembers in gibson.conf whether window previews show. False when it
+        // could not be written.
+        static bool SaveWindowPreviews(bool shown);
+        // gibson.conf's text with that setting, the rest kept, comments too.
+        // Nothing when the text is not a key file: it is the user's to fix.
+        static std::optional<std::string> WithWindowPreviews(const std::string& data, bool shown);
     };
 }

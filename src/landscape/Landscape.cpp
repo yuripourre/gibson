@@ -161,6 +161,15 @@ namespace Gibson
         Refresh(m_context.now);
     }
 
+    void Landscape::SetPreviewed(std::set<uint64_t> previewed)
+    {
+        if (previewed != m_appsPart->Previewed())
+        {
+            m_appsPart->SetPreviewed(std::move(previewed));
+            Refresh(m_context.now);
+        }
+    }
+
     bool Landscape::ChangesOverTime(float now) const
     {
         return std::any_of(m_parts.begin(), m_parts.end(), [&](const auto& part) { return part->ChangesOverTime(m_context, now); });

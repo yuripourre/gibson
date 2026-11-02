@@ -641,6 +641,71 @@ namespace Gibson
         EXPECT_NE(out.boxes[0].pick.detail.find("Running claude"), std::string::npos);
     }
 
+    TEST(WindowsOf, MatchesAUnitsShortNameForTheApp)
+    {
+        const std::vector<OpenWindow> windows{{1, "web", "org.mozilla.firefox", true, false}, {2, "notes", "org.gnome.TextEditor", false, false}};
+        ASSERT_EQ(WindowsOf(windows, "firefox").size(), 1u);
+        EXPECT_EQ(WindowsOf(windows, "firefox")[0]->id, 1u);
+        EXPECT_EQ(WindowsOf(windows, "org.mozilla.firefox").size(), 1u);
+        // Only a whole last part counts.
+        EXPECT_TRUE(WindowsOf(windows, "fox").empty());
+        EXPECT_TRUE(WindowsOf(windows, "gnome").empty());
+    }
+
+    TEST(BuildApps, EachWindowGetsAScreenAboveItsIcon)
+    {
+        std::vector<LandApp> apps(2);
+        apps[0] = {"Terminal", 1.0f, 0, {"Terminal", 2e8, 0, 3, "org.gnome.Terminal"}, "", 11};
+        apps[1] = {"pipewire", 0.5f, 0, {"pipewire", 2e7, 0, 3, ""}, "", 0};
+        const std::vector<OpenWindow> windows{{12, "Notes", "org.gnome.TextEditor", true, false}, {11, "~/git", "org.gnome.Terminal", false, false}};
+        LandGeometry out;
+        BuildApps(Here, apps, windows, true, out);
+        ASSERT_EQ(out.screens.size(), 1u);
+        EXPECT_EQ(out.screens[0].windowId, 11u);
+        EXPECT_EQ(out.screens[0].recency, 1u);
+        ASSERT_EQ(out.icons.size(), 1u);
+        EXPECT_GT(out.screens[0].y, out.icons[0].y + out.icons[0].size / 2);
+        // No picture has come yet, so nothing to click above the building.
+        EXPECT_EQ(out.boxes.size(), 2u);
+        EXPECT_LE(out.boxes[0].max.y, out.screens[0].y);
+    }
+
+    TEST(BuildApps, ClickingAPictureFocusesItsWindow)
+    {
+        std::vector<LandApp> apps(1);
+        apps[0] = {"Terminal", 1.0f, 0, {"Terminal", 2e8, 0, 3, "org.gnome.Terminal"}, "", 11};
+        const std::vector<OpenWindow> windows{{11, "~/git", "org.gnome.Terminal", true, false}};
+        LandGeometry out;
+        BuildApps(Here, apps, windows, true, out, {11});
+        ASSERT_EQ(out.boxes.size(), 2u);
+        EXPECT_EQ(out.boxes[1].pick.windowId, 11u);
+        EXPECT_FLOAT_EQ(out.boxes[1].min.y, out.screens[0].y);
+        EXPECT_FLOAT_EQ(out.boxes[1].max.y, out.screens[0].y + ScreenSize);
+    }
+
+    TEST(WantedPreviews, TakesTheMostRecentlyUsedThatCanBeSeen)
+    {
+        const std::vector<LandScreen> screens{{1, 0, 0, 0, 3}, {2, 0, 0, 0, 0}, {3, 0, 0, 0, 2}, {4, 0, 0, 0, 1}};
+        const auto all = [](const LandScreen&) { return true; };
+        EXPECT_EQ(WantedPreviews(screens, 2, all), (std::vector<uint64_t>{2, 4}));
+        EXPECT_EQ(WantedPreviews(screens, 9, all), (std::vector<uint64_t>{2, 4, 3, 1}));
+        EXPECT_EQ(WantedPreviews(screens, 2, [](const LandScreen& s) { return s.windowId != 2; }), (std::vector<uint64_t>{4, 3}));
+        EXPECT_TRUE(WantedPreviews({}, 2, all).empty());
+    }
+
+    TEST(QuadForScreen, FitsThePictureAndStandsOnItsBottomEdge)
+    {
+        const LandScreen screen{7, 1, 2, 3, 0};
+        const QuadInstance wide = QuadForScreen(screen, 2.0f);
+        EXPECT_FLOAT_EQ(wide.axisU[0], ScreenSize / 2);
+        EXPECT_FLOAT_EQ(wide.axisV[1], ScreenSize / 4);
+        EXPECT_FLOAT_EQ(wide.center[1], 2 + ScreenSize / 4);
+        EXPECT_EQ(wide.billboard, BillboardQuad);
+        const QuadInstance tall = QuadForScreen(screen, 0.5f);
+        EXPECT_FLOAT_EQ(tall.axisU[0], ScreenSize / 4);
+        EXPECT_FLOAT_EQ(tall.axisV[1], ScreenSize / 2);
+    }
+
     TEST(BuildApps, AnAppImageWearsTheIconFoundBesideIt)
     {
         std::vector<LandApp> apps(1);

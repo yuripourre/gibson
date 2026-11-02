@@ -73,6 +73,7 @@ gibson_tests(render
     render/LayoutTest.cpp
     render/ScenePartsTest.cpp
     render/SceneTest.cpp
+    render/WindowFrameTest.cpp
     USES gibson_formats)
 gibson_tests(landscape
     landscape/LandscapePiecesTest.cpp

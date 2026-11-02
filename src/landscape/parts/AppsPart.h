@@ -3,6 +3,8 @@
 #include "Apps.h"
 #include "LandPart.h"
 
+#include <set>
+
 namespace Gibson
 {
     // A building per running app, or per window for an app with some, each keeping its place; hands on where the
@@ -12,6 +14,9 @@ namespace Gibson
     public:
         // The desktop's open windows, shown as a building each.
         void SetWindows(std::vector<OpenWindow> windows) { m_windows = std::move(windows); }
+        // The windows whose live picture is showing, so clicks on it reach them.
+        void SetPreviewed(std::set<uint64_t> previewed) { m_previewed = std::move(previewed); }
+        const std::set<uint64_t>& Previewed() const { return m_previewed; }
 
         void Update(const SystemSnapshot& snapshot, LandContext& context) override;
         void Build(LandContext& context, LandGeometry& out) const override;
@@ -20,6 +25,7 @@ namespace Gibson
         std::vector<std::string> m_slots;
         std::vector<LandApp> m_apps;
         std::vector<OpenWindow> m_windows;
+        std::set<uint64_t> m_previewed;
     };
 
     // Apps or containers into their places: quantized for drawing, exact for

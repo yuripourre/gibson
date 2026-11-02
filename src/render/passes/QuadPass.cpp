@@ -3,6 +3,7 @@
 #include "GlCommon.h"
 
 #include <algorithm>
+#include <numeric>
 
 namespace Gibson
 {
@@ -13,6 +14,10 @@ namespace Gibson
         {
             quads->Realize(QuadAttributes);
         }
+        for (InstanceBuffer<QuadInstance>& quads : m_previewQuads)
+        {
+            quads.Realize(QuadAttributes);
+        }
         glBindVertexArray(0);
         // Atlases already uploaded went with the old context.
         glGenTextures(1, &m_textAtlas.texture);
@@ -20,6 +25,11 @@ namespace Gibson
         glGenTextures(1, &m_landAtlas.texture);
         glGenTextures(1, &m_iconAtlas.texture);
         m_textAtlas.ready = m_thumbAtlas.ready = m_landAtlas.ready = m_iconAtlas.ready = false;
+        for (AtlasTexture<ThumbImage>& image : m_previewImages)
+        {
+            glGenTextures(1, &image.texture);
+            image.ready = false;
+        }
         m_anisotropy = 0;
         if (!useEs ? epoxy_gl_version() >= 46 || epoxy_has_gl_extension("GL_ARB_texture_filter_anisotropic") ||
                          epoxy_has_gl_extension("GL_EXT_texture_filter_anisotropic")
@@ -39,6 +49,25 @@ namespace Gibson
         }
         const GLuint textures[] = {m_textAtlas.texture, m_thumbAtlas.texture, m_landAtlas.texture, m_iconAtlas.texture};
         glDeleteTextures(4, textures);
+        for (InstanceBuffer<QuadInstance>& quads : m_previewQuads)
+        {
+            quads.Unrealize();
+        }
+        for (AtlasTexture<ThumbImage>& image : m_previewImages)
+        {
+            glDeleteTextures(1, &image.texture);
+        }
+    }
+
+    void QuadPass::SetPreviewQuad(int slot, std::optional<QuadInstance> quad)
+    {
+        std::vector<QuadInstance> quads;
+        if (quad)
+        {
+            quads.push_back(*quad);
+            m_previewCenters[slot] = {quad->center[0], quad->center[1], quad->center[2]};
+        }
+        m_previewQuads[slot].Set(std::move(quads));
     }
 
     void QuadPass::UploadTexture(GLuint texture, GLenum format, int width, int height, const void* pixels)
@@ -72,7 +101,13 @@ namespace Gibson
                 atlas->ready = true;
             }
         }
-        for (AtlasTexture<ThumbImage>* atlas : {&m_thumbAtlas, &m_iconAtlas})
+        std::vector<AtlasTexture<ThumbImage>*> images{&m_thumbAtlas, &m_iconAtlas};
+        for (size_t i = 0; i < m_previewImages.size(); ++i)
+        {
+            m_previewQuads[i].Upload();
+            images.push_back(&m_previewImages[i]);
+        }
+        for (AtlasTexture<ThumbImage>* atlas : images)
         {
             if (atlas->pending)
             {
@@ -97,7 +132,12 @@ namespace Gibson
         const bool text = m_text.Count() > 0 && m_textAtlas.ready;
         const bool landText = m_landText.Count() > 0 && m_landAtlas.ready;
         const bool icons = m_landIcons.Count() > 0 && m_iconAtlas.ready;
-        if (!thumbs && !text && !landText && !icons)
+        bool previews = false;
+        for (size_t i = 0; i < m_previewQuads.size(); ++i)
+        {
+            previews = previews || (m_previewQuads[i].Count() > 0 && m_previewImages[i].ready);
+        }
+        if (!thumbs && !text && !landText && !icons && !previews)
         {
             return;
         }
@@ -120,6 +160,19 @@ namespace Gibson
         if (icons)
         {
             DrawQuads(m_landIcons, m_iconAtlas.texture, 1);
+        }
+        // Blended quads write no depth, so the far ones must go down first.
+        std::array<size_t, MaxPreviews> order;
+        std::iota(order.begin(), order.end(), size_t{0});
+        std::sort(order.begin(), order.end(), [&](size_t a, size_t b) {
+            return Length(m_previewCenters[a] - frame.eye) > Length(m_previewCenters[b] - frame.eye);
+        });
+        for (const size_t i : order)
+        {
+            if (m_previewQuads[i].Count() > 0 && m_previewImages[i].ready)
+            {
+                DrawQuads(m_previewQuads[i], m_previewImages[i].texture, 1);
+            }
         }
     }
 }

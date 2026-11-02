@@ -4,6 +4,9 @@
 #include "OpenWindows.h"
 #include "SystemMonitor.h"
 
+#include <cstdint>
+#include <functional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -68,6 +71,11 @@ namespace Gibson
 
     // Clicking a building focuses its window, or the app's latest. Each place
     // stands still while others come and go.
+    // A window in `previewed` has a live picture showing, which a click on also focuses.
     void BuildApps(const District& district, const std::vector<LandApp>& apps, const std::vector<OpenWindow>& windows, bool dark,
-        LandGeometry& out);
+        LandGeometry& out, const std::set<uint64_t>& previewed = {});
+
+    // The windows to stream: of the screens `visible` says can be seen, the
+    // `max` used most recently.
+    std::vector<uint64_t> WantedPreviews(const std::vector<LandScreen>& screens, size_t max, const std::function<bool(const LandScreen&)>& visible);
 }

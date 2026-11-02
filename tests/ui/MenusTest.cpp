@@ -49,6 +49,19 @@ namespace Gibson
         EXPECT_EQ(FloorMenu({true, false, false})[1][1].label, "_Walk Around");
     }
 
+    TEST(FloorMenu, TheWorldTogglesWindowPictures)
+    {
+        EXPECT_EQ(FloorMenu({true, false, false, true, true})[1].back().label, "Hide Window _Pictures");
+        EXPECT_EQ(FloorMenu({true, false, false, true, false})[1].back().label, "Show Window _Pictures");
+        EXPECT_EQ(FloorMenu({true, false, false, true, true})[1].back().action, "toggle-window-previews");
+        // Without the live landscape there is nothing to toggle, and rooms have other things to offer.
+        EXPECT_EQ(FloorMenu({true, false, false, false, false})[1].size(), 2u);
+        for (const std::string& action : Actions(FloorMenu({false, false, false, true, true})))
+        {
+            EXPECT_NE(action, "toggle-window-previews");
+        }
+    }
+
     TEST(FloorMenu, ARoomActsOnItsFolder)
     {
         const auto top = Actions(FloorMenu({false, false, false}));

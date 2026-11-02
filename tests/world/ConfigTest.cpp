@@ -50,6 +50,35 @@ namespace Gibson
         EXPECT_EQ(config.world, home / "worlds/main.ini");
     }
 
+    TEST(Config, RemembersWhetherWindowPreviewsShow)
+    {
+        const std::string data = "# my settings\n[gibson]\nmax-items=50\n\n[icons]\nclaude=~/c.svg\n";
+        const auto off = Config::WithWindowPreviews(data, false);
+        ASSERT_TRUE(off);
+        const Config config = Config::Parse(*off, Defaults(), "/home/someone");
+        EXPECT_FALSE(config.windowPreviews);
+        // The rest stays as it was.
+        EXPECT_EQ(config.maxItems, 50);
+        EXPECT_EQ(config.icons.count("claude"), 1u);
+        EXPECT_NE(off->find("# my settings"), std::string::npos);
+        // Turned on again, in place.
+        const auto on = Config::WithWindowPreviews(*off, true);
+        ASSERT_TRUE(on);
+        EXPECT_TRUE(Config::Parse(*on, Defaults(), "/home/someone").windowPreviews);
+    }
+
+    TEST(Config, SavesWindowPreviewsWithoutAFileYet)
+    {
+        const auto text = Config::WithWindowPreviews("", false);
+        ASSERT_TRUE(text);
+        EXPECT_FALSE(Config::Parse(*text, Defaults(), "/home/someone").windowPreviews);
+    }
+
+    TEST(Config, LeavesABrokenFileAlone)
+    {
+        EXPECT_FALSE(Config::WithWindowPreviews("this is not a key file\n", false));
+    }
+
     TEST(Config, IgnoresBadValues)
     {
         const Config config = Config::Parse("[gibson]\n"

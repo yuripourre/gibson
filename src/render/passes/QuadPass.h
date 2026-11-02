@@ -6,7 +6,9 @@
 #include "TextAtlas.h"
 #include "Thumbs.h"
 
+#include <array>
 #include <memory>
+#include <optional>
 #include <vector>
 
 namespace Gibson
@@ -24,6 +26,9 @@ namespace Gibson
         void SetLandIcons(std::vector<QuadInstance> quads) { m_landIcons.Set(std::move(quads)); }
         void SetLandIconAtlas(std::shared_ptr<ThumbImage> image) { m_iconAtlas.pending = std::move(image); }
         void SetLandAtlas(std::shared_ptr<TextImage> image) { m_landAtlas.pending = std::move(image); }
+        // A window's live picture: where it stands (none: not drawn), and its latest image.
+        void SetPreviewQuad(int slot, std::optional<QuadInstance> quad);
+        void SetPreviewImage(int slot, std::shared_ptr<ThumbImage> image) { m_previewImages[slot].pending = std::move(image); }
 
         void Realize(bool useEs) override;
         void Unrealize() override;
@@ -43,6 +48,10 @@ namespace Gibson
         AtlasTexture<ThumbImage> m_thumbAtlas;
         AtlasTexture<ThumbImage> m_iconAtlas;
         AtlasTexture<TextImage> m_landAtlas;
+        // One texture each: only the window that changed is sent again.
+        std::array<InstanceBuffer<QuadInstance>, MaxPreviews> m_previewQuads;
+        std::array<AtlasTexture<ThumbImage>, MaxPreviews> m_previewImages;
+        std::array<Vec3, MaxPreviews> m_previewCenters{};
         float m_anisotropy{};
     };
 }

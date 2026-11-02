@@ -17,6 +17,7 @@
 
 #include <map>
 #include <memory>
+#include <set>
 #include <optional>
 #include <string>
 #include <vector>
@@ -77,6 +78,8 @@ namespace Gibson
         void SetPeers(std::vector<PeerView> peers);
         // The desktop's open windows, for the apps' buildings.
         void SetWindows(std::vector<OpenWindow> windows);
+        // The windows whose live picture is showing.
+        void SetPreviewed(std::set<uint64_t> previewed);
         // Adds a part after the built-in ones (a new signal, or a test's).
         void AddPart(std::unique_ptr<LandPart> part) { m_parts.push_back(std::move(part)); }
         // Where pulses pick their hosts and sparks their angles (tests fix it).

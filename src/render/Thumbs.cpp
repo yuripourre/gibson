@@ -62,6 +62,54 @@ namespace Gibson
         };
     }
 
+    std::shared_ptr<ThumbImage> ScaleWindowFrame(const uint8_t* pixels, size_t size, int stride, int width, int height, FrameCrop crop, bool hasAlpha, int maxPixels)
+    {
+        if (pixels == nullptr || stride < width * 4 || crop.width <= 0 || crop.height <= 0 || crop.x < 0 || crop.y < 0 || crop.x + crop.width > width ||
+            crop.y + crop.height > height)
+        {
+            return nullptr;
+        }
+        const size_t needed = static_cast<size_t>(crop.y + crop.height - 1) * stride + static_cast<size_t>(crop.x + crop.width) * 4;
+        if (size < needed)
+        {
+            return nullptr;
+        }
+        const int longest = std::max(crop.width, crop.height);
+        const int factor = std::max(1, (longest + maxPixels - 1) / std::max(1, maxPixels));
+        auto image = std::make_shared<ThumbImage>();
+        image->width = std::max(1, crop.width / factor);
+        image->height = std::max(1, crop.height / factor);
+        image->rgba.resize(static_cast<size_t>(image->width) * image->height * 4);
+        const int across = std::min(factor, crop.width);
+        const int down = std::min(factor, crop.height);
+        const uint32_t samples = static_cast<uint32_t>(across) * down;
+        uint8_t* out = image->rgba.data();
+        for (int y = 0; y < image->height; ++y)
+        {
+            const uint8_t* row = pixels + static_cast<size_t>(crop.y + y * factor) * stride + static_cast<size_t>(crop.x) * 4;
+            for (int x = 0; x < image->width; ++x)
+            {
+                uint32_t blue = 0, green = 0, red = 0, alpha = 0;
+                for (int sy = 0; sy < down; ++sy)
+                {
+                    const uint8_t* source = row + static_cast<size_t>(sy) * stride + static_cast<size_t>(x * factor) * 4;
+                    for (int sx = 0; sx < across; ++sx, source += 4)
+                    {
+                        blue += source[0];
+                        green += source[1];
+                        red += source[2];
+                        alpha += source[3];
+                    }
+                }
+                *out++ = static_cast<uint8_t>(red / samples);
+                *out++ = static_cast<uint8_t>(green / samples);
+                *out++ = static_cast<uint8_t>(blue / samples);
+                *out++ = hasAlpha ? static_cast<uint8_t>(alpha / samples) : 255;
+            }
+        }
+        return image;
+    }
+
     void LoadThumbnails(std::vector<ThumbRequest> requests, std::function<void(std::shared_ptr<ThumbImage>)> done)
     {
         auto* job = new Job{std::move(requests), std::move(done)};

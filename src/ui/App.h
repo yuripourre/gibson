@@ -5,6 +5,7 @@
 #include "PauseControl.h"
 #include "ShellBridge.h"
 #include "ThemeWatch.h"
+#include "WindowPreviews.h"
 
 #include <gtk/gtk.h>
 
@@ -75,5 +76,7 @@ namespace Gibson
         // Last, so that it goes first: its callbacks reach the parts above.
         std::unique_ptr<Sharing> m_sharing;
         WindowWatch m_windows;
+        // Its frames reach the window and the renderer, which outlive it.
+        std::unique_ptr<WindowPreviews> m_previews;
     };
 }

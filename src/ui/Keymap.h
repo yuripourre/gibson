@@ -26,6 +26,7 @@ namespace Gibson
         NewFolder,
         CopyPath,
         GoTo,
+        ToggleWindowPreviews,
     };
 
     // Keys that glide the camera while held (lowercase keyvals).

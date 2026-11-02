@@ -8,8 +8,13 @@ namespace Gibson
     {
         if (context.inWorld)
         {
-            return {{{"Add _File…", "add-file"}, {"Add F_older…", "add-folder"}, {"Add _Web Link…", "add-url"}, {"Add _Command…", "add-command"}},
+            Menu menu{{{"Add _File…", "add-file"}, {"Add F_older…", "add-folder"}, {"Add _Web Link…", "add-url"}, {"Add _Command…", "add-command"}},
                 {{"_Go to Folder…", "go-to"}, {context.walking ? "Stop _Walking" : "_Walk Around", "walk"}}, {{"_Refresh", "refresh"}}};
+            if (context.canToggleWindows)
+            {
+                menu[1].push_back({context.windowsShown ? "Hide Window _Pictures" : "Show Window _Pictures", "toggle-window-previews"});
+            }
+            return menu;
         }
         Menu menu{{{"New _Folder…", "new-folder"}, {"Add This Folder to _World", "add-to-world"}},
             {{"_Go to Folder…", "go-to"}, {"Open in _Files", "show-in-files"}, {"_Copy Path", "copy-path"}}, {}};

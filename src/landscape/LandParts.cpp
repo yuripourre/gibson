@@ -239,6 +239,13 @@ namespace Gibson
         return quads;
     }
 
+    QuadInstance QuadForScreen(const LandScreen& screen, float aspect)
+    {
+        const float w = aspect >= 1 ? ScreenSize : ScreenSize * aspect;
+        const float h = aspect >= 1 ? ScreenSize / aspect : ScreenSize;
+        return {{screen.x, screen.y + h / 2, screen.z}, {w / 2, 0, 0}, {0, h / 2, 0}, {0, 0, 1, 1}, {1, 1, 1, 1}, BillboardQuad};
+    }
+
     std::vector<QuadInstance> QuadsForLabels(const std::vector<LandLabel>& labels, const std::vector<AtlasRect>& rects, int atlasWidth, int atlasHeight)
     {
         std::vector<QuadInstance> quads;

@@ -31,6 +31,7 @@ namespace Gibson
     class LiveMarks;
     class Navigator;
     class Sharing;
+    class WindowPreviews;
     class WorldActions;
 
     // What the parts of the app share: the services, a few flags, and each
@@ -72,6 +73,7 @@ namespace Gibson
         LiveMarks* marks{};
         FileActions* files{};
         WorldActions* worldActions{};
+        WindowPreviews* previews{};
         // Null when sharing is off or not running.
         Sharing* sharing{};
     };

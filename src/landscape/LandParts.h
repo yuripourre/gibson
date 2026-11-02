@@ -56,6 +56,17 @@ namespace Gibson
         std::string fallback{};
     };
 
+    // Where a window's live picture stands: its bottom edge centered at
+    // (x, y, z), ScreenSize across at most, facing the camera.
+    inline constexpr float ScreenSize = 0.8f;
+    struct LandScreen
+    {
+        uint64_t windowId{};
+        float x{}, y{}, z{};
+        // Its window's place in the desktop's window list: 0 was used last.
+        size_t recency{};
+    };
+
     // Something to hover for its hover card.
     struct LandBox
     {
@@ -81,6 +92,7 @@ namespace Gibson
         std::vector<FlowInstance> flows;
         std::vector<LandLabel> labels;
         std::vector<LandIcon> icons;
+        std::vector<LandScreen> screens;
         std::vector<LandBox> boxes;
         // A box per part around its blocks, for culling (MarkPart).
         std::vector<InstanceRange> blockRanges;
@@ -153,6 +165,9 @@ namespace Gibson
     // The icons as atlas quads; `tiles` holds each app's picture by its id.
     // Apps without a tile show nothing.
     std::vector<QuadInstance> QuadsForIcons(const std::vector<LandIcon>& icons, const std::map<std::string, ThumbImage::Tile>& tiles);
+
+    // The picture of `screen`, `aspect` (width over height) wide.
+    QuadInstance QuadForScreen(const LandScreen& screen, float aspect);
 
     // The nearest box the ray hits.
     std::optional<LandPick> PickBox(const std::vector<LandBox>& boxes, const Ray& ray);

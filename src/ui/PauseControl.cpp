@@ -4,6 +4,7 @@
 #include "Highlights.h"
 #include "LiveMarks.h"
 #include "Sharing.h"
+#include "WindowPreviews.h"
 
 #include <iostream>
 
@@ -23,6 +24,8 @@ namespace Gibson
             m_releaseKeys();
             m_app.frames->Stop();
             m_app.marks->StopCommandTimer();
+            // Nobody can see them, and capture is not free.
+            m_app.previews->Sync();
         }
         m_app.sharing->SetWatching(!paused);
         m_app.marks->ApplyRunning();

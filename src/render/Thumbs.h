@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -35,4 +36,22 @@ namespace Gibson
     void LoadThumbnails(std::vector<ThumbRequest> requests, std::function<void(std::shared_ptr<ThumbImage>)> done);
 
     constexpr int MaxThumbnails = 64;
+
+    // How many windows can show a live picture at once.
+    constexpr int MaxPreviews = 8;
+    // The longest side of a window's picture, in pixels.
+    constexpr int MaxPreviewPixels = 512;
+
+    // Where in a captured buffer the window is.
+    struct FrameCrop
+    {
+        int x{}, y{}, width{}, height{};
+    };
+
+    // A window's picture as RGBA, from the BGRA or BGRx rows of a captured
+    // `width` x `height` buffer, averaged down by a whole factor to at most
+    // `maxPixels` on its longest side. Null when the crop lies outside the
+    // buffer or the buffer is too short for it.
+    std::shared_ptr<ThumbImage> ScaleWindowFrame(const uint8_t* pixels, size_t size, int stride, int width, int height, FrameCrop crop, bool hasAlpha,
+        int maxPixels = MaxPreviewPixels);
 }

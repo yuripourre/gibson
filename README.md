@@ -28,6 +28,14 @@ Around the world, the machine itself is laid out as a landscape:
 
 Hover anything for the exact numbers.
 
+Above each app's building stands a live picture of its window: up to eight
+of them, those in view and used most recently, at most five frames a second.
+A window that is not changing sends none, and a minimized or covered one keeps
+its last picture. The pictures stay on this computer. While they run, GNOME
+shows its screen recording icon in the top bar, because that is what this is.
+Ctrl+Shift+V, or Hide Window Pictures on the floor's menu, turns them off and
+the icon with them, and Gibson remembers (`window-previews` in `gibson.conf`).
+
 It is built to be left running forever: native C++, OpenGL and GTK 4 on
 Wayland, no browser and no scripting runtime. It draws only when something
 visibly changes, renders a frame in well under a millisecond on an integrated
@@ -61,6 +69,8 @@ gibson (C++20, GTK 4, one process)
                 stalls (PSI), OOM kills, package temperature and throttling, links
                 (worker thread, 1 Hz; only files that cost microseconds to read)
   Docker API ── container names, asked only when a container not seen before appears
+  Mutter, PipeWire ── live window pictures: a ScreenCast session per window, scaled
+                down on PipeWire's thread; none while paused or out of view
 
 Commands run as
   <terminal> systemd-run --user --scope --unit=gibson-cmd-… -- $SHELL -ic '<command>'
@@ -189,7 +199,7 @@ its dialog gives the `add-<id>`, `assign-<id>` and edit actions for free.
 Fedora:
 
 ```sh
-sudo dnf install gtk4-devel libepoxy-devel pango-devel gdk-pixbuf2-devel openssl-devel gtest-devel cmake ninja-build gcc-c++
+sudo dnf install gtk4-devel libepoxy-devel pango-devel gdk-pixbuf2-devel openssl-devel pipewire-devel gtest-devel cmake ninja-build gcc-c++
 make deps-check
 make build
 ```
@@ -245,6 +255,7 @@ world never touches the file.
 | Ctrl+L | go to any folder by path (`~/x`, `/etc`, or a uri); Tab completes folder names, a file opens its folder with it selected |
 | Enter, Delete, F2, F5 | open, remove (trash, in rooms), edit (rename, in rooms), refresh |
 | Ctrl+C, arrows, Esc | copy path, move selection, deselect |
+| Ctrl+Shift+V | show or hide the windows' live pictures |
 
 Launchers (`.desktop` files) show their app's icon on top.
 
@@ -337,6 +348,7 @@ root=~/Desktop                   # what seeds the world on first run
 show-hidden=false
 max-items=2000
 telemetry=true                   # the live sky, obelisk, circuits, river and wall
+window-previews=true             # live pictures of the open windows above their buildings
 terminal=ptyxis --               # runs commands; default: the first of ptyxis, gnome-terminal, kgx, konsole found
 world=~/.config/gibson/world.ini # the placed objects
 models=~/.local/share/gibson/models # cached 3D looks

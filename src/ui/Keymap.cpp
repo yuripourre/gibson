@@ -61,6 +61,7 @@ namespace Gibson
             {GDK_KEY_n, Chord::CtrlShift, KeyCommand::NewFolder},
             {GDK_KEY_c, Chord::Ctrl, KeyCommand::CopyPath},
             {GDK_KEY_l, Chord::Ctrl, KeyCommand::GoTo},
+            {GDK_KEY_v, Chord::CtrlShift, KeyCommand::ToggleWindowPreviews},
         };
 
         bool Matches(Chord chord, bool ctrl, bool shift)

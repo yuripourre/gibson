@@ -55,6 +55,8 @@ gibson_package(ui
         ThemeWatch.cpp
         Walking.cpp
         Window.cpp
+        WindowPreviews.cpp
+        WindowStreams.cpp
         WorldActions.cpp
     DEPENDS
         gibson_attach
@@ -62,4 +64,5 @@ gibson_package(ui
         gibson_landscape
         gibson_share
         gibson_world
-        PkgConfig::GTK)
+        PkgConfig::GTK
+        PkgConfig::PIPEWIRE)

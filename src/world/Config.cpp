@@ -52,6 +52,27 @@ namespace Gibson
         return Parse(ReadText(path), Defaults(), g_get_home_dir());
     }
 
+    std::optional<std::string> Config::WithWindowPreviews(const std::string& data, bool shown)
+    {
+        g_autoptr(GKeyFile) file = g_key_file_new();
+        const auto flags = static_cast<GKeyFileFlags>(G_KEY_FILE_KEEP_COMMENTS | G_KEY_FILE_KEEP_TRANSLATIONS);
+        if (!data.empty() && !g_key_file_load_from_data(file, data.c_str(), data.size(), flags, nullptr))
+        {
+            return std::nullopt;
+        }
+        g_key_file_set_boolean(file, "gibson", "window-previews", shown);
+        g_autofree char* text = g_key_file_to_data(file, nullptr, nullptr);
+        return std::string{text};
+    }
+
+    bool Config::SaveWindowPreviews(bool shown)
+    {
+        g_autofree char* folder = g_build_filename(g_get_user_config_dir(), "gibson", nullptr);
+        g_autofree char* path = g_build_filename(folder, "gibson.conf", nullptr);
+        const std::optional<std::string> text = WithWindowPreviews(ReadText(path), shown);
+        return text && g_mkdir_with_parents(folder, 0755) == 0 && g_file_set_contents(path, text->c_str(), static_cast<gssize>(text->size()), nullptr);
+    }
+
     Config Config::Parse(const std::string& data, Config config, const std::string& home)
     {
         g_autoptr(GKeyFile) file = g_key_file_new();
@@ -103,6 +124,13 @@ namespace Gibson
         if (!error)
         {
             config.telemetry = telemetry;
+        }
+        g_clear_error(&error);
+
+        const gboolean windowPreviews = g_key_file_get_boolean(file, "gibson", "window-previews", &error);
+        if (!error)
+        {
+            config.windowPreviews = windowPreviews;
         }
         g_clear_error(&error);
 

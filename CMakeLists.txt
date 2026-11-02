@@ -15,6 +15,8 @@ pkg_check_modules(GRAPHICS REQUIRED IMPORTED_TARGET epoxy pangocairo gdk-pixbuf-
 pkg_check_modules(GTK REQUIRED IMPORTED_TARGET gtk4)
 # Making this machine's certificate (the TLS itself is Gio's, through glib-networking).
 pkg_check_modules(CRYPTO REQUIRED IMPORTED_TARGET libcrypto)
+# Live images of the open windows (Mutter sends them through PipeWire).
+pkg_check_modules(PIPEWIRE REQUIRED IMPORTED_TARGET libpipewire-0.3)
 
 # A package is a static library seeing only its own headers and those of the
 # packages it names, so reaching into another package fails to compile:

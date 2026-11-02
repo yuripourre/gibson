@@ -11,6 +11,14 @@ namespace Gibson
         constexpr auto CtrlShift = static_cast<GdkModifierType>(GDK_CONTROL_MASK | GDK_SHIFT_MASK);
     }
 
+    TEST(Keymap, CtrlShiftVTogglesWindowPreviews)
+    {
+        // Held Shift reports the uppercase keyval.
+        EXPECT_EQ(CommandForKey(GDK_KEY_V, CtrlShift), KeyCommand::ToggleWindowPreviews);
+        EXPECT_EQ(CommandForKey(GDK_KEY_v, Ctrl), KeyCommand::None);
+        EXPECT_EQ(CommandForKey(GDK_KEY_v, None), KeyCommand::None);
+    }
+
     TEST(Keymap, MovementKeysGlide)
     {
         EXPECT_EQ(CommandForKey(GDK_KEY_w, None), KeyCommand::Move);

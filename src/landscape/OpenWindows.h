@@ -19,6 +19,8 @@ namespace Gibson
         bool minimized{};
     };
 
-    // `windows` (most recently used first) that belong to the app `appId`.
+    // `windows` (most recently used first) that belong to the app `appId`,
+    // given in full or as the last part of the window's ("firefox" for
+    // "org.mozilla.firefox").
     std::vector<const OpenWindow*> WindowsOf(const std::vector<OpenWindow>& windows, const std::string& appId);
 }

@@ -19,6 +19,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -67,6 +68,8 @@ namespace Gibson
         void SetLandIcons(std::vector<QuadInstance> quads) { m_quads.SetLandIcons(std::move(quads)); }
         void SetLandIconAtlas(std::shared_ptr<ThumbImage> image) { m_quads.SetLandIconAtlas(std::move(image)); }
         void SetLandAtlas(std::shared_ptr<TextImage> image) { m_quads.SetLandAtlas(std::move(image)); }
+        void SetPreviewQuad(int slot, std::optional<QuadInstance> quad) { m_quads.SetPreviewQuad(slot, quad); }
+        void SetPreviewImage(int slot, std::shared_ptr<ThumbImage> image) { m_quads.SetPreviewImage(slot, std::move(image)); }
 
         // Draws into the currently bound framebuffer (the GLArea's), `width` x
         // `height` device pixels.
