@@ -192,8 +192,20 @@ export default class GibsonExtension extends Extension {
 
         try {
             const launcher = new Gio.SubprocessLauncher({flags: Gio.SubprocessFlags.NONE});
-            this._client = Meta.WaylandClient.new(global.context, launcher);
-            this._process = this._client.spawnv(global.display, argv);
+            // GNOME 49+: WaylandClient.new() + spawnv() were removed (mutter MR 4491).
+            let launched = false;
+            try {
+                this._client = Meta.WaylandClient.new_subprocess(global.context, launcher, argv);
+                this._process = this._client.get_subprocess();
+                launched = true;
+            } catch (subErr) {
+                if (!subErr.message?.includes('not a function'))
+                    throw subErr;
+            }
+            if (!launched) {
+                this._client = Meta.WaylandClient.new(global.context, launcher);
+                this._process = this._client.spawnv(global.display, argv);
+            }
         } catch (e) {
             console.error(`Gibson: failed to start: ${e.message}`);
             this._process = null;
@@ -263,8 +275,13 @@ export default class GibsonExtension extends Extension {
     _pin(window) {
         if (!this._enabled || window !== this._desktopWindow || !this._client)
             return;
-        this._client.make_desktop(window);
-        this._client.hide_from_window_list(window);
+        try {
+            window.set_type(Meta.WindowType.DESKTOP);
+            window.hide_from_window_list();
+        } catch {
+            this._client.make_desktop(window);
+            this._client.hide_from_window_list(window);
+        }
         window.stick();
         console.log('Gibson: pinned as the desktop');
         if (window.get_compositor_private()?.visible) {
