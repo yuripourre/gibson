@@ -54,6 +54,7 @@ namespace Gibson
         std::string file{};
         // The app's desktop id, asked when `appId` (a command in a terminal) has no picture.
         std::string fallback{};
+        float alpha = 1.0f;
     };
 
     // Where a window's live picture stands: its bottom edge centered at

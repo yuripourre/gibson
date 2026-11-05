@@ -37,6 +37,7 @@ gibson_tests(system
     system/DiskParsersTest.cpp
     system/MemoryParsersTest.cpp
     system/NetParsersTest.cpp
+    system/OllamaStatusTest.cpp
     system/ProcessParsersTest.cpp
     system/ProbesTest.cpp
     system/VideoParsersTest.cpp)

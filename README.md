@@ -243,6 +243,7 @@ world never touches the file.
 | Space, C | (walking) go up, go down |
 | Left drag | on an object: move it; on the floor: orbit (look around, when walking) |
 | Middle drag / wheel | pan / zoom |
+| Shift+wheel | pan forward and back |
 | Hover | lift the block and show what it is: size and date, address, or command status |
 | Click / double-click | select / open (folders fly in, links open in the browser, commands run in a terminal) |
 | Click the bare floor | deselect, and minimize the windows on this workspace, like clicking a wallpaper |

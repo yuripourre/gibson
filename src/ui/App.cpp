@@ -90,7 +90,7 @@ namespace Gibson
         callbacks.dragBegin = [&pointer](int button, double x, double y) { pointer.OnDragBegin(button, x, y); };
         callbacks.drag = [&pointer](int button, double x, double y, double dx, double dy) { pointer.OnDrag(button, x, y, dx, dy); };
         callbacks.dragEnd = [&pointer](int) { pointer.OnDragEnd(); };
-        callbacks.scroll = [&pointer](double steps) { pointer.OnScroll(steps); };
+        callbacks.scroll = [&pointer](double steps, bool shift) { pointer.OnScroll(steps, shift); };
         callbacks.key = [&keyboard](guint keyval, GdkModifierType state) { return keyboard.OnKey(keyval, state); };
         callbacks.keyReleased = [&keyboard](guint keyval) { keyboard.OnKeyReleased(keyval); };
         callbacks.focusLost = [&keyboard]() { keyboard.ReleaseKeys(); };

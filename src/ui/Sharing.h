@@ -87,5 +87,7 @@ namespace Gibson
         RemoteRuns m_runs;
         // What was last handed to the service.
         PeerStats m_sent;
+        bool m_ollamaBinary{};
+        double m_ollamaBinaryCheckedAt{};
     };
 }

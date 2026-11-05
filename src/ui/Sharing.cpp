@@ -7,10 +7,20 @@
 #include "ShareUri.h"
 #include "WorldEntries.h"
 
+#include "HostFiles.h"
+#include "OllamaStatus.h"
+
+#include <glib.h>
+
 #include <iostream>
 
 namespace Gibson
 {
+    namespace
+    {
+        constexpr double OllamaBinaryRecheckSeconds = 60.0;
+    }
+
     Sharing::Sharing(AppContext& app)
         : m_app{app}
         , m_host{app}
@@ -67,6 +77,17 @@ namespace Gibson
             return;
         }
         PeerStats next = StatsFromSnapshot(snapshot);
+        if (service->BeingWatched())
+        {
+            const double now = static_cast<double>(g_get_monotonic_time()) / G_USEC_PER_SEC;
+            if (m_ollamaBinaryCheckedAt <= 0 || now - m_ollamaBinaryCheckedAt >= OllamaBinaryRecheckSeconds)
+            {
+                HostFiles files;
+                m_ollamaBinary = OllamaBinaryInstalled(files);
+                m_ollamaBinaryCheckedAt = now;
+            }
+        }
+        ApplyOllama(next, snapshot, m_ollamaBinary);
         if (WorthSending(m_sent, next))
         {
             m_sent = next;

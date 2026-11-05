@@ -30,7 +30,7 @@ namespace Gibson
             std::function<void(int button, double x, double y)> dragBegin;
             std::function<void(int button, double x, double y, double dx, double dy)> drag;
             std::function<void(int button)> dragEnd;
-            std::function<void(double steps)> scroll;
+            std::function<void(double steps, bool shift)> scroll;
             std::function<bool(guint keyval, GdkModifierType state)> key;
             std::function<void(guint keyval)> keyReleased;
             // The window lost focus, so held keys will never see their release.

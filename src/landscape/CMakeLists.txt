@@ -37,4 +37,5 @@ gibson_package(landscape
         parts/WallPart.cpp
     DEPENDS
         gibson_render
-        gibson_system)
+        gibson_system
+        gibson_util)

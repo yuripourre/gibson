@@ -18,6 +18,8 @@ namespace Gibson
 
     PeerStats StatsFromSnapshot(const SystemSnapshot& snapshot);
 
+    void ApplyOllama(PeerStats& stats, const SystemSnapshot& snapshot, bool binaryInstalled);
+
     // Whether `next` differs enough from `sent`: never sent, a different
     // machine shape (cores, memory size, disks), or a number moved a threshold.
     bool WorthSending(const PeerStats& sent, const PeerStats& next);

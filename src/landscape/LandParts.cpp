@@ -234,7 +234,7 @@ namespace Gibson
             const float w = aspect >= 1 ? icon.size : icon.size * aspect;
             const float h = aspect >= 1 ? icon.size / aspect : icon.size;
             quads.push_back({{icon.x, icon.y, icon.z}, {w / 2, 0, 0}, {0, h / 2, 0},
-                {tile->second.u0, tile->second.v0, tile->second.u1, tile->second.v1}, {1, 1, 1, 1}, BillboardQuad});
+                {tile->second.u0, tile->second.v0, tile->second.u1, tile->second.v1}, {1, 1, 1, icon.alpha}, BillboardQuad});
         }
         return quads;
     }

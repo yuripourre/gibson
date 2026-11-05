@@ -28,7 +28,8 @@ namespace Gibson
         void OnClick(double x, double y);
         void OnDoubleClick(double x, double y);
         void OnContextMenu(double x, double y);
-        void OnScroll(double steps);
+        // Zooms; with Shift held, pans forward and back instead.
+        void OnScroll(double steps, bool shift);
         void OnDragBegin(int button, double x, double y);
         void OnDrag(int button, double x, double y, double dx, double dy);
         void OnDragEnd() { m_drag.End(); }

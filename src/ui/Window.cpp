@@ -198,9 +198,18 @@ namespace Gibson
         }), this);
         gtk_widget_add_controller(m_area, GTK_EVENT_CONTROLLER(drag));
 
-        GtkEventController* scroll = gtk_event_controller_scroll_new(GTK_EVENT_CONTROLLER_SCROLL_VERTICAL);
-        g_signal_connect(scroll, "scroll", G_CALLBACK(+[](GtkEventControllerScroll*, double, double dy, gpointer data) -> gboolean {
-            Self(data)->m_callbacks.scroll(dy);
+        // Some systems turn Shift+wheel into a horizontal scroll, so that axis
+        // stands in for the wheel while Shift is held.
+        GtkEventController* scroll = gtk_event_controller_scroll_new(GTK_EVENT_CONTROLLER_SCROLL_BOTH_AXES);
+        g_signal_connect(scroll, "scroll", G_CALLBACK(+[](GtkEventControllerScroll* controller, double dx, double dy, gpointer data) -> gboolean {
+            GdkEvent* event = gtk_event_controller_get_current_event(GTK_EVENT_CONTROLLER(controller));
+            const bool shift = event && (gdk_event_get_modifier_state(event) & GDK_SHIFT_MASK);
+            const double steps = shift && dy == 0 ? dx : dy;
+            if (steps == 0)
+            {
+                return FALSE;
+            }
+            Self(data)->m_callbacks.scroll(steps, shift);
             return TRUE;
         }), this);
         gtk_widget_add_controller(m_area, scroll);

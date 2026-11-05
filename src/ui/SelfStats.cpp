@@ -1,5 +1,7 @@
 #include "SelfStats.h"
 
+#include "OllamaStatus.h"
+
 #include <algorithm>
 #include <cmath>
 
@@ -47,6 +49,13 @@ namespace Gibson
         return stats;
     }
 
+    void ApplyOllama(PeerStats& stats, const SystemSnapshot& snapshot, bool binaryInstalled)
+    {
+        stats.ollamaRunning = OllamaListening(snapshot);
+        stats.ollamaInstalled = stats.ollamaRunning || binaryInstalled;
+        stats.ollamaKnown = true;
+    }
+
     namespace
     {
         bool Moved(double from, double to, double total, int stepPercent)
@@ -58,7 +67,8 @@ namespace Gibson
     bool WorthSending(const PeerStats& sent, const PeerStats& next)
     {
         if (!sent.known || sent.cores != next.cores || sent.memTotal != next.memTotal || sent.disks.size() != next.disks.size() ||
-            sent.vramTotal != next.vramTotal || sent.vramName != next.vramName)
+            sent.vramTotal != next.vramTotal || sent.vramName != next.vramName || sent.ollamaKnown != next.ollamaKnown ||
+            sent.ollamaInstalled != next.ollamaInstalled || sent.ollamaRunning != next.ollamaRunning)
         {
             return true;
         }

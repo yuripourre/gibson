@@ -75,6 +75,26 @@ namespace Gibson
         constexpr size_t StatsHeaderFields = 5;
         constexpr size_t DiskFields = 3;
         constexpr size_t MaxDiskName = 48;
+        constexpr const char* OllamaTrailer = "OLLAMA";
+        constexpr int OllamaAbsent = 0;
+        constexpr int OllamaInstalled = 1;
+        constexpr int OllamaRunning = 2;
+
+        int OllamaFlag(const PeerStats& stats)
+        {
+            if (stats.ollamaRunning)
+            {
+                return OllamaRunning;
+            }
+            return stats.ollamaInstalled ? OllamaInstalled : OllamaAbsent;
+        }
+
+        void ApplyOllamaFlag(PeerStats& stats, int flag)
+        {
+            stats.ollamaKnown = true;
+            stats.ollamaRunning = flag == OllamaRunning;
+            stats.ollamaInstalled = flag >= OllamaInstalled;
+        }
 
         std::string Count(double value)
         {
@@ -108,25 +128,43 @@ namespace Gibson
             fields.push_back(Count(stats.vramUsed));
             fields.push_back(Count(stats.vramTotal));
         }
+        if (stats.ollamaKnown)
+        {
+            fields.push_back(OllamaTrailer);
+            fields.push_back(std::to_string(OllamaFlag(stats)));
+        }
         return fields;
     }
 
     std::optional<PeerStats> ParseStats(const Fields& fields)
     {
-        if (fields.size() < StatsHeaderFields || fields[0] != "STATS" || (fields.size() - StatsHeaderFields) % DiskFields != 0)
+        Fields body = fields;
+        int ollamaFlag = -1;
+        if (body.size() >= StatsHeaderFields + 2 && body[body.size() - 2] == OllamaTrailer)
+        {
+            char* end = nullptr;
+            const long flag = std::strtol(body.back().c_str(), &end, 10);
+            if (end != body.back().c_str() && *end == '\0' && flag >= OllamaAbsent && flag <= OllamaRunning)
+            {
+                ollamaFlag = static_cast<int>(flag);
+            }
+            body.pop_back();
+            body.pop_back();
+        }
+        if (body.size() < StatsHeaderFields || body[0] != "STATS" || (body.size() - StatsHeaderFields) % DiskFields != 0)
         {
             return std::nullopt;
         }
         PeerStats stats;
-        stats.cpuPercent = std::clamp(static_cast<int>(ClampedBytes(fields[1])), 0, MaxPercent);
-        stats.cores = std::clamp(static_cast<int>(ClampedBytes(fields[2])), 0, MaxCores);
-        stats.memTotal = ClampedBytes(fields[4]);
-        stats.memUsed = std::min(ClampedBytes(fields[3]), stats.memTotal);
-        for (size_t i = StatsHeaderFields; i + DiskFields <= fields.size() && stats.disks.size() < MaxPeerDisks; i += DiskFields)
+        stats.cpuPercent = std::clamp(static_cast<int>(ClampedBytes(body[1])), 0, MaxPercent);
+        stats.cores = std::clamp(static_cast<int>(ClampedBytes(body[2])), 0, MaxCores);
+        stats.memTotal = ClampedBytes(body[4]);
+        stats.memUsed = std::min(ClampedBytes(body[3]), stats.memTotal);
+        for (size_t i = StatsHeaderFields; i + DiskFields <= body.size() && stats.disks.size() < MaxPeerDisks; i += DiskFields)
         {
-            const std::string name = SanitizeText(fields[i], MaxDiskName);
-            const double total = ClampedBytes(fields[i + 2]);
-            const double used = std::min(ClampedBytes(fields[i + 1]), total);
+            const std::string name = SanitizeText(body[i], MaxDiskName);
+            const double total = ClampedBytes(body[i + 2]);
+            const double used = std::min(ClampedBytes(body[i + 1]), total);
             if (IsVramStatsDiskName(name))
             {
                 stats.vramTotal = total;
@@ -135,6 +173,10 @@ namespace Gibson
                 continue;
             }
             stats.disks.push_back({name, used, total});
+        }
+        if (ollamaFlag >= 0)
+        {
+            ApplyOllamaFlag(stats, ollamaFlag);
         }
         stats.known = true;
         return stats;

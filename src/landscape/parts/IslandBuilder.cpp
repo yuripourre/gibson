@@ -1,5 +1,6 @@
 #include "IslandBuilder.h"
 
+#include "DataPaths.h"
 #include "Format.h"
 #include "PeerText.h"
 #include "Station.h"
@@ -23,6 +24,10 @@ namespace Gibson
         constexpr float MonolithScreenDepth = 0.02f;
         constexpr float MonolithDarken = 0.45f;
         constexpr size_t MaxCommandTitleChars = 40;
+        constexpr float OllamaIconSize = 0.35f;
+        constexpr float OllamaIconInset = 0.45f;
+        constexpr float OllamaIconLift = 0.05f;
+        constexpr float OllamaIconDimAlpha = 0.45f;
 
         std::string Truncated(const std::string& text, size_t characters)
         {
@@ -101,6 +106,19 @@ namespace Gibson
             stationDisks.push_back(std::move(entry));
         }
         BuildStationDisks(x + scale.diskX, pz, scale.padHeight, scale, signals.stone, signals, stationDisks, out, target);
+
+        if (known && peer.stats.ollamaKnown && peer.stats.ollamaInstalled)
+        {
+            const std::string iconPath = ShareDataFile(OllamaIconRelativePath);
+            if (!iconPath.empty())
+            {
+                const float ix = x - scale.padWidth / 2 + OllamaIconInset;
+                const float iz = z + scale.padDepth / 4;
+                const float alpha = lit && peer.stats.ollamaRunning ? 1.0f : OllamaIconDimAlpha;
+                out.icons.push_back({OllamaLandscapeIconId, ix, scale.padHeight + OllamaIconSize / 2 + OllamaIconLift, iz, OllamaIconSize, iconPath, {},
+                    alpha});
+            }
+        }
 
         const size_t shown = std::min(peer.commands.size(), MaxIslandCommands);
         const float back = z - scale.padDepth / 2 + CommandBackInset;

@@ -40,10 +40,11 @@ dev: build
 	$(BUILD_DIR)/gibson --windowed $(ARGS)
 
 install-files: build
-	install -d $(BIN_DIR) $(EXT_DIR)
+	install -d $(BIN_DIR) $(EXT_DIR) $(PREFIX)/share/gibson/icons
 	install -m 755 $(BUILD_DIR)/gibson $(BIN_DIR)/gibson
 	install -m 755 $(BUILD_DIR)/gibson-attach $(BIN_DIR)/gibson-attach
 	install -m 644 extension/metadata.json extension/extension.js $(EXT_DIR)/
+	install -m 644 data/icons/ollama.svg $(PREFIX)/share/gibson/icons/ollama.svg
 
 install: install-files
 	@echo

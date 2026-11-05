@@ -3,5 +3,6 @@ gibson_package(util
         Format.cpp
         Text.cpp
         Uris.cpp
+        DataPaths.cpp
     DEPENDS
         PkgConfig::GLIB)

@@ -48,6 +48,9 @@ namespace Gibson
         std::string vramName;
         std::vector<PeerDisk> disks;
         bool known{};
+        bool ollamaKnown{};
+        bool ollamaInstalled{};
+        bool ollamaRunning{};
 
         bool operator==(const PeerStats&) const = default;
     };

@@ -136,5 +136,38 @@ namespace Gibson
         ASSERT_TRUE(parsed.has_value());
         EXPECT_EQ(parsed->vramTotal, 0);
         EXPECT_EQ(parsed->disks.size(), 1u);
+        EXPECT_FALSE(parsed->ollamaKnown);
+    }
+
+    TEST(Stats, OllamaTrailerRoundTrips)
+    {
+        PeerStats stats;
+        stats.known = true;
+        stats.cpuPercent = 5;
+        stats.cores = 4;
+        stats.memUsed = 1e9;
+        stats.memTotal = 8e9;
+        stats.ollamaKnown = true;
+        stats.ollamaInstalled = true;
+        stats.ollamaRunning = true;
+        const Fields encoded = EncodeStats(stats);
+        ASSERT_GE(encoded.size(), 7u);
+        EXPECT_EQ(encoded[encoded.size() - 2], "OLLAMA");
+        EXPECT_EQ(encoded.back(), "2");
+        const std::optional<PeerStats> parsed = ParseStats(encoded);
+        ASSERT_TRUE(parsed.has_value());
+        EXPECT_TRUE(parsed->ollamaKnown);
+        EXPECT_TRUE(parsed->ollamaInstalled);
+        EXPECT_TRUE(parsed->ollamaRunning);
+    }
+
+    TEST(Stats, OllamaTrailerOnOldDiskLayout)
+    {
+        const Fields fields{"STATS", "0", "1", "0", "1000", "OLLAMA", "1"};
+        const std::optional<PeerStats> parsed = ParseStats(fields);
+        ASSERT_TRUE(parsed.has_value());
+        EXPECT_TRUE(parsed->ollamaKnown);
+        EXPECT_TRUE(parsed->ollamaInstalled);
+        EXPECT_FALSE(parsed->ollamaRunning);
     }
 }

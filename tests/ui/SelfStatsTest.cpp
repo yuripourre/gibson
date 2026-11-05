@@ -1,5 +1,7 @@
 #include "SelfStats.h"
 
+#include "OllamaStatus.h"
+
 #include <gtest/gtest.h>
 
 namespace Gibson
@@ -77,5 +79,26 @@ namespace Gibson
         EXPECT_DOUBLE_EQ(stats.vramUsed, 400);
         EXPECT_DOUBLE_EQ(stats.vramTotal, 1000);
         EXPECT_EQ(stats.vramName, "GPU");
+    }
+
+    TEST(ApplyOllama, RunningFromListeningPort)
+    {
+        SystemSnapshot snapshot = Snapshot(0, 0);
+        snapshot.listening.push_back(OllamaApiPort);
+        PeerStats stats = StatsFromSnapshot(snapshot);
+        ApplyOllama(stats, snapshot, false);
+        EXPECT_TRUE(stats.ollamaRunning);
+        EXPECT_TRUE(stats.ollamaInstalled);
+    }
+
+    TEST(WorthSending, OllamaChangeIsSent)
+    {
+        SystemSnapshot snapshot = Snapshot(0.30f, 400);
+        PeerStats sent = StatsFromSnapshot(snapshot);
+        ApplyOllama(sent, snapshot, false);
+        PeerStats next = sent;
+        next.ollamaRunning = true;
+        next.ollamaInstalled = true;
+        EXPECT_TRUE(WorthSending(sent, next));
     }
 }

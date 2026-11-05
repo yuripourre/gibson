@@ -19,6 +19,12 @@
 
 namespace Gibson
 {
+    namespace
+    {
+        // How far one wheel step pans, as a middle drag of this many logical pixels.
+        constexpr float ScrollPanPixels = 64;
+    }
+
     void PointerInput::OnMotion(double x, double y)
     {
         if (m_app.navigator->Busy() || m_drag.Holding())
@@ -172,12 +178,19 @@ namespace Gibson
         ShowContextMenu(m_app.window->Overlay(), x, y, menu);
     }
 
-    void PointerInput::OnScroll(double steps)
+    void PointerInput::OnScroll(double steps, bool shift)
     {
         if (!m_app.navigator->Busy() && !m_app.camera.Walking())
         {
             m_app.highlights->SetHover(-1);
-            m_app.camera.Zoom(static_cast<float>(steps));
+            if (shift)
+            {
+                m_app.camera.Pan(0, static_cast<float>(steps) * ScrollPanPixels);
+            }
+            else
+            {
+                m_app.camera.Zoom(static_cast<float>(steps));
+            }
             m_app.frames->Animate();
         }
     }
