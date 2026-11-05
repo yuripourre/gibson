@@ -25,6 +25,8 @@ namespace Gibson
         : m_settings{std::move(settings)}
         , m_callbacks{std::move(callbacks)}
         , m_exec{m_settings.remoteCommands, m_settings.commandScopes, [this](const std::string& peer, const std::string& name) { OnRemoteRun(peer, name); }}
+        , m_updates{UpdateSettings{m_settings.updatePolicy, m_settings.updateFolder},
+              [this](const std::string& peer, const std::string& archive) { OnUpdateArrived(peer, archive); }}
         , m_client{m_identity, m_channels}
         , m_book{m_settings.peersFile}
         , m_pairing{m_pool, m_book, m_client, m_identity, m_selfName,
@@ -44,7 +46,7 @@ namespace Gibson
         , m_discovery{[this](const Beacon& beacon, uint32_t address) { HandleBeacon(beacon, address); }}
         , m_controlServices{m_pool, m_links, m_stats, m_sends, MakePeerEvents()}
         , m_linkManager{m_controlServices, m_protocol.control, m_client, m_identity, m_folder}
-        , m_bulkServer{m_protocol.bulk, BulkServices{m_fs, m_book, m_folder, m_exec, m_sharedCommands}, m_pool, [this](const BulkReceipt& receipt) { OnBulkReceived(receipt); }}
+        , m_bulkServer{m_protocol.bulk, BulkServices{m_fs, m_book, m_folder, m_exec, m_sharedCommands, m_updates}, m_pool, [this](const BulkReceipt& receipt) { OnBulkReceived(receipt); }}
     {
         MakeBuiltinProtocol(m_protocol, ProtocolParts{m_selfName, m_pairing, m_linkManager, m_bulkServer});
     }
@@ -334,6 +336,19 @@ namespace Gibson
             if (m_callbacks.remoteRun)
             {
                 m_callbacks.remoteRun(sender, name);
+            }
+        });
+    }
+
+    // A paired computer's new version of Gibson is in place (a worker thread).
+    void ShareService::OnUpdateArrived(const std::string& peer, const std::string& archive)
+    {
+        const std::string sender = m_book.NameOf(peer);
+        const bool needsApproval = m_settings.updatePolicy != UpdatePolicy::Auto;
+        m_pool.Post([this, sender, archive, needsApproval] {
+            if (m_callbacks.updateReceived)
+            {
+                m_callbacks.updateReceived(sender, archive, needsApproval);
             }
         });
     }

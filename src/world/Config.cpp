@@ -146,6 +146,14 @@ namespace Gibson
             config.remoteCommands = remoteCommands;
         }
         g_clear_error(&error);
+        if (g_autofree char* updates = g_key_file_get_string(file, "gibson", "updates", nullptr))
+        {
+            const std::string value = updates;
+            if (value == "ask" || value == "auto" || value == "off")
+            {
+                config.updates = value;
+            }
+        }
         if (g_autofree char* share = g_key_file_get_string(file, "gibson", "share", nullptr))
         {
             if (share[0] != '\0')

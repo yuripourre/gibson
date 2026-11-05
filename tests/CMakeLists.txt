@@ -64,6 +64,7 @@ gibson_tests(share
     share/RemoteExecTest.cpp
     share/ServiceTest.cpp
     share/ShareFsTest.cpp
+    share/UpdateInboxTest.cpp
     share/TlsTest.cpp)
 gibson_tests(render
     render/CameraPartsTest.cpp
@@ -97,5 +98,6 @@ gibson_tests(ui
     ui/SelfStatsTest.cpp
     ui/ShareUriTest.cpp
     ui/ShellBridgeTest.cpp
+    ui/UpdateCommandsTest.cpp
     ui/SelectionTest.cpp
     USES gibson_formats)

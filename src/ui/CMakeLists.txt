@@ -14,6 +14,8 @@ gibson_package(ui
         sharing/ShareFiles.cpp
         sharing/ShareHost.cpp
         sharing/ShareNotifier.cpp
+        sharing/UpdateActions.cpp
+        sharing/UpdateCommands.cpp
         CommandActions.cpp
         LookActions.cpp
         ObjectAssigner.cpp

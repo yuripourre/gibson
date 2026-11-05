@@ -28,6 +28,8 @@ namespace Gibson
         EXPECT_TRUE(config.telemetry);
         // Nobody may run commands here until it is turned on.
         EXPECT_FALSE(config.remoteCommands);
+        // A new Gibson from a paired computer is asked about by default.
+        EXPECT_EQ(config.updates, "ask");
     }
 
     TEST(Config, ReadsEverySetting)
@@ -115,5 +117,12 @@ namespace Gibson
         EXPECT_TRUE(Config::Parse("[gibson]\nremote-commands=true\n", Defaults(), "/h").remoteCommands);
         EXPECT_FALSE(Config::Parse("[gibson]\nremote-commands=false\n", Defaults(), "/h").remoteCommands);
         EXPECT_FALSE(Config::Parse("[gibson]\nremote-commands=sure\n", Defaults(), "/h").remoteCommands);
+    }
+
+    TEST(Config, UpdatePolicyTakesAskAutoOrOffAndIgnoresAnythingElse)
+    {
+        EXPECT_EQ(Config::Parse("[gibson]\nupdates=auto\n", Defaults(), "/home/someone").updates, "auto");
+        EXPECT_EQ(Config::Parse("[gibson]\nupdates=off\n", Defaults(), "/home/someone").updates, "off");
+        EXPECT_EQ(Config::Parse("[gibson]\nupdates=always\n", Defaults(), "/home/someone").updates, "ask");
     }
 }

@@ -1,0 +1,193 @@
+#include "UpdateActions.h"
+
+#include "DataPaths.h"
+#include "Names.h"
+#include "ShareUri.h"
+#include "UpdateCommands.h"
+
+#include <glib/gstdio.h>
+
+#include <memory>
+
+namespace Gibson
+{
+    namespace
+    {
+        constexpr const char* AppFolder = "gibson";
+        constexpr const char* UpdateFolder = "update";
+        constexpr const char* SourceFolderName = "src";
+        constexpr const char* ApplyScript = "update/apply-update.sh";
+        constexpr const char* AcceptAction = "accept";
+        constexpr const char* DeclineAction = "decline";
+        constexpr int PrivateFolderMode = 0700;
+
+        std::string UserFolder(const char* base, const char* name)
+        {
+            g_autofree char* path = g_build_filename(base, AppFolder, name, nullptr);
+            return path;
+        }
+
+        struct ArchiveJob
+        {
+            std::function<void(bool ok, const std::string& error)> done;
+            GSubprocess* process{};
+        };
+
+        // Runs `argv` and calls `done` on the main thread with how it went.
+        void RunAsync(const std::vector<std::string>& argv, std::function<void(bool ok, const std::string& error)> done)
+        {
+            std::vector<const char*> raw;
+            for (const std::string& part : argv)
+            {
+                raw.push_back(part.c_str());
+            }
+            raw.push_back(nullptr);
+            g_autoptr(GError) error = nullptr;
+            GSubprocess* process = g_subprocess_newv(raw.data(), G_SUBPROCESS_FLAGS_STDOUT_SILENCE, &error);
+            if (process == nullptr)
+            {
+                done(false, error ? error->message : "Could not start tar.");
+                return;
+            }
+            auto* job = new ArchiveJob{std::move(done), process};
+            g_subprocess_wait_check_async(process, nullptr,
+                [](GObject*, GAsyncResult* result, gpointer data) {
+                    std::unique_ptr<ArchiveJob> job{static_cast<ArchiveJob*>(data)};
+                    g_autoptr(GError) failure = nullptr;
+                    const bool ok = g_subprocess_wait_check_finish(job->process, result, &failure);
+                    g_object_unref(job->process);
+                    job->done(ok, ok ? std::string() : std::string(failure ? failure->message : "tar failed."));
+                },
+                job);
+        }
+    }
+
+    UpdateActions::UpdateActions(AppContext& app, ShareHost& host, const PeerDirectory& peers, ShareNotifier& notifier)
+        : m_app{app}
+        , m_host{host}
+        , m_peers{peers}
+        , m_notifier{notifier}
+    {
+    }
+
+    void UpdateActions::Push(const std::string& uri)
+    {
+        const auto ref = ParseShareUri(uri);
+        ShareService* service = m_host.Service();
+        if (!ref || !service || m_host.IsSelf(ref->fingerprint) || !service->IsPaired(ref->fingerprint))
+        {
+            return;
+        }
+        const std::string fingerprint = ref->fingerprint;
+        const std::string name = SanitizeText(m_peers.NameOf(fingerprint), MaxPeerNameBytes);
+        if (m_busy.count(fingerprint) > 0)
+        {
+            return;
+        }
+        const std::string source = FindSourceTree();
+        if (source.empty())
+        {
+            m_notifier.Note("Cannot update " + name, "This Gibson does not know where its source is. Run make install from the source folder once.", {}, nullptr);
+            return;
+        }
+        const std::string folder = UserFolder(g_get_user_cache_dir(), UpdateFolder);
+        if (g_mkdir_with_parents(folder.c_str(), PrivateFolderMode) != 0)
+        {
+            m_notifier.Note("Cannot update " + name, "No place to prepare the update.", {}, nullptr);
+            return;
+        }
+        const std::string archive = folder + "/" + OutgoingArchiveName;
+        m_busy.insert(fingerprint);
+        RunAsync(ArchiveCommand(source, archive), [this, fingerprint, name, archive, alive = m_host.Alive()](bool ok, const std::string& error) {
+            if (alive.expired())
+            {
+                return;
+            }
+            if (!ok)
+            {
+                Finish(fingerprint, name, archive, false, "Could not pack the source: " + error);
+                return;
+            }
+            Send(fingerprint, name, archive);
+        });
+    }
+
+    void UpdateActions::Send(const std::string& fingerprint, const std::string& name, const std::string& archive)
+    {
+        ShareService* service = m_host.Service();
+        if (!service)
+        {
+            return;
+        }
+        service->SendUpdate(fingerprint, archive, [this, fingerprint, name, archive, alive = m_host.Alive()](bool ok, const std::string& error) {
+            if (!alive.expired())
+            {
+                Finish(fingerprint, name, archive, ok, error);
+            }
+        });
+    }
+
+    void UpdateActions::Finish(const std::string& fingerprint, const std::string& name, const std::string& archive, bool ok, const std::string& error)
+    {
+        m_busy.erase(fingerprint);
+        g_unlink(archive.c_str());
+        if (ok)
+        {
+            m_notifier.Note("Update sent to " + name, "It will build this version and restart Gibson there.", {}, nullptr);
+            return;
+        }
+        m_notifier.Note("Could not update " + name, SanitizeText(error, MaxNameBytes), {}, nullptr);
+    }
+
+    void UpdateActions::OnReceived(const std::string& sender, const std::string& archive, bool needsApproval)
+    {
+        const std::string name = SanitizeText(sender, MaxPeerNameBytes);
+        if (!needsApproval)
+        {
+            Apply(name, archive);
+            return;
+        }
+        m_notifier.Note("“" + name + "” sent a new Gibson",
+            "Build it and restart Gibson on it? The first build can take a few minutes. The old version is kept.",
+            {{AcceptAction, "Update"}, {DeclineAction, "Decline"}},
+            [this, name, archive](const std::string& action) {
+                if (action == AcceptAction)
+                {
+                    Apply(name, archive);
+                }
+            });
+    }
+
+    void UpdateActions::Apply(const std::string& sender, const std::string& archive)
+    {
+        const std::string script = ShareDataFile(ApplyScript);
+        if (script.empty() || !g_file_test(archive.c_str(), G_FILE_TEST_IS_REGULAR))
+        {
+            m_notifier.Note("Cannot update Gibson", "The update or its installer is missing here. Run make install once.", {}, nullptr);
+            return;
+        }
+        const std::string source = UserFolder(g_get_user_data_dir(), UpdateFolder) + "/" + SourceFolderName;
+        const std::string unit = "gibson-update-" + std::to_string(g_get_real_time() / G_USEC_PER_SEC);
+        const bool haveSystemdRun = g_find_program_in_path("systemd-run") != nullptr;
+        std::vector<std::string> command = ApplyCommand(script, archive, source, sender, unit, haveSystemdRun);
+        std::vector<char*> raw;
+        for (std::string& part : command)
+        {
+            raw.push_back(part.data());
+        }
+        raw.push_back(nullptr);
+        g_autoptr(GError) error = nullptr;
+        const GSpawnFlags flags = static_cast<GSpawnFlags>(G_SPAWN_SEARCH_PATH | G_SPAWN_STDOUT_TO_DEV_NULL | G_SPAWN_STDERR_TO_DEV_NULL);
+        if (!g_spawn_async(nullptr, raw.data(), nullptr, flags, nullptr, nullptr, nullptr, &error))
+        {
+            m_notifier.Note("Cannot update Gibson", error ? error->message : "Could not start the installer.", {}, nullptr);
+            return;
+        }
+        m_notifier.Note("Updating Gibson", "Building the version from " + sender + ". Gibson restarts when it is done.", {}, nullptr);
+    }
+
+    void UpdateActions::Register(ActionRegistry& actions)
+    {
+        actions.Add("peer-update", [this](const std::string& uri) { Push(uri); });
+    }
+}

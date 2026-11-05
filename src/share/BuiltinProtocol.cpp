@@ -4,6 +4,7 @@
 #include "handlers/ControlHandlers.h"
 #include "handlers/ExecHandler.h"
 #include "handlers/FileHandlers.h"
+#include "handlers/UpdateHandler.h"
 
 namespace Gibson
 {
@@ -20,6 +21,7 @@ namespace Gibson
         protocol.bulk.Add(std::make_unique<PutHandler>());
         protocol.bulk.Add(std::make_unique<ExecHandler>());
         protocol.bulk.Add(std::make_unique<CommandsHandler>());
+        protocol.bulk.Add(std::make_unique<UpdateHandler>());
 
         protocol.control.Add(std::make_unique<SubscribeHandler>());
         protocol.control.Add(std::make_unique<UnsubscribeHandler>());

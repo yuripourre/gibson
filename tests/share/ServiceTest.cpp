@@ -27,9 +27,10 @@ namespace Gibson
             std::vector<std::string> receivedFrom;
             std::vector<bool> watched;
             std::vector<std::string> remoteRuns;
+            std::vector<std::string> updates;
             std::unique_ptr<ShareService> service;
 
-            explicit Machine(bool remoteCommands = true)
+            explicit Machine(bool remoteCommands = true, UpdatePolicy updatePolicy = UpdatePolicy::Ask)
             {
                 home.MakeFolder("share");
                 ShareSettings settings;
@@ -40,7 +41,12 @@ namespace Gibson
                 settings.testMode = true;
                 settings.remoteCommands = remoteCommands;
                 settings.commandScopes = false;
+                settings.updatePolicy = updatePolicy;
+                settings.updateFolder = home / "update";
                 ShareCallbacks callbacks;
+                callbacks.updateReceived = [this](const std::string& sender, const std::string& archive, bool needsApproval) {
+                    updates.push_back(sender + ":" + archive + ":" + (needsApproval ? "ask" : "auto"));
+                };
                 callbacks.remoteRun = [this](const std::string& sender, const std::string& name) { remoteRuns.push_back(sender + ":" + name); };
                 callbacks.peersChanged = [this](std::vector<PeerView> views) { peers = std::move(views); };
                 callbacks.askPairing = [this](const PairPrompt& prompt, std::function<void(bool)> answer) {
@@ -77,7 +83,8 @@ namespace Gibson
         struct PairedPair
         {
             Machine a, b;
-            PairedPair()
+            explicit PairedPair(UpdatePolicy policyOfB = UpdatePolicy::Ask)
+                : b{true, policyOfB}
             {
                 EXPECT_TRUE(a.service->Start());
                 EXPECT_TRUE(b.service->Start());
@@ -682,5 +689,76 @@ namespace Gibson
         ASSERT_TRUE(TestSupport::RunUntil([&] { return a.Other() && b.Other(); }, WaitMs));
         TestSupport::RunUntil([] { return false; }, 500);
         EXPECT_TRUE(a.Other()->commands.empty());
+    }
+
+    namespace
+    {
+        constexpr const char* UpdateContents = "pretend this is a source archive";
+
+        // Sends `contents` as an update from a to b and waits for the answer.
+        bool SendUpdateFromA(PairedPair& pair, const std::string& contents, std::string& error)
+        {
+            pair.a.home.MakeFile("update.tar.gz", contents);
+            bool finished = false, ok = false;
+            pair.a.service->SendUpdate(pair.b.service->Fingerprint(), pair.a.home / "update.tar.gz", [&](bool sent, const std::string& why) {
+                finished = true;
+                ok = sent;
+                error = why;
+            });
+            return TestSupport::RunUntil([&] { return finished; }, WaitMs) && ok;
+        }
+    }
+
+    TEST(Service, APairedComputerCanSendAnUpdateThatWaitsForApproval)
+    {
+        PairedPair pair;
+        ASSERT_TRUE(pair.Pair());
+        std::string error;
+        ASSERT_TRUE(SendUpdateFromA(pair, UpdateContents, error)) << error;
+        ASSERT_TRUE(TestSupport::RunUntil([&] { return !pair.b.updates.empty(); }, WaitMs));
+        const std::string archive = pair.b.home / "update/incoming.tar.gz";
+        EXPECT_EQ(pair.b.updates[0], pair.b.Other()->name + ":" + archive + ":ask");
+        g_autofree char* contents = nullptr;
+        ASSERT_TRUE(g_file_get_contents(archive.c_str(), &contents, nullptr, nullptr));
+        EXPECT_STREQ(contents, UpdateContents);
+    }
+
+    TEST(Service, AnUpdateIsNotAskedAboutWhenThePolicyIsAuto)
+    {
+        PairedPair pair(UpdatePolicy::Auto);
+        ASSERT_TRUE(pair.Pair());
+        std::string error;
+        ASSERT_TRUE(SendUpdateFromA(pair, UpdateContents, error)) << error;
+        ASSERT_TRUE(TestSupport::RunUntil([&] { return !pair.b.updates.empty(); }, WaitMs));
+        EXPECT_NE(pair.b.updates[0].find(":auto"), std::string::npos);
+    }
+
+    TEST(Service, AComputerThatRefusesUpdatesSaysSoAndKeepsNothing)
+    {
+        PairedPair pair(UpdatePolicy::Off);
+        ASSERT_TRUE(pair.Pair());
+        std::string error;
+        EXPECT_FALSE(SendUpdateFromA(pair, UpdateContents, error));
+        EXPECT_NE(error.find("off"), std::string::npos);
+        TestSupport::RunUntil([] { return false; }, 300);
+        EXPECT_TRUE(pair.b.updates.empty());
+        EXPECT_FALSE(g_file_test((pair.b.home / "update/incoming.tar.gz").c_str(), G_FILE_TEST_EXISTS));
+    }
+
+    TEST(Service, AStrangerCannotSendAnUpdate)
+    {
+        Machine a, b;
+        ASSERT_TRUE(a.service->Start());
+        ASSERT_TRUE(b.service->Start());
+        ASSERT_TRUE(TestSupport::RunUntil([&] { return a.Other() && b.Other(); }, WaitMs));
+        a.home.MakeFile("update.tar.gz", UpdateContents);
+        bool finished = false, ok = true;
+        a.service->SendUpdate(b.service->Fingerprint(), a.home / "update.tar.gz", [&](bool sent, const std::string&) {
+            finished = true;
+            ok = sent;
+        });
+        ASSERT_TRUE(TestSupport::RunUntil([&] { return finished; }, WaitMs));
+        EXPECT_FALSE(ok);
+        EXPECT_TRUE(b.updates.empty());
     }
 }

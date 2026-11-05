@@ -229,6 +229,20 @@ one without logging out, run `dbus-run-session -- gnome-shell --nested --wayland
 and enable the extension in there. Its output goes to
 the journal: `journalctl --user -t gibson -f`. Remove it with `make uninstall`.
 
+### Updating another computer from a terminal
+
+Without the door menu (see Other computers), over SSH and without Git (as the user that runs the desktop there; it needs
+`rsync` and the build dependencies):
+
+```sh
+make remote-update REMOTE=user@host DRY=1   # list what would be sent
+make remote-update REMOTE=user@host         # send, build there, reload
+```
+
+The source goes to `~/git/gibson` there (`REMOTE_DIR=` changes it), the
+previous binary is kept as `~/.local/bin/gibson.prev`, and a changed extension
+is reported (it needs one logout there).
+
 ## Using it
 
 On first run the world is filled with what is in `~/Desktop`, arranged as a
@@ -305,6 +319,17 @@ else needs setting up: each one appears as a smaller station pad in front of the
   "Open Terminal There". Tick "Show to other computers" when editing a
   command and it stands as a monolith on your island, and in your room, where
   paired computers can double-click it to run it on their own side.
+- **Update Gibson there.** Right-click a paired computer's door and choose
+  Update Gibson There: this Gibson packs the source it was built from (found
+  where `make install` ran), sends it over the paired link, and the other
+  computer asks its user ("Update" or "Decline"), then builds it, keeps the
+  old binary as `gibson.prev`, installs the new one and restarts on it, all in
+  the background and logged in `~/.local/share/gibson/update/update.log`. It
+  needs the build tools there (the Fedora `dnf` line above).
+  Set `updates=auto` on a computer nobody sits at to skip the question, or
+  `updates=off` to refuse. Like `remote-commands`, `auto` lets any paired
+  computer run code (the build) as you. A changed GNOME extension still needs
+  one logout there.
 - **Right-click a door** for Pair and Open, Forget This Computer or Never Allow
   This Computer.
 
@@ -356,6 +381,7 @@ models=~/.local/share/gibson/models # cached 3D looks
 sharing=true                     # the doors to other computers running Gibson
 share=~/Public                   # the folder other computers can browse and send into
 remote-commands=false            # let paired computers run commands here (full access as you)
+updates=ask                      # a paired computer sends a new Gibson: ask, auto (build it without asking) or off
 ```
 
 `world.ini` is plain text, one `[object N]` group per object (type, name,

@@ -28,6 +28,7 @@ namespace Gibson
         , m_doors{app, m_host, m_directory, m_notifier}
         , m_remote{app, m_host, m_directory, m_notifier}
         , m_runs{app, m_host, m_directory, m_notifier}
+        , m_updates{app, m_host, m_directory, m_notifier}
     {
     }
 
@@ -46,6 +47,9 @@ namespace Gibson
         callbacks.askPairing = [this](const PairPrompt& prompt, std::function<void(bool)> answer) { m_notifier.AskToPair(prompt, std::move(answer)); };
         callbacks.received = [this](const std::string& sender, int count, const std::string& folder) { m_notifier.OnReceived(sender, count, folder); };
         callbacks.remoteRun = [this](const std::string& sender, const std::string& name) { m_notifier.OnRemoteRun(sender, name); };
+        callbacks.updateReceived = [this](const std::string& sender, const std::string& archive, bool needsApproval) {
+            m_updates.OnReceived(sender, archive, needsApproval);
+        };
         callbacks.watchedChanged = [this](bool) { m_app.marks->ApplyRunning(); };
         callbacks.shareChanged = [this](const std::string& fingerprint) {
             const Folder& here = m_app.navigator->Stack().back();
@@ -175,5 +179,6 @@ namespace Gibson
         m_doors.Register(actions);
         m_remote.Register(actions);
         m_runs.Register(actions);
+        m_updates.Register(actions);
     }
 }

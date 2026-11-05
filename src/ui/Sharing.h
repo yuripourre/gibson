@@ -9,6 +9,7 @@
 #include "sharing/RemoteRuns.h"
 #include "sharing/ShareHost.h"
 #include "sharing/ShareNotifier.h"
+#include "sharing/UpdateActions.h"
 
 #include <string>
 #include <vector>
@@ -23,6 +24,7 @@ namespace Gibson
     //   DoorActions    open, pair, forget, block
     //   RemoteFiles    other computers' rooms, opening, keeping and sending files
     //   RemoteRuns     commands running on other computers, in a terminal here
+    //   UpdateActions  sending this Gibson to another computer, and building one sent to us
     //
     // and answers what the service tells the app. Does nothing when sharing is
     // off in the config, or when another Gibson of the same user already shares.
@@ -51,7 +53,7 @@ namespace Gibson
         void ForgetDoor(const std::string& uri) { m_doors.ForgetDoor(uri); }
         void BlockDoor(const std::string& uri) { m_doors.BlockDoor(uri); }
 
-        // peer-open, peer-pair, peer-forget, peer-block, peer-terminal, save-to-public, run-on-N.
+        // peer-open, peer-pair, peer-forget, peer-block, peer-terminal, peer-update, save-to-public, run-on-N.
         void Register(ActionRegistry& actions);
 
         // Files from this computer to a door or a remote room (file:// uris).
@@ -85,6 +87,7 @@ namespace Gibson
         DoorActions m_doors;
         RemoteFiles m_remote;
         RemoteRuns m_runs;
+        UpdateActions m_updates;
         // What was last handed to the service.
         PeerStats m_sent;
         bool m_ollamaBinary{};

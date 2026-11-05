@@ -35,6 +35,7 @@
 #include "ShareTypes.h"
 #include "SleepWatch.h"
 #include "StatsExchange.h"
+#include "UpdateInbox.h"
 #include "WorkerPool.h"
 
 #include <functional>
@@ -60,6 +61,10 @@ namespace Gibson
         bool remoteCommands{};
         // Run those in a systemd user scope (tests have no user manager).
         bool commandScopes{true};
+        // What happens when a paired computer sends a new version of Gibson, and
+        // the private folder it is kept in until it is built.
+        UpdatePolicy updatePolicy{UpdatePolicy::Ask};
+        std::string updateFolder;
     };
 
     struct ShareCallbacks
@@ -76,6 +81,9 @@ namespace Gibson
         std::function<void(const std::string& fingerprint)> shareChanged;
         // A paired computer started a command here: who, and its name.
         std::function<void(const std::string& sender, const std::string& name)> remoteRun;
+        // A paired computer sent a new version of Gibson, kept in `archive`: who,
+        // and whether the user must say yes before it is built (the policy is "ask").
+        std::function<void(const std::string& sender, const std::string& archive, bool needsApproval)> updateReceived;
     };
 
     class ShareService
@@ -118,6 +126,10 @@ namespace Gibson
         // The commands paired computers may see and run here; they hear when it changes.
         void SetSharedCommands(std::vector<PeerCommand> commands);
 
+        // Sends a source archive of Gibson to a paired computer, which keeps it
+        // until its user lets it build. `done` runs on the main thread.
+        void SendUpdate(const std::string& fingerprint, const std::string& archive, std::function<void(bool ok, const std::string& error)> done);
+
         // Starts a command on a paired computer. `done` runs on the main thread
         // with the open stream, or null and why not.
         void OpenExec(const std::string& fingerprint, ExecRequest request,
@@ -139,6 +151,7 @@ namespace Gibson
         void Dial(const std::string& fingerprint);
         void OnBulkReceived(const BulkReceipt& receipt);
         void OnRemoteRun(const std::string& peer, const std::string& name);
+        void OnUpdateArrived(const std::string& peer, const std::string& archive);
         // Asks a paired computer which commands it shares.
         void RefreshCommands(const std::string& fingerprint);
         PeerEvents MakePeerEvents();
@@ -153,6 +166,7 @@ namespace Gibson
         ShareCallbacks m_callbacks;
         ExecSettings m_exec;
         SharedCommandBook m_sharedCommands;
+        UpdateInbox m_updates;
         Identity m_identity;
         ShareFs m_fs;
         std::string m_selfName;

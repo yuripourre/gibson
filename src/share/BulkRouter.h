@@ -10,6 +10,7 @@
 #include "ShareFolderWatch.h"
 #include "ShareFs.h"
 #include "SharedCommands.h"
+#include "UpdateInbox.h"
 
 #include <memory>
 #include <string>
@@ -26,6 +27,7 @@ namespace Gibson
         const ShareFolderWatch& folder;
         const ExecSettings& exec;
         const SharedCommandBook& commands;
+        UpdateInbox& updates;
     };
 
     // One connection's requests, from one paired computer.

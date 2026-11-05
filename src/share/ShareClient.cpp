@@ -6,6 +6,12 @@
 #include "Names.h"
 #include "ShareClock.h"
 
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include <algorithm>
+
 namespace Gibson
 {
     namespace
@@ -115,6 +121,66 @@ namespace Gibson
             return;
         }
         m_sends.Send(fingerprint, address, port, std::move(paths), std::move(progress));
+    }
+
+    void ShareService::SendUpdate(const std::string& fingerprint, const std::string& archive, std::function<void(bool, const std::string&)> done)
+    {
+        std::string address;
+        uint16_t port = 0;
+        if (!m_running || !m_table.Paired(fingerprint) || !m_table.Where(fingerprint, address, port))
+        {
+            done(false, Unreachable);
+            return;
+        }
+        m_pool.Spawn([this, fingerprint, archive, address, port, done] {
+            auto finish = [this, done](bool ok, const std::string& why) {
+                m_pool.Post([done, ok, why] { done(ok, why); });
+            };
+            const int fd = open(archive.c_str(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+            struct stat info{};
+            if (fd < 0 || fstat(fd, &info) != 0 || !S_ISREG(info.st_mode))
+            {
+                if (fd >= 0)
+                {
+                    close(fd);
+                }
+                finish(false, "Could not read the update.");
+                return;
+            }
+            const uint64_t size = static_cast<uint64_t>(info.st_size);
+            std::string error;
+            TrackedChannel channel = m_client.Connect(address, port, fingerprint, error);
+            if (!channel)
+            {
+                close(fd);
+                finish(false, "Could not connect.");
+                return;
+            }
+            Fields reply;
+            if (!BulkClient::Exchange(*channel, {"UPDATE", std::to_string(size)}, reply))
+            {
+                close(fd);
+                finish(false, BulkClient::ReasonOf(reply));
+                return;
+            }
+            std::vector<char> buffer(ChunkBytes);
+            uint64_t left = size;
+            bool ok = true;
+            while (ok && left > 0 && !m_pool.Stopping())
+            {
+                const ssize_t got = read(fd, buffer.data(), std::min<uint64_t>(left, buffer.size()));
+                ok = got > 0 && channel->WriteAll(buffer.data(), static_cast<size_t>(got));
+                left -= ok ? static_cast<uint64_t>(got) : 0;
+            }
+            close(fd);
+            Fields done_reply;
+            if (!ok || left > 0 || !channel->ReadFrame(done_reply) || done_reply.empty() || done_reply[0] != "OK")
+            {
+                finish(false, ok && left == 0 ? BulkClient::ReasonOf(done_reply) : "The connection broke while sending.");
+                return;
+            }
+            finish(true, "");
+        });
     }
 
     void ShareService::OpenExec(const std::string& fingerprint, ExecRequest request,

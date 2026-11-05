@@ -39,7 +39,7 @@ namespace Gibson
         Menu menu;
         if (context.reachable)
         {
-            menu.push_back({{"_Open", "peer-open"}, {"Open _Terminal There", "peer-terminal"}});
+            menu.push_back({{"_Open", "peer-open"}, {"Open _Terminal There", "peer-terminal"}, {"_Update Gibson There", "peer-update"}});
         }
         menu.push_back({{"_Forget This Computer", "peer-forget"}});
         return menu;

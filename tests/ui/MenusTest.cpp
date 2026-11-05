@@ -30,7 +30,7 @@ namespace Gibson
     {
         EXPECT_EQ(Actions(DoorMenu({true, true, true})), (std::vector<std::string>{"peer-open"}));
         EXPECT_EQ(Actions(DoorMenu({false, false, true})), (std::vector<std::string>{"peer-pair", "peer-block"}));
-        EXPECT_EQ(Actions(DoorMenu({false, true, true})), (std::vector<std::string>{"peer-open", "peer-terminal", "peer-forget"}));
+        EXPECT_EQ(Actions(DoorMenu({false, true, true})), (std::vector<std::string>{"peer-open", "peer-terminal", "peer-update", "peer-forget"}));
         EXPECT_EQ(Actions(DoorMenu({false, true, false})), (std::vector<std::string>{"peer-forget"}));
     }
 

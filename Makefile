@@ -9,7 +9,7 @@ BIN_DIR     = $(PREFIX)/bin
 EXT_UUID    = gibson@yuripourre.github.com
 EXT_DIR     = $(HOME)/.local/share/gnome-shell/extensions/$(EXT_UUID)
 
-.PHONY: all deps-check configure build test dev install install-files reload uninstall clean
+.PHONY: all deps-check configure build test dev install install-files reload remote-update uninstall clean
 
 all: build
 
@@ -40,11 +40,13 @@ dev: build
 	$(BUILD_DIR)/gibson --windowed $(ARGS)
 
 install-files: build
-	install -d $(BIN_DIR) $(EXT_DIR) $(PREFIX)/share/gibson/icons
+	install -d $(BIN_DIR) $(EXT_DIR) $(PREFIX)/share/gibson/icons $(PREFIX)/share/gibson/update
 	install -m 755 $(BUILD_DIR)/gibson $(BIN_DIR)/gibson
 	install -m 755 $(BUILD_DIR)/gibson-attach $(BIN_DIR)/gibson-attach
 	install -m 644 extension/metadata.json extension/extension.js $(EXT_DIR)/
 	install -m 644 data/icons/ollama.svg $(PREFIX)/share/gibson/icons/ollama.svg
+	install -m 755 data/update/apply-update.sh $(PREFIX)/share/gibson/update/apply-update.sh
+	printf '%s\n' '$(CURDIR)' > $(PREFIX)/share/gibson/source
 
 install: install-files
 	@echo
@@ -61,6 +63,12 @@ reload: install-files
 	else \
 		echo "Gibson is not running as the desktop; nothing to restart."; \
 	fi
+
+# Updates another computer over SSH, no Git: sends this tree, builds it there,
+# keeps the old binary as gibson.prev and reloads. DRY=1 only lists the changes.
+#   make remote-update REMOTE=user@host [REMOTE_DIR=~/git/gibson] [DRY=1]
+remote-update:
+	@REMOTE='$(REMOTE)' REMOTE_DIR='$(REMOTE_DIR)' DRY='$(DRY)' scripts/remote-update.sh
 
 uninstall:
 	-gnome-extensions disable $(EXT_UUID)

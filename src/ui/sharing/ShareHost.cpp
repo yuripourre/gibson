@@ -73,6 +73,9 @@ namespace Gibson
         settings.cacheFolder = cache;
         settings.testMode = g_getenv(TestModeVariable) != nullptr;
         settings.remoteCommands = m_app.config.remoteCommands;
+        settings.updatePolicy = ParseUpdatePolicy(m_app.config.updates).value_or(UpdatePolicy::Ask);
+        g_autofree char* updateFolder = g_build_filename(dataFolder.c_str(), "update", nullptr);
+        settings.updateFolder = updateFolder;
 
         m_service = std::make_unique<ShareService>(std::move(settings), std::move(callbacks));
         if (!m_service->Start())

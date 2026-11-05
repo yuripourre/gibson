@@ -32,12 +32,14 @@ gibson_package(share
         ShareService.cpp
         SleepWatch.cpp
         StatsExchange.cpp
+        UpdateInbox.cpp
         Wire.cpp
         WorkerPool.cpp
         handlers/ConnectionHandlers.cpp
         handlers/ControlHandlers.cpp
         handlers/ExecHandler.cpp
         handlers/FileHandlers.cpp
+        handlers/UpdateHandler.cpp
     DEPENDS
         gibson_model
         gibson_system
