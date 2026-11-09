@@ -179,6 +179,24 @@ namespace Gibson
         EXPECT_EQ(DiskLabelName("/run/media/me/photos-2024"), "photos-…");
     }
 
+    TEST(StationLayout, IslandDisksStandApartOnThePad)
+    {
+        const StationScale island = IslandScale();
+        EXPECT_GT(island.diskStep, island.tankWidth);
+        const float pyramidHalf = PyramidBaseWidth * island.size / 2.0f;
+        EXPECT_GT(island.diskX - island.tankWidth / 2, pyramidHalf);
+        const float last = island.diskX + static_cast<float>(island.maxDisks - 1) * island.diskStep;
+        EXPECT_LT(last + island.tankWidth / 2, island.padWidth / 2);
+        // Memory and video stay on the pad as well.
+        EXPECT_GT(island.videoX - island.tankWidth / 2, -island.padWidth / 2);
+        EXPECT_GT(std::fabs(island.videoX - island.memoryX), island.tankWidth);
+
+        const District district;
+        const Vec3 first = IslandCenter(district, 0, 2);
+        const Vec3 second = IslandCenter(district, 1, 2);
+        EXPECT_GT(second.x - first.x, island.padWidth);
+    }
+
     TEST(StationLayout, IslandCenterTracksTheRiverNearBank)
     {
         const District district{0, 0, 40};

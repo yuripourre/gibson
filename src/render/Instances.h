@@ -60,6 +60,10 @@ namespace Gibson
     // `billboard` set: the quad turns to face the camera. The axis lengths are
     // the half width and half height; +axisV stays the top edge.
     inline constexpr float BillboardQuad = 1;
+    // A billboard painted from the texture's alpha in the instance color.
+    // Service marks are black on a clear ground, so the picture itself would
+    // vanish on the dark floor.
+    inline constexpr float SilhouetteQuad = 2;
     // How far a floor billboard's base sits above the ground.
     inline constexpr float BillboardLift = 0.012f;
 

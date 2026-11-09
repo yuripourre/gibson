@@ -46,12 +46,17 @@ namespace Gibson
         }
         exe[length] = '\0';
         g_autofree char* binDir = g_path_get_dirname(exe);
-        g_autofree char* installed = g_build_filename(binDir, "..", "share", "gibson", relativePath, nullptr);
-        if (const std::string found = IfRegularFile(g_canonicalize_filename(installed, nullptr)); !found.empty())
+        // Installed beside the program, the source tree when the program is
+        // build/<name>, or one directory deeper than that.
+        for (const char* root : {"../share/gibson", "../data", "../../data"})
         {
-            return found;
+            g_autofree char* joined = g_build_filename(binDir, root, relativePath, nullptr);
+            g_autofree char* path = g_canonicalize_filename(joined, nullptr);
+            if (const std::string found = IfRegularFile(path); !found.empty())
+            {
+                return found;
+            }
         }
-        g_autofree char* tree = g_build_filename(binDir, "..", "..", "data", relativePath, nullptr);
-        return IfRegularFile(g_canonicalize_filename(tree, nullptr));
+        return {};
     }
 }

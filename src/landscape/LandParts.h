@@ -55,6 +55,9 @@ namespace Gibson
         // The app's desktop id, asked when `appId` (a command in a terminal) has no picture.
         std::string fallback{};
         float alpha = 1.0f;
+        // Used when `silhouette` is set: the mark is drawn in this color.
+        Vec3 color{1, 1, 1};
+        bool silhouette{};
     };
 
     // Where a window's live picture stands: its bottom edge centered at

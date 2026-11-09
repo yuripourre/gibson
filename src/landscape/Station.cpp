@@ -29,7 +29,6 @@ namespace Gibson
         constexpr float VideoWarmFrom = 0.5f;
         constexpr float VideoWarmSpan = 0.45f;
 
-        constexpr float IslandStep = 6.0f;
         constexpr float LocalPadDepth = 4.2f;
         constexpr float LocalPieceZ = 0.0f;
         // Every tank a column of its own, the nearest clear of the outer core ring.
@@ -37,7 +36,11 @@ namespace Gibson
         constexpr float LocalColumnStep = 1.0f;
         constexpr float LocalPadMargin = 0.45f;
         constexpr size_t MaxDiskLabelChars = 8;
-        constexpr float IslandPadWidth = 5.0f;
+        // Wide enough for three disk tanks clear of the pyramid and of each other.
+        constexpr float IslandPadWidth = 6.0f;
+        // Kept between neighbouring islands so the pads do not meet.
+        constexpr float IslandPadGap = 1.0f;
+        constexpr float IslandStep = IslandPadWidth + IslandPadGap;
         constexpr float IslandPadDepth = 4.4f;
         constexpr float PadHeight = 0.16f;
         constexpr float PadLighten = 0.06f;
@@ -45,8 +48,9 @@ namespace Gibson
         constexpr float MemoryX = -1.7f;
         constexpr float VideoX = -2.7f;
         constexpr float SwapGap = 1.1f;
-        constexpr float DiskX = 1.3f;
-        constexpr float DiskStep = 0.6f;
+        // Past the pyramid, and wider than a tank, so the row does not overlap.
+        constexpr float DiskX = 1.2f;
+        constexpr float DiskStep = 1.0f;
         constexpr float BaseTankWidth = 0.85f;
         constexpr float BaseTankHeight = 1.8f;
         constexpr float BaseTankDepth = 0.45f;

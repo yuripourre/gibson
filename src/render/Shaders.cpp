@@ -213,6 +213,7 @@ uniform vec3 uEye;
 out vec2 vUv;
 out vec4 vColor;
 out vec3 vWorld;
+flat out float vBillboard;
 void main() {
     vec2 corner = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1)) * 2.0 - 1.0;
     vec3 axisU = iAxisU;
@@ -235,6 +236,7 @@ void main() {
     // Texture rows run top-down; +axisV is the top edge.
     vUv = vec2(mix(iUv.x, iUv.z, corner.x * 0.5 + 0.5), mix(iUv.w, iUv.y, corner.y * 0.5 + 0.5));
     vColor = iColor;
+    vBillboard = iBillboard;
     gl_Position = uViewProj * vec4(vWorld, 1.0);
 }
 )";
@@ -243,6 +245,7 @@ void main() {
 in vec2 vUv;
 in vec4 vColor;
 in vec3 vWorld;
+flat in float vBillboard;
 uniform sampler2D uTexture;
 uniform int uMode;
 uniform vec3 uEye;
@@ -251,8 +254,10 @@ uniform vec2 uFog;
 out vec4 fragColor;
 void main() {
     vec4 texel = texture(uTexture, vUv);
-    // Mode 0: coverage-only text tinted by the instance color. Mode 1: image.
-    vec4 color = uMode == 0 ? vec4(vColor.rgb, texel.r * vColor.a) : vec4(texel.rgb, texel.a * vColor.a);
+    // Mode 0: coverage-only text tinted by the instance color. Mode 1: image,
+    // or a silhouette (billboard 2) painted from the texture's alpha.
+    vec4 image = vBillboard > 1.5 ? vec4(vColor.rgb, texel.a * vColor.a) : vec4(texel.rgb, texel.a * vColor.a);
+    vec4 color = uMode == 0 ? vec4(vColor.rgb, texel.r * vColor.a) : image;
     if (uMode == 0) {
         // Text too small to read fades away: how many texels of the atlas land
         // on one pixel says how small it is, whatever the camera is doing.

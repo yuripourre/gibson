@@ -145,8 +145,10 @@ namespace Gibson
         out.boxes.push_back({{px - PlateWidth / 2, 0, pz - PlateDepth}, {px + PlateWidth / 2, top, pz + PlateDepth}, {title, detail, {px, top, pz}}});
         if (service != nullptr && !service->icon.empty())
         {
+            // A black mark on a clear ground: drawn in the text color, so it
+            // shows on the dark floor and on the light one.
             out.icons.push_back({ServiceIconId(*service), px, top + ServiceIconSize / 2 + ServiceIconLift, pz, ServiceIconSize, service->icon, {},
-                listening ? 1.0f : ServiceIconDimAlpha});
+                listening ? 1.0f : ServiceIconDimAlpha, PaletteFor(dark).text, true});
         }
     }
 

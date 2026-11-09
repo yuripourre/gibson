@@ -54,6 +54,6 @@ namespace Gibson
     // icons are resolved against the data folders once, here.
     ServiceCatalog LoadServiceCatalog(const std::vector<std::string>& folders, const HostFiles& files);
 
-    // The service folders: system data dirs, then user data, then user config.
+    // The service folders: system data dirs, then beside the program, then user data, then user config.
     std::vector<std::string> ServiceFolders();
 }

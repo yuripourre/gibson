@@ -218,7 +218,9 @@ namespace Gibson
         {
             exe[length] = '\0';
             g_autofree char* binDir = g_path_get_dirname(exe);
-            for (const char* relative : {"../../data/services", "../share/gibson/services"})
+            // Least preferred first. ../data is the source tree when the program
+            // lives in build/; ../share is an install beside the program.
+            for (const char* relative : {"../../data/services", "../data/services", "../share/gibson/services"})
             {
                 g_autofree char* joined = g_build_filename(binDir, relative, nullptr);
                 g_autofree char* path = g_canonicalize_filename(joined, nullptr);

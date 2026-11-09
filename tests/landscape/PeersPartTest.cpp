@@ -419,5 +419,13 @@ namespace Gibson
         BuildSockets(District{}, {"22", "11434"}, {}, true, out, &catalog);
         ASSERT_EQ(out.icons.size(), 1u);
         EXPECT_EQ(out.icons[0].file, "/x/ollama.svg");
+        EXPECT_TRUE(out.icons[0].silhouette);
+        const std::map<std::string, ThumbImage::Tile> tiles{{out.icons[0].appId, {0, 0, 0, 1, 1, 1}}};
+        const std::vector<QuadInstance> quads = QuadsForIcons(out.icons, tiles);
+        ASSERT_EQ(quads.size(), 1u);
+        EXPECT_FLOAT_EQ(quads[0].billboard, SilhouetteQuad);
+        EXPECT_FLOAT_EQ(quads[0].color[0], PaletteFor(true).text.x);
+        EXPECT_FLOAT_EQ(quads[0].color[1], PaletteFor(true).text.y);
+        EXPECT_FLOAT_EQ(quads[0].color[2], PaletteFor(true).text.z);
     }
 }
