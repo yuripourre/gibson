@@ -3,6 +3,7 @@
 #include "Circuits.h"
 #include "CommandGauges.h"
 #include "LandParts.h"
+#include "ServiceCatalog.h"
 #include "SystemMonitor.h"
 
 #include <cstdint>
@@ -28,6 +29,8 @@ namespace Gibson
         // The first snapshot: nothing is new yet, so nothing pulses.
         bool firstSample{true};
         Random* random{};
+        // What a listening port is known as (Ollama...); may be null.
+        const ServiceCatalog* services{};
 
         // Owned by the landscape; parts add pulses and read the commands.
         std::vector<Pulse>* pulses{};

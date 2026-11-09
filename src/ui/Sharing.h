@@ -90,7 +90,8 @@ namespace Gibson
         UpdateActions m_updates;
         // What was last handed to the service.
         PeerStats m_sent;
-        bool m_ollamaBinary{};
-        double m_ollamaBinaryCheckedAt{};
+        // Ports of services installed here, rechecked now and then while watched.
+        std::vector<int> m_installedPorts;
+        double m_installedCheckedAt{};
     };
 }

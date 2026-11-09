@@ -21,6 +21,6 @@ namespace Gibson
 
     void SocketsPart::Build(LandContext& context, LandGeometry& out) const
     {
-        BuildSockets(context.district, m_slots, m_exposed, context.dark, out);
+        BuildSockets(context.district, m_slots, m_exposed, context.dark, out, context.services);
     }
 }

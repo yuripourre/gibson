@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <string>
 
 namespace Gibson
@@ -39,6 +40,9 @@ namespace Gibson
         // Clear of the plate when the number leans toward the camera.
         constexpr float NumberGap = 0.12f;
         constexpr float NumberRaise = 0.03f;
+        constexpr float ServiceIconSize = 0.4f;
+        constexpr float ServiceIconLift = 0.05f;
+        constexpr float ServiceIconDimAlpha = 0.45f;
 
         // From the middle of the row outward, so a few ports stay together.
         size_t RowPlace(size_t slot)
@@ -117,10 +121,38 @@ namespace Gibson
             {"CPU", detail, {ox, top, pz}}});
     }
 
-    void BuildSockets(const District& district, const std::vector<std::string>& slots, const std::set<std::string>& exposed, bool dark,
+    void BuildPortPlate(float px, float pz, float padHeight, int port, uint8_t flags, const ServiceSpec* service, bool dark, const std::string& owner,
         LandGeometry& out)
     {
         const Signals& signals = SignalsFor(dark);
+        const TextColors& text = TextColorsFor(dark);
+        const bool listening = (flags & PortListening) != 0;
+        const bool open = (flags & PortExposed) != 0;
+        const std::string number = std::to_string(port);
+        const Vec3 color = !listening ? signals.stone : open ? text.warn : signals.ok;
+        const float plateY = padHeight + PostHeight;
+        out.blocks.push_back(Lit(Block(px, padHeight, pz, PlateWidth, PostHeight, PlateDepth * 2, color), listening ? StatusGlow : 0.0f));
+        out.blocks.push_back(Block(px, plateY, pz, PlateWidth, PlateHeight, PlateDepth, signals.stone));
+        out.labels.push_back({number, px, pz + PlateDepth / 2 + NumberGap, NumberHeight, !listening ? text.muted : open ? text.warn : text.ok, 1, true,
+            plateY + PlateHeight / 2 + NumberRaise});
+        const float top = plateY + PlateHeight;
+        std::string title = owner.empty() ? "Port " + number : owner + " · Port " + number;
+        if (service != nullptr)
+        {
+            title += " · " + service->label;
+        }
+        const char* detail = !listening ? "Installed, but not running" : open ? "Listening on the network: other machines can reach it" : "Listening on this machine only";
+        out.boxes.push_back({{px - PlateWidth / 2, 0, pz - PlateDepth}, {px + PlateWidth / 2, top, pz + PlateDepth}, {title, detail, {px, top, pz}}});
+        if (service != nullptr && !service->icon.empty())
+        {
+            out.icons.push_back({ServiceIconId(*service), px, top + ServiceIconSize / 2 + ServiceIconLift, pz, ServiceIconSize, service->icon, {},
+                listening ? 1.0f : ServiceIconDimAlpha});
+        }
+    }
+
+    void BuildSockets(const District& district, const std::vector<std::string>& slots, const std::set<std::string>& exposed, bool dark,
+        LandGeometry& out, const ServiceCatalog* services)
+    {
         const StationScale scale = LocalScale();
         const Vec3 center = LocalStationCenter(district);
         for (size_t slot = 0; slot < std::min(slots.size(), MaxListening); ++slot)
@@ -132,18 +164,9 @@ namespace Gibson
             }
             const float px = center.x + (static_cast<float>(RowPlace(slot)) - static_cast<float>(MaxListening - 1) / 2) * SocketStep;
             const float pz = center.z + SocketRow;
-            const bool open = exposed.count(port) > 0;
-            const TextColors& text = TextColorsFor(dark);
-            const Vec3 color = open ? text.warn : signals.ok;
-            const float plateY = scale.padHeight + PostHeight;
-            out.blocks.push_back(Lit(Block(px, scale.padHeight, pz, PlateWidth, PostHeight, PlateDepth * 2, color), StatusGlow));
-            out.blocks.push_back(Block(px, plateY, pz, PlateWidth, PlateHeight, PlateDepth, signals.stone));
-            out.labels.push_back({port, px, pz + PlateDepth / 2 + NumberGap, NumberHeight, open ? text.warn : text.ok, 1, true, plateY + PlateHeight / 2 + NumberRaise});
-            const float top = plateY + PlateHeight;
-            out.boxes.push_back({{px - PlateWidth / 2, 0, pz - PlateDepth}, {px + PlateWidth / 2, top, pz + PlateDepth},
-                {"Port " + port,
-                    open ? "Listening on the network: other machines can reach it" : "Listening on this machine only",
-                    {px, top, pz}}});
+            const int number = std::atoi(port.c_str());
+            const uint8_t flags = PortListening | (exposed.count(port) > 0 ? PortExposed : 0);
+            BuildPortPlate(px, pz, scale.padHeight, number, flags, services != nullptr ? services->ForPort(number) : nullptr, dark, {}, out);
         }
     }
 }

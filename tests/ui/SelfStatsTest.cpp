@@ -1,6 +1,5 @@
 #include "SelfStats.h"
 
-#include "OllamaStatus.h"
 
 #include <gtest/gtest.h>
 
@@ -81,24 +80,38 @@ namespace Gibson
         EXPECT_EQ(stats.vramName, "GPU");
     }
 
-    TEST(ApplyOllama, RunningFromListeningPort)
+    TEST(ApplyPorts, ListeningPortsAreSortedWithTheirExposure)
     {
         SystemSnapshot snapshot = Snapshot(0, 0);
-        snapshot.listening.push_back(OllamaApiPort);
+        snapshot.listening = {8080, 22, 11434};
+        snapshot.exposed = {8080};
         PeerStats stats = StatsFromSnapshot(snapshot);
-        ApplyOllama(stats, snapshot, false);
-        EXPECT_TRUE(stats.ollamaRunning);
-        EXPECT_TRUE(stats.ollamaInstalled);
+        ApplyPorts(stats, snapshot, {});
+        ASSERT_EQ(stats.ports.size(), 3u);
+        EXPECT_EQ(stats.ports[0], (PeerPort{22, PortListening}));
+        EXPECT_EQ(stats.ports[1], (PeerPort{8080, PortListening | PortExposed}));
+        EXPECT_EQ(stats.ports[2], (PeerPort{11434, PortListening}));
     }
 
-    TEST(WorthSending, OllamaChangeIsSent)
+    TEST(ApplyPorts, InstalledOnlyWhenNotRunning)
+    {
+        SystemSnapshot snapshot = Snapshot(0, 0);
+        snapshot.listening = {11434};
+        PeerStats stats = StatsFromSnapshot(snapshot);
+        ApplyPorts(stats, snapshot, {9000, 11434});
+        ASSERT_EQ(stats.ports.size(), 2u);
+        EXPECT_EQ(stats.ports[0], (PeerPort{9000, PortInstalled}));
+        EXPECT_EQ(stats.ports[1], (PeerPort{11434, PortListening}));
+    }
+
+    TEST(WorthSending, PortChangeIsSent)
     {
         SystemSnapshot snapshot = Snapshot(0.30f, 400);
         PeerStats sent = StatsFromSnapshot(snapshot);
-        ApplyOllama(sent, snapshot, false);
+        ApplyPorts(sent, snapshot, {});
         PeerStats next = sent;
-        next.ollamaRunning = true;
-        next.ollamaInstalled = true;
+        EXPECT_FALSE(WorthSending(sent, next));
+        next.ports.push_back({11434, PortListening});
         EXPECT_TRUE(WorthSending(sent, next));
     }
 }

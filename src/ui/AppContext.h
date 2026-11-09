@@ -8,6 +8,7 @@
 #include "GlRenderer.h"
 #include "Landscape.h"
 #include "Scene.h"
+#include "ServiceCatalog.h"
 #include "SystemMonitor.h"
 #include "Window.h"
 #include "ModelStore.h"
@@ -56,6 +57,8 @@ namespace Gibson
         ModelStore models;
         CommandRunner commands;
         SystemMonitor monitor;
+        // The services recognised by their port (Ollama...), from data/services.
+        ServiceCatalog services;
         Landscape landscape;
 
         bool dark{true};

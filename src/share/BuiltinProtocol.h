@@ -2,8 +2,9 @@
 
 // The protocol this version speaks, as the three routers: what a connection
 // starts with, the bulk requests, and the control link's frames. To add a
-// verb, write its handler and add it in MakeBuiltinProtocol (or, from
-// outside, on ShareService::Protocol() before Start()).
+// verb, write a Plugin (see Plugin.h) and give it to ShareService::AddPlugin
+// before Start(); only the core of the protocol (hello, pairing, files, the
+// control link) is built in here.
 
 #include "BulkRouter.h"
 #include "ConnectionRouter.h"

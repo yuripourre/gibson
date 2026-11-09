@@ -25,6 +25,7 @@
 #include "Net.h"
 #include "Pairing.h"
 #include "PeerTable.h"
+#include "Plugin.h"
 #include "PromptThrottle.h"
 #include "RemoteExec.h"
 #include "SendPlan.h"
@@ -137,6 +138,10 @@ namespace Gibson
 
         // The verbs this computer understands. Add handlers before Start().
         ShareProtocol& Protocol() { return m_protocol; }
+        // Adds a feature (verbs, control frames, services); before Start().
+        void AddPlugin(std::unique_ptr<Plugin> plugin);
+        // The services the plugins ask to be recognised by port.
+        const std::vector<ServiceSpec>& PluginServices() const { return m_pluginServices; }
 
         // Test hooks.
         uint16_t Port() const { return m_port; }
@@ -190,6 +195,8 @@ namespace Gibson
 
         // How requests are understood and answered.
         ShareProtocol m_protocol;
+        std::vector<std::unique_ptr<Plugin>> m_plugins;
+        std::vector<ServiceSpec> m_pluginServices;
         ControlServices m_controlServices;
         LinkManager m_linkManager;
         BulkServer m_bulkServer;

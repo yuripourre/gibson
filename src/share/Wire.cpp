@@ -75,25 +75,64 @@ namespace Gibson
         constexpr size_t StatsHeaderFields = 5;
         constexpr size_t DiskFields = 3;
         constexpr size_t MaxDiskName = 48;
-        constexpr const char* OllamaTrailer = "OLLAMA";
-        constexpr int OllamaAbsent = 0;
-        constexpr int OllamaInstalled = 1;
-        constexpr int OllamaRunning = 2;
+        // After the disks: SVC <n> then a port and its flags n times.
+        constexpr const char* PortsTrailer = "SVC";
+        // What older senders said about Ollama: OLLAMA <0 absent|1 installed|2 running>.
+        constexpr const char* LegacyOllamaTrailer = "OLLAMA";
+        constexpr uint16_t LegacyOllamaPort = 11434;
+        constexpr unsigned long MaxFlags = PortListening | PortExposed | PortInstalled;
 
-        int OllamaFlag(const PeerStats& stats)
+        bool ParseNumber(const std::string& text, unsigned long limit, unsigned long& value)
         {
-            if (stats.ollamaRunning)
-            {
-                return OllamaRunning;
-            }
-            return stats.ollamaInstalled ? OllamaInstalled : OllamaAbsent;
+            char* end = nullptr;
+            value = std::strtoul(text.c_str(), &end, 10);
+            return end != text.c_str() && *end == '\0' && text[0] != '-' && value <= limit;
         }
 
-        void ApplyOllamaFlag(PeerStats& stats, int flag)
+        // Takes a trailing ports trailer off `body` into `ports`; false when there is none.
+        bool TakePortsTrailer(Fields& body, std::vector<PeerPort>& ports)
         {
-            stats.ollamaKnown = true;
-            stats.ollamaRunning = flag == OllamaRunning;
-            stats.ollamaInstalled = flag >= OllamaInstalled;
+            // From the end, the nearest "SVC <n>" whose count fits what follows it.
+            for (size_t at = body.size(); at-- > StatsHeaderFields;)
+            {
+                unsigned long count = 0;
+                if (body[at] != PortsTrailer || at + 1 >= body.size() || !ParseNumber(body[at + 1], MaxPeerPorts, count) ||
+                    body.size() - at != 2 + 2 * count)
+                {
+                    continue;
+                }
+                std::vector<PeerPort> found;
+                for (size_t i = 0; i < count; ++i)
+                {
+                    unsigned long port = 0;
+                    unsigned long flags = 0;
+                    if (!ParseNumber(body[at + 2 + 2 * i], 65535, port) || port == 0 || !ParseNumber(body[at + 3 + 2 * i], MaxFlags, flags))
+                    {
+                        return false;
+                    }
+                    found.push_back({static_cast<uint16_t>(port), static_cast<uint8_t>(flags)});
+                }
+                std::sort(found.begin(), found.end(), [](const PeerPort& a, const PeerPort& b) { return a.port < b.port; });
+                ports = std::move(found);
+                body.resize(at);
+                return true;
+            }
+            return false;
+        }
+
+        bool TakeLegacyOllama(Fields& body, std::vector<PeerPort>& ports)
+        {
+            unsigned long flag = 0;
+            if (body.size() < StatsHeaderFields + 2 || body[body.size() - 2] != LegacyOllamaTrailer || !ParseNumber(body.back(), 2, flag))
+            {
+                return false;
+            }
+            body.resize(body.size() - 2);
+            if (flag > 0)
+            {
+                ports.push_back({LegacyOllamaPort, static_cast<uint8_t>(flag == 2 ? PortListening : PortInstalled)});
+            }
+            return true;
         }
 
         std::string Count(double value)
@@ -128,10 +167,16 @@ namespace Gibson
             fields.push_back(Count(stats.vramUsed));
             fields.push_back(Count(stats.vramTotal));
         }
-        if (stats.ollamaKnown)
+        if (!stats.ports.empty())
         {
-            fields.push_back(OllamaTrailer);
-            fields.push_back(std::to_string(OllamaFlag(stats)));
+            const size_t count = std::min(stats.ports.size(), MaxPeerPorts);
+            fields.push_back(PortsTrailer);
+            fields.push_back(std::to_string(count));
+            for (size_t i = 0; i < count; ++i)
+            {
+                fields.push_back(std::to_string(stats.ports[i].port));
+                fields.push_back(std::to_string(stats.ports[i].flags));
+            }
         }
         return fields;
     }
@@ -139,17 +184,10 @@ namespace Gibson
     std::optional<PeerStats> ParseStats(const Fields& fields)
     {
         Fields body = fields;
-        int ollamaFlag = -1;
-        if (body.size() >= StatsHeaderFields + 2 && body[body.size() - 2] == OllamaTrailer)
+        std::vector<PeerPort> ports;
+        if (!TakePortsTrailer(body, ports))
         {
-            char* end = nullptr;
-            const long flag = std::strtol(body.back().c_str(), &end, 10);
-            if (end != body.back().c_str() && *end == '\0' && flag >= OllamaAbsent && flag <= OllamaRunning)
-            {
-                ollamaFlag = static_cast<int>(flag);
-            }
-            body.pop_back();
-            body.pop_back();
+            TakeLegacyOllama(body, ports);
         }
         if (body.size() < StatsHeaderFields || body[0] != "STATS" || (body.size() - StatsHeaderFields) % DiskFields != 0)
         {
@@ -174,10 +212,7 @@ namespace Gibson
             }
             stats.disks.push_back({name, used, total});
         }
-        if (ollamaFlag >= 0)
-        {
-            ApplyOllamaFlag(stats, ollamaFlag);
-        }
+        stats.ports = std::move(ports);
         stats.known = true;
         return stats;
     }

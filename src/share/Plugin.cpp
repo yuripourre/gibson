@@ -1,0 +1,83 @@
+#include "Plugin.h"
+
+#include "handlers/ExecHandler.h"
+#include "handlers/UpdateHandler.h"
+
+namespace Gibson
+{
+    namespace
+    {
+        // Runs `inner` only while its gate lets the request through.
+        class GatedHandler : public BulkHandler
+        {
+        public:
+            GatedHandler(std::unique_ptr<BulkHandler> inner, VerbGate gate)
+                : m_inner{std::move(inner)}
+                , m_gate{std::move(gate)}
+            {
+            }
+
+            std::string_view Verb() const override { return m_inner->Verb(); }
+            size_t FieldCount() const override { return m_inner->FieldCount(); }
+
+            BulkNext Handle(BulkSession& session, const Fields& request) override
+            {
+                if (!m_gate.allowed(session.services))
+                {
+                    session.channel.WriteFrame({"ERR", m_gate.refusal});
+                    return BulkNext::Continue;
+                }
+                return m_inner->Handle(session, request);
+            }
+
+        private:
+            std::unique_ptr<BulkHandler> m_inner;
+            VerbGate m_gate;
+        };
+
+        class ExecPlugin : public Plugin
+        {
+        public:
+            std::string_view Id() const override { return "exec"; }
+
+            void Contribute(PluginHost& host) override
+            {
+                host.AddVerb(std::make_unique<ExecHandler>(),
+                    {[](const BulkServices& services) { return services.exec.enabled; }, "Remote commands are off on that computer."});
+                // Listing what is shared stays open to every paired computer.
+                host.AddVerb(std::make_unique<CommandsHandler>());
+            }
+        };
+
+        class UpdatePlugin : public Plugin
+        {
+        public:
+            std::string_view Id() const override { return "update"; }
+
+            void Contribute(PluginHost& host) override
+            {
+                // The inbox answers with its own reason (policy, size, busy), so no gate here.
+                host.AddVerb(std::make_unique<UpdateHandler>());
+            }
+        };
+    }
+
+    void PluginHost::AddVerb(std::unique_ptr<BulkHandler> handler, VerbGate gate)
+    {
+        if (gate.allowed)
+        {
+            handler = std::make_unique<GatedHandler>(std::move(handler), std::move(gate));
+        }
+        m_protocol.bulk.Add(std::move(handler));
+    }
+
+    std::unique_ptr<Plugin> MakeExecPlugin()
+    {
+        return std::make_unique<ExecPlugin>();
+    }
+
+    std::unique_ptr<Plugin> MakeUpdatePlugin()
+    {
+        return std::make_unique<UpdatePlugin>();
+    }
+}

@@ -154,6 +154,12 @@ namespace Gibson
         m_dirty = true;
     }
 
+    void Landscape::SetServices(const ServiceCatalog* services)
+    {
+        m_context.services = services;
+        m_dirty = true;
+    }
+
     void Landscape::SetWindows(std::vector<OpenWindow> windows)
     {
         m_appsPart->SetWindows(std::move(windows));

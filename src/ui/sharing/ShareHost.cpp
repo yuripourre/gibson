@@ -78,6 +78,11 @@ namespace Gibson
         settings.updateFolder = updateFolder;
 
         m_service = std::make_unique<ShareService>(std::move(settings), std::move(callbacks));
+        // What plugins ask to be recognised by port joins the catalog (once, before anything is drawn).
+        for (const ServiceSpec& spec : m_service->PluginServices())
+        {
+            m_app.services.Add(spec);
+        }
         if (!m_service->Start())
         {
             m_service.reset();

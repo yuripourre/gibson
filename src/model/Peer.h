@@ -28,6 +28,23 @@ namespace Gibson
     // At most this many disks travel in the stats.
     constexpr size_t MaxPeerDisks = 6;
 
+    // At most this many ports travel in the stats.
+    constexpr size_t MaxPeerPorts = 24;
+
+    // How a port is seen from outside: bits of PeerPort::flags.
+    constexpr uint8_t PortListening = 1;
+    constexpr uint8_t PortExposed = 2;
+    // Not open, but the program that would open it is installed.
+    constexpr uint8_t PortInstalled = 4;
+
+    struct PeerPort
+    {
+        uint16_t port{};
+        uint8_t flags{};
+
+        bool operator==(const PeerPort&) const = default;
+    };
+
     struct PeerDisk
     {
         std::string name;
@@ -48,9 +65,8 @@ namespace Gibson
         std::string vramName;
         std::vector<PeerDisk> disks;
         bool known{};
-        bool ollamaKnown{};
-        bool ollamaInstalled{};
-        bool ollamaRunning{};
+        // Sorted by port, at most MaxPeerPorts.
+        std::vector<PeerPort> ports;
 
         bool operator==(const PeerStats&) const = default;
     };

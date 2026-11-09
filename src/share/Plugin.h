@@ -1,0 +1,68 @@
+#pragma once
+
+// A plugin is one feature that reaches across the paired link: it may add
+// verbs other computers can call (remote execution, updates, ...), frames on
+// the control link, and services Gibson recognises by port (so they show on
+// the islands). The built-in ones (ExecPlugin, UpdatePlugin) go through
+// the same door as any other: ShareService::AddPlugin, before Start().
+//
+// Everything a plugin adds is in place before the service runs and is not
+// changed after, so the hot paths read it without locks.
+
+#include "BulkRouter.h"
+#include "BuiltinProtocol.h"
+#include "ServiceCatalog.h"
+
+#include <functional>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace Gibson
+{
+    // When a verb may be used: `allowed` is asked before the handler runs, and
+    // `refusal` is what the caller reads when it says no. This is the one
+    // place a setting (remote-commands, updates...) turns a verb off.
+    struct VerbGate
+    {
+        std::function<bool(const BulkServices&)> allowed;
+        std::string refusal;
+    };
+
+    class PluginHost
+    {
+    public:
+        PluginHost(ShareProtocol& protocol, std::vector<ServiceSpec>& services)
+            : m_protocol{protocol}
+            , m_services{services}
+        {
+        }
+
+        // A request a paired computer may make; refused with `gate.refusal` while gated off.
+        void AddVerb(std::unique_ptr<BulkHandler> handler, VerbGate gate = {});
+        // A frame on the long-lived control link.
+        void AddControl(std::unique_ptr<ControlHandler> handler) { m_protocol.control.Add(std::move(handler)); }
+        // A service shown on the plates of the port it listens on.
+        void AddService(ServiceSpec spec) { m_services.push_back(std::move(spec)); }
+
+    private:
+        ShareProtocol& m_protocol;
+        std::vector<ServiceSpec>& m_services;
+    };
+
+    class Plugin
+    {
+    public:
+        virtual ~Plugin() = default;
+        virtual std::string_view Id() const = 0;
+        // Adds what it offers; called once.
+        virtual void Contribute(PluginHost& host) = 0;
+    };
+
+    // Remote commands: EXEC (run one here, with a terminal) and CMDS (list
+    // the ones shared), gated by the `remote-commands` setting.
+    std::unique_ptr<Plugin> MakeExecPlugin();
+    // UPDATE: a new Gibson sent over the link, gated by the `updates` setting.
+    std::unique_ptr<Plugin> MakeUpdatePlugin();
+}

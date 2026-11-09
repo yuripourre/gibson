@@ -76,6 +76,8 @@ namespace Gibson
         void SetLinks(std::vector<LinkMark> links);
         // The computers running Gibson, for the doors.
         void SetPeers(std::vector<PeerView> peers);
+        // The services recognised by port, shown on the plates; must outlive the landscape.
+        void SetServices(const ServiceCatalog* services);
         // The desktop's open windows, for the apps' buildings.
         void SetWindows(std::vector<OpenWindow> windows);
         // The windows whose live picture is showing.

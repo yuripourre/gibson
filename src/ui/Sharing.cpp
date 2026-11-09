@@ -8,7 +8,6 @@
 #include "WorldEntries.h"
 
 #include "HostFiles.h"
-#include "OllamaStatus.h"
 
 #include <glib.h>
 
@@ -18,7 +17,7 @@ namespace Gibson
 {
     namespace
     {
-        constexpr double OllamaBinaryRecheckSeconds = 60.0;
+        constexpr double InstalledRecheckSeconds = 60.0;
     }
 
     Sharing::Sharing(AppContext& app)
@@ -84,14 +83,14 @@ namespace Gibson
         if (service->BeingWatched())
         {
             const double now = static_cast<double>(g_get_monotonic_time()) / G_USEC_PER_SEC;
-            if (m_ollamaBinaryCheckedAt <= 0 || now - m_ollamaBinaryCheckedAt >= OllamaBinaryRecheckSeconds)
+            if (m_installedCheckedAt <= 0 || now - m_installedCheckedAt >= InstalledRecheckSeconds)
             {
                 HostFiles files;
-                m_ollamaBinary = OllamaBinaryInstalled(files);
-                m_ollamaBinaryCheckedAt = now;
+                m_installedPorts = m_app.services.InstalledPorts(files);
+                m_installedCheckedAt = now;
             }
         }
-        ApplyOllama(next, snapshot, m_ollamaBinary);
+        ApplyPorts(next, snapshot, m_installedPorts);
         if (WorthSending(m_sent, next))
         {
             m_sent = next;

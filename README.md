@@ -169,19 +169,52 @@ each feature registers its own in `Register(ActionRegistry&)`:
 
 `App` installs the whole registry as `scene.*`; there is no switch to extend.
 
+### A plugin (remote execution and visibility)
+
+A plugin is one feature that reaches across the paired link. Remote commands
+(`ExecPlugin`) and remote updates (`UpdatePlugin`) are plugins like any other
+(`src/share/Plugin.cpp`). A `Plugin` has an `Id()` and `Contribute(PluginHost&)`,
+which may add:
+
+- `AddVerb(handler, gate)`: a request paired computers can make (a `BulkHandler`:
+  `Verb()`, `FieldCount()`, `Handle`). The `VerbGate` (`allowed`, `refusal`) is
+  the one place a setting turns it off, so a handler never checks it itself.
+- `AddControl(handler)`: a frame on the long-lived control link.
+- `AddService(spec)`: a service recognised by port (below).
+
+Give it to `ShareService::AddPlugin` before `Start()` (the built-in two are added
+in its constructor) and test it as in `tests/share/PluginTest.cpp` and
+`tests/share/ServiceTest.cpp`. Only the core of the protocol (hello, pairing,
+files, the control link) is in `MakeBuiltinProtocol`.
+
+### A service on the islands
+
+Every island, this computer's and each paired one's, shows a plate per
+listening port (green: this machine only; amber: reachable from the network).
+A port a service claims also shows that service's picture over the plate, and
+a service installed but not running shows dim on the other computers' islands.
+A service is one file, no code: `data/services/<name>.ini`
+
+    id=ollama
+    label=Ollama
+    ports=11434
+    binaries=/usr/bin/ollama, ~/.local/bin/ollama
+    icon=icons/ollama.svg
+
+Files are read once at start from the system data folders, `~/.local/share/gibson/services/`
+and `~/.config/gibson/services/` (later ones replace earlier ones of the same id).
+Ports travel in the `STATS` frame as a trailer (`SVC <n> <port> <flags>...`, two
+bytes a port, at most 24, sent only while another computer watches and only when
+the set changes); the receiving computer resolves each port to a service through
+its own catalog, so no pictures travel. Computers older than this change drop
+the new frame's trailer as malformed, so update both ends together.
+
 ### A sharing message
 
-The wire protocol is three routers of handlers, one per kind of connection.
-To add a request that paired computers can make (say `STAT` for a file's size):
-
-1. Write a `BulkHandler` (`Verb()`, `FieldCount()`, `Handle`) in
-   `src/share/handlers/FileHandlers.cpp` (or a file of your own).
-2. Add it in `MakeBuiltinProtocol` (`BuiltinProtocol.cpp`); live-stats messages
-   are `ControlHandler`s and the first line of a connection a
-   `ConnectionHandler` in the same way, with `NeedsPairing` saying whether
-   strangers may use it.
-3. Test it through `ShareService::Protocol()` with the other handlers, as in
-   `tests/share/ServiceTest.cpp` (`ACustomBulkHandlerAnswersPairedComputersOnly`).
+For a request or frame of your own, write a plugin (above). The wire protocol
+is three routers of handlers, one per kind of connection; the first line of a
+connection is a `ConnectionHandler` (with `NeedsPairing` saying whether strangers
+may use it), added in `MakeBuiltinProtocol` (`BuiltinProtocol.cpp`).
 
 ### A kind of world object
 

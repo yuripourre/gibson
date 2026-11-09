@@ -33,7 +33,6 @@ namespace Gibson
         std::atomic<unsigned> g_unitCounter{0};
 
         // Reasons a request is refused, as the other computer is told.
-        constexpr const char* Off = "Remote commands are off on that computer.";
         constexpr const char* TooMany = "That computer is running too many remote commands.";
         constexpr const char* BadRequest = "bad request";
         constexpr const char* CannotStart = "Cannot start the command there.";
@@ -279,11 +278,7 @@ namespace Gibson
     {
         Channel& channel = session.channel;
         const ExecSettings& settings = session.services.exec;
-        if (!settings.enabled)
-        {
-            channel.WriteFrame({"ERR", Off});
-            return BulkNext::Continue;
-        }
+        // Whether remote commands are on is the plugin's gate (ExecPlugin).
         const std::optional<ExecRequest> parsed = ParseExecRequest(request);
         if (!parsed)
         {

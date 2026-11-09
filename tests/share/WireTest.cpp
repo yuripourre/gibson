@@ -136,10 +136,10 @@ namespace Gibson
         ASSERT_TRUE(parsed.has_value());
         EXPECT_EQ(parsed->vramTotal, 0);
         EXPECT_EQ(parsed->disks.size(), 1u);
-        EXPECT_FALSE(parsed->ollamaKnown);
+        EXPECT_TRUE(parsed->ports.empty());
     }
 
-    TEST(Stats, OllamaTrailerRoundTrips)
+    TEST(Stats, PortsTrailerRoundTrips)
     {
         PeerStats stats;
         stats.known = true;
@@ -147,27 +147,64 @@ namespace Gibson
         stats.cores = 4;
         stats.memUsed = 1e9;
         stats.memTotal = 8e9;
-        stats.ollamaKnown = true;
-        stats.ollamaInstalled = true;
-        stats.ollamaRunning = true;
+        stats.disks.push_back({"/", 1e9, 2e9});
+        stats.ports = {{22, PortListening}, {11434, PortListening | PortExposed}, {12000, PortInstalled}};
         const Fields encoded = EncodeStats(stats);
-        ASSERT_GE(encoded.size(), 7u);
-        EXPECT_EQ(encoded[encoded.size() - 2], "OLLAMA");
-        EXPECT_EQ(encoded.back(), "2");
         const std::optional<PeerStats> parsed = ParseStats(encoded);
         ASSERT_TRUE(parsed.has_value());
-        EXPECT_TRUE(parsed->ollamaKnown);
-        EXPECT_TRUE(parsed->ollamaInstalled);
-        EXPECT_TRUE(parsed->ollamaRunning);
+        EXPECT_EQ(parsed->ports, stats.ports);
+        ASSERT_EQ(parsed->disks.size(), 1u);
     }
 
-    TEST(Stats, OllamaTrailerOnOldDiskLayout)
+    TEST(Stats, PortsTrailerWithoutDisks)
     {
-        const Fields fields{"STATS", "0", "1", "0", "1000", "OLLAMA", "1"};
+        const Fields fields{"STATS", "0", "1", "0", "1000", "SVC", "1", "11434", "1"};
         const std::optional<PeerStats> parsed = ParseStats(fields);
         ASSERT_TRUE(parsed.has_value());
-        EXPECT_TRUE(parsed->ollamaKnown);
-        EXPECT_TRUE(parsed->ollamaInstalled);
-        EXPECT_FALSE(parsed->ollamaRunning);
+        ASSERT_EQ(parsed->ports.size(), 1u);
+        EXPECT_EQ(parsed->ports[0], (PeerPort{11434, PortListening}));
+    }
+
+    TEST(Stats, PortsTrailerWithTheWrongCountIsNotATrailer)
+    {
+        // The count says two but one follows: it reads as a disk, and the fields do not fit.
+        const Fields fields{"STATS", "0", "1", "0", "1000", "SVC", "2", "11434", "1"};
+        EXPECT_FALSE(ParseStats(fields).has_value());
+    }
+
+    TEST(Stats, PortsTrailerRejectsJunk)
+    {
+        const Fields badPort{"STATS", "0", "1", "0", "1000", "SVC", "1", "99999", "1"};
+        EXPECT_FALSE(ParseStats(badPort).has_value());
+        const Fields badFlags{"STATS", "0", "1", "0", "1000", "SVC", "1", "80", "9"};
+        EXPECT_FALSE(ParseStats(badFlags).has_value());
+        const Fields negative{"STATS", "0", "1", "0", "1000", "SVC", "1", "-80", "1"};
+        EXPECT_FALSE(ParseStats(negative).has_value());
+    }
+
+    TEST(Stats, TooManyPortsAreNotSent)
+    {
+        PeerStats stats;
+        stats.known = true;
+        for (int i = 0; i < 100; ++i)
+        {
+            stats.ports.push_back({static_cast<uint16_t>(1000 + i), PortListening});
+        }
+        const std::optional<PeerStats> parsed = ParseStats(EncodeStats(stats));
+        ASSERT_TRUE(parsed.has_value());
+        EXPECT_EQ(parsed->ports.size(), MaxPeerPorts);
+    }
+
+    TEST(Stats, LegacyOllamaTrailerBecomesAPort)
+    {
+        const Fields running{"STATS", "0", "1", "0", "1000", "OLLAMA", "2"};
+        const std::optional<PeerStats> parsed = ParseStats(running);
+        ASSERT_TRUE(parsed.has_value());
+        ASSERT_EQ(parsed->ports.size(), 1u);
+        EXPECT_EQ(parsed->ports[0], (PeerPort{11434, PortListening}));
+        const Fields installed{"STATS", "0", "1", "0", "1000", "OLLAMA", "1"};
+        EXPECT_EQ(ParseStats(installed)->ports[0], (PeerPort{11434, PortInstalled}));
+        const Fields absent{"STATS", "0", "1", "0", "1000", "OLLAMA", "0"};
+        EXPECT_TRUE(ParseStats(absent)->ports.empty());
     }
 }

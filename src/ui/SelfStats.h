@@ -18,7 +18,9 @@ namespace Gibson
 
     PeerStats StatsFromSnapshot(const SystemSnapshot& snapshot);
 
-    void ApplyOllama(PeerStats& stats, const SystemSnapshot& snapshot, bool binaryInstalled);
+    // The ports it listens on (from the snapshot), and those of services
+    // installed here but not running (`installedPorts`, sorted), in `stats.ports`.
+    void ApplyPorts(PeerStats& stats, const SystemSnapshot& snapshot, const std::vector<int>& installedPorts);
 
     // Whether `next` differs enough from `sent`: never sent, a different
     // machine shape (cores, memory size, disks), or a number moved a threshold.

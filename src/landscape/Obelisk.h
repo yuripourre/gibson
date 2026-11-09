@@ -1,6 +1,8 @@
 #pragma once
 
 #include "LandParts.h"
+#include "Peer.h"
+#include "ServiceCatalog.h"
 #include "SystemMonitor.h"
 
 #include <set>
@@ -39,6 +41,14 @@ namespace Gibson
     // numbers by place (AssignSlots), empty where a place is free, so a port
     // keeps its place while others come and go. Ports in `exposed` (reachable
     // from other machines) are amber, the rest green.
+    // A port the catalog knows (`services`) also shows its picture over the plate.
     void BuildSockets(const District& district, const std::vector<std::string>& slots, const std::set<std::string>& exposed, bool dark,
+        LandGeometry& out, const ServiceCatalog* services = nullptr);
+
+    // One such plate for `port` at (px, pz) on a pad of height `padHeight`,
+    // shared by this machine's row and the islands': green when listening on
+    // this machine only, amber when exposed, stone and dim when `flags` has
+    // only PortInstalled. `owner` (a computer's name) leads the hover card.
+    void BuildPortPlate(float px, float pz, float padHeight, int port, uint8_t flags, const ServiceSpec* service, bool dark, const std::string& owner,
         LandGeometry& out);
 }

@@ -35,6 +35,7 @@ gibson_package(share
         UpdateInbox.cpp
         Wire.cpp
         WorkerPool.cpp
+        Plugin.cpp
         handlers/ConnectionHandlers.cpp
         handlers/ControlHandlers.cpp
         handlers/ExecHandler.cpp

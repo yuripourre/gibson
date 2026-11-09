@@ -1,0 +1,77 @@
+#include "ServiceCatalog.h"
+
+#include "FakeFiles.h"
+
+#include <gtest/gtest.h>
+
+namespace Gibson
+{
+    namespace
+    {
+        const char* const OllamaManifest = "# a comment\nid=ollama\nlabel=Ollama\nports=11434, 11435\nbinaries=/usr/bin/ollama, ~/.local/bin/ollama\nicon=/x/ollama.svg\n";
+    }
+
+    TEST(ServiceCatalog, ParsesAManifest)
+    {
+        const std::optional<ServiceSpec> spec = ParseServiceSpec(OllamaManifest);
+        ASSERT_TRUE(spec.has_value());
+        EXPECT_EQ(spec->id, "ollama");
+        EXPECT_EQ(spec->label, "Ollama");
+        EXPECT_EQ(spec->ports, (std::vector<int>{11434, 11435}));
+        EXPECT_EQ(spec->binaries.size(), 2u);
+        EXPECT_EQ(spec->icon, "/x/ollama.svg");
+    }
+
+    TEST(ServiceCatalog, ManifestNeedsAnIdAndAValidPort)
+    {
+        EXPECT_FALSE(ParseServiceSpec("ports=80\n").has_value());
+        EXPECT_FALSE(ParseServiceSpec("id=x\n").has_value());
+        EXPECT_FALSE(ParseServiceSpec("id=x\nports=0, 70000, abc\n").has_value());
+        const std::optional<ServiceSpec> spec = ParseServiceSpec("id=x\nports=0, 80, abc\n");
+        ASSERT_TRUE(spec.has_value());
+        EXPECT_EQ(spec->ports, (std::vector<int>{80}));
+        EXPECT_EQ(spec->label, "x");
+    }
+
+    TEST(ServiceCatalog, FindsAServiceByAnyOfItsPorts)
+    {
+        ServiceCatalog catalog;
+        catalog.Add(*ParseServiceSpec(OllamaManifest));
+        catalog.Add(*ParseServiceSpec("id=web\nports=80\n"));
+        ASSERT_NE(catalog.ForPort(11435), nullptr);
+        EXPECT_EQ(catalog.ForPort(11435)->id, "ollama");
+        EXPECT_EQ(catalog.ForPort(80)->id, "web");
+        EXPECT_EQ(catalog.ForPort(81), nullptr);
+    }
+
+    TEST(ServiceCatalog, ALaterManifestOfTheSameIdReplaces)
+    {
+        ServiceCatalog catalog;
+        catalog.Add(*ParseServiceSpec("id=x\nports=80\n"));
+        catalog.Add(*ParseServiceSpec("id=x\nports=81\n"));
+        EXPECT_EQ(catalog.All().size(), 1u);
+        EXPECT_EQ(catalog.ForPort(80), nullptr);
+        EXPECT_NE(catalog.ForPort(81), nullptr);
+    }
+
+    TEST(ServiceCatalog, LoadsEveryIniInTheFolders)
+    {
+        TestSupport::FakeFiles files;
+        files.Add("/a/ollama.ini", OllamaManifest);
+        files.Add("/a/readme.txt", "id=no\nports=1\n");
+        files.Add("/b/ollama.ini", "id=ollama\nlabel=Mine\nports=11434\n");
+        const ServiceCatalog catalog = LoadServiceCatalog({"/a", "/b"}, files);
+        ASSERT_EQ(catalog.All().size(), 1u);
+        EXPECT_EQ(catalog.All()[0].label, "Mine");
+    }
+
+    TEST(ServiceCatalog, InstalledPortsListServicesWhoseProgramExists)
+    {
+        TestSupport::FakeFiles files;
+        files.Add("/usr/bin/ollama", "bin");
+        ServiceCatalog catalog;
+        catalog.Add(*ParseServiceSpec(OllamaManifest));
+        catalog.Add(*ParseServiceSpec("id=web\nports=80\nbinaries=/usr/bin/nginx\n"));
+        EXPECT_EQ(catalog.InstalledPorts(files), (std::vector<int>{11434}));
+    }
+}

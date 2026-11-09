@@ -37,9 +37,9 @@ gibson_tests(system
     system/DiskParsersTest.cpp
     system/MemoryParsersTest.cpp
     system/NetParsersTest.cpp
-    system/OllamaStatusTest.cpp
     system/ProcessParsersTest.cpp
     system/ProbesTest.cpp
+    system/ServiceCatalogTest.cpp
     system/VideoParsersTest.cpp)
 gibson_tests(world
     world/ConfigTest.cpp
@@ -59,6 +59,7 @@ gibson_tests(share
     share/WireTest.cpp
     share/NamesTest.cpp
     share/PeerTableTest.cpp
+    share/PluginTest.cpp
     share/PromptThrottleTest.cpp
     share/ProtocolTest.cpp
     share/RemoteExecTest.cpp

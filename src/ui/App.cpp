@@ -27,7 +27,9 @@ namespace Gibson
         , world{config.world}
         , models{config.models}
         , commands{config.terminal}
+        , services{LoadServiceCatalog(ServiceFolders(), HostFiles())}
     {
+        landscape.SetServices(&services);
         if (!this->options.root.empty())
         {
             config.root = this->options.root;

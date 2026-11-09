@@ -2,6 +2,7 @@
 #include "parts/IslandBuilder.h"
 #include "parts/PeerSlots.h"
 #include "parts/PeersPart.h"
+#include "Obelisk.h"
 #include "River.h"
 #include "Station.h"
 
@@ -364,5 +365,59 @@ namespace Gibson
         LandGeometry out;
         Boxes(part, out);
         EXPECT_EQ(std::count_if(out.boxes.begin(), out.boxes.end(), [](const LandBox& box) { return box.pick.title.rfind("Bob · C", 0) == 0 && std::isdigit(static_cast<unsigned char>(box.pick.title.back())); }), 5);
+    }
+
+    TEST(PeerPorts, AnOnlinePeerShowsAPlatePerPortAndTheServiceIcon)
+    {
+        PeerView peer = Peer("a", "Bob", PeerState::Online, true);
+        peer.stats.known = true;
+        peer.stats.ports = {{22, PortListening}, {11434, PortListening | PortExposed}};
+        ServiceCatalog catalog;
+        catalog.Add(*ParseServiceSpec("id=ollama\nlabel=Ollama\nports=11434\nicon=/x/ollama.svg\n"));
+        LandGeometry without;
+        BuildIsland(peer, 0, 0, true, "t", "d", SignalsFor(true), true, &catalog, without);
+        peer.stats.ports.clear();
+        LandGeometry none;
+        BuildIsland(peer, 0, 0, true, "t", "d", SignalsFor(true), true, &catalog, none);
+        EXPECT_EQ(without.blocks.size() - none.blocks.size(), 4u);
+        ASSERT_EQ(without.icons.size(), 1u);
+        EXPECT_EQ(without.icons[0].appId, "gibson-service-ollama");
+        EXPECT_FLOAT_EQ(without.icons[0].alpha, 1.0f);
+        EXPECT_TRUE(none.icons.empty());
+    }
+
+    TEST(PeerPorts, AnInstalledServiceThatIsNotRunningIsDim)
+    {
+        PeerView peer = Peer("a", "Bob", PeerState::Online, true);
+        peer.stats.known = true;
+        peer.stats.ports = {{11434, PortInstalled}};
+        ServiceCatalog catalog;
+        catalog.Add(*ParseServiceSpec("id=ollama\nports=11434\nicon=/x/ollama.svg\n"));
+        LandGeometry out;
+        BuildIsland(peer, 0, 0, true, "t", "d", SignalsFor(true), true, &catalog, out);
+        ASSERT_EQ(out.icons.size(), 1u);
+        EXPECT_LT(out.icons[0].alpha, 1.0f);
+    }
+
+    TEST(PeerPorts, AnUnreachablePeerShowsNone)
+    {
+        PeerView peer = Peer("a", "Bob", PeerState::Unreachable, true);
+        peer.stats.known = true;
+        peer.stats.ports = {{22, PortListening}};
+        LandGeometry on;
+        BuildIsland(peer, 0, 0, true, "t", "d", SignalsFor(true), true, nullptr, on);
+        LandGeometry off;
+        BuildIsland(peer, 0, 0, false, "t", "d", SignalsFor(true), true, nullptr, off);
+        EXPECT_LT(off.blocks.size(), on.blocks.size());
+    }
+
+    TEST(LocalPorts, AKnownPortShowsItsIconOverThePlate)
+    {
+        ServiceCatalog catalog;
+        catalog.Add(*ParseServiceSpec("id=ollama\nports=11434\nicon=/x/ollama.svg\n"));
+        LandGeometry out;
+        BuildSockets(District{}, {"22", "11434"}, {}, true, out, &catalog);
+        ASSERT_EQ(out.icons.size(), 1u);
+        EXPECT_EQ(out.icons[0].file, "/x/ollama.svg");
     }
 }

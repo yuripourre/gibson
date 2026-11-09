@@ -2,6 +2,7 @@
 
 #include "LandParts.h"
 #include "Peer.h"
+#include "ServiceCatalog.h"
 #include "Station.h"
 #include "Theme.h"
 
@@ -16,5 +17,5 @@ namespace Gibson
     // disk blocks like the ones of this machine, in stone while it is off or
     // has told nothing. All of it answers to the door's address (`target`).
     void BuildIsland(const PeerView& peer, float x, float z, bool lit, const std::string& target, const std::string& detail, const Signals& signals,
-        LandGeometry& out);
+        bool dark, const ServiceCatalog* services, LandGeometry& out);
 }

@@ -1,6 +1,6 @@
 #include "IslandBuilder.h"
 
-#include "DataPaths.h"
+#include "Obelisk.h"
 #include "Format.h"
 #include "PeerText.h"
 #include "Station.h"
@@ -24,10 +24,10 @@ namespace Gibson
         constexpr float MonolithScreenDepth = 0.02f;
         constexpr float MonolithDarken = 0.45f;
         constexpr size_t MaxCommandTitleChars = 40;
-        constexpr float OllamaIconSize = 0.35f;
-        constexpr float OllamaIconInset = 0.45f;
-        constexpr float OllamaIconLift = 0.05f;
-        constexpr float OllamaIconDimAlpha = 0.45f;
+        // Plates in a row near the pad's front edge; eight fit its width.
+        constexpr size_t MaxIslandPorts = 8;
+        constexpr float PortStep = 0.55f;
+        constexpr float PortRowInset = 0.5f;
 
         std::string Truncated(const std::string& text, size_t characters)
         {
@@ -50,7 +50,7 @@ namespace Gibson
     }
 
     void BuildIsland(const PeerView& peer, float x, float z, bool lit, const std::string& target, const std::string& detail, const Signals& signals,
-        LandGeometry& out)
+        bool dark, const ServiceCatalog* services, LandGeometry& out)
     {
         const bool known = lit && peer.stats.known;
         const StationScale scale = IslandScale();
@@ -107,16 +107,17 @@ namespace Gibson
         }
         BuildStationDisks(x + scale.diskX, pz, scale.padHeight, scale, signals.stone, signals, stationDisks, out, target);
 
-        if (known && peer.stats.ollamaKnown && peer.stats.ollamaInstalled)
+        if (known)
         {
-            const std::string iconPath = ShareDataFile(OllamaIconRelativePath);
-            if (!iconPath.empty())
+            // Along the pad's front, centered; the ones that fit, in port order.
+            const size_t count = std::min(peer.stats.ports.size(), MaxIslandPorts);
+            const float pz = z + scale.padDepth / 2 - PortRowInset;
+            for (size_t i = 0; i < count; ++i)
             {
-                const float ix = x - scale.padWidth / 2 + OllamaIconInset;
-                const float iz = z + scale.padDepth / 4;
-                const float alpha = lit && peer.stats.ollamaRunning ? 1.0f : OllamaIconDimAlpha;
-                out.icons.push_back({OllamaLandscapeIconId, ix, scale.padHeight + OllamaIconSize / 2 + OllamaIconLift, iz, OllamaIconSize, iconPath, {},
-                    alpha});
+                const PeerPort& port = peer.stats.ports[i];
+                const float px = x + (static_cast<float>(i) - static_cast<float>(count - 1) / 2.0f) * PortStep;
+                BuildPortPlate(px, pz, scale.padHeight, port.port, port.flags, services != nullptr ? services->ForPort(port.port) : nullptr, dark,
+                    peer.name, out);
             }
         }
 

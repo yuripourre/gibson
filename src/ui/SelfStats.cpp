@@ -1,7 +1,5 @@
 #include "SelfStats.h"
 
-#include "OllamaStatus.h"
-
 #include <algorithm>
 #include <cmath>
 
@@ -49,11 +47,35 @@ namespace Gibson
         return stats;
     }
 
-    void ApplyOllama(PeerStats& stats, const SystemSnapshot& snapshot, bool binaryInstalled)
+    void ApplyPorts(PeerStats& stats, const SystemSnapshot& snapshot, const std::vector<int>& installedPorts)
     {
-        stats.ollamaRunning = OllamaListening(snapshot);
-        stats.ollamaInstalled = stats.ollamaRunning || binaryInstalled;
-        stats.ollamaKnown = true;
+        constexpr int MaxPort = 65535;
+        stats.ports.clear();
+        for (int port : snapshot.listening)
+        {
+            if (port > 0 && port <= MaxPort)
+            {
+                const bool open = std::find(snapshot.exposed.begin(), snapshot.exposed.end(), port) != snapshot.exposed.end();
+                stats.ports.push_back({static_cast<uint16_t>(port), static_cast<uint8_t>(PortListening | (open ? PortExposed : 0))});
+            }
+        }
+        for (int port : installedPorts)
+        {
+            if (port > 0 && port <= MaxPort)
+            {
+                stats.ports.push_back({static_cast<uint16_t>(port), PortInstalled});
+            }
+        }
+        std::sort(stats.ports.begin(), stats.ports.end(), [](const PeerPort& a, const PeerPort& b) {
+            return a.port != b.port ? a.port < b.port : (a.flags & PortListening) > (b.flags & PortListening);
+        });
+        // One entry per port: running wins over merely installed.
+        stats.ports.erase(std::unique(stats.ports.begin(), stats.ports.end(), [](const PeerPort& a, const PeerPort& b) { return a.port == b.port; }),
+            stats.ports.end());
+        if (stats.ports.size() > MaxPeerPorts)
+        {
+            stats.ports.resize(MaxPeerPorts);
+        }
     }
 
     namespace
@@ -67,8 +89,7 @@ namespace Gibson
     bool WorthSending(const PeerStats& sent, const PeerStats& next)
     {
         if (!sent.known || sent.cores != next.cores || sent.memTotal != next.memTotal || sent.disks.size() != next.disks.size() ||
-            sent.vramTotal != next.vramTotal || sent.vramName != next.vramName || sent.ollamaKnown != next.ollamaKnown ||
-            sent.ollamaInstalled != next.ollamaInstalled || sent.ollamaRunning != next.ollamaRunning)
+            sent.vramTotal != next.vramTotal || sent.vramName != next.vramName || sent.ports != next.ports)
         {
             return true;
         }

@@ -9,7 +9,7 @@ gibson_package(system
         HostFiles.cpp
         MemoryParsers.cpp
         NetParsers.cpp
-        OllamaStatus.cpp
+        ServiceCatalog.cpp
         ProcessParsers.cpp
         VideoParsers.cpp
         Sampler.cpp

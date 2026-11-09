@@ -49,6 +49,15 @@ namespace Gibson
         , m_bulkServer{m_protocol.bulk, BulkServices{m_fs, m_book, m_folder, m_exec, m_sharedCommands, m_updates}, m_pool, [this](const BulkReceipt& receipt) { OnBulkReceived(receipt); }}
     {
         MakeBuiltinProtocol(m_protocol, ProtocolParts{m_selfName, m_pairing, m_linkManager, m_bulkServer});
+        AddPlugin(MakeExecPlugin());
+        AddPlugin(MakeUpdatePlugin());
+    }
+
+    void ShareService::AddPlugin(std::unique_ptr<Plugin> plugin)
+    {
+        PluginHost host{m_protocol, m_pluginServices};
+        plugin->Contribute(host);
+        m_plugins.push_back(std::move(plugin));
     }
 
     ShareService::~ShareService()
