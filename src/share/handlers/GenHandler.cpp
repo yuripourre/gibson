@@ -276,7 +276,17 @@ namespace Gibson
         class JobFolder
         {
         public:
-            ~JobFolder() { RemoveTree(m_path); }
+            ~JobFolder() { Remove(); }
+
+            // Removes it now (before telling the caller the job is done), not at the end of scope.
+            void Remove()
+            {
+                if (!m_path.empty())
+                {
+                    RemoveTree(m_path);
+                    m_path.clear();
+                }
+            }
 
             bool Make(const std::string& root, const std::string& spec)
             {
@@ -566,6 +576,8 @@ namespace Gibson
                 }
                 if (sent)
                 {
+                    // Gone before DONE: a caller that has DONE knows the job left nothing behind.
+                    job.Remove();
                     GenFrame done;
                     done.kind = GenFrame::Kind::Done;
                     done.exitCode = status;
