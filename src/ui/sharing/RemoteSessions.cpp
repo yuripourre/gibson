@@ -1,5 +1,7 @@
 #include "RemoteSessions.h"
 
+#include "LocalApi.h"
+
 #include <glib/gstdio.h>
 #include <poll.h>
 #include <sys/socket.h>
@@ -16,9 +18,7 @@ namespace Gibson
     {
         constexpr const char* AttachProgram = "gibson-attach";
         constexpr const char* SocketFolder = "gibson";
-        constexpr mode_t PrivateSocketMode = 0600;
         constexpr mode_t PrivateFolderMode = 0700;
-        constexpr int ListenBacklog = 1;
         constexpr int PollMs = 200;
         // How long the terminal has to start and attach.
         constexpr int AttachTimeoutMs = 30000;
@@ -30,60 +30,6 @@ namespace Gibson
             g_autofree char* folder = g_build_filename(g_get_user_runtime_dir(), SocketFolder, nullptr);
             g_mkdir_with_parents(folder, PrivateFolderMode);
             return std::string(folder) + "/remote-" + std::to_string(getpid()) + "-" + std::to_string(counter) + ".sock";
-        }
-
-        int Listen(const std::string& path)
-        {
-            sockaddr_un address{};
-            address.sun_family = AF_UNIX;
-            if (path.size() >= sizeof(address.sun_path))
-            {
-                return -1;
-            }
-            std::copy(path.begin(), path.end(), address.sun_path);
-            unlink(path.c_str());
-            const int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
-            if (fd < 0)
-            {
-                return -1;
-            }
-            // Private from the moment it exists.
-            const mode_t before = umask(~PrivateSocketMode & 0777);
-            const int bound = bind(fd, reinterpret_cast<sockaddr*>(&address), sizeof(address));
-            umask(before);
-            if (bound != 0 || listen(fd, ListenBacklog) != 0)
-            {
-                close(fd);
-                return -1;
-            }
-            chmod(path.c_str(), PrivateSocketMode);
-            return fd;
-        }
-
-        bool SendAll(int fd, const std::string& bytes)
-        {
-            size_t done = 0;
-            while (done < bytes.size())
-            {
-                const ssize_t put = send(fd, bytes.data() + done, bytes.size() - done, MSG_NOSIGNAL);
-                if (put < 0 && errno == EINTR)
-                {
-                    continue;
-                }
-                if (put <= 0)
-                {
-                    return false;
-                }
-                done += static_cast<size_t>(put);
-            }
-            return true;
-        }
-
-        bool FromThisUser(int fd)
-        {
-            ucred credentials{};
-            socklen_t length = sizeof(credentials);
-            return getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &credentials, &length) == 0 && credentials.uid == getuid();
         }
     }
 
@@ -202,7 +148,7 @@ namespace Gibson
         session->stream = std::move(stream);
         session->computer = m_peers.NameOf(fingerprint);
         session->socketPath = SocketPathFor(++m_counter);
-        session->listener = Listen(session->socketPath);
+        session->listener = ListenPrivate(session->socketPath);
         if (session->listener < 0)
         {
             session->stream->Close();
@@ -261,7 +207,7 @@ namespace Gibson
 
         ExecStream& stream = *session.stream;
         std::atomic<bool> done{false};
-        SendAll(fd, EncodeAttachFrame(AttachName, session.computer));
+        SendAllFd(fd, EncodeAttachFrame(AttachName, session.computer));
         std::thread output([&] {
             ExecOutput out;
             bool exited = false;
@@ -270,17 +216,17 @@ namespace Gibson
                 if (out.kind == ExecOutput::Kind::Exit)
                 {
                     exited = true;
-                    SendAll(fd, EncodeAttachFrame(AttachExit, ExitPayload(out.exitCode)));
+                    SendAllFd(fd, EncodeAttachFrame(AttachExit, ExitPayload(out.exitCode)));
                     break;
                 }
-                if (!SendAll(fd, EncodeAttachFrame(AttachOutput, out.data)))
+                if (!SendAllFd(fd, EncodeAttachFrame(AttachOutput, out.data)))
                 {
                     break;
                 }
             }
             if (!exited && !done)
             {
-                SendAll(fd, EncodeAttachFrame(AttachFailure, std::string(Lost)));
+                SendAllFd(fd, EncodeAttachFrame(AttachFailure, std::string(Lost)));
             }
             done = true;
             shutdown(fd, SHUT_RDWR);

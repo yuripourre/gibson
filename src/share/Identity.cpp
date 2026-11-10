@@ -99,6 +99,20 @@ namespace Gibson
         return Sha256Hex(std::string_view(reinterpret_cast<const char*>(der->data), der->len));
     }
 
+    bool Identity::Load(const std::string& folder)
+    {
+        const std::string certPath = folder + "/cert.pem";
+        const std::string keyPath = folder + "/key.pem";
+        g_clear_object(&m_certificate);
+        m_certificate = g_tls_certificate_new_from_files(certPath.c_str(), keyPath.c_str(), nullptr);
+        if (m_certificate == nullptr)
+        {
+            return false;
+        }
+        m_fingerprint = FingerprintOf(m_certificate);
+        return ValidFingerprint(m_fingerprint);
+    }
+
     bool Identity::LoadOrCreate(const std::string& folder)
     {
         g_mkdir_with_parents(folder.c_str(), FolderMode);

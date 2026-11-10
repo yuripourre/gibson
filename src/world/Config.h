@@ -21,6 +21,9 @@ namespace Gibson
     //   remote-commands=false      paired computers may run any command here (off until set)
     //   updates=ask                a paired computer sends a new Gibson: ask, auto (build it
     //                              without asking) or off
+    //   generate=false             paired computers may run generation jobs here (full access as you)
+    //   gen-command=tm worker      the worker those jobs run: `<gen-command> caps`, `<gen-command> run <job>`
+    //   gen-timeout=3600           seconds before a job is stopped
     //
     //   [icons]
     //   claude=~/.local/share/gibson/icons/claude.svg   a picture for a command or an app
@@ -43,6 +46,11 @@ namespace Gibson
         bool remoteCommands{false};
         // What to do with a new Gibson a paired computer sends: "ask", "auto" or "off".
         std::string updates{"ask"};
+        // Paired computers may run asset generation jobs here, through `genCommand`
+        // (empty: none is set up), each for at most `genTimeout` seconds.
+        bool generate{false};
+        std::string genCommand;
+        int genTimeout{3600};
         // A picture for a command name or a desktop id that has none of its own.
         std::map<std::string, std::string> icons;
 

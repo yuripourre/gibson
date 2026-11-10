@@ -3,7 +3,7 @@
 // A plugin is one feature that reaches across the paired link: it may add
 // verbs other computers can call (remote execution, updates, ...), frames on
 // the control link, and services Gibson recognises by port (so they show on
-// the islands). The built-in ones (ExecPlugin, UpdatePlugin) go through
+// the islands). The built-in ones (ExecPlugin, UpdatePlugin, GenPlugin) go through
 // the same door as any other: ShareService::AddPlugin, before Start().
 //
 // Everything a plugin adds is in place before the service runs and is not
@@ -65,4 +65,7 @@ namespace Gibson
     std::unique_ptr<Plugin> MakeExecPlugin();
     // UPDATE: a new Gibson sent over the link, gated by the `updates` setting.
     std::unique_ptr<Plugin> MakeUpdatePlugin();
+    // Asset generation: GEN (a job for the worker here) and GENCAPS (what it
+    // can make), gated by the `generate` setting and a `gen-command` being set.
+    std::unique_ptr<Plugin> MakeGenPlugin();
 }

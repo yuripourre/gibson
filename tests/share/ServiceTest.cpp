@@ -5,6 +5,7 @@
 
 #include <gtest/gtest.h>
 
+#include <glib/gstdio.h>
 #include <unistd.h>
 
 #include <algorithm>
@@ -28,9 +29,11 @@ namespace Gibson
             std::vector<bool> watched;
             std::vector<std::string> remoteRuns;
             std::vector<std::string> updates;
+            std::vector<std::string> generating;
             std::unique_ptr<ShareService> service;
 
-            explicit Machine(bool remoteCommands = true, UpdatePolicy updatePolicy = UpdatePolicy::Ask)
+            explicit Machine(bool remoteCommands = true, UpdatePolicy updatePolicy = UpdatePolicy::Ask,
+                const std::function<void(ShareSettings&, TestSupport::TempDir&)>& tweak = {})
             {
                 home.MakeFolder("share");
                 ShareSettings settings;
@@ -43,7 +46,13 @@ namespace Gibson
                 settings.commandScopes = false;
                 settings.updatePolicy = updatePolicy;
                 settings.updateFolder = home / "update";
+                settings.genFolder = home / "gen";
+                if (tweak)
+                {
+                    tweak(settings, home);
+                }
                 ShareCallbacks callbacks;
+                callbacks.generating = [this](const std::string& sender, const std::string& label) { generating.push_back(sender + ":" + label); };
                 callbacks.updateReceived = [this](const std::string& sender, const std::string& archive, bool needsApproval) {
                     updates.push_back(sender + ":" + archive + ":" + (needsApproval ? "ask" : "auto"));
                 };
@@ -85,6 +94,15 @@ namespace Gibson
             Machine a, b;
             explicit PairedPair(UpdatePolicy policyOfB = UpdatePolicy::Ask)
                 : b{true, policyOfB}
+            {
+                EXPECT_TRUE(a.service->Start());
+                EXPECT_TRUE(b.service->Start());
+            }
+            // b (and a) set up by a tweak of their settings.
+            explicit PairedPair(const std::function<void(ShareSettings&, TestSupport::TempDir&)>& tweakB,
+                const std::function<void(ShareSettings&, TestSupport::TempDir&)>& tweakA = {})
+                : a{true, UpdatePolicy::Ask, tweakA}
+                , b{true, UpdatePolicy::Ask, tweakB}
             {
                 EXPECT_TRUE(a.service->Start());
                 EXPECT_TRUE(b.service->Start());
@@ -512,6 +530,8 @@ namespace Gibson
         EXPECT_NE(protocol.bulk.Find({"PUT", "x", "y", "1"}), nullptr);
         EXPECT_NE(protocol.bulk.Find({"EXEC", "n", "", "", "80", "24"}), nullptr);
         EXPECT_NE(protocol.bulk.Find({"CMDS"}), nullptr);
+        EXPECT_NE(protocol.bulk.Find({"GENCAPS"}), nullptr);
+        EXPECT_NE(protocol.bulk.Find({"GEN", "", "7b7d", "0"}), nullptr);
         for (const char* verb : {"SUBSCRIBE", "UNSUBSCRIBE", "STATS", "GENERATION", "GOODBYE"})
         {
             EXPECT_NE(protocol.control.Find(verb), nullptr) << verb;
@@ -760,5 +780,285 @@ namespace Gibson
         ASSERT_TRUE(TestSupport::RunUntil([&] { return finished; }, WaitMs));
         EXPECT_FALSE(ok);
         EXPECT_TRUE(b.updates.empty());
+    }
+
+    namespace
+    {
+        // A stand-in for `tm worker`: caps prints what it makes; run copies
+        // inputs/key.png to out/copy.png, writes out/result.json and says how
+        // it goes on stderr. A spec with "fail" exits 3; with "wait" it keeps
+        // touching <home>/alive until stopped.
+        constexpr const char* FakeWorker = R"(#!/bin/sh
+case "$1" in
+caps) printf '{"worker":"fake","kinds":["image"]}\n'; exit 0 ;;
+run) ;;
+*) exit 2 ;;
+esac
+job="$2"
+printf '%s' "$job" > HOME/last-job
+echo "PROGRESS 0.5 halfway" >&2
+if grep -q '"wait"' "$job/spec.json"; then
+  while true; do touch HOME/alive; sleep 0.1; done
+fi
+cat "$job/inputs/key.png" > "$job/out/copy.png" 2>/dev/null
+printf '{"version":1,"files":[{"name":"copy.png","role":"main"}]}' > "$job/out/result.json"
+echo "done" >&2
+if grep -q '"fail"' "$job/spec.json"; then exit 3; fi
+exit 0
+)";
+
+        // b runs jobs with the fake worker (unless `on` is false or there is no command).
+        std::function<void(ShareSettings&, TestSupport::TempDir&)> Generator(bool on = true, bool withCommand = true, int timeout = 60)
+        {
+            return [=](ShareSettings& settings, TestSupport::TempDir& home) {
+                std::string script = FakeWorker;
+                for (size_t at = script.find("HOME"); at != std::string::npos; at = script.find("HOME", at))
+                {
+                    script.replace(at, 4, home.Path());
+                }
+                home.MakeFile("worker.sh", script);
+                g_chmod((home / "worker.sh").c_str(), 0700);
+                settings.generate = on;
+                settings.genCommand = withCommand ? home / "worker.sh" : "";
+                settings.genTimeoutSeconds = timeout;
+            };
+        }
+
+        // Runs `work` on a fresh connection from `from` to `to`, off the main thread so its loop keeps running.
+        bool OnConnection(Machine& from, Machine& to, const std::function<void(Channel&)>& work, int waitMs = WaitMs)
+        {
+            std::atomic<bool> finished{false};
+            bool connected = false;
+            std::thread worker([&] {
+                Identity identity;
+                if (identity.LoadOrCreate(from.home / "data/identity"))
+                {
+                    std::string error;
+                    std::unique_ptr<Channel> channel(Channel::Connect("127.0.0.1", to.service->Port(), identity, to.service->Fingerprint(), error));
+                    if (channel)
+                    {
+                        connected = true;
+                        work(*channel);
+                    }
+                }
+                finished = true;
+            });
+            const bool done = TestSupport::RunUntil([&] { return finished.load(); }, waitMs);
+            worker.join();
+            return done && connected;
+        }
+
+        struct JobResult
+        {
+            GenOutcome outcome;
+            std::vector<std::string> log;
+        };
+
+        JobResult RunJob(PairedPair& pair, const std::string& spec, std::vector<std::string> inputs = {}, int waitMs = WaitMs)
+        {
+            JobResult result;
+            pair.a.home.MakeFolder("out");
+            EXPECT_TRUE(OnConnection(pair.a, pair.b, [&](Channel& channel) {
+                GenJob job(channel);
+                result.outcome = job.Run({"fire wall", spec, 0}, inputs, pair.a.home / "out", [&](const std::string& line) { result.log.push_back(line); });
+            }, waitMs));
+            return result;
+        }
+
+        std::string Contents(const std::string& path)
+        {
+            g_autofree char* contents = nullptr;
+            gsize length = 0;
+            return g_file_get_contents(path.c_str(), &contents, &length, nullptr) ? std::string(contents, length) : std::string("<missing>");
+        }
+
+        // Whether the worker still runs: it touches the marker every 0.1 s.
+        bool StillTouching(const std::string& marker)
+        {
+            unlink(marker.c_str());
+            TestSupport::RunUntil([] { return false; }, 1000);
+            return g_file_test(marker.c_str(), G_FILE_TEST_EXISTS);
+        }
+    }
+
+    TEST(Service, AJobRunsOnThePairedComputerAndItsFilesComeBack)
+    {
+        PairedPair pair(Generator());
+        ASSERT_TRUE(pair.Pair());
+        pair.a.home.MakeFile("key.png", std::string("PNG\0data\n", 9));
+        const JobResult result = RunJob(pair, "{\"id\":\"fire-wall-clip\"}", {pair.a.home / "key.png"});
+        ASSERT_TRUE(result.outcome.done) << result.outcome.error;
+        EXPECT_EQ(result.outcome.exitCode, 0);
+        EXPECT_EQ(result.outcome.files, (std::vector<std::string>{"copy.png", "result.json"}));
+        EXPECT_EQ(Contents(pair.a.home / "out/copy.png"), std::string("PNG\0data\n", 9));
+        EXPECT_NE(Contents(pair.a.home / "out/result.json").find("\"main\""), std::string::npos);
+        EXPECT_EQ(result.log, (std::vector<std::string>{"PROGRESS 0.5 halfway", "done"}));
+        ASSERT_TRUE(TestSupport::RunUntil([&] { return !pair.b.generating.empty(); }, WaitMs));
+        EXPECT_EQ(pair.b.generating[0], pair.b.Other()->name + ":fire wall");
+
+        // The job folder is gone, and it was where the contract says.
+        const std::string job = Contents(pair.b.home / "last-job");
+        EXPECT_EQ(job.rfind(pair.b.home / "gen/", 0), 0u) << job;
+        EXPECT_FALSE(g_file_test(job.c_str(), G_FILE_TEST_EXISTS));
+
+        // What the worker can make, as it said.
+        Fields reply;
+        ASSERT_TRUE(OnConnection(pair.a, pair.b, [&](Channel& channel) { channel.WriteFrame({"GENCAPS"}) && channel.ReadFrame(reply); }));
+        EXPECT_EQ(ParseGenCapsReply(reply), std::string("{\"worker\":\"fake\",\"kinds\":[\"image\"]}"));
+    }
+
+    TEST(Service, AFailedJobStillSendsWhatItWroteThenItsExitCode)
+    {
+        PairedPair pair(Generator());
+        ASSERT_TRUE(pair.Pair());
+        const JobResult result = RunJob(pair, "{\"fail\":true}");
+        ASSERT_TRUE(result.outcome.done) << result.outcome.error;
+        EXPECT_EQ(result.outcome.exitCode, 3);
+        // No input came, so only result.json (and an empty copy) were written.
+        EXPECT_EQ(result.outcome.files, (std::vector<std::string>{"copy.png", "result.json"}));
+        EXPECT_TRUE(g_file_test((pair.a.home / "out/result.json").c_str(), G_FILE_TEST_IS_REGULAR));
+    }
+
+    TEST(Service, JobsAreRefusedWhileGeneratingIsOffOrNoWorkerIsSetUp)
+    {
+        for (const bool on : {false, true})
+        {
+            PairedPair pair(Generator(on, !on));
+            ASSERT_TRUE(pair.Pair());
+            const std::string expected = on ? "No generator is set up on that computer." : "Generating is off on that computer.";
+            const JobResult result = RunJob(pair, "{}");
+            EXPECT_FALSE(result.outcome.done);
+            EXPECT_EQ(result.outcome.error, expected);
+            Fields reply;
+            ASSERT_TRUE(OnConnection(pair.a, pair.b, [&](Channel& channel) { channel.WriteFrame({"GENCAPS"}) && channel.ReadFrame(reply); }));
+            EXPECT_EQ(reply, (Fields{"ERR", expected}));
+            EXPECT_TRUE(pair.b.generating.empty());
+        }
+    }
+
+    TEST(Service, CancellingStopsTheWorkerAndOneJobRunsAtATime)
+    {
+        PairedPair pair(Generator());
+        ASSERT_TRUE(pair.Pair());
+        const std::string marker = pair.b.home / "alive";
+        GenOutcome outcome;
+        Fields second;
+        pair.a.home.MakeFolder("out");
+        ASSERT_TRUE(OnConnection(pair.a, pair.b, [&](Channel& channel) {
+            GenJob job(channel);
+            std::thread canceller([&] {
+                for (int waited = 0; waited < WaitMs && !g_file_test(marker.c_str(), G_FILE_TEST_EXISTS); waited += 50)
+                {
+                    g_usleep(50 * 1000);
+                }
+                // A second job while this one runs is turned away.
+                Identity identity;
+                identity.LoadOrCreate(pair.a.home / "data/identity");
+                std::string error;
+                std::unique_ptr<Channel> other(Channel::Connect("127.0.0.1", pair.b.service->Port(), identity, pair.b.service->Fingerprint(), error));
+                if (other)
+                {
+                    other->WriteFrame(EncodeGenRequest({"second", "{}", 0}));
+                    other->ReadFrame(second);
+                }
+                job.Cancel();
+            });
+            outcome = job.Run({"waits", "{\"wait\":true}", 0}, {}, pair.a.home / "out", nullptr);
+            canceller.join();
+        }));
+        EXPECT_FALSE(outcome.done);
+        EXPECT_EQ(outcome.error, "Cancelled.");
+        EXPECT_EQ(second, (Fields{"ERR", "Busy with another job."}));
+        EXPECT_FALSE(StillTouching(marker));
+        EXPECT_FALSE(g_file_test(Contents(pair.b.home / "last-job").c_str(), G_FILE_TEST_EXISTS));
+
+        // The slot is free again.
+        const JobResult next = RunJob(pair, "{}");
+        EXPECT_TRUE(next.outcome.done) << next.outcome.error;
+    }
+
+    TEST(Service, DroppingTheConnectionStopsTheWorker)
+    {
+        PairedPair pair(Generator());
+        ASSERT_TRUE(pair.Pair());
+        const std::string marker = pair.b.home / "alive";
+        GenOutcome outcome;
+        pair.a.home.MakeFolder("out");
+        ASSERT_TRUE(OnConnection(pair.a, pair.b, [&](Channel& channel) {
+            GenJob job(channel);
+            std::thread dropper([&] {
+                for (int waited = 0; waited < WaitMs && !g_file_test(marker.c_str(), G_FILE_TEST_EXISTS); waited += 50)
+                {
+                    g_usleep(50 * 1000);
+                }
+                channel.Close();
+            });
+            outcome = job.Run({"dropped", "{\"wait\":true}", 0}, {}, pair.a.home / "out", nullptr);
+            dropper.join();
+        }));
+        EXPECT_FALSE(outcome.done);
+        TestSupport::RunUntil([] { return false; }, 3000);
+        EXPECT_FALSE(StillTouching(marker));
+        EXPECT_FALSE(g_file_test(Contents(pair.b.home / "last-job").c_str(), G_FILE_TEST_EXISTS));
+    }
+
+    TEST(Service, AJobPastItsTimeoutIsStopped)
+    {
+        PairedPair pair(Generator(true, true, 1));
+        ASSERT_TRUE(pair.Pair());
+        const JobResult result = RunJob(pair, "{\"wait\":true}");
+        EXPECT_FALSE(result.outcome.done);
+        EXPECT_NE(result.outcome.error.find("gen-timeout"), std::string::npos) << result.outcome.error;
+        EXPECT_FALSE(StillTouching(pair.b.home / "alive"));
+    }
+
+    TEST(Service, InputsWithBadNamesAreRefusedOnBothEnds)
+    {
+        PairedPair pair(Generator());
+        ASSERT_TRUE(pair.Pair());
+        pair.a.home.MakeFile(".hidden", "x");
+        const JobResult local = RunJob(pair, "{}", {pair.a.home / ".hidden"});
+        EXPECT_FALSE(local.outcome.done);
+        EXPECT_NE(local.outcome.error.find("plain file names"), std::string::npos);
+
+        // A computer that sends one anyway gets FAIL, and nothing escapes the job folder.
+        Fields accepted, answer;
+        ASSERT_TRUE(OnConnection(pair.a, pair.b, [&](Channel& channel) {
+            if (channel.WriteFrame(EncodeGenRequest({"evil", "{}", 1})) && channel.ReadFrame(accepted))
+            {
+                channel.WriteFrame({"FILE", HexEncode("../escaped"), "1"});
+                channel.WriteAll("x", 1);
+                channel.ReadFrame(answer);
+            }
+        }));
+        EXPECT_EQ(accepted, (Fields{"OK"}));
+        ASSERT_EQ(answer.size(), 2u);
+        EXPECT_EQ(answer[0], "FAIL");
+        EXPECT_FALSE(g_file_test((pair.b.home / "gen/escaped").c_str(), G_FILE_TEST_EXISTS));
+        EXPECT_TRUE(pair.b.generating.empty());
+    }
+
+    TEST(Service, PairedComputersAreListedOnTheLocalSocket)
+    {
+        PairedPair pair({}, [](ShareSettings& settings, TestSupport::TempDir& home) { settings.apiSocket = home / "run/api.sock"; });
+        ASSERT_TRUE(pair.Pair());
+        const std::string path = pair.a.home / "run/api.sock";
+        std::vector<ApiPeer> peers;
+        std::string error;
+        std::atomic<bool> asked{false};
+        std::thread client([&] {
+            AskPeers(path, peers, error);
+            asked = true;
+        });
+        TestSupport::RunUntil([&] { return asked.load(); }, WaitMs);
+        client.join();
+        ASSERT_EQ(peers.size(), 1u) << error;
+        EXPECT_EQ(peers[0].fingerprint, pair.b.service->Fingerprint());
+        EXPECT_TRUE(peers[0].online);
+        EXPECT_FALSE(peers[0].address.empty());
+        EXPECT_EQ(peers[0].port, pair.b.service->Port());
+        pair.b.service.reset();
+        pair.a.service.reset();
+        EXPECT_FALSE(g_file_test(path.c_str(), G_FILE_TEST_EXISTS));
     }
 }

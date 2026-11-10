@@ -12,11 +12,13 @@ gibson_package(share
         DeviceName.cpp
         Discovery.cpp
         FetchCache.cpp
+        Generation.cpp
         GuardedPeerBook.cpp
         Identity.cpp
         LinkManager.cpp
         LinkRegistry.cpp
         Listener.cpp
+        LocalApi.cpp
         Names.cpp
         Net.cpp
         Pairing.cpp
@@ -40,6 +42,7 @@ gibson_package(share
         handlers/ControlHandlers.cpp
         handlers/ExecHandler.cpp
         handlers/FileHandlers.cpp
+        handlers/GenHandler.cpp
         handlers/UpdateHandler.cpp
     DEPENDS
         gibson_model

@@ -154,6 +154,22 @@ namespace Gibson
                 config.updates = value;
             }
         }
+        const gboolean generate = g_key_file_get_boolean(file, "gibson", "generate", &error);
+        if (!error)
+        {
+            config.generate = generate;
+        }
+        g_clear_error(&error);
+        if (g_autofree char* genCommand = g_key_file_get_string(file, "gibson", "gen-command", nullptr))
+        {
+            config.genCommand = g_strstrip(genCommand);
+        }
+        const int genTimeout = g_key_file_get_integer(file, "gibson", "gen-timeout", &error);
+        if (!error && genTimeout > 0)
+        {
+            config.genTimeout = genTimeout;
+        }
+        g_clear_error(&error);
         if (g_autofree char* share = g_key_file_get_string(file, "gibson", "share", nullptr))
         {
             if (share[0] != '\0')

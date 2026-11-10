@@ -17,11 +17,13 @@
 #include "ChannelTracker.h"
 #include "Discovery.h"
 #include "FetchCache.h"
+#include "Generation.h"
 #include "GuardedPeerBook.h"
 #include "Identity.h"
 #include "LinkRegistry.h"
 #include "LinkManager.h"
 #include "Listener.h"
+#include "LocalApi.h"
 #include "Net.h"
 #include "Pairing.h"
 #include "PeerTable.h"
@@ -66,6 +68,15 @@ namespace Gibson
         // the private folder it is kept in until it is built.
         UpdatePolicy updatePolicy{UpdatePolicy::Ask};
         std::string updateFolder;
+        // Whether paired computers may run generation jobs here, with which
+        // worker, for how long, and where their job folders go.
+        bool generate{};
+        std::string genCommand;
+        int genTimeoutSeconds{DefaultGenTimeoutSeconds};
+        std::string genFolder;
+        // The socket programs of this user ask for the paired computers on
+        // (see LocalApi.h); empty: none.
+        std::string apiSocket;
     };
 
     struct ShareCallbacks
@@ -85,6 +96,8 @@ namespace Gibson
         // A paired computer sent a new version of Gibson, kept in `archive`: who,
         // and whether the user must say yes before it is built (the policy is "ask").
         std::function<void(const std::string& sender, const std::string& archive, bool needsApproval)> updateReceived;
+        // A paired computer started a generation job here: who, and its label.
+        std::function<void(const std::string& sender, const std::string& label)> generating;
     };
 
     class ShareService
@@ -157,6 +170,10 @@ namespace Gibson
         void OnBulkReceived(const BulkReceipt& receipt);
         void OnRemoteRun(const std::string& peer, const std::string& name);
         void OnUpdateArrived(const std::string& peer, const std::string& archive);
+        void OnGenStarted(const std::string& peer, const std::string& label);
+        void OnGenEnded(const std::string& peer, const std::string& label, const std::string& outcome);
+        // The paired computers, for the local socket (its thread): asked of the main loop.
+        std::optional<std::vector<ApiPeer>> ApiPeers();
         // Asks a paired computer which commands it shares.
         void RefreshCommands(const std::string& fingerprint);
         PeerEvents MakePeerEvents();
@@ -172,6 +189,7 @@ namespace Gibson
         ExecSettings m_exec;
         SharedCommandBook m_sharedCommands;
         UpdateInbox m_updates;
+        GenSettings m_gen;
         Identity m_identity;
         ShareFs m_fs;
         std::string m_selfName;
@@ -200,6 +218,7 @@ namespace Gibson
         ControlServices m_controlServices;
         LinkManager m_linkManager;
         BulkServer m_bulkServer;
+        LocalApi m_api;
 
         // Main thread only.
         PeerTable m_table;

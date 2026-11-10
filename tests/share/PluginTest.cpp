@@ -46,8 +46,13 @@ namespace Gibson
         PluginHost host{protocol, services};
         MakeExecPlugin()->Contribute(host);
         MakeUpdatePlugin()->Contribute(host);
+        MakeGenPlugin()->Contribute(host);
         EXPECT_NE(protocol.bulk.Find({"CMDS"}), nullptr);
         EXPECT_NE(protocol.bulk.Find({"EXEC", "a", "b", "c", "80", "24"}), nullptr);
         EXPECT_NE(protocol.bulk.Find({"UPDATE", "10"}), nullptr);
+        EXPECT_NE(protocol.bulk.Find({"GENCAPS"}), nullptr);
+        EXPECT_NE(protocol.bulk.Find({"GEN", "", "7b7d", "0"}), nullptr);
+        EXPECT_EQ(protocol.bulk.Find({"GEN", "", "7b7d"}), nullptr);
+        EXPECT_EQ(MakeGenPlugin()->Id(), "gen");
     }
 }

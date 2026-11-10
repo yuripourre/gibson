@@ -46,6 +46,7 @@ namespace Gibson
         callbacks.askPairing = [this](const PairPrompt& prompt, std::function<void(bool)> answer) { m_notifier.AskToPair(prompt, std::move(answer)); };
         callbacks.received = [this](const std::string& sender, int count, const std::string& folder) { m_notifier.OnReceived(sender, count, folder); };
         callbacks.remoteRun = [this](const std::string& sender, const std::string& name) { m_notifier.OnRemoteRun(sender, name); };
+        callbacks.generating = [this](const std::string& sender, const std::string& label) { m_notifier.OnGenerating(sender, label); };
         callbacks.updateReceived = [this](const std::string& sender, const std::string& archive, bool needsApproval) {
             m_updates.OnReceived(sender, archive, needsApproval);
         };

@@ -92,6 +92,7 @@ layering fails to compile. Lowest first:
 | `src/world` | model | the placed objects (`World`, a facade over `WorldStore`, `WorldPlacement`, `WorldFile` and `SaveDebounce`; what each kind of object is lives in the `ObjectKindRegistry` under `kinds/`; `WorldEntries`), config, the folder path (`Navigation`), and the file system: `EntryReader` (a file → an `Entry`), `DirectoryLister`, `EntryStat`, `FolderWatcher`, `FileOps`, `Thumbnails` |
 | `src/share` | model, system, util | other computers: identity (a self-signed certificate), the beacon and its `PeerTable` state machine, TLS channels pinned to a fingerprint, pairing, the live-stats links, and the file transfer (`ShareService`, a thin facade over the pieces: `Discovery`, `Pairing`, `LinkManager`, `SendQueues`, `FetchCache`…, with `ShareFs` doing every disk access under the shared folder, and the wire protocol as routers of handlers: `ConnectionRouter`, `BulkRouter`, `ControlRouter`, put together by `MakeBuiltinProtocol`) |
 | `src/attach` | | `gibson-attach`, run inside the terminal for a remote command: it joins the terminal to the stream over a private unix socket (no GTK; installed beside `gibson`) |
+| `src/gen` | share | `gibson-gen`, which runs asset generation jobs on a paired computer: it asks the running Gibson who is paired over a private socket (`LocalApi`) and talks to them itself with this computer's identity (no GTK; installed beside `gibson`) |
 | `src/render` | model | layout and culling; the `Scene` (its parts under `scene/`: animation, blocks, shadows, labels, picking); the `Camera` (under `camera/`: inertia, glide, flights, walking); and the OpenGL `GlRenderer`, a list of passes under `passes/` (sky, floor, blocks, shadows, floor strips, textured quads) |
 | `src/landscape` | render, system | the live system as a list of `LandPart`s under `parts/` (sky, CPU, memory, circuits, apps, containers, sockets, river, links, doors, wall, commands, symlinks), each quantizing its slice of a snapshot and drawing it with the builders beside them (`Obelisk`, `MemoryTank`, `River`…); `MakeBuiltinParts` lists them, `Landscape` runs them and decides when to redraw (`RedrawTracker`), and `LandAtlas` holds the label and icon pictures; a door and an island come from `PeerSlots`, `DoorBuilder`, `IslandBuilder` and `PeerText` |
 | `src/ui` | everything | the window and the app's parts, wired by `App`: `PointerInput` and `KeyboardInput` (with `ObjectDrag`, `HeldKeys` and the key binding table in `Keymap`), the `Navigator` (a `NavigationStack`, the `WorldLoader` and `BrowseLoader`, `Places`, the `Presenter` and the `LocationPrompt`), `Highlights`, `FrameLoop`, `FileActions`, `WorldActions` (a facade over `ObjectPlacer`, `ObjectEditor`, `ObjectAssigner`, `LookActions` and `CommandActions`, with the dialogs of each object kind in `kinds/`), `LiveMarks`, `Sharing` (a facade over `ShareHost`, `PeerDirectory`, `ShareNotifier`, `DoorActions` and `RemoteFiles`, under `sharing/`), the `ActionRegistry` under `actions/` that every menu action is registered in, `ThemeWatch`, `PauseControl`, the menus (`Menus`, `ContextMenu`) and dialogs (`NameDialog`, `FormDialog`) |
@@ -172,8 +173,8 @@ each feature registers its own in `Register(ActionRegistry&)`:
 ### A plugin (remote execution and visibility)
 
 A plugin is one feature that reaches across the paired link. Remote commands
-(`ExecPlugin`) and remote updates (`UpdatePlugin`) are plugins like any other
-(`src/share/Plugin.cpp`). A `Plugin` has an `Id()` and `Contribute(PluginHost&)`,
+(`ExecPlugin`), remote updates (`UpdatePlugin`) and asset generation
+(`GenPlugin`) are plugins like any other (`src/share/Plugin.cpp`). A `Plugin` has an `Id()` and `Contribute(PluginHost&)`,
 which may add:
 
 - `AddVerb(handler, gate)`: a request paired computers can make (a `BulkHandler`:
@@ -182,9 +183,13 @@ which may add:
 - `AddControl(handler)`: a frame on the long-lived control link.
 - `AddService(spec)`: a service recognised by port (below).
 
-Give it to `ShareService::AddPlugin` before `Start()` (the built-in two are added
+Give it to `ShareService::AddPlugin` before `Start()` (the built-in three are added
 in its constructor) and test it as in `tests/share/PluginTest.cpp` and
-`tests/share/ServiceTest.cpp`. Only the core of the protocol (hello, pairing,
+`tests/share/ServiceTest.cpp`. `GenPlugin` is the fullest example: its verbs
+(`GEN` and `GENCAPS`, in `handlers/GenHandler.cpp`, with the frames as pure
+functions in `Generation.h`) sit behind two gates, `generate` and then a
+`gen-command` being set, and stream a child process's output and files both
+ways. Only the core of the protocol (hello, pairing,
 files, the control link) is in `MakeBuiltinProtocol`.
 
 ### A service on the islands
@@ -243,7 +248,7 @@ make build
 make test                             # unit tests (GoogleTest: sudo dnf install gtest-devel)
 make dev                              # in a normal window
 make dev ARGS=--root=$HOME/Downloads  # another folder
-make install                          # binary + GNOME extension
+make install                          # binaries (gibson, gibson-attach, gibson-gen) + GNOME extension
 make reload                           # install, and restart the desktop on the new build
 ```
 
@@ -261,6 +266,23 @@ logout. A change to `extension/extension.js` still needs a new session; to try
 one without logging out, run `dbus-run-session -- gnome-shell --nested --wayland`
 and enable the extension in there. Its output goes to
 the journal: `journalctl --user -t gibson -f`. Remove it with `make uninstall`.
+
+### Generating assets on another computer from a terminal
+
+`gibson-gen` (installed beside `gibson`) runs jobs on a paired computer that
+has `generate=true` and a `gen-command` (see Other computers). Gibson must be
+running here with sharing on: it is how `gibson-gen` finds the others.
+
+```sh
+gibson-gen peers [--json]                 # paired computers: name, fingerprint, online, address and port
+gibson-gen caps --peer studio             # what the worker there can make, as JSON
+gibson-gen run --peer studio --spec spec.json --input key.png --out out/ [--label fire-wall-clip]
+```
+
+`--peer` is a computer's name or the start of its fingerprint. `run` prints the
+worker's log lines on stderr, writes the files it made into `--out`, and exits
+with the worker's exit code, or 70 when the job could not run (not paired,
+offline, refused, cancelled, connection lost); Ctrl+C cancels the job there.
 
 ### Updating another computer from a terminal
 
@@ -363,6 +385,15 @@ else needs setting up: each one appears as a smaller station pad in front of the
   `updates=off` to refuse. Like `remote-commands`, `auto` lets any paired
   computer run code (the build) as you. A changed GNOME extension still needs
   one logout there.
+- **Generate assets there.** Off until you set `generate=true` and a worker
+  (`gen-command=tm worker`, for trailer-machine) on the computer with the GPU.
+  Then paired computers can send it jobs with `gibson-gen` (see Run): each one
+  gets a folder of its own under `~/.cache/gibson/gen/` (removed when it ends,
+  however it ends), runs `<gen-command> run <folder>` in your login shell for
+  at most `gen-timeout` seconds, one job at a time, and the files it writes
+  come back. A notification says what is being made, and for whom. Like
+  `remote-commands`, this runs a program as you on their behalf: turn it on
+  only on a machine whose paired computers you trust.
 - **Right-click a door** for Pair and Open, Forget This Computer or Never Allow
   This Computer.
 
@@ -381,8 +412,12 @@ keepalive.
 What is exposed: only the shared folder (`share=`, listing and reading, with no
 following of links out of it), to computers you have paired; and, with
 `remote-commands=true`, the ability to run anything as you (verb `EXEC`, a
-pty over a TLS connection; the list of shared commands is verb `CMDS`).
-Leave it off unless you trust every paired computer. Pairing is mutual
+pty over a TLS connection; the list of shared commands is verb `CMDS`); and,
+with `generate=true`, running the worker on the jobs they send (verbs `GEN`
+and `GENCAPS`). Leave them off unless you trust every paired computer. On this
+computer, programs of yours can ask the running Gibson who is paired over
+`$XDG_RUNTIME_DIR/gibson/api.sock` (only you can open it; it answers `PEERS`
+and nothing else; the keys never leave their files). Pairing is mutual
 and confirmed by hand with the code; each computer is its own authority (a
 self-signed certificate in `~/.local/share/gibson/`, pinned by fingerprint),
 and who is paired is kept in `~/.config/gibson/peers.ini`. Anything received
@@ -415,6 +450,9 @@ sharing=true                     # the doors to other computers running Gibson
 share=~/Public                   # the folder other computers can browse and send into
 remote-commands=false            # let paired computers run commands here (full access as you)
 updates=ask                      # a paired computer sends a new Gibson: ask, auto (build it without asking) or off
+generate=false                   # let paired computers run asset generation jobs here (runs gen-command as you)
+gen-command=                     # the worker those jobs run, e.g. tm worker (unset: none); through your login shell
+gen-timeout=3600                 # seconds before a job is stopped
 ```
 
 `world.ini` is plain text, one `[object N]` group per object (type, name,

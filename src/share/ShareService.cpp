@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <future>
 #include <iostream>
 #include <thread>
 
@@ -19,6 +20,8 @@ namespace Gibson
         constexpr int MaxUnpairedPeers = 16;
         // A worker may be inside a connect handshake that nothing can interrupt.
         constexpr int WorkerWaitSeconds = HandshakeTimeoutSeconds + 1;
+        // How long the local socket waits for the main loop to say who is paired.
+        constexpr int ApiPeersWaitMs = 2000;
     }
 
     ShareService::ShareService(ShareSettings settings, ShareCallbacks callbacks)
@@ -27,6 +30,9 @@ namespace Gibson
         , m_exec{m_settings.remoteCommands, m_settings.commandScopes, [this](const std::string& peer, const std::string& name) { OnRemoteRun(peer, name); }}
         , m_updates{UpdateSettings{m_settings.updatePolicy, m_settings.updateFolder},
               [this](const std::string& peer, const std::string& archive) { OnUpdateArrived(peer, archive); }}
+        , m_gen{m_settings.generate, m_settings.genCommand, m_settings.genTimeoutSeconds, m_settings.genFolder,
+              [this](const std::string& peer, const std::string& label) { OnGenStarted(peer, label); },
+              [this](const std::string& peer, const std::string& label, const std::string& outcome) { OnGenEnded(peer, label, outcome); }}
         , m_client{m_identity, m_channels}
         , m_book{m_settings.peersFile}
         , m_pairing{m_pool, m_book, m_client, m_identity, m_selfName,
@@ -46,11 +52,12 @@ namespace Gibson
         , m_discovery{[this](const Beacon& beacon, uint32_t address) { HandleBeacon(beacon, address); }}
         , m_controlServices{m_pool, m_links, m_stats, m_sends, MakePeerEvents()}
         , m_linkManager{m_controlServices, m_protocol.control, m_client, m_identity, m_folder}
-        , m_bulkServer{m_protocol.bulk, BulkServices{m_fs, m_book, m_folder, m_exec, m_sharedCommands, m_updates}, m_pool, [this](const BulkReceipt& receipt) { OnBulkReceived(receipt); }}
+        , m_bulkServer{m_protocol.bulk, BulkServices{m_fs, m_book, m_folder, m_exec, m_sharedCommands, m_updates, m_gen}, m_pool, [this](const BulkReceipt& receipt) { OnBulkReceived(receipt); }}
     {
         MakeBuiltinProtocol(m_protocol, ProtocolParts{m_selfName, m_pairing, m_linkManager, m_bulkServer});
         AddPlugin(MakeExecPlugin());
         AddPlugin(MakeUpdatePlugin());
+        AddPlugin(MakeGenPlugin());
     }
 
     void ShareService::AddPlugin(std::unique_ptr<Plugin> plugin)
@@ -66,6 +73,8 @@ namespace Gibson
         {
             return;
         }
+        // Its thread waits on the main loop, which is ours: stop it first.
+        m_api.Stop();
         SayGoodbye(false);
         m_pool.Close();
         if (m_dialTimer != 0)
@@ -97,6 +106,8 @@ namespace Gibson
         }
         m_fs.SweepPartials();
         m_cache.Reset();
+        // Job folders a crash left behind.
+        RemoveTree(m_settings.genFolder);
 
         m_book.Load();
         m_selfName = DeviceName();
@@ -125,6 +136,10 @@ namespace Gibson
         }, this);
         m_sleep.Start();
         m_folder.Start(m_settings.shareFolder);
+        if (!m_settings.apiSocket.empty() && !m_api.Start(m_settings.apiSocket, [this] { return ApiPeers(); }))
+        {
+            std::cerr << "sharing: cannot open " << m_settings.apiSocket << " (gibson-gen will not find the paired computers)" << std::endl;
+        }
         std::cout << "sharing " << m_settings.shareFolder << " as \"" << m_selfName << "\" on port " << m_port << std::endl;
         Publish();
         return true;
@@ -360,6 +375,44 @@ namespace Gibson
                 m_callbacks.updateReceived(sender, archive, needsApproval);
             }
         });
+    }
+
+    // A paired computer started a generation job here (a worker thread).
+    void ShareService::OnGenStarted(const std::string& peer, const std::string& label)
+    {
+        const std::string sender = m_book.NameOf(peer);
+        std::cout << "gen: " << label << " for " << sender << std::endl;
+        m_pool.Post([this, sender, label] {
+            if (m_callbacks.generating)
+            {
+                m_callbacks.generating(sender, label);
+            }
+        });
+    }
+
+    void ShareService::OnGenEnded(const std::string& peer, const std::string& label, const std::string& outcome)
+    {
+        std::cout << "gen: " << label << " for " << m_book.NameOf(peer) << ": " << outcome << std::endl;
+    }
+
+    std::optional<std::vector<ApiPeer>> ShareService::ApiPeers()
+    {
+        auto answer = std::make_shared<std::promise<std::vector<ApiPeer>>>();
+        std::future<std::vector<ApiPeer>> peers = answer->get_future();
+        m_pool.Post([this, answer] { answer->set_value(ApiPeersOf(Peers())); });
+        if (peers.wait_for(std::chrono::milliseconds(ApiPeersWaitMs)) != std::future_status::ready)
+        {
+            return std::nullopt;
+        }
+        try
+        {
+            return peers.get();
+        }
+        catch (const std::future_error&)
+        {
+            // The pool closed before the main loop got to it.
+            return std::nullopt;
+        }
     }
 
     void ShareService::SetSharedCommands(std::vector<PeerCommand> commands)

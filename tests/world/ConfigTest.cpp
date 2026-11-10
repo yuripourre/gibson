@@ -125,4 +125,26 @@ namespace Gibson
         EXPECT_EQ(Config::Parse("[gibson]\nupdates=off\n", Defaults(), "/home/someone").updates, "off");
         EXPECT_EQ(Config::Parse("[gibson]\nupdates=always\n", Defaults(), "/home/someone").updates, "ask");
     }
+
+    TEST(Config, GeneratingIsOffWithNoWorkerUntilSet)
+    {
+        const Config none = Config::Parse("", Defaults(), "/h");
+        EXPECT_FALSE(none.generate);
+        EXPECT_TRUE(none.genCommand.empty());
+        EXPECT_EQ(none.genTimeout, 3600);
+
+        const Config set = Config::Parse("[gibson]\ngenerate=true\ngen-command=  tm worker --verbose \ngen-timeout=600\n", Defaults(), "/h");
+        EXPECT_TRUE(set.generate);
+        EXPECT_EQ(set.genCommand, "tm worker --verbose");
+        EXPECT_EQ(set.genTimeout, 600);
+    }
+
+    TEST(Config, AnOddGenerateOrTimeoutKeepsTheDefault)
+    {
+        const Config config = Config::Parse("[gibson]\ngenerate=sure\ngen-timeout=0\n", Defaults(), "/h");
+        EXPECT_FALSE(config.generate);
+        EXPECT_EQ(config.genTimeout, 3600);
+        EXPECT_EQ(Config::Parse("[gibson]\ngen-timeout=soon\n", Defaults(), "/h").genTimeout, 3600);
+        EXPECT_EQ(Config::Parse("[gibson]\ngen-timeout=-5\n", Defaults(), "/h").genTimeout, 3600);
+    }
 }

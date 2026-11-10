@@ -1,6 +1,7 @@
 #include "Plugin.h"
 
 #include "handlers/ExecHandler.h"
+#include "handlers/GenHandler.h"
 #include "handlers/UpdateHandler.h"
 
 namespace Gibson
@@ -60,6 +61,24 @@ namespace Gibson
                 host.AddVerb(std::make_unique<UpdateHandler>());
             }
         };
+
+        class GenPlugin : public Plugin
+        {
+        public:
+            std::string_view Id() const override { return "gen"; }
+
+            void Contribute(PluginHost& host) override
+            {
+                // Two gates, the outer one first: jobs are off, then there is no worker to run them.
+                auto gated = [](std::unique_ptr<BulkHandler> handler) {
+                    return std::make_unique<GatedHandler>(std::move(handler),
+                        VerbGate{[](const BulkServices& services) { return !services.gen.command.empty(); }, "No generator is set up on that computer."});
+                };
+                const VerbGate off{[](const BulkServices& services) { return services.gen.enabled; }, "Generating is off on that computer."};
+                host.AddVerb(gated(std::make_unique<GenCapsHandler>()), off);
+                host.AddVerb(gated(std::make_unique<GenHandler>()), off);
+            }
+        };
     }
 
     void PluginHost::AddVerb(std::unique_ptr<BulkHandler> handler, VerbGate gate)
@@ -79,5 +98,10 @@ namespace Gibson
     std::unique_ptr<Plugin> MakeUpdatePlugin()
     {
         return std::make_unique<UpdatePlugin>();
+    }
+
+    std::unique_ptr<Plugin> MakeGenPlugin()
+    {
+        return std::make_unique<GenPlugin>();
     }
 }

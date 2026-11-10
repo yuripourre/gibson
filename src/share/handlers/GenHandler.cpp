@@ -1,0 +1,593 @@
+#include "handlers/GenHandler.h"
+
+#include "CommandLaunch.h"
+#include "Generation.h"
+#include "Names.h"
+
+#include <fcntl.h>
+#include <poll.h>
+#include <signal.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+#include <glib.h>
+#include <glib/gstdio.h>
+
+#include <atomic>
+#include <cerrno>
+#include <chrono>
+#include <thread>
+#include <vector>
+
+namespace Gibson
+{
+    namespace
+    {
+        constexpr int PollMs = 200;
+        constexpr int StopGraceMs = 2000;
+        constexpr int ExitPollMs = 50;
+        // What is still in the pipe once the worker is gone gets this long to arrive.
+        constexpr int DrainMs = 1000;
+        constexpr int SignalExitBase = 128;
+        constexpr int ExecFailedStatus = 127;
+        constexpr int FolderMode = 0700;
+        constexpr int FileMode = 0600;
+        // Descriptors the child keeps: stdin, stdout, stderr, and the two the script hands on.
+        constexpr int ScriptOut = 3;
+        constexpr int ScriptErr = 4;
+        constexpr int FirstFreeFd = 10;
+        constexpr size_t ReadBytes = 16 * 1024;
+        constexpr const char* JobTemplate = "XXXXXX";
+        constexpr const char* InputsFolder = "inputs";
+        constexpr const char* OutFolder = "out";
+        constexpr const char* SpecFile = "spec.json";
+
+        // Reasons, as the other computer is told.
+        constexpr const char* Busy = "Busy with another job.";
+        constexpr const char* NoFolder = "Cannot make a job folder on that computer.";
+        constexpr const char* CannotStart = "Cannot start the generator on that computer.";
+        constexpr const char* Cancelled = "Cancelled.";
+        constexpr const char* BadStream = "bad request";
+
+        // The worker, in a session of its own so the whole group can be stopped.
+        class Worker
+        {
+        public:
+            ~Worker()
+            {
+                Stop();
+                for (int fd : {m_out, m_err})
+                {
+                    if (fd >= 0)
+                    {
+                        close(fd);
+                    }
+                }
+            }
+
+            // `wantOut`: keep what it writes on stdout (else it goes nowhere).
+            bool Start(const std::vector<std::string>& args, const std::string& cwd, bool wantOut)
+            {
+                int out[2] = {-1, -1};
+                int err[2] = {-1, -1};
+                const int null = open("/dev/null", O_RDWR | O_CLOEXEC);
+                if (null < 0 || pipe2(err, O_CLOEXEC) != 0 || (wantOut && pipe2(out, O_CLOEXEC) != 0))
+                {
+                    for (int fd : {null, out[0], out[1], err[0], err[1]})
+                    {
+                        if (fd >= 0)
+                        {
+                            close(fd);
+                        }
+                    }
+                    return false;
+                }
+                // Everything the child needs is made before the fork: only
+                // async-signal-safe calls may run between fork and exec.
+                std::vector<char*> argv;
+                for (const std::string& arg : args)
+                {
+                    argv.push_back(const_cast<char*>(arg.c_str()));
+                }
+                argv.push_back(nullptr);
+                const int outSource = wantOut ? out[1] : null;
+                m_pid = fork();
+                if (m_pid == 0)
+                {
+                    setsid();
+                    // Out of the way of 0..4 first, so no dup2 below overwrites a source.
+                    const int keepNull = fcntl(null, F_DUPFD, FirstFreeFd);
+                    const int keepOut = fcntl(outSource, F_DUPFD, FirstFreeFd);
+                    const int keepErr = fcntl(err[1], F_DUPFD, FirstFreeFd);
+                    dup2(keepNull, STDIN_FILENO);
+                    dup2(keepNull, STDOUT_FILENO);
+                    dup2(keepNull, STDERR_FILENO);
+                    dup2(keepOut, ScriptOut);
+                    dup2(keepErr, ScriptErr);
+                    close_range(ScriptErr + 1, ~0U, 0);
+                    if (chdir(cwd.c_str()) != 0)
+                    {
+                        _exit(ExecFailedStatus);
+                    }
+                    execvp(argv[0], argv.data());
+                    _exit(ExecFailedStatus);
+                }
+                close(null);
+                close(err[1]);
+                if (out[1] >= 0)
+                {
+                    close(out[1]);
+                }
+                m_err = err[0];
+                m_out = out[0];
+                if (m_pid < 0)
+                {
+                    return false;
+                }
+                for (int fd : {m_out, m_err})
+                {
+                    if (fd >= 0)
+                    {
+                        fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK);
+                    }
+                }
+                return true;
+            }
+
+            int Out() const { return m_out; }
+            int Err() const { return m_err; }
+
+            // True when the worker has ended; `status` is its exit code.
+            bool Reap(int& status)
+            {
+                if (m_pid <= 0 || m_reaped)
+                {
+                    status = m_status;
+                    return true;
+                }
+                int raw = 0;
+                if (waitpid(m_pid, &raw, WNOHANG) != m_pid)
+                {
+                    return false;
+                }
+                m_reaped = true;
+                m_status = WIFEXITED(raw) ? WEXITSTATUS(raw) : SignalExitBase + WTERMSIG(raw);
+                status = m_status;
+                return true;
+            }
+
+            // Asks the whole group to end, then kills what is left of it.
+            void Stop()
+            {
+                int status = 0;
+                if (Reap(status))
+                {
+                    return;
+                }
+                kill(-m_pid, SIGTERM);
+                for (int waited = 0; waited < StopGraceMs; waited += ExitPollMs)
+                {
+                    if (Reap(status))
+                    {
+                        kill(-m_pid, SIGKILL);
+                        return;
+                    }
+                    std::this_thread::sleep_for(std::chrono::milliseconds(ExitPollMs));
+                }
+                kill(-m_pid, SIGKILL);
+                waitpid(m_pid, nullptr, 0);
+                m_reaped = true;
+                m_status = SignalExitBase + SIGKILL;
+            }
+
+        private:
+            pid_t m_pid{-1};
+            int m_out{-1};
+            int m_err{-1};
+            bool m_reaped{};
+            int m_status{};
+        };
+
+        enum class Ending
+        {
+            Exited,
+            Stopped,
+            TimedOut,
+            // A callback said no more (its output was too much, or it could not be passed on).
+            Refused,
+        };
+
+        // Reads from the worker into `out` and `err` until it ends, `stop` is
+        // set or `seconds` pass; then it is stopped (unless it ended by itself).
+        Ending Drive(Worker& worker, int seconds, const std::atomic<bool>& stop, const std::function<bool(std::string_view)>& out,
+            const std::function<bool(std::string_view)>& err, int& status)
+        {
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(seconds);
+            std::vector<char> buffer(ReadBytes);
+            bool outOpen = worker.Out() >= 0;
+            bool errOpen = worker.Err() >= 0;
+            // False when the callback refused more.
+            auto take = [&](int fd, bool& open, const std::function<bool(std::string_view)>& sink) {
+                while (open)
+                {
+                    const ssize_t got = read(fd, buffer.data(), buffer.size());
+                    if (got > 0)
+                    {
+                        if (!sink(std::string_view(buffer.data(), static_cast<size_t>(got))))
+                        {
+                            return false;
+                        }
+                        continue;
+                    }
+                    if (got < 0 && (errno == EAGAIN || errno == EINTR))
+                    {
+                        break;
+                    }
+                    open = false;
+                }
+                return true;
+            };
+            while (true)
+            {
+                if (stop)
+                {
+                    worker.Stop();
+                    return Ending::Stopped;
+                }
+                if (std::chrono::steady_clock::now() >= deadline)
+                {
+                    worker.Stop();
+                    return Ending::TimedOut;
+                }
+                pollfd waits[2] = {{outOpen ? worker.Out() : -1, POLLIN, 0}, {errOpen ? worker.Err() : -1, POLLIN, 0}};
+                poll(waits, 2, PollMs);
+                if (!take(worker.Out(), outOpen, out) || !take(worker.Err(), errOpen, err))
+                {
+                    worker.Stop();
+                    return Ending::Refused;
+                }
+                if (worker.Reap(status))
+                {
+                    // Something it started may hold the pipes open: what is there now is all that is waited for.
+                    for (int waited = 0; waited < DrainMs && (outOpen || errOpen); waited += PollMs)
+                    {
+                        pollfd rest[2] = {{outOpen ? worker.Out() : -1, POLLIN, 0}, {errOpen ? worker.Err() : -1, POLLIN, 0}};
+                        if (poll(rest, 2, PollMs) <= 0)
+                        {
+                            break;
+                        }
+                        if (!take(worker.Out(), outOpen, out) || !take(worker.Err(), errOpen, err))
+                        {
+                            return Ending::Refused;
+                        }
+                    }
+                    return Ending::Exited;
+                }
+            }
+        }
+
+        std::string Shell()
+        {
+            return ChooseShell(g_getenv("SHELL"));
+        }
+
+        // A job's folder, `<root>/<random>/` with spec.json, inputs/ and out/; gone with it.
+        class JobFolder
+        {
+        public:
+            ~JobFolder() { RemoveTree(m_path); }
+
+            bool Make(const std::string& root, const std::string& spec)
+            {
+                if (root.empty() || g_mkdir_with_parents(root.c_str(), FolderMode) != 0)
+                {
+                    return false;
+                }
+                std::string path = root + "/" + JobTemplate;
+                if (g_mkdtemp_full(path.data(), FolderMode) == nullptr)
+                {
+                    return false;
+                }
+                m_path = path;
+                const std::string specPath = m_path + "/" + SpecFile;
+                if (g_mkdir(Inputs().c_str(), FolderMode) != 0 || g_mkdir(Out().c_str(), FolderMode) != 0 ||
+                    !g_file_set_contents(specPath.c_str(), spec.data(), static_cast<gssize>(spec.size()), nullptr))
+                {
+                    return false;
+                }
+                g_chmod(specPath.c_str(), FileMode);
+                return true;
+            }
+
+            const std::string& Path() const { return m_path; }
+            std::string Inputs() const { return m_path + "/" + InputsFolder; }
+            std::string Out() const { return m_path + "/" + OutFolder; }
+
+        private:
+            std::string m_path;
+        };
+
+        bool Fail(Channel& channel, const std::string& why)
+        {
+            GenFrame frame;
+            frame.kind = GenFrame::Kind::Fail;
+            frame.text = why;
+            return channel.WriteFrame(EncodeGenFrame(frame));
+        }
+
+        // The inputs the caller sends after the OK. False, with what to answer
+        // in `why` (empty when the connection is simply gone).
+        bool ReceiveInputs(Channel& channel, const JobFolder& job, int count, std::string& why)
+        {
+            uint64_t total = 0;
+            for (int i = 0; i < count; ++i)
+            {
+                Fields fields;
+                if (!channel.ReadFrame(fields))
+                {
+                    return false;
+                }
+                const std::optional<GenFrame> frame = ParseGenFrame(fields);
+                if (frame && frame->kind == GenFrame::Kind::Cancel)
+                {
+                    why = Cancelled;
+                    return false;
+                }
+                if (!frame || frame->kind != GenFrame::Kind::File)
+                {
+                    why = BadStream;
+                    return false;
+                }
+                total += frame->size;
+                if (total > MaxGenInputBytes)
+                {
+                    why = "The inputs are too big (2 GB at most).";
+                    return false;
+                }
+                std::string error;
+                if (!ReceiveGenFile(channel, job.Inputs() + "/" + frame->text, frame->size, error))
+                {
+                    why = channel.Closed() ? "" : "Cannot store the input " + frame->text + " (is a name sent twice?).";
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        // Reads what the caller sends while the worker runs: CANCEL, or nothing.
+        // Either way, `stop` then tells the worker to end.
+        void Listen(Channel& channel, std::atomic<bool>& cancel, std::atomic<bool>& gone, std::atomic<bool>& stop)
+        {
+            Fields fields;
+            while (!gone && channel.ReadFrame(fields))
+            {
+                const std::optional<GenFrame> frame = ParseGenFrame(fields);
+                if (!frame || frame->kind != GenFrame::Kind::Cancel)
+                {
+                    break;
+                }
+                cancel = true;
+                stop = true;
+            }
+            gone = true;
+            stop = true;
+        }
+
+        // Keeps the job slot taken for as long as a job runs.
+        class BusyScope
+        {
+        public:
+            explicit BusyScope(std::atomic<bool>& busy)
+                : m_busy{busy}
+            {
+            }
+            ~BusyScope() { m_busy = false; }
+            BusyScope(const BusyScope&) = delete;
+            BusyScope& operator=(const BusyScope&) = delete;
+
+        private:
+            std::atomic<bool>& m_busy;
+        };
+    }
+
+    BulkNext GenCapsHandler::Handle(BulkSession& session, const Fields&)
+    {
+        // Whether jobs are on, and a worker set up, is the plugin's gate (GenPlugin).
+        const GenSettings& settings = session.services.gen;
+        Channel& channel = session.channel;
+        Worker worker;
+        if (!worker.Start(GenWorkerArgv(Shell(), GenWorkerScript(settings.command, "caps", "")), g_get_home_dir(), true))
+        {
+            return channel.WriteFrame({"ERR", CannotStart}) ? BulkNext::Continue : BulkNext::End;
+        }
+        std::string caps;
+        std::string lastLine;
+        LineSplitter lines;
+        const std::atomic<bool> never{false};
+        int status = 0;
+        const Ending ending = Drive(
+            worker, GenCapsTimeoutSeconds, never,
+            [&](std::string_view bytes) {
+                caps.append(bytes);
+                return caps.size() <= MaxGenCapsBytes;
+            },
+            [&](std::string_view bytes) {
+                lines.Feed(bytes, [&](std::string line) { lastLine = std::move(line); });
+                return true;
+            },
+            status);
+        lines.Flush([&](std::string line) { lastLine = std::move(line); });
+        while (!caps.empty() && g_ascii_isspace(caps.back()))
+        {
+            caps.pop_back();
+        }
+        if (ending != Ending::Exited || status != 0 || caps.empty())
+        {
+            std::string why = "The generator on that computer could not say what it can do";
+            if (ending == Ending::TimedOut)
+            {
+                why += " in time";
+            }
+            else if (ending == Ending::Refused)
+            {
+                why += " (its answer is too long)";
+            }
+            else if (!lastLine.empty())
+            {
+                why += ": " + SanitizeText(lastLine, MaxGenReasonBytes);
+            }
+            return channel.WriteFrame({"ERR", why + "."}) ? BulkNext::Continue : BulkNext::End;
+        }
+        return channel.WriteFrame(EncodeGenCapsReply(caps)) ? BulkNext::Continue : BulkNext::End;
+    }
+
+    BulkNext GenHandler::Handle(BulkSession& session, const Fields& request)
+    {
+        Channel& channel = session.channel;
+        // Whether jobs are on, and a worker set up, is the plugin's gate (GenPlugin).
+        const GenSettings& settings = session.services.gen;
+        std::string error;
+        const std::optional<GenRequest> parsed = ParseGenRequest(request, error);
+        if (!parsed)
+        {
+            channel.WriteFrame({"ERR", error});
+            return BulkNext::Continue;
+        }
+        bool idle = false;
+        if (!m_busy.compare_exchange_strong(idle, true))
+        {
+            channel.WriteFrame({"ERR", Busy});
+            return BulkNext::Continue;
+        }
+        BusyScope busy(m_busy);
+        JobFolder job;
+        if (!job.Make(settings.folder, parsed->spec))
+        {
+            channel.WriteFrame({"ERR", NoFolder});
+            return BulkNext::Continue;
+        }
+        if (!channel.WriteFrame({"OK"}))
+        {
+            return BulkNext::End;
+        }
+        auto ended = [&](const std::string& outcome) {
+            if (settings.ended)
+            {
+                settings.ended(session.peer, parsed->label, outcome);
+            }
+        };
+        std::string why;
+        if (!ReceiveInputs(channel, job, parsed->inputs, why))
+        {
+            if (!why.empty())
+            {
+                Fail(channel, why);
+            }
+            ended(why.empty() ? "connection lost" : why);
+            return BulkNext::End;
+        }
+
+        // The inputs came in under the usual idle timeout; the worker may be quiet
+        // for a long time, and the keepalive ends dead links.
+        channel.SetIdleForever();
+        Worker worker;
+        if (!worker.Start(GenWorkerArgv(Shell(), GenWorkerScript(settings.command, "run", job.Path())), job.Path(), false))
+        {
+            Fail(channel, CannotStart);
+            ended(CannotStart);
+            return BulkNext::End;
+        }
+        if (settings.started)
+        {
+            settings.started(session.peer, parsed->label);
+        }
+
+        std::atomic<bool> cancel{false};
+        std::atomic<bool> gone{false};
+        // A CANCEL, or the caller going away: either way the worker is stopped.
+        std::atomic<bool> stop{false};
+        std::thread listener([&] { Listen(channel, cancel, gone, stop); });
+        LineSplitter lines;
+        auto forward = [&](std::string line) {
+            GenFrame frame;
+            frame.kind = GenFrame::Kind::Log;
+            frame.text = std::move(line);
+            if (!channel.WriteFrame(EncodeGenFrame(frame)))
+            {
+                gone = true;
+            }
+        };
+        int status = 0;
+        const Ending ending = Drive(
+            worker, settings.timeoutSeconds, stop, [](std::string_view) { return true; },
+            [&](std::string_view bytes) {
+                lines.Feed(bytes, forward);
+                return !gone;
+            },
+            status);
+        lines.Flush(forward);
+
+        std::string outcome;
+        if (gone)
+        {
+            outcome = "connection lost";
+        }
+        else if (ending == Ending::Stopped || cancel)
+        {
+            outcome = Cancelled;
+            Fail(channel, Cancelled);
+        }
+        else if (ending == Ending::TimedOut)
+        {
+            outcome = "Stopped after " + std::to_string(settings.timeoutSeconds) + " seconds (gen-timeout).";
+            Fail(channel, outcome);
+        }
+        else
+        {
+            // Every file in out/ goes back, whatever the exit code: a failed
+            // worker may have left a result.json that says why.
+            std::vector<GenOutput> outputs;
+            if (!ListGenOutputs(job.Out(), outputs, error))
+            {
+                outcome = error;
+                Fail(channel, error);
+            }
+            else
+            {
+                bool sent = true;
+                for (const GenOutput& output : outputs)
+                {
+                    if (cancel || gone || !SendGenFile(channel, job.Out() + "/" + output.name, output.name, output.size))
+                    {
+                        sent = false;
+                        break;
+                    }
+                }
+                if (sent)
+                {
+                    GenFrame done;
+                    done.kind = GenFrame::Kind::Done;
+                    done.exitCode = status;
+                    channel.WriteFrame(EncodeGenFrame(done));
+                    outcome = "exit " + std::to_string(status);
+                }
+                else if (cancel && !gone)
+                {
+                    outcome = Cancelled;
+                    Fail(channel, Cancelled);
+                }
+                else
+                {
+                    outcome = "connection lost";
+                }
+            }
+        }
+        gone = true;
+        channel.Close();
+        listener.join();
+        worker.Stop();
+        ended(outcome);
+        return BulkNext::End;
+    }
+}

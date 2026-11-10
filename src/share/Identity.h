@@ -20,6 +20,8 @@ namespace Gibson
         // Loads `folder`/cert.pem and key.pem, making them (mode 0600) when
         // missing or unreadable. False when that cannot be done.
         bool LoadOrCreate(const std::string& folder);
+        // Loads them, never making new ones (for a program that speaks as the Gibson that owns them).
+        bool Load(const std::string& folder);
 
         GTlsCertificate* Certificate() const { return m_certificate; }
         const std::string& Fingerprint() const { return m_fingerprint; }

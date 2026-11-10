@@ -76,6 +76,12 @@ namespace Gibson
         settings.updatePolicy = ParseUpdatePolicy(m_app.config.updates).value_or(UpdatePolicy::Ask);
         g_autofree char* updateFolder = g_build_filename(dataFolder.c_str(), "update", nullptr);
         settings.updateFolder = updateFolder;
+        settings.generate = m_app.config.generate;
+        settings.genCommand = m_app.config.genCommand;
+        settings.genTimeoutSeconds = m_app.config.genTimeout;
+        g_autofree char* genFolder = g_build_filename(g_get_user_cache_dir(), AppFolder, "gen", nullptr);
+        settings.genFolder = genFolder;
+        settings.apiSocket = ApiSocketPath();
 
         m_service = std::make_unique<ShareService>(std::move(settings), std::move(callbacks));
         // What plugins ask to be recognised by port joins the catalog (once, before anything is drawn).

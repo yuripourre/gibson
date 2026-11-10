@@ -38,6 +38,8 @@ namespace Gibson
         void OnReceived(const std::string& sender, int count, const std::string& folder);
         // A paired computer started a command here.
         void OnRemoteRun(const std::string& sender, const std::string& name);
+        // A paired computer started a generation job here.
+        void OnGenerating(const std::string& sender, const std::string& label);
 
     private:
         AppContext& m_app;

@@ -95,8 +95,9 @@ namespace Gibson
     {
         std::string fingerprint;
         std::string name;
-        // Where it was last heard from (IPv4), empty before that.
+        // Where it was last heard from (IPv4), empty before that, and the port it listens on.
         std::string address;
+        uint16_t port{};
         PeerState state{PeerState::Unpaired};
         bool self{};
         bool paired{};

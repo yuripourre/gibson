@@ -56,6 +56,8 @@ gibson_tests(world
 gibson_tests(attach
     attach/AttachWireTest.cpp)
 gibson_tests(share
+    share/GenerationTest.cpp
+    share/LocalApiTest.cpp
     share/WireTest.cpp
     share/NamesTest.cpp
     share/PeerTableTest.cpp
@@ -67,6 +69,8 @@ gibson_tests(share
     share/ShareFsTest.cpp
     share/UpdateInboxTest.cpp
     share/TlsTest.cpp)
+gibson_tests(gen
+    gen/GenCliTest.cpp)
 gibson_tests(render
     render/CameraPartsTest.cpp
     render/CameraTest.cpp

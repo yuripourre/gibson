@@ -31,6 +31,7 @@ pkg_check_modules(PIPEWIRE REQUIRED IMPORTED_TARGET libpipewire-0.3)
 #   system     /proc, sysfs and cgroups; running commands
 #   world      the placed objects, config and the file system (Gio)
 #   share      other Gibsons on the network: presence, pairing, sharing one folder
+#   gen        gibson-gen, asking a paired computer to generate assets (no GTK)
 #   render     layout, scene, camera and the OpenGL renderer
 #   landscape  the live system, built around the world
 #   attach     the local socket between Gibson and the gibson-attach bridge in a terminal
@@ -56,6 +57,7 @@ add_subdirectory(src/formats)
 add_subdirectory(src/system)
 add_subdirectory(src/world)
 add_subdirectory(src/share)
+add_subdirectory(src/gen)
 add_subdirectory(src/render)
 add_subdirectory(src/landscape)
 add_subdirectory(src/attach)
