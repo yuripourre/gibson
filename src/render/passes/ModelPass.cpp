@@ -52,12 +52,19 @@ namespace Gibson
         {
             if (next.find(mesh) == next.end())
             {
-                gpu.instances.Unrealize();
-                const GLuint buffers[] = {gpu.meshVbo, gpu.meshIbo};
-                glDeleteBuffers(2, buffers);
+                // No GL context is current here (setters only stage): freed in Upload().
+                m_retired.push_back(std::move(gpu));
             }
         }
         m_gpu = std::move(next);
+    }
+
+    void ModelPass::Free(GpuMesh& gpu)
+    {
+        gpu.instances.Unrealize();
+        const GLuint buffers[] = {gpu.meshVbo, gpu.meshIbo};
+        glDeleteBuffers(2, buffers);
+        gpu.meshVbo = gpu.meshIbo = 0;
     }
 
     void ModelPass::UpdateInstance(size_t batch, size_t index, const ModelInstance& instance)
@@ -97,11 +104,14 @@ namespace Gibson
         for (auto& [mesh, gpu] : m_gpu)
         {
             (void)mesh;
-            gpu.instances.Unrealize();
-            const GLuint buffers[] = {gpu.meshVbo, gpu.meshIbo};
-            glDeleteBuffers(2, buffers);
+            Free(gpu);
         }
         m_gpu.clear();
+        for (GpuMesh& gpu : m_retired)
+        {
+            Free(gpu);
+        }
+        m_retired.clear();
         m_realized = false;
     }
 
@@ -111,6 +121,11 @@ namespace Gibson
         {
             return;
         }
+        for (GpuMesh& gpu : m_retired)
+        {
+            Free(gpu);
+        }
+        m_retired.clear();
         for (ModelDrawBatch& batch : m_batches)
         {
             if (!batch.mesh || batch.instances.empty())
@@ -129,7 +144,11 @@ namespace Gibson
                 glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(batch.mesh->indices.size() * sizeof(uint32_t)), batch.mesh->indices.data(),
                     GL_STATIC_DRAW);
                 gpu.indexCount = static_cast<GLsizei>(batch.mesh->indices.size());
-                gpu.instances.Realize([&](GLuint vbo, size_t base) { ModelAttributes(gpu.meshVbo, gpu.meshIbo, vbo, base); });
+                // By value: the GpuMesh moves between map nodes when the batches change, and this
+                // runs again later (BindFrom), when a draw starts past the first instance.
+                gpu.instances.Realize([meshVbo = gpu.meshVbo, meshIbo = gpu.meshIbo](GLuint vbo, size_t base) {
+                    ModelAttributes(meshVbo, meshIbo, vbo, base);
+                });
             }
             gpu.instances.Set(batch.instances);
             gpu.instances.Upload();

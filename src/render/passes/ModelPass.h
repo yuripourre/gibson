@@ -42,9 +42,14 @@ namespace Gibson
             InstanceBuffer<ModelInstance> instances;
         };
 
+        // Deletes its buffers and vertex array (the context must be current).
+        static void Free(GpuMesh& gpu);
+
         GlProgram m_program;
         bool m_realized{};
         std::vector<ModelDrawBatch> m_batches;
         std::unordered_map<const ModelMesh*, GpuMesh> m_gpu;
+        // Meshes no batch uses any more, freed at the next Upload().
+        std::vector<GpuMesh> m_retired;
     };
 }
