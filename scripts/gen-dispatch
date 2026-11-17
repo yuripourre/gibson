@@ -1,8 +1,24 @@
 #!/usr/bin/env python3
-"""Several generation workers behind one gen-command.
+"""Generation jobs from paired computers: a generic `run` worker, plus any workers you list, behind one gen-command.
 
-Gibson runs one `gen-command` per computer (`<gen-command> caps`, `<gen-command> run <job-folder>`). Point it at this
-script and list the workers in ~/.config/gibson/gen-workers.ini:
+Gibson runs one `gen-command` per computer (`<gen-command> caps`, `<gen-command> run <job-folder>`), and only for
+paired computers (BulkServer refuses every other caller; the link is TLS pinned to the paired fingerprint). `make
+install` points gen-command at this script.
+
+The built-in `run` worker runs the code the job carries, in the job folder:
+
+    {"worker": "run", "run": {"argv": ["python3", "inputs/train.py", "--steps", "100"]}}
+    {"worker": "run", "run": {"script": "nvidia-smi > out/gpus.txt"}, "env": {"SEED": "3"}, "state": "lifter"}
+
+- `argv` is run as is; `script` through bash (`bash -lc`, so PATH, conda and nvm are set up as in a terminal).
+- It starts in the job folder: `inputs/` holds the files sent with the job, and whatever goes into `out/` is sent back.
+- Environment: GIBSON_JOB (the folder), GIBSON_INPUTS, GIBSON_OUT, the spec's `env` (strings), and GIBSON_STATE when
+  the spec names a `state`: ~/.cache/gibson/state/<state>, kept between jobs (Gibson removes the job folder when the
+  job ends), so a long job can checkpoint there and a job sent again picks up where it stopped.
+- Its exit code is the job's. If it writes no out/result.json, one is written listing out/'s files.
+- Off with `run = off` under [dispatch].
+
+Other workers are listed in ~/.config/gibson/gen-workers.ini (optional):
 
     [workers]
     tm = node ~/git/trailer-machine/packages/cli/bin/tm.ts worker
@@ -12,12 +28,12 @@ script and list the workers in ~/.config/gibson/gen-workers.ini:
     default = tm
 
 `run` reads the job's spec.json `worker` field (missing: the default worker, so callers that predate the dispatcher
-keep working) and replaces itself with `<that worker's command> run <job-folder>`, so Gibson's process group, CANCEL
-and timeout reach the worker unchanged. `caps` asks every worker at once and prints the default worker's caps with
-all of them under `"workers"`: `{..default's caps.., "dispatcher": "gen-dispatch", "workers": {"tm": {...}, ...}}`.
-A worker that fails or is slow shows as `{"ready": false, "reason": "..."}` there.
+keep working; with no default, the `run` worker) and replaces itself with `<that worker's command> run <job-folder>`,
+so Gibson's process group, CANCEL and timeout reach the worker unchanged. `caps` asks every worker at once and prints
+the default worker's caps with all of them under `"workers"` (`run` among them, with this computer's GPUs). A worker
+that fails or is slow shows as `{"ready": false, "reason": "..."}` there.
 
-GEN_DISPATCH_CONFIG names another config file (tests).
+GEN_DISPATCH_CONFIG names another config file and GEN_DISPATCH_STATE another state folder (tests).
 """
 
 from __future__ import annotations
@@ -25,14 +41,21 @@ from __future__ import annotations
 import configparser
 import json
 import os
+import re
+import shutil
+import signal
+import socket
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-VERSION = "1"
+VERSION = "2"
 # Gibson gives `caps` 60 s in all; leave room for the slowest worker plus our own start-up.
 CAPS_TIMEOUT_S = 45
+RUN = "run"
+STATE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$")
+ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 
 def config_path() -> Path:
@@ -43,25 +66,75 @@ def config_path() -> Path:
     return Path(base) / "gibson" / "gen-workers.ini"
 
 
-def load_workers() -> tuple[dict[str, str], str | None]:
-    """Worker name -> command, in file order, and the default worker's name."""
-    path = config_path()
-    parser = configparser.ConfigParser(interpolation=None)
-    parser.optionxform = str  # keep worker names as written
-    if not parser.read(path):
-        raise SystemExit(f"gen-dispatch: no workers: {path} is missing")
-    if not parser.has_section("workers") or not parser.items("workers"):
-        raise SystemExit(f"gen-dispatch: no workers: {path} has no [workers] entries")
-    workers = {name: command.strip() for name, command in parser.items("workers") if command.strip()}
-    default = parser.get("dispatch", "default", fallback=None)
-    if default is not None and default not in workers:
-        raise SystemExit(f'gen-dispatch: default worker "{default}" is not listed under [workers] in {path}')
-    return workers, default or next(iter(workers))
+def state_root() -> Path:
+    override = os.environ.get("GEN_DISPATCH_STATE")
+    if override:
+        return Path(override)
+    base = os.environ.get("XDG_CACHE_HOME") or os.path.join(os.path.expanduser("~"), ".cache")
+    return Path(base) / "gibson" / "state"
+
+
+class Setup:
+    """The listed workers (name -> command, in file order), the default worker, and whether `run` is on."""
+
+    def __init__(self) -> None:
+        path = config_path()
+        parser = configparser.ConfigParser(interpolation=None)
+        parser.optionxform = str  # keep worker names as written
+        parser.read(path)
+        self.workers = {
+            name: command.strip()
+            for name, command in (parser.items("workers") if parser.has_section("workers") else [])
+            if command.strip()
+        }
+        self.run_on = parser.get("dispatch", "run", fallback="on").strip().lower() not in ("off", "false", "no", "0")
+        if RUN in self.workers:
+            raise SystemExit(f'gen-dispatch: "{RUN}" is the built-in worker; give the one in {path} another name')
+        names = [*self.workers, *([RUN] if self.run_on else [])]
+        if not names:
+            raise SystemExit(f"gen-dispatch: no workers: the run worker is off and {path} lists none")
+        default = parser.get("dispatch", "default", fallback=None)
+        if default is not None and default not in names:
+            raise SystemExit(f'gen-dispatch: default worker "{default}" is not listed under [workers] in {path}')
+        self.default = default or next(iter(self.workers), RUN)
+        self.names = names
 
 
 def shell_argv(command: str, *args: str) -> list[str]:
     """`command` through sh (so `~`, variables and quoting work as in gibson.conf), with `args` passed safely."""
     return ["/bin/sh", "-c", f'{command} "$@"', "gen-dispatch", *args]
+
+
+def gpus() -> list[dict]:
+    try:
+        done = subprocess.run(
+            ["nvidia-smi", "--query-gpu=name,memory.total,memory.used", "--format=csv,noheader,nounits"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    rows = []
+    for line in done.stdout.strip().splitlines():
+        parts = [p.strip() for p in line.split(",")]
+        if len(parts) == 3 and parts[1].isdigit() and parts[2].isdigit():
+            rows.append({"name": parts[0], "memoryMiB": int(parts[1]), "usedMiB": int(parts[2])})
+    return rows
+
+
+def run_caps() -> dict:
+    tools = {name: shutil.which(name) is not None for name in ("bash", "git", "python3", "node", "conda", "docker")}
+    return {
+        "worker": RUN,
+        "version": VERSION,
+        "kinds": [RUN],
+        "ready": True,
+        "host": socket.gethostname(),
+        "gpus": gpus(),
+        "tools": tools,
+        "state": str(state_root()),
+    }
 
 
 def worker_caps(command: str) -> dict:
@@ -88,30 +161,113 @@ def worker_caps(command: str) -> dict:
 
 
 def caps() -> int:
-    workers, default = load_workers()
-    with ThreadPoolExecutor(max_workers=len(workers)) as pool:
-        answers = dict(zip(workers, pool.map(worker_caps, workers.values())))
-    merged = dict(answers[default]) if default in answers else {}
-    merged.update({"dispatcher": "gen-dispatch", "dispatcherVersion": VERSION, "default": default, "workers": answers})
+    setup = Setup()
+    with ThreadPoolExecutor(max_workers=max(1, len(setup.workers))) as pool:
+        answers = dict(zip(setup.workers, pool.map(worker_caps, setup.workers.values())))
+    if setup.run_on:
+        answers[RUN] = run_caps()
+    merged = dict(answers.get(setup.default, {}))
+    merged.update(
+        {"dispatcher": "gen-dispatch", "dispatcherVersion": VERSION, "default": setup.default, "workers": answers}
+    )
     json.dump(merged, sys.stdout, indent=2)
     sys.stdout.write("\n")
     return 0
 
 
+class JobError(Exception):
+    pass
+
+
+def run_command(spec: dict, folder: Path) -> tuple[list[str], dict[str, str]]:
+    """The argv and environment the `run` worker starts for `spec`."""
+    job = spec.get("run")
+    if not isinstance(job, dict):
+        raise JobError('a run job needs "run": {"argv": [...]} or {"script": "..."}')
+    argv, script = job.get("argv"), job.get("script")
+    if (argv is None) == (script is None):
+        raise JobError('"run" takes exactly one of "argv" (a list of strings) and "script" (a string)')
+    if argv is not None:
+        if not isinstance(argv, list) or not argv or not all(isinstance(a, str) for a in argv):
+            raise JobError('"run.argv" must be a non-empty list of strings')
+    elif not isinstance(script, str) or not script.strip():
+        raise JobError('"run.script" must be a non-empty string')
+    else:
+        argv = ["bash", "-lc", script]
+    env = dict(os.environ)
+    env.update({"GIBSON_JOB": str(folder), "GIBSON_INPUTS": str(folder / "inputs"), "GIBSON_OUT": str(folder / "out")})
+    extra = spec.get("env", {})
+    if not isinstance(extra, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in extra.items()):
+        raise JobError('"env" must map names to strings')
+    for name in extra:
+        if not ENV_NAME.match(name):
+            raise JobError(f'"env": bad variable name {name!r}')
+    env.update(extra)
+    state = spec.get("state")
+    if state is not None:
+        if not isinstance(state, str) or not STATE_NAME.match(state):
+            raise JobError('"state" must be 1-100 of [A-Za-z0-9._-]')
+        path = state_root() / state
+        path.mkdir(parents=True, exist_ok=True)
+        env["GIBSON_STATE"] = str(path)
+    return argv, env
+
+
+def run_builtin(spec: dict, folder: Path) -> int:
+    out = folder / "out"
+    out.mkdir(exist_ok=True)
+    try:
+        argv, env = run_command(spec, folder)
+    except JobError as error:
+        print(f"gen-dispatch: {error}", file=sys.stderr)
+        write_result(out, 2, str(error))
+        return 2
+    print(f"gen-dispatch: run {' '.join(argv)[:200]}", file=sys.stderr)
+    sys.stderr.flush()
+    try:
+        child = subprocess.Popen(argv, cwd=folder, env=env, stdin=subprocess.DEVNULL)
+    except OSError as error:
+        print(f"gen-dispatch: cannot start {argv[0]}: {error}", file=sys.stderr)
+        write_result(out, 127, str(error))
+        return 127
+    # Gibson stops a job by signalling its process group, which the child is in; pass SIGTERM on in case it is not.
+    signal.signal(signal.SIGTERM, lambda *_: child.terminate())
+    code = child.wait()
+    if code < 0:
+        code = 128 - code
+    if not (out / "result.json").exists():
+        write_result(out, code, None)
+    return code
+
+
+def write_result(out: Path, code: int, error: str | None) -> None:
+    files = sorted(p.name for p in out.iterdir() if p.is_file() and p.name != "result.json")
+    result = {"version": 1, "worker": RUN, "exitCode": code, "files": [{"name": n, "role": "file"} for n in files]}
+    if error:
+        result["error"] = error
+    (out / "result.json").write_text(json.dumps(result, indent=2))
+
+
 def run(folder: str) -> int:
-    workers, default = load_workers()
-    spec_path = Path(folder) / "spec.json"
+    setup = Setup()
+    path = Path(folder).resolve()
+    spec_path = path / "spec.json"
     try:
         spec = json.loads(spec_path.read_text())
     except (OSError, json.JSONDecodeError) as error:
         print(f"gen-dispatch: cannot read {spec_path}: {error}", file=sys.stderr)
         return 2
-    name = spec.get("worker", default) if isinstance(spec, dict) else default
-    if not isinstance(name, str) or name not in workers:
-        listed = ", ".join(workers)
+    if not isinstance(spec, dict):
+        print("gen-dispatch: spec.json is not a JSON object", file=sys.stderr)
+        return 2
+    name = spec.get("worker", setup.default)
+    if not isinstance(name, str) or name not in setup.names:
+        listed = ", ".join(setup.names)
         print(f'gen-dispatch: no worker "{name}" on this computer (listed: {listed})', file=sys.stderr)
         return 2
-    argv = shell_argv(workers[name], "run", folder)
+    if name == RUN:
+        return run_builtin(spec, path)
+    argv = shell_argv(setup.workers[name], "run", str(path))
     sys.stdout.flush()
     sys.stderr.flush()
     os.execv(argv[0], argv)

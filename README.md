@@ -394,8 +394,34 @@ else needs setting up: each one appears as a smaller station pad in front of the
   come back. A notification says what is being made, and for whom. Like
   `remote-commands`, this runs a program as you on their behalf: turn it on
   only on a machine whose paired computers you trust.
-  Several workers on one computer: set `gen-command=gen-dispatch` (installed
-  beside `gibson-gen`) and list them in `~/.config/gibson/gen-workers.ini`:
+  **Run code there.** `make install` turns this on: it sets `generate=true`,
+  `gen-command=<bin>/gen-dispatch` and `gen-timeout=21600` in `gibson.conf`
+  when they are not set yet, and leaves values you set alone. `make install
+  GENERATE=off` skips it. Restart Gibson afterwards (`make reload`).
+  `gen-dispatch` has a built-in `run` worker that runs the code a job carries,
+  in the job's folder. Only paired computers can send jobs: Gibson refuses
+  every other caller, and the link is pinned to the paired fingerprint. Send
+  jobs from a terminal:
+
+  ```sh
+  gibson-run --peer Hunyuan -- nvidia-smi
+  gibson-run --peer Hunyuan -c 'python3 inputs/train.py > out/log.txt' --input train.py --state lifter
+  ```
+
+  How a job runs there:
+
+  - The files sent with `--input` are in `inputs/`.
+  - Whatever the job writes to `out/` (`$GIBSON_OUT`) comes back, along with
+    `out/result.json`.
+  - `--state NAME` gives the job `$GIBSON_STATE`, a folder there
+    (`~/.cache/gibson/state/NAME`) that is kept between jobs, for checkpoints
+    and data.
+  - A `-c` script runs through `bash -lc`, so conda and nvm work as in a
+    terminal.
+  - The job's stderr streams back to you, and its exit code is
+    `gibson-run`'s.
+
+  Project workers go in `~/.config/gibson/gen-workers.ini`, beside `run`:
 
   ```ini
   [workers]
@@ -403,12 +429,13 @@ else needs setting up: each one appears as a smaller station pad in front of the
   moddern = python3 ~/git/moddern/tools/gibson-worker/worker.py
 
   [dispatch]
-  default = tm
+  default = tm      # jobs that name no worker (none listed: run)
+  run = off         # to refuse code that comes with the job
   ```
 
-  A job goes to the worker its `spec.json` names in `"worker"` (none: the
-  default). `caps` prints the default worker's caps with every worker's under
-  `"workers"`. Still one job at a time per computer.
+  A job goes to the worker its `spec.json` names in `"worker"`. `caps` prints
+  the default worker's caps with every worker's under `"workers"`; `run`'s
+  includes this computer's GPUs. Still one job at a time per computer.
 - **Right-click a door** for Pair and Open, Forget This Computer or Never Allow
   This Computer.
 
@@ -465,8 +492,8 @@ sharing=true                     # the doors to other computers running Gibson
 share=~/Public                   # the folder other computers can browse and send into
 remote-commands=false            # let paired computers run commands here (full access as you)
 updates=ask                      # a paired computer sends a new Gibson: ask, auto (build it without asking) or off
-generate=false                   # let paired computers run asset generation jobs here (runs gen-command as you)
-gen-command=                     # the worker those jobs run, e.g. tm worker (unset: none); through your login shell
+generate=false                   # let paired computers run jobs here (runs gen-command as you); make install sets it to true
+gen-command=                     # the worker those jobs run (make install: gen-dispatch); through your login shell
 gen-timeout=3600                 # seconds before a job is stopped
 ```
 

@@ -1,0 +1,116 @@
+#!/usr/bin/env python3
+"""Run code on a paired computer and get its output back (its gen-dispatch's built-in `run` worker, via gibson-gen).
+
+    gibson-run --peer Hunyuan -- nvidia-smi
+    gibson-run --peer Hunyuan -c 'python3 inputs/train.py > out/log.txt' --input train.py --state lifter
+    gibson-run --peer Hunyuan --script job.sh --input data.tar --out results/
+
+Options:
+  --peer NAME         the computer (name or the start of its fingerprint; `gibson-gen peers` lists them)
+  -- ARGV...          the command, run as is in the job folder
+  -c TEXT             a bash script instead (`bash -lc`: PATH, conda, nvm as in a terminal there)
+  --script FILE       a bash script from a file instead
+  --input FILE        sent into the job's inputs/ (repeatable; flat names)
+  --env NAME=VALUE    set in the job's environment (repeatable)
+  --state NAME        a folder there kept between jobs (GIBSON_STATE), for checkpoints and data
+  --out DIR           where out/ comes back (default ./gibson-out/<label>)
+  --label TEXT        shown in the other computer's notification (default: the command)
+
+The job's stderr streams here; files it writes into out/ ($GIBSON_OUT) come back, with out/result.json. Exit code: the
+job's, or gibson-gen's (70: could not run, 64: bad arguments). Ctrl+C cancels it there. Only paired computers with
+generation on (`make install` there) accept jobs. GIBSON_GEN names another gibson-gen.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+
+def fail(message: str) -> int:
+    print(f"gibson-run: {message}", file=sys.stderr)
+    return 64
+
+
+def main(argv: list[str]) -> int:
+    peer = label = state = script = out = None
+    inputs: list[str] = []
+    env: dict[str, str] = {}
+    command: list[str] | None = None
+    i = 0
+    while i < len(argv):
+        arg = argv[i]
+        if arg == "--":
+            command = argv[i + 1 :]
+            break
+        if arg in ("-h", "--help"):
+            print(__doc__.strip())
+            return 0
+        if i + 1 >= len(argv):
+            return fail(f"{arg} needs a value")
+        value = argv[i + 1]
+        i += 2
+        if arg == "--peer":
+            peer = value
+        elif arg == "-c":
+            script = value
+        elif arg == "--script":
+            script = Path(value).read_text()
+        elif arg == "--input":
+            if not Path(value).is_file():
+                return fail(f"--input {value}: no such file")
+            inputs.append(value)
+        elif arg == "--env":
+            name, eq, val = value.partition("=")
+            if not eq or not re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", name):
+                return fail(f"--env {value}: NAME=VALUE expected")
+            env[name] = val
+        elif arg == "--state":
+            state = value
+        elif arg == "--out":
+            out = value
+        elif arg == "--label":
+            label = value
+        else:
+            return fail(f"unknown option {arg} (--help)")
+    if not peer:
+        return fail("--peer is required (gibson-gen peers lists them)")
+    if (command is None or not command) == (script is None):
+        return fail("give the command after --, or a script with -c / --script (one of them)")
+    run = {"argv": command} if command else {"script": script}
+    label = label or (" ".join(command) if command else "script")[:100]
+    spec: dict = {"version": 1, "worker": "run", "run": run}
+    if env:
+        spec["env"] = env
+    if state:
+        spec["state"] = state
+    slug = re.sub(r"[^A-Za-z0-9._-]+", "-", label).strip("-")[:40] or "job"
+    out_dir = Path(out or Path("gibson-out") / f"{slug}-{time.strftime('%Y%m%d-%H%M%S')}")
+    with tempfile.TemporaryDirectory(prefix="gibson-run-") as tmp:
+        spec_path = Path(tmp) / "spec.json"
+        spec_path.write_text(json.dumps(spec, indent=2))
+        args = [os.environ.get("GIBSON_GEN", "gibson-gen"), "run", "--peer", peer, "--spec", str(spec_path)]
+        args += ["--out", str(out_dir), "--label", label]
+        for path in inputs:
+            args += ["--input", path]
+        try:
+            child = subprocess.Popen(args)
+        except FileNotFoundError:
+            print(f"gibson-run: {args[0]} not found (make install in gibson)", file=sys.stderr)
+            return 70
+        # Ctrl+C reaches gibson-gen too, which cancels the job there and waits for it to stop: wait with it.
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
+        code = child.wait()
+    print(f"gibson-run: exit {code}, output in {out_dir}", file=sys.stderr)
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

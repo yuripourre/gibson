@@ -47,7 +47,7 @@ class GenDispatchTest(unittest.TestCase):
         )
 
     def dispatch(self, *args):
-        env = dict(os.environ, GEN_DISPATCH_CONFIG=str(self.config))
+        env = dict(os.environ, GEN_DISPATCH_CONFIG=str(self.config), GEN_DISPATCH_STATE=str(self.root / "state"))
         return subprocess.run([sys.executable, str(SCRIPT), *args], capture_output=True, text=True, env=env)
 
     def job(self, spec):
@@ -85,13 +85,75 @@ class GenDispatchTest(unittest.TestCase):
         self.assertEqual(caps["default"], "beta")
         self.assertEqual(caps["workers"]["alpha"]["kinds"], ["alpha-kind"])
         self.assertEqual(caps["workers"]["broken"], {"ready": False, "reason": "model missing"})
+        self.assertEqual(caps["workers"]["run"]["kinds"], ["run"])
 
-    def test_usage_and_missing_config(self):
+    def test_usage_and_no_config(self):
         self.assertEqual(self.dispatch().returncode, 64)
+        # No gen-workers.ini: the built-in run worker alone, and the default.
         self.config.unlink()
-        done = self.dispatch("caps")
-        self.assertNotEqual(done.returncode, 0)
-        self.assertIn("is missing", done.stderr)
+        caps = json.loads(self.dispatch("caps").stdout)
+        self.assertEqual(caps["default"], "run")
+        self.assertEqual(list(caps["workers"]), ["run"])
+        folder = self.job({"run": {"argv": ["sh", "-c", "echo hi > out/hi.txt"]}})
+        self.assertEqual(self.dispatch("run", str(folder)).returncode, 0)
+        self.assertEqual((folder / "out" / "hi.txt").read_text(), "hi\n")
+
+    # --- the built-in run worker ---
+
+    def run_job(self, spec, inputs=None):
+        folder = self.job({"worker": "run", **spec})
+        (folder / "inputs").mkdir(exist_ok=True)
+        for name, text in (inputs or {}).items():
+            (folder / "inputs" / name).write_text(text)
+        done = self.dispatch("run", str(folder))
+        result = json.loads((folder / "out" / "result.json").read_text())
+        return done, result, folder
+
+    def test_run_argv_in_the_job_folder_with_its_environment(self):
+        done, result, folder = self.run_job(
+            {
+                "run": {"argv": ["sh", "-c", 'cat inputs/a.txt > out/copy.txt; echo "$SEED $GIBSON_OUT" > out/env.txt; exit 4']},
+                "env": {"SEED": "3"},
+            },
+            {"a.txt": "data"},
+        )
+        self.assertEqual(done.returncode, 4)
+        self.assertEqual((folder / "out" / "copy.txt").read_text(), "data")
+        self.assertEqual((folder / "out" / "env.txt").read_text(), f"3 {folder / 'out'}\n")
+        self.assertEqual(result["exitCode"], 4)
+        self.assertEqual([f["name"] for f in result["files"]], ["copy.txt", "env.txt"])
+
+    def test_run_script_and_state_kept_between_jobs(self):
+        spec = {"run": {"script": 'n=$(cat "$GIBSON_STATE/n" 2>/dev/null || echo 0); echo $((n+1)) > "$GIBSON_STATE/n"; cp "$GIBSON_STATE/n" out/n'}, "state": "count"}
+        self.run_job(spec)
+        _, _, folder = self.run_job(spec)
+        self.assertEqual((folder / "out" / "n").read_text(), "2\n")
+        self.assertTrue((self.root / "state" / "count" / "n").exists())
+
+    def test_run_keeps_a_result_the_job_wrote(self):
+        _, result, _ = self.run_job({"run": {"script": 'echo \'{"mine": true}\' > out/result.json'}})
+        self.assertEqual(result, {"mine": True})
+
+    def test_run_refuses_bad_specs(self):
+        for spec, why in (
+            ({}, "needs"),
+            ({"run": {"argv": ["a"], "script": "b"}}, "exactly one"),
+            ({"run": {"argv": []}}, "non-empty list"),
+            ({"run": {"argv": ["true"]}, "state": "../up"}, "state"),
+            ({"run": {"argv": ["true"]}, "env": {"A B": "x"}}, "bad variable"),
+        ):
+            done, result, _ = self.run_job(spec)
+            self.assertEqual(done.returncode, 2, spec)
+            self.assertIn(why, result["error"])
+
+    def test_run_can_be_turned_off(self):
+        self.write_config("alpha", extra="")
+        self.config.write_text(self.config.read_text() + "run = off\n")
+        folder = self.job({"worker": "run", "run": {"argv": ["true"]}})
+        done = self.dispatch("run", str(folder))
+        self.assertEqual(done.returncode, 2)
+        self.assertIn('no worker "run"', done.stderr)
+        self.assertNotIn("run", json.loads(self.dispatch("caps").stdout)["workers"])
 
 
 if __name__ == "__main__":
