@@ -4,6 +4,7 @@
 #include "Navigator.h"
 #include "ShareFiles.h"
 
+#include <cstdlib>
 #include <memory>
 
 namespace Gibson
@@ -11,6 +12,10 @@ namespace Gibson
     namespace
     {
         constexpr size_t MaxOpenHandlers = 32;
+        // A job's notification changes at most this often (microseconds), or on a 5% step.
+        constexpr int64_t GenUpdateMicros = 3 * G_USEC_PER_SEC;
+        constexpr int GenUpdateStep = 5;
+        constexpr const char* GenBody = "A paired computer asked for it; the job runs in the background.";
         constexpr unsigned HandlerLifetimeSeconds = PairPromptSeconds + 5;
         constexpr const char* AcceptAction = "accept";
         constexpr const char* DeclineAction = "decline";
@@ -114,11 +119,50 @@ namespace Gibson
     void ShareNotifier::OnGenerating(const std::string& sender, const std::string& label)
     {
         const std::string computer = SanitizeText(sender, MaxPeerNameBytes);
-        Note("Generating " + SanitizeText(label, MaxNameBytes) + " for " + computer, "A paired computer asked for it; the job runs in the background.", {}, nullptr);
+        const std::string title = "Generating " + SanitizeText(label, MaxNameBytes) + " for " + computer;
+        m_gen = GenNote{title};
+        Note(title, GenBody, {}, nullptr, [this, title](uint32_t id) {
+            if (m_gen.title == title)
+            {
+                m_gen.id = id;
+            }
+        });
+    }
+
+    void ShareNotifier::OnGenProgress(const std::string&, const std::string&, float progress, const std::string& message)
+    {
+        const int percent = static_cast<int>(progress * 100);
+        const int64_t now = g_get_monotonic_time();
+        if (m_gen.id == 0 || (now - m_gen.updatedAt < GenUpdateMicros && std::abs(percent - m_gen.percent) < GenUpdateStep))
+        {
+            return;
+        }
+        m_gen.updatedAt = now;
+        m_gen.percent = percent;
+        UpdateNotification(m_gen.id, m_gen.title + " · " + std::to_string(percent) + "%", message.empty() ? std::string(GenBody) : message, nullptr);
+    }
+
+    void ShareNotifier::OnGenEnded(const std::string& sender, const std::string& label, const std::string& outcome)
+    {
+        const std::string what = SanitizeText(label, MaxNameBytes) + " for " + SanitizeText(sender, MaxPeerNameBytes);
+        const std::string title = outcome == "exit 0" ? "Finished " + what : what + " stopped";
+        const uint32_t id = m_gen.id;
+        m_gen = GenNote{};
+        if (id == 0)
+        {
+            return;
+        }
+        // The shell may not update it (an older extension): a new notification then.
+        UpdateNotification(id, title, outcome, [this, title, outcome, alive = m_host.Alive()](bool updated) {
+            if (!updated && !alive.expired())
+            {
+                Note(title, outcome, {}, nullptr);
+            }
+        });
     }
 
     void ShareNotifier::Note(const std::string& title, const std::string& body, std::vector<std::pair<std::string, std::string>> actions,
-        std::function<void(const std::string& action)> chosen)
+        std::function<void(const std::string& action)> chosen, std::function<void(uint32_t id)> shown)
     {
         std::vector<std::string> flat;
         for (const auto& [id, label] : actions)
@@ -127,13 +171,17 @@ namespace Gibson
             flat.push_back(label);
         }
         auto handler = std::make_shared<std::function<void(const std::string&)>>(std::move(chosen));
-        Notify(title, body, flat, [this, title, body, actions, handler, alive = m_host.Alive()](bool shown, uint32_t id) {
+        Notify(title, body, flat, [this, title, body, actions, handler, shownId = std::move(shown), alive = m_host.Alive()](bool shown, uint32_t id) {
             if (alive.expired())
             {
                 return;
             }
             if (shown)
             {
+                if (shownId)
+                {
+                    shownId(id);
+                }
                 if (actions.empty() || !*handler)
                 {
                     return;

@@ -21,7 +21,7 @@ namespace Gibson
     }
 
     GlRenderer::GlRenderer()
-        : m_opaque{&m_sky, &m_floor, &m_blocks, &m_models}
+        : m_opaque{&m_sky, &m_floor, &m_blocks, &m_models, &m_landModels}
         , m_blended{&m_shadows, &m_glows, &m_flows, &m_quads}
     {
     }

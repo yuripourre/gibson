@@ -52,6 +52,12 @@ const SHELL_IFACE = `
       <arg type="as" name="actions" direction="in"/>
       <arg type="u" name="id" direction="out"/>
     </method>
+    <method name="UpdateNotification">
+      <arg type="u" name="id" direction="in"/>
+      <arg type="s" name="title" direction="in"/>
+      <arg type="s" name="body" direction="in"/>
+      <arg type="b" name="updated" direction="out"/>
+    </method>
     <signal name="WindowsChanged"/>
     <signal name="NotificationAction">
       <arg type="u" name="id"/>
@@ -126,6 +132,7 @@ export default class GibsonExtension extends Extension {
             FocusWindow: id => this._focusWindow(id),
             FocusApp: appId => this._focusApp(appId),
             Notify: (title, body, actions) => this._notify(title, body, actions),
+            UpdateNotification: (id, title, body) => this._updateNotification(id, title, body),
         });
         this._dbus.export(Gio.DBus.session, SHELL_PATH);
 
@@ -167,6 +174,7 @@ export default class GibsonExtension extends Extension {
 
         this._source?.destroy();
         this._source = null;
+        this._notifications = null;
         this._process?.send_signal(15);
         this._process = null;
         this._client = null;
@@ -428,8 +436,21 @@ export default class GibsonExtension extends Extension {
             notification.addAction(actions[i + 1], () =>
                 this._dbus?.emit_signal('NotificationAction', new GLib.Variant('(us)', [id, action])));
         }
+        this._notifications ??= new Map();
+        this._notifications.set(id, notification);
+        notification.connect('destroy', () => this._notifications?.delete(id));
         this._source.addNotification(notification);
         return id;
+    }
+
+    // Changes a notification Gibson showed (a job's progress), in place: false
+    // when it is gone (dismissed, or from before a restart).
+    _updateNotification(id, title, body) {
+        const notification = this._notifications?.get(id);
+        if (!notification)
+            return false;
+        notification.set({title, body});
+        return true;
     }
 
     // Tells Gibson the window list changed, once things settle.

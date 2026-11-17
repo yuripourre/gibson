@@ -2,9 +2,13 @@
 
 #include "DoorBuilder.h"
 #include "IslandBuilder.h"
+#include "Station.h"
 #include "Theme.h"
+#include "WorkersBuilder.h"
 
 #include <glib.h>
+
+#include <algorithm>
 
 namespace Gibson
 {
@@ -39,6 +43,99 @@ namespace Gibson
         return true;
     }
 
+    namespace
+    {
+        // A row of worker figures toward the front left of an island, clear of
+        // the door and the station pieces.
+        constexpr float IslandWorkerX = -2.35f;
+        constexpr float IslandWorkerZ = 0.95f;
+        constexpr float IslandWorkerStep = 0.7f;
+        constexpr float IslandWorkerHeight = 0.55f;
+        // In front of this computer's pad, on the floor: its front row holds the port plates and the CPU label.
+        constexpr float LocalWorkerGap = 0.75f;
+        constexpr float LocalWorkerStep = 0.85f;
+        constexpr float LocalWorkerHeight = 0.7f;
+    }
+
+    namespace
+    {
+        // How long a hovered worker takes to come out of its hat, and to go back in.
+        constexpr float RiseSeconds = 0.45f;
+        constexpr float SinkSeconds = 0.3f;
+        // How far past standing the pop overshoots (ease-out-back).
+        constexpr float PopOvershoot = 1.7f;
+
+        float PopOut(float t)
+        {
+            const float u = t - 1;
+            return 1 + (PopOvershoot + 1) * u * u * u + PopOvershoot * u * u;
+        }
+
+        float SmoothIn(float t)
+        {
+            return t * t * (3 - 2 * t);
+        }
+    }
+
+    void PeersPart::SetHoveredWorker(const std::string& uri, float now)
+    {
+        if (uri == m_hoveredWorker)
+        {
+            return;
+        }
+        // Each starts from where it is now, so a quick in-and-out does not jump.
+        if (!m_hoveredWorker.empty())
+        {
+            m_rises[m_hoveredWorker] = {std::clamp(Raised(m_hoveredWorker, now), 0.0f, 1.0f), 0, now};
+        }
+        if (!uri.empty())
+        {
+            m_rises[uri] = {std::clamp(Raised(uri, now), 0.0f, 1.0f), 1, now};
+        }
+        m_hoveredWorker = uri;
+        std::erase_if(m_rises, [&](const auto& entry) {
+            return entry.second.to == 0 && entry.first != m_hoveredWorker && now - entry.second.since >= SinkSeconds && entry.first != uri;
+        });
+    }
+
+    float PeersPart::Raised(const std::string& uri, float now) const
+    {
+        const auto found = m_rises.find(uri);
+        if (found == m_rises.end())
+        {
+            return 0;
+        }
+        const Rise& rise = found->second;
+        const bool up = rise.to > rise.from;
+        const float t = std::clamp((now - rise.since) / (up ? RiseSeconds : SinkSeconds), 0.0f, 1.0f);
+        return rise.from + (rise.to - rise.from) * (up ? PopOut(t) : SmoothIn(t));
+    }
+
+    bool PeersPart::Rising(float now) const
+    {
+        return std::any_of(m_rises.begin(), m_rises.end(), [&](const auto& entry) {
+            const Rise& rise = entry.second;
+            return now - rise.since < (rise.to > rise.from ? RiseSeconds : SinkSeconds);
+        });
+    }
+
+    bool PeersPart::ChangesOverTime(const LandContext& context, float now) const
+    {
+        return context.hasArea && (Rising(now) || std::any_of(m_slots.Peers().begin(), m_slots.Peers().end(), [](const PeerView& peer) {
+            return Reachable(peer) && AnyWorkerBusy(peer);
+        }));
+    }
+
+    Motion PeersPart::MotionAt(const LandContext& context, float now) const
+    {
+        if (!context.hasArea)
+        {
+            return Motion::None;
+        }
+        // A worker popping out of its hat moves fast; one at work only bobs.
+        return Rising(now) ? Motion::Smooth : ChangesOverTime(context, now) ? Motion::Heartbeat : Motion::None;
+    }
+
     void PeersPart::Build(LandContext& context, LandGeometry& out) const
     {
         const Palette& palette = PaletteFor(context.dark);
@@ -46,6 +143,7 @@ namespace Gibson
         // Circuits run after this part: they take the wires' ends from here.
         context.peerWireAnchors = WireAnchors(context.district);
         const double now = static_cast<double>(g_get_real_time()) / G_USEC_PER_SEC;
+        const auto raised = [&](const std::string& uri) { return Raised(uri, context.now); };
         for (size_t slot = 0; slot < m_slots.Slots().size(); ++slot)
         {
             const PeerView* found = m_slots.At(slot);
@@ -65,6 +163,21 @@ namespace Gibson
             // Each island has its door at the front edge.
             BuildDoor(peer, island.x, IslandFrontEdge(island), lit, target, detail, drop, palette, signals, TextColorsFor(context.dark), out);
             BuildIsland(peer, island.x, island.z, lit, target, detail, signals, context.dark, context.services, out);
+            const float padTop = IslandScale().padHeight;
+            BuildWorkers(peer, {island.x + IslandWorkerX, island.z + IslandWorkerZ, IslandWorkerStep, IslandWorkerHeight, padTop}, lit,
+                context.now, now, context.dark, out, raised);
+        }
+        // This computer's own workers, on its own pad.
+        for (const PeerView& peer : m_slots.Peers())
+        {
+            if (peer.self && !peer.workers.empty())
+            {
+                const Vec3 center = LocalStationCenter(context.district);
+                const float first = -static_cast<float>(std::min(peer.workers.size(), MaxWorkerFigures) - 1) / 2.0f * LocalWorkerStep;
+                const float front = StationFrontEdge(center, LocalScale().padDepth) + LocalWorkerGap;
+                BuildWorkers(peer, {center.x + first, front, LocalWorkerStep, LocalWorkerHeight, 0}, true,
+                    context.now, now, context.dark, out, raised);
+            }
         }
     }
 }

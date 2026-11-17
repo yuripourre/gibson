@@ -1,5 +1,7 @@
 #include "handlers/ControlHandlers.h"
 
+#include "Generation.h"
+
 namespace Gibson
 {
     void SubscribeHandler::Handle(ControlSession& session, const Fields&)
@@ -9,8 +11,22 @@ namespace Gibson
         {
             session.link.Enqueue(*stats);
         }
-        StatsExchange& stats = session.services.stats;
-        session.Post([&stats] { stats.CheckWatched(); });
+        if (const auto job = session.services.stats.SharedGenFrame())
+        {
+            session.link.Enqueue(*job);
+        }
+        if (const auto workers = session.services.stats.SharedWorkersFrame())
+        {
+            session.link.Enqueue(*workers);
+        }
+        ControlServices& services = session.services;
+        session.Post([&services, peer = session.peer] {
+            services.stats.CheckWatched();
+            if (services.events.subscribed)
+            {
+                services.events.subscribed(peer);
+            }
+        });
     }
 
     void UnsubscribeHandler::Handle(ControlSession& session, const Fields&)
@@ -29,6 +45,34 @@ namespace Gibson
                 if (services.events.stats)
                 {
                     services.events.stats(peer, stats);
+                }
+            });
+        }
+    }
+
+    void GenJobHandler::Handle(ControlSession& session, const Fields& frame)
+    {
+        if (auto job = ParseGenJob(frame))
+        {
+            ControlServices& services = session.services;
+            session.Post([&services, peer = session.peer, job = std::move(*job)] {
+                if (services.events.genJob)
+                {
+                    services.events.genJob(peer, job);
+                }
+            });
+        }
+    }
+
+    void WorkersHandler::Handle(ControlSession& session, const Fields& frame)
+    {
+        if (auto workers = ParseGenWorkers(frame))
+        {
+            ControlServices& services = session.services;
+            session.Post([&services, peer = session.peer, workers = std::move(*workers)] {
+                if (services.events.workers)
+                {
+                    services.events.workers(peer, workers);
                 }
             });
         }

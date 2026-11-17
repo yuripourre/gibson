@@ -39,6 +39,10 @@ namespace Gibson
     // fall back to a window. Returns through `shown` the notification's id.
     void Notify(const std::string& title, const std::string& body, const std::vector<std::string>& actions, std::function<void(bool shown, uint32_t id)> done);
 
+    // Changes a shown notification's text in place. `done` gets false when the
+    // shell cannot (it is gone, or the extension predates UpdateNotification).
+    void UpdateNotification(uint32_t id, const std::string& title, const std::string& body, std::function<void(bool updated)> done);
+
     // Calls `chosen` when a button of a notification is pressed.
     class NotificationWatch
     {

@@ -65,4 +65,18 @@ namespace Gibson
         EXPECT_FALSE(ParseRunUri("gibson-run://" + Print + "/../x"));
         EXPECT_FALSE(ParseRunUri(MakeShareUri(Print, "1")));
     }
+
+    TEST(WorkerUri, NamesAWorkerOfAComputer)
+    {
+        const auto ref = ParseWorkerUri("gibson-worker://" + Print + "/tm-2.1");
+        ASSERT_TRUE(ref);
+        EXPECT_EQ(ref->fingerprint, Print);
+        EXPECT_EQ(ref->worker, "tm-2.1");
+        EXPECT_TRUE(IsWorkerUri("gibson-worker://" + Print + "/run"));
+        EXPECT_FALSE(ParseWorkerUri("gibson-worker://nothex/run"));
+        EXPECT_FALSE(ParseWorkerUri("gibson-worker://" + Print));
+        EXPECT_FALSE(ParseWorkerUri("gibson-worker://" + Print + "/a b"));
+        EXPECT_FALSE(ParseWorkerUri("gibson-worker://" + Print + "/../x"));
+        EXPECT_FALSE(ParseWorkerUri(MakeRunUri(Print, "1")));
+    }
 }

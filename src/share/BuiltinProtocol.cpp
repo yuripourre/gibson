@@ -21,6 +21,8 @@ namespace Gibson
         protocol.control.Add(std::make_unique<SubscribeHandler>());
         protocol.control.Add(std::make_unique<UnsubscribeHandler>());
         protocol.control.Add(std::make_unique<StatsHandler>());
+        protocol.control.Add(std::make_unique<GenJobHandler>());
+        protocol.control.Add(std::make_unique<WorkersHandler>());
         protocol.control.Add(std::make_unique<GenerationHandler>());
         protocol.control.Add(std::make_unique<GoodbyeHandler>());
     }

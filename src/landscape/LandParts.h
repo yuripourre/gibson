@@ -4,6 +4,7 @@
 
 #include "Culling.h"
 #include "Instances.h"
+#include "passes/ModelPass.h"
 #include "Layout.h"
 #include "TextAtlas.h"
 #include "Thumbs.h"
@@ -89,7 +90,10 @@ namespace Gibson
     {
         std::vector<LandPad> pads;
         std::vector<BlockInstance> blocks;
-        // Derived from `blocks` (LandShadows), so they redraw when the blocks do.
+        // Meshes standing on the land (the worker figures), instanced by mesh.
+        std::vector<ModelDrawBatch> models;
+        // Derived from `blocks` (LandShadows), so they redraw when the blocks do;
+        // parts add the ones of what is not a block (the models).
         std::vector<ShadowInstance> shadows;
         // Likewise (LandGlows).
         std::vector<GlowInstance> glows;

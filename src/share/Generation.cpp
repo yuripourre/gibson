@@ -1,5 +1,7 @@
 #include "Generation.h"
 
+#include "Format.h"
+#include "LocalApi.h"
 #include "Names.h"
 #include "RemoteExec.h"
 
@@ -12,6 +14,8 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <charconv>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <set>
@@ -532,5 +536,394 @@ namespace Gibson
             cancel.kind = GenFrame::Kind::Cancel;
             m_channel.WriteFrame(EncodeGenFrame(cancel));
         }
+    }
+
+    std::optional<GenProgress> ParseGenProgressLine(std::string_view line)
+    {
+        constexpr std::string_view Prefix = "PROGRESS ";
+        if (line.substr(0, Prefix.size()) != Prefix)
+        {
+            return std::nullopt;
+        }
+        line.remove_prefix(Prefix.size());
+        const size_t space = line.find(' ');
+        const std::string number{line.substr(0, space)};
+        char* end = nullptr;
+        const double value = number.empty() ? 0 : std::strtod(number.c_str(), &end);
+        if (number.empty() || end != number.c_str() + number.size() || !std::isfinite(value))
+        {
+            return std::nullopt;
+        }
+        GenProgress progress;
+        progress.fraction = static_cast<float>(std::clamp(value, 0.0, 1.0));
+        if (space != std::string_view::npos)
+        {
+            progress.message = SanitizeText(line.substr(space + 1), MaxGenStatusLineBytes);
+        }
+        return progress;
+    }
+
+    namespace
+    {
+        // A worker's reason or kinds, safe to show; empty stays empty (SanitizeText would say "?").
+        std::string WorkerText(std::string_view text)
+        {
+            return text.empty() ? std::string() : SanitizeText(text, MaxGenWorkerTextBytes);
+        }
+    }
+
+    bool ValidGenWorkerName(std::string_view name)
+    {
+        if (name.empty() || name.size() > MaxGenWorkerNameBytes || name.front() == '.')
+        {
+            return false;
+        }
+        return std::all_of(name.begin(), name.end(), [](char c) { return g_ascii_isalnum(c) || c == '.' || c == '_' || c == '-'; });
+    }
+
+    std::optional<std::string> ParseGenWorkerLine(std::string_view line)
+    {
+        constexpr std::string_view Prefix = "WORKER ";
+        if (line.substr(0, Prefix.size()) != Prefix)
+        {
+            return std::nullopt;
+        }
+        line.remove_prefix(Prefix.size());
+        while (!line.empty() && g_ascii_isspace(line.back()))
+        {
+            line.remove_suffix(1);
+        }
+        if (!ValidGenWorkerName(line))
+        {
+            return std::nullopt;
+        }
+        return std::string(line);
+    }
+
+    std::vector<PeerWorker> ParseGenWorkerList(std::string_view text)
+    {
+        std::vector<PeerWorker> workers;
+        size_t start = 0;
+        while (start < text.size() && workers.size() < MaxGenWorkers)
+        {
+            const size_t end = std::min(text.find('\n', start), text.size());
+            std::string_view line = text.substr(start, end - start);
+            start = end + 1;
+            if (!line.empty() && line.back() == '\r')
+            {
+                line.remove_suffix(1);
+            }
+            std::vector<std::string_view> parts;
+            size_t from = 0;
+            while (parts.size() < 4)
+            {
+                const size_t tab = line.find('\t', from);
+                parts.push_back(line.substr(from, tab == std::string_view::npos ? std::string_view::npos : tab - from));
+                if (tab == std::string_view::npos)
+                {
+                    break;
+                }
+                from = tab + 1;
+            }
+            if (parts.size() < 2 || !ValidGenWorkerName(parts[0]) || (parts[1] != "0" && parts[1] != "1"))
+            {
+                continue;
+            }
+            const bool seen = std::any_of(workers.begin(), workers.end(), [&](const PeerWorker& w) { return w.name == parts[0]; });
+            if (seen)
+            {
+                continue;
+            }
+            PeerWorker worker;
+            worker.name = std::string(parts[0]);
+            worker.ready = parts[1] == "1";
+            worker.reason = parts.size() > 2 ? WorkerText(parts[2]) : std::string();
+            worker.kinds = parts.size() > 3 ? WorkerText(parts[3]) : std::string();
+            workers.push_back(std::move(worker));
+        }
+        return workers;
+    }
+
+    Fields EncodeGenWorkers(const std::vector<PeerWorker>& workers)
+    {
+        const size_t count = std::min(workers.size(), MaxGenWorkers);
+        Fields frame{"WORKERS", std::to_string(count)};
+        for (size_t i = 0; i < count; ++i)
+        {
+            const PeerWorker& worker = workers[i];
+            frame.push_back(HexEncode(worker.name.substr(0, MaxGenWorkerNameBytes)));
+            frame.push_back(worker.ready ? "1" : "0");
+            frame.push_back(HexEncode(worker.reason.substr(0, MaxGenWorkerTextBytes)));
+            frame.push_back(HexEncode(worker.kinds.substr(0, MaxGenWorkerTextBytes)));
+        }
+        return frame;
+    }
+
+    std::optional<std::vector<PeerWorker>> ParseGenWorkers(const Fields& frame)
+    {
+        constexpr size_t PerWorker = 4;
+        size_t count = 0;
+        if (frame.size() < 2 || frame[0] != "WORKERS")
+        {
+            return std::nullopt;
+        }
+        const auto [end, ec] = std::from_chars(frame[1].data(), frame[1].data() + frame[1].size(), count);
+        if (ec != std::errc{} || end != frame[1].data() + frame[1].size() || count > MaxGenWorkers || frame.size() < 2 + count * PerWorker)
+        {
+            return std::nullopt;
+        }
+        std::vector<PeerWorker> workers;
+        for (size_t i = 0; i < count; ++i)
+        {
+            const size_t at = 2 + i * PerWorker;
+            const std::optional<std::string> name = HexDecode(frame[at]);
+            const std::optional<std::string> reason = HexDecode(frame[at + 2]);
+            const std::optional<std::string> kinds = HexDecode(frame[at + 3]);
+            if (!name || !ValidGenWorkerName(*name) || (frame[at + 1] != "0" && frame[at + 1] != "1") || !reason || !kinds)
+            {
+                return std::nullopt;
+            }
+            PeerWorker worker;
+            worker.name = *name;
+            worker.ready = frame[at + 1] == "1";
+            worker.reason = WorkerText(*reason);
+            worker.kinds = WorkerText(*kinds);
+            workers.push_back(std::move(worker));
+        }
+        return workers;
+    }
+
+    void GenJobState::Start(const std::string& peer, const std::string& label, double now)
+    {
+        std::lock_guard lock(m_mutex);
+        m_stop = false;
+        m_job.running = true;
+        m_job.peer = peer;
+        m_job.label = label;
+        m_job.worker.clear();
+        m_job.startedAt = now;
+        m_job.progress = -1;
+        m_job.message.clear();
+        m_lines.clear();
+    }
+
+    std::optional<GenProgress> GenJobState::Line(std::string_view line)
+    {
+        std::optional<GenProgress> progress = ParseGenProgressLine(line);
+        std::lock_guard lock(m_mutex);
+        if (!m_job.running)
+        {
+            return std::nullopt;
+        }
+        if (progress)
+        {
+            m_job.progress = progress->fraction;
+            m_job.message = progress->message;
+            return progress;
+        }
+        if (std::optional<std::string> worker = ParseGenWorkerLine(line))
+        {
+            m_job.worker = std::move(*worker);
+            return std::nullopt;
+        }
+        m_lines.push_back(SanitizeText(line, MaxGenStatusLineBytes));
+        while (m_lines.size() > MaxGenStatusLines)
+        {
+            m_lines.pop_front();
+        }
+        return std::nullopt;
+    }
+
+    void GenJobState::End(const std::string& outcome, double now)
+    {
+        std::lock_guard lock(m_mutex);
+        m_job.lastLabel = m_job.running ? m_job.label : m_job.lastLabel;
+        m_job.lastOutcome = m_job.running ? outcome : m_job.lastOutcome;
+        m_job.lastEndedAt = m_job.running ? now : m_job.lastEndedAt;
+        m_job.running = false;
+    }
+
+    bool GenJobState::RequestStop()
+    {
+        std::lock_guard lock(m_mutex);
+        if (!m_job.running)
+        {
+            return false;
+        }
+        m_stop = true;
+        return true;
+    }
+
+    GenJobSnapshot GenJobState::Snapshot() const
+    {
+        std::lock_guard lock(m_mutex);
+        GenJobSnapshot job = m_job;
+        job.lines.assign(m_lines.begin(), m_lines.end());
+        return job;
+    }
+
+    namespace
+    {
+        std::string JsonNumber(double value)
+        {
+            char text[32];
+            std::snprintf(text, sizeof(text), "%.3f", value);
+            std::string out = text;
+            // 12.500 -> 12.5, 3.000 -> 3
+            while (out.back() == '0')
+            {
+                out.pop_back();
+            }
+            if (out.back() == '.')
+            {
+                out.pop_back();
+            }
+            return out;
+        }
+    }
+
+    std::string GenStatusJson(const GenJobSnapshot& job, const std::string& peerName, double now)
+    {
+        std::string out = "{\"running\":" + std::string(job.running ? "true" : "false");
+        if (job.running)
+        {
+            const double elapsed = std::max(0.0, now - job.startedAt);
+            out += ",\"label\":" + JsonString(job.label) + ",\"for\":" + JsonString(peerName);
+            out += ",\"elapsed\":" + JsonNumber(elapsed);
+            out += ",\"progress\":" + (job.progress >= 0 ? JsonNumber(job.progress) : std::string("null"));
+            out += ",\"message\":" + JsonString(job.message);
+            // Linear from what has been done so far; nothing to go on before any progress.
+            const bool estimate = job.progress > 0 && job.progress < 1;
+            out += ",\"remaining\":" + (estimate ? JsonNumber(elapsed * (1 - job.progress) / job.progress) : std::string("null"));
+            out += ",\"lines\":[";
+            for (size_t i = 0; i < job.lines.size(); ++i)
+            {
+                out += (i ? "," : "") + JsonString(job.lines[i]);
+            }
+            out += "]";
+        }
+        if (!job.lastLabel.empty())
+        {
+            out += ",\"last\":{\"label\":" + JsonString(job.lastLabel) + ",\"outcome\":" + JsonString(job.lastOutcome) +
+                ",\"ago\":" + JsonNumber(std::max(0.0, now - job.lastEndedAt)) + "}";
+        }
+        return out + "}";
+    }
+
+    namespace
+    {
+        // Another computer's text for a terminal: each line made safe, the line breaks kept.
+        std::string SanitizeLines(std::string_view text)
+        {
+            std::string out;
+            size_t start = 0;
+            while (start <= text.size())
+            {
+                const size_t end = std::min(text.find('\n', start), text.size());
+                out += (start ? "\n" : "") + SanitizeText(text.substr(start, end - start), MaxGenLogLineBytes);
+                start = end + 1;
+            }
+            return out;
+        }
+    }
+
+    std::string GenStatusText(const GenJobSnapshot& job, const std::string& peerName, double now)
+    {
+        std::string text;
+        if (job.running)
+        {
+            const double elapsed = std::max(0.0, now - job.startedAt);
+            text = job.label + (peerName.empty() ? std::string() : " for " + peerName) + ":";
+            if (job.progress >= 0)
+            {
+                text += " " + std::to_string(static_cast<int>(job.progress * 100)) + "%";
+            }
+            if (!job.message.empty())
+            {
+                text += (job.progress >= 0 ? " · " : " ") + job.message;
+            }
+            text += (job.progress >= 0 || !job.message.empty() ? " · " : " ") + std::string("running ") + FormatDuration(elapsed);
+            if (job.progress > 0 && job.progress < 1)
+            {
+                text += ", about " + FormatDuration(elapsed * (1 - job.progress) / job.progress) + " left";
+            }
+            for (const std::string& line : job.lines)
+            {
+                text += "\n  " + line;
+            }
+        }
+        else
+        {
+            text = "Idle";
+            if (!job.lastLabel.empty())
+            {
+                text += " (last: " + job.lastLabel + ", " + job.lastOutcome + ", " + FormatDuration(std::max(0.0, now - job.lastEndedAt)) + " ago)";
+            }
+        }
+        return text;
+    }
+
+    Fields EncodeGenStatusReply(const GenStatusReply& reply)
+    {
+        return {"OK", HexEncode(reply.json), HexEncode(reply.text)};
+    }
+
+    std::optional<GenStatusReply> ParseGenStatusReply(const Fields& reply)
+    {
+        if (reply.size() < 3 || reply[0] != "OK")
+        {
+            return std::nullopt;
+        }
+        std::optional<std::string> json = HexDecode(reply[1]);
+        std::optional<std::string> text = HexDecode(reply[2]);
+        if (!json || !text || json->size() > MaxGenCapsBytes || text->size() > MaxGenCapsBytes)
+        {
+            return std::nullopt;
+        }
+        return GenStatusReply{std::move(*json), SanitizeLines(*text)};
+    }
+
+    Fields EncodeGenJob(const PeerGenJob& job)
+    {
+        const int permille = job.progress < 0 ? -1 : static_cast<int>(std::lround(std::clamp(job.progress, 0.0f, 1.0f) * 1000));
+        return {"GENJOB", job.running ? "1" : "0", HexEncode(job.label.substr(0, MaxGenLabelBytes)), std::to_string(permille),
+            HexEncode(job.message.substr(0, MaxGenStatusLineBytes)), std::to_string(static_cast<long long>(std::max(0.0, job.elapsed))),
+            HexEncode(job.worker.substr(0, MaxGenWorkerNameBytes))};
+    }
+
+    std::optional<PeerGenJob> ParseGenJob(const Fields& frame)
+    {
+        // Older Gibsons send six fields, without the worker.
+        if (frame.size() < 6 || frame[0] != "GENJOB" || (frame[1] != "0" && frame[1] != "1"))
+        {
+            return std::nullopt;
+        }
+        const std::optional<std::string> label = HexDecode(frame[2]);
+        const std::optional<std::string> message = HexDecode(frame[4]);
+        int permille = 0;
+        long long elapsed = 0;
+        const auto number = [](const std::string& text, auto& value) {
+            const auto [end, ec] = std::from_chars(text.data(), text.data() + text.size(), value);
+            return ec == std::errc{} && end == text.data() + text.size();
+        };
+        if (!label || !message || !number(frame[3], permille) || permille < -1 || permille > 1000 || !number(frame[5], elapsed) || elapsed < 0)
+        {
+            return std::nullopt;
+        }
+        PeerGenJob job;
+        job.running = frame[1] == "1";
+        job.label = SanitizeText(*label, MaxGenLabelBytes);
+        job.progress = permille < 0 ? -1.0f : static_cast<float>(permille) / 1000.0f;
+        job.message = SanitizeText(*message, MaxGenStatusLineBytes);
+        job.elapsed = static_cast<double>(elapsed);
+        if (frame.size() > 6)
+        {
+            const std::optional<std::string> worker = HexDecode(frame[6]);
+            if (worker && ValidGenWorkerName(*worker))
+            {
+                job.worker = *worker;
+            }
+        }
+        return job;
     }
 }

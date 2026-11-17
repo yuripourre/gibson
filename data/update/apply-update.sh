@@ -87,6 +87,7 @@ fi
 make reload
 
 if [[ $extension_changed == 1 ]]; then
+    echo "extension changed: log out and back in once to finish"
     notify "Gibson was updated" "Log out and back in once to finish."
 else
     notify "Gibson was updated" "Now running the version from $sender."

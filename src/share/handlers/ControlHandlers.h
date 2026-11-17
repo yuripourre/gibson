@@ -1,6 +1,6 @@
 #pragma once
 
-// The verbs of a control link: SUBSCRIBE, UNSUBSCRIBE, STATS, GENERATION, GOODBYE.
+// The verbs of a control link: SUBSCRIBE, UNSUBSCRIBE, STATS, GENJOB, WORKERS, GENERATION, GOODBYE.
 
 #include "ControlRouter.h"
 
@@ -26,6 +26,22 @@ namespace Gibson
     {
     public:
         std::string_view Verb() const override { return "STATS"; }
+        void Handle(ControlSession& session, const Fields& frame) override;
+    };
+
+    // The generation job running on the other computer (GENJOB), or none.
+    class GenJobHandler : public ControlHandler
+    {
+    public:
+        std::string_view Verb() const override { return "GENJOB"; }
+        void Handle(ControlSession& session, const Fields& frame) override;
+    };
+
+    // The other computer's generation workers (WORKERS).
+    class WorkersHandler : public ControlHandler
+    {
+    public:
+        std::string_view Verb() const override { return "WORKERS"; }
         void Handle(ControlSession& session, const Fields& frame) override;
     };
 

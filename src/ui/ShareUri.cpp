@@ -1,5 +1,6 @@
 #include "ShareUri.h"
 
+#include "Generation.h"
 #include "Peer.h"
 #include "SharedCommands.h"
 #include "Wire.h"
@@ -45,6 +46,31 @@ namespace Gibson
         }
         RunRef ref{rest.substr(0, slash), rest.substr(slash + 1)};
         if (!ValidFingerprint(ref.fingerprint) || !ValidCommandId(ref.id))
+        {
+            return std::nullopt;
+        }
+        return ref;
+    }
+
+    bool IsWorkerUri(const std::string& uri)
+    {
+        return g_str_has_prefix(uri.c_str(), WorkerScheme);
+    }
+
+    std::optional<WorkerRef> ParseWorkerUri(const std::string& uri)
+    {
+        if (!IsWorkerUri(uri))
+        {
+            return std::nullopt;
+        }
+        const std::string rest = uri.substr(std::strlen(WorkerScheme));
+        const size_t slash = rest.find(Slash);
+        if (slash == std::string::npos)
+        {
+            return std::nullopt;
+        }
+        WorkerRef ref{rest.substr(0, slash), rest.substr(slash + 1)};
+        if (!ValidFingerprint(ref.fingerprint) || !ValidGenWorkerName(ref.worker))
         {
             return std::nullopt;
         }

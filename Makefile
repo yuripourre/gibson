@@ -46,6 +46,7 @@ install-files: build
 	install -m 755 $(BUILD_DIR)/gibson-gen $(BIN_DIR)/gibson-gen
 	install -m 755 scripts/gen-dispatch $(BIN_DIR)/gen-dispatch
 	install -m 755 scripts/gibson-run $(BIN_DIR)/gibson-run
+	install -m 755 scripts/gibson-update $(BIN_DIR)/gibson-update
 	install -m 755 scripts/setup-generate $(PREFIX)/share/gibson/setup-generate
 	@# Jobs from paired computers (gen-dispatch's run worker); GENERATE=off leaves gibson.conf alone.
 	@if [ "$(GENERATE)" != off ]; then python3 $(PREFIX)/share/gibson/setup-generate $(BIN_DIR)/gen-dispatch; fi
@@ -79,7 +80,7 @@ remote-update:
 
 uninstall:
 	-gnome-extensions disable $(EXT_UUID)
-	rm -f $(BIN_DIR)/gibson $(BIN_DIR)/gibson-attach $(BIN_DIR)/gibson-gen $(BIN_DIR)/gen-dispatch $(BIN_DIR)/gibson-run
+	rm -f $(BIN_DIR)/gibson $(BIN_DIR)/gibson-attach $(BIN_DIR)/gibson-gen $(BIN_DIR)/gen-dispatch $(BIN_DIR)/gibson-run $(BIN_DIR)/gibson-update
 	rm -f $(PREFIX)/share/gibson/setup-generate
 	rm -rf $(EXT_DIR)
 

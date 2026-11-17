@@ -65,6 +65,24 @@ namespace Gibson
         return section;
     }
 
+    Menu WorkerMenu(const WorkerContext& context)
+    {
+        if (context.self)
+        {
+            return context.busy ? Menu{{{"_Stop the Job", "worker-stop"}}} : Menu{};
+        }
+        if (!context.reachable)
+        {
+            return {};
+        }
+        Menu menu{{{"Show the Job's _Log", "worker-log"}}};
+        if (context.runsCode)
+        {
+            menu.push_back({{"_Update Gibson Through This Worker", "worker-update"}});
+        }
+        return menu;
+    }
+
     Menu RemoteFloorMenu(bool canGoUp)
     {
         MenuSection section;

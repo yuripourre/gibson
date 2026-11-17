@@ -157,6 +157,22 @@ namespace Gibson
         });
     }
 
+    void UpdateNotification(uint32_t id, const std::string& title, const std::string& body, std::function<void(bool)> done)
+    {
+        CallShell("UpdateNotification", g_variant_new("(uss)", static_cast<guint32>(id), title.c_str(), body.c_str()),
+            [done = std::move(done)](GVariant* reply, const char* error) {
+                gboolean updated = FALSE;
+                if (!error && reply != nullptr && g_variant_is_of_type(reply, G_VARIANT_TYPE("(b)")))
+                {
+                    g_variant_get(reply, "(b)", &updated);
+                }
+                if (done)
+                {
+                    done(updated != FALSE);
+                }
+            });
+    }
+
     NotificationWatch::~NotificationWatch()
     {
         if (m_bus && m_subscription)

@@ -61,6 +61,7 @@ namespace Gibson
 
         // The live landscape: its own blocks, floor strips and labels, replaced wholesale.
         void SetLandBlocks(std::vector<BlockInstance> blocks, std::vector<InstanceRange> ranges = {}) { m_blocks.SetLandBlocks(std::move(blocks), std::move(ranges)); }
+        void SetLandModels(std::vector<ModelDrawBatch> batches) { m_landModels.SetBatches(std::move(batches)); }
         void SetLandShadows(std::vector<ShadowInstance> shadows) { m_shadows.SetLandShadows(std::move(shadows)); }
         void SetGlows(std::vector<GlowInstance> glows) { m_glows.SetGlows(std::move(glows)); }
         void SetFlows(std::vector<FlowInstance> flows) { m_flows.SetFlows(std::move(flows)); }
@@ -84,6 +85,7 @@ namespace Gibson
         FloorPass m_floor;
         BlockPass m_blocks;
         ModelPass m_models;
+        ModelPass m_landModels;
         ShadowPass m_shadows;
         GlowPass m_glows;
         FlowPass m_flows;

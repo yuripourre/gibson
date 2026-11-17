@@ -54,6 +54,10 @@ namespace Gibson
         {
             line.verb = GenCommandLine::Verb::Caps;
         }
+        else if (args[0] == "status")
+        {
+            line.verb = GenCommandLine::Verb::Status;
+        }
         else if (args[0] == "run")
         {
             line.verb = GenCommandLine::Verb::Run;
@@ -68,7 +72,7 @@ namespace Gibson
         for (size_t i = 1; i < args.size(); ++i)
         {
             const std::string& option = args[i];
-            if (option == "--json" && peers)
+            if (option == "--json" && (peers || line.verb == GenCommandLine::Verb::Status))
             {
                 line.json = true;
                 continue;
@@ -123,11 +127,13 @@ namespace Gibson
     {
         return "usage: gibson-gen peers [--json]\n"
                "       gibson-gen caps --peer <name>\n"
+               "       gibson-gen status --peer <name> [--json]\n"
                "       gibson-gen run --peer <name> --spec spec.json [--input file]... --out <dir> [--label text]\n"
                "\n"
                "Runs asset generation jobs on a paired computer that has generate=true and a gen-command in its\n"
                "gibson.conf. <name> is a computer's name or the start of its fingerprint. `run` exits with the\n"
-               "worker's exit code, or 70 when the job could not run; Ctrl+C cancels the job there.\n";
+               "worker's exit code, or 70 when the job could not run; Ctrl+C cancels the job there. `status`\n"
+               "says what that computer's job is doing (its worker's PROGRESS lines), from any paired computer.\n";
     }
 
     const ApiPeer* FindPeer(const std::vector<ApiPeer>& peers, const std::string& query, std::string& error)

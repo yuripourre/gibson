@@ -52,6 +52,12 @@ namespace Gibson
             out.blocks.push_back(Block(x, frameHeight, z + FrameDepth / 2, PanelWidth * std::clamp(peer.progress, 0.0f, 1.0f), BarHeight,
                 BarDepth, signals.trace));
         }
+        else if (peer.gen.running && peer.gen.progress >= 0)
+        {
+            // The job running there, while no files are moving (they take the bar first).
+            out.blocks.push_back(Block(x, frameHeight, z + FrameDepth / 2, PanelWidth * std::clamp(peer.gen.progress, 0.0f, 1.0f), BarHeight,
+                BarDepth, signals.ok));
+        }
         // One small block per drop waiting behind the one moving.
         for (int i = 0; i < std::min(peer.queued, MaxBadges); ++i)
         {
@@ -69,6 +75,10 @@ namespace Gibson
         {
             out.labels.push_back({SendingText(peer) + (peer.progressNote.empty() ? std::string() : " · " + ShortLabel(peer.progressNote)), x,
                 z + StateLabelGap, NameLabelHeight, signals.trace, 1});
+        }
+        else if (peer.gen.running)
+        {
+            out.labels.push_back({GeneratingText(peer) + " · " + ShortLabel(peer.gen.label), x, z + StateLabelGap, NameLabelHeight, signals.ok, 1});
         }
         else if (!state.empty() && !(peer.state == PeerState::Online))
         {

@@ -54,6 +54,9 @@ namespace Gibson
         {
             return;
         }
+        // A worker's figure comes out of its hat while the pointer is on it.
+        m_app.landscape.SetHoveredWorker(m_landHover && IsWorkerUri(m_landHover->uri) ? m_landHover->uri : std::string(), m_app.frames->Clock());
+        m_app.frames->Animate();
         if (m_app.scene.Hovered() >= 0)
         {
             return;

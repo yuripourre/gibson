@@ -12,6 +12,17 @@ namespace Gibson
         {
             return FormatDuration(std::max(0.0, seconds)) + " ago";
         }
+
+        // "running 10m, about 30m left": linear from what is done so far.
+        std::string RunningText(const PeerGenJob& job)
+        {
+            std::string text = "running " + FormatDuration(job.elapsed);
+            if (job.progress > 0 && job.progress < 1)
+            {
+                text += ", about " + FormatDuration(job.elapsed * (1 - job.progress) / job.progress) + " left";
+            }
+            return text;
+        }
     }
 
     std::string SendingText(const PeerView& peer)
@@ -22,6 +33,20 @@ namespace Gibson
         }
         const int now = std::min(peer.filesDone + 1, peer.filesTotal);
         return "Sending " + std::to_string(now) + " of " + std::to_string(peer.filesTotal);
+    }
+
+    std::string GeneratingText(const PeerView& peer)
+    {
+        if (!peer.gen.running)
+        {
+            return {};
+        }
+        std::string text = "Generating";
+        if (peer.gen.progress >= 0)
+        {
+            text += " " + std::to_string(static_cast<int>(peer.gen.progress * PercentScale)) + "%";
+        }
+        return text;
     }
 
     std::string PeerStateText(const PeerView& peer)
@@ -87,6 +112,14 @@ namespace Gibson
                 text += "\n" + disk.name + " " + FormatSize(disk.used) + " of " + FormatSize(disk.total);
             }
         }
+        if (peer.gen.running)
+        {
+            text += "\n" + GeneratingText(peer) + " · " + peer.gen.label + " · " + RunningText(peer.gen);
+            if (!peer.gen.message.empty())
+            {
+                text += "\n" + peer.gen.message;
+            }
+        }
         if (Reachable(peer))
         {
             text += "\nDouble-click to browse, drop files here to send them";
@@ -110,5 +143,48 @@ namespace Gibson
             }
         }
         return text;
+    }
+
+    std::string WorkerDetail(const PeerView& peer, const PeerWorker& worker, bool busy, double now)
+    {
+        std::string text;
+        if (!Reachable(peer))
+        {
+            text = PeerStateText(peer);
+            if (peer.lastSeen > 0)
+            {
+                text += " · last seen " + Ago(now - peer.lastSeen);
+            }
+        }
+        else if (busy)
+        {
+            text = "Working";
+            if (peer.gen.progress >= 0)
+            {
+                text += " " + std::to_string(static_cast<int>(peer.gen.progress * PercentScale)) + "%";
+            }
+            text += " on " + peer.gen.label + " · " + RunningText(peer.gen);
+            if (!peer.gen.message.empty())
+            {
+                text += "\n" + peer.gen.message;
+            }
+            for (const std::string& line : peer.gen.lines)
+            {
+                text += "\n  " + line;
+            }
+        }
+        else if (worker.ready)
+        {
+            text = peer.gen.running ? "Waiting: " + peer.name + " runs one job at a time" : "Ready";
+        }
+        else
+        {
+            text = "Not ready" + (worker.reason.empty() ? std::string() : ": " + worker.reason);
+        }
+        if (!worker.kinds.empty())
+        {
+            text += "\nMakes: " + worker.kinds;
+        }
+        return text + "\nRight-click for more";
     }
 }

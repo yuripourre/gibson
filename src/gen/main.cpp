@@ -126,6 +126,34 @@ namespace
         return 0;
     }
 
+    int Status(const GenCommandLine& line)
+    {
+        Identity identity;
+        std::string error;
+        if (!LoadIdentity(identity, error))
+        {
+            return CannotRun(error);
+        }
+        std::unique_ptr<Channel> channel = ConnectTo(line.peer, identity, error);
+        if (!channel)
+        {
+            return CannotRun(error);
+        }
+        Fields reply;
+        if (!channel->WriteFrame({"GENSTATUS"}) || !channel->ReadFrame(reply))
+        {
+            return CannotRun("The connection was lost.");
+        }
+        const std::optional<GenStatusReply> status = ParseGenStatusReply(reply);
+        if (!status)
+        {
+            return CannotRun(reply.size() > 1 && reply[0] == "ERR" ? reply[1] : "That computer did not answer.");
+        }
+        std::fputs((line.json ? status->json : status->text).c_str(), stdout);
+        std::fputc('\n', stdout);
+        return 0;
+    }
+
     int Run(const GenCommandLine& line, const sigset_t& signals)
     {
         // Ctrl+C asks the other computer to stop and waits for its answer; a second
@@ -228,6 +256,8 @@ int main(int argc, char** argv)
         return Peers(*line);
     case GenCommandLine::Verb::Caps:
         return Caps(*line);
+    case GenCommandLine::Verb::Status:
+        return Status(*line);
     case GenCommandLine::Verb::Run:
         return Run(*line, signals);
     case GenCommandLine::Verb::Help:

@@ -3,6 +3,7 @@
 #include "CommandLaunch.h"
 #include "Generation.h"
 #include "Names.h"
+#include "ShareClock.h"
 
 #include <fcntl.h>
 #include <poll.h>
@@ -48,6 +49,7 @@ namespace Gibson
         constexpr const char* NoFolder = "Cannot make a job folder on that computer.";
         constexpr const char* CannotStart = "Cannot start the generator on that computer.";
         constexpr const char* Cancelled = "Cancelled.";
+        constexpr const char* StoppedHere = "Stopped by that computer's user.";
         constexpr const char* BadStream = "bad request";
 
         // The worker, in a session of its own so the whole group can be stopped.
@@ -200,7 +202,7 @@ namespace Gibson
 
         // Reads from the worker into `out` and `err` until it ends, `stop` is
         // set or `seconds` pass; then it is stopped (unless it ended by itself).
-        Ending Drive(Worker& worker, int seconds, const std::atomic<bool>& stop, const std::function<bool(std::string_view)>& out,
+        Ending Drive(Worker& worker, int seconds, const std::function<bool()>& stop, const std::function<bool(std::string_view)>& out,
             const std::function<bool(std::string_view)>& err, int& status)
         {
             const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(seconds);
@@ -230,7 +232,7 @@ namespace Gibson
             };
             while (true)
             {
-                if (stop)
+                if (stop())
                 {
                     worker.Stop();
                     return Ending::Stopped;
@@ -401,26 +403,24 @@ namespace Gibson
         };
     }
 
-    BulkNext GenCapsHandler::Handle(BulkSession& session, const Fields&)
+    std::optional<std::string> RunGenVerb(const std::string& command, const std::string& verb, int seconds, size_t maxBytes, std::string& why,
+        const std::function<bool()>& stop)
     {
-        // Whether jobs are on, and a worker set up, is the plugin's gate (GenPlugin).
-        const GenSettings& settings = session.services.gen;
-        Channel& channel = session.channel;
         Worker worker;
-        if (!worker.Start(GenWorkerArgv(Shell(), GenWorkerScript(settings.command, "caps", "")), g_get_home_dir(), true))
+        if (!worker.Start(GenWorkerArgv(Shell(), GenWorkerScript(command, verb, "")), g_get_home_dir(), true))
         {
-            return channel.WriteFrame({"ERR", CannotStart}) ? BulkNext::Continue : BulkNext::End;
+            why = CannotStart;
+            return std::nullopt;
         }
-        std::string caps;
+        std::string answer;
         std::string lastLine;
         LineSplitter lines;
-        const std::atomic<bool> never{false};
         int status = 0;
         const Ending ending = Drive(
-            worker, GenCapsTimeoutSeconds, never,
+            worker, seconds, [&] { return stop && stop(); },
             [&](std::string_view bytes) {
-                caps.append(bytes);
-                return caps.size() <= MaxGenCapsBytes;
+                answer.append(bytes);
+                return answer.size() <= maxBytes;
             },
             [&](std::string_view bytes) {
                 lines.Feed(bytes, [&](std::string line) { lastLine = std::move(line); });
@@ -428,13 +428,13 @@ namespace Gibson
             },
             status);
         lines.Flush([&](std::string line) { lastLine = std::move(line); });
-        while (!caps.empty() && g_ascii_isspace(caps.back()))
+        while (!answer.empty() && g_ascii_isspace(answer.back()))
         {
-            caps.pop_back();
+            answer.pop_back();
         }
-        if (ending != Ending::Exited || status != 0 || caps.empty())
+        if (ending != Ending::Exited || status != 0 || answer.empty())
         {
-            std::string why = "The generator on that computer could not say what it can do";
+            why.clear();
             if (ending == Ending::TimedOut)
             {
                 why += " in time";
@@ -447,9 +447,33 @@ namespace Gibson
             {
                 why += ": " + SanitizeText(lastLine, MaxGenReasonBytes);
             }
-            return channel.WriteFrame({"ERR", why + "."}) ? BulkNext::Continue : BulkNext::End;
+            return std::nullopt;
         }
-        return channel.WriteFrame(EncodeGenCapsReply(caps)) ? BulkNext::Continue : BulkNext::End;
+        return answer;
+    }
+
+    BulkNext GenCapsHandler::Handle(BulkSession& session, const Fields&)
+    {
+        // Whether jobs are on, and a worker set up, is the plugin's gate (GenPlugin).
+        Channel& channel = session.channel;
+        std::string why;
+        const std::optional<std::string> caps = RunGenVerb(session.services.gen.command, "caps", GenCapsTimeoutSeconds, MaxGenCapsBytes, why);
+        if (!caps)
+        {
+            const std::string reason = why == CannotStart ? why : "The generator on that computer could not say what it can do" + why + ".";
+            return channel.WriteFrame({"ERR", reason}) ? BulkNext::Continue : BulkNext::End;
+        }
+        return channel.WriteFrame(EncodeGenCapsReply(*caps)) ? BulkNext::Continue : BulkNext::End;
+    }
+
+    // What the job here is doing (or the last one did), for any paired computer.
+    BulkNext GenStatusHandler::Handle(BulkSession& session, const Fields&)
+    {
+        const GenJobSnapshot job = session.services.gen.job->Snapshot();
+        const std::string name = job.peer.empty() ? std::string() : session.services.book.NameOf(job.peer);
+        const double now = Now();
+        session.channel.WriteFrame(EncodeGenStatusReply({GenStatusJson(job, name, now), GenStatusText(job, name, now)}));
+        return BulkNext::Continue;
     }
 
     BulkNext GenHandler::Handle(BulkSession& session, const Fields& request)
@@ -482,6 +506,7 @@ namespace Gibson
             return BulkNext::End;
         }
         auto ended = [&](const std::string& outcome) {
+            settings.job->End(outcome, Now());
             if (settings.ended)
             {
                 settings.ended(session.peer, parsed->label, outcome);
@@ -508,6 +533,7 @@ namespace Gibson
             ended(CannotStart);
             return BulkNext::End;
         }
+        settings.job->Start(session.peer, parsed->label, Now());
         if (settings.started)
         {
             settings.started(session.peer, parsed->label);
@@ -520,6 +546,20 @@ namespace Gibson
         std::thread listener([&] { Listen(channel, cancel, gone, stop); });
         LineSplitter lines;
         auto forward = [&](std::string line) {
+            if (const std::optional<std::string> named = ParseGenWorkerLine(line))
+            {
+                // Which worker has it: for the figures, not the caller's log.
+                settings.job->Line(line);
+                if (settings.workerNamed)
+                {
+                    settings.workerNamed(session.peer, parsed->label, *named);
+                }
+                return;
+            }
+            if (const std::optional<GenProgress> progress = settings.job->Line(line); progress && settings.progressed)
+            {
+                settings.progressed(session.peer, parsed->label, *progress);
+            }
             GenFrame frame;
             frame.kind = GenFrame::Kind::Log;
             frame.text = std::move(line);
@@ -530,7 +570,7 @@ namespace Gibson
         };
         int status = 0;
         const Ending ending = Drive(
-            worker, settings.timeoutSeconds, stop, [](std::string_view) { return true; },
+            worker, settings.timeoutSeconds, [&] { return stop || settings.job->StopRequested(); }, [](std::string_view) { return true; },
             [&](std::string_view bytes) {
                 lines.Feed(bytes, forward);
                 return !gone;
@@ -542,6 +582,11 @@ namespace Gibson
         if (gone)
         {
             outcome = "connection lost";
+        }
+        else if (ending == Ending::Stopped && !cancel && settings.job->StopRequested())
+        {
+            outcome = StoppedHere;
+            Fail(channel, StoppedHere);
         }
         else if (ending == Ending::Stopped || cancel)
         {

@@ -189,7 +189,9 @@ in its constructor) and test it as in `tests/share/PluginTest.cpp` and
 (`GEN` and `GENCAPS`, in `handlers/GenHandler.cpp`, with the frames as pure
 functions in `Generation.h`) sit behind two gates, `generate` and then a
 `gen-command` being set, and stream a child process's output and files both
-ways. Only the core of the protocol (hello, pairing,
+ways. `GENSTATUS` (behind `generate` alone) reports the running job, which
+`GenJobState` keeps from the worker's `PROGRESS` lines, and the control
+link's `GENJOB` frames carry it to watching computers. Only the core of the protocol (hello, pairing,
 files, the control link) is in `MakeBuiltinProtocol`.
 
 ### A service on the islands
@@ -276,6 +278,7 @@ running here with sharing on: it is how `gibson-gen` finds the others.
 ```sh
 gibson-gen peers [--json]                 # paired computers: name, fingerprint, online, address and port
 gibson-gen caps --peer studio             # what the worker there can make, as JSON
+gibson-gen status --peer studio [--json]  # what its job is doing: progress, time left, last lines
 gibson-gen run --peer studio --spec spec.json --input key.png --out out/ [--label fire-wall-clip]
 ```
 
@@ -297,6 +300,23 @@ make remote-update REMOTE=user@host         # send, build there, reload
 The source goes to `~/git/gibson` there (`REMOTE_DIR=` changes it), the
 previous binary is kept as `~/.local/bin/gibson.prev`, and a changed extension
 is reported (it needs one logout there).
+
+Or through a paired computer's `run` worker (see Run code there), with no SSH:
+
+```sh
+gibson-update --peer Hunyuan             # send this source, build there, restart, report how it went
+gibson-update --peer Hunyuan --no-wait   # start it there and return
+```
+
+It packs the source as the door's Update Gibson There does (`--source DIR`
+picks another tree) and sends it as a job, which starts the same installer
+there detached so it outlives the restart. The build log streams here until
+Gibson restarts there; `gibson-update` then waits for it to come back and
+exits 0 when it was updated, 1 when the build failed (the log line says why)
+and 70 when it could not start (offline, busy with another job, `run = off`,
+`updates=off` there, or another update already running). It does not ask the
+user there: with the `run` worker on, any paired computer can already run code
+as you, which this only makes convenient. `updates=off` is honoured.
 
 ## Using it
 
@@ -436,6 +456,52 @@ else needs setting up: each one appears as a smaller station pad in front of the
   A job goes to the worker its `spec.json` names in `"worker"`. `caps` prints
   the default worker's caps with every worker's under `"workers"`; `run`'s
   includes this computer's GPUs. Still one job at a time per computer.
+
+  **Progress.** A worker reports progress with stderr lines
+  `PROGRESS <0..1> <message>`, for example `PROGRESS 0.42 step 25000/60000`.
+  The computer running the job keeps the latest one and its last 20 log lines:
+
+  - `gibson-gen status --peer Hunyuan` shows them from any paired computer:
+    `lifter for laptop: 42% · step 25000/60000 · running 12m, about 16m left`.
+    `--json` gives the same for scripts.
+  - The notification "Generating X for Y" updates in place with the
+    percentage, and says how the job ended. This needs the extension from this
+    version: log in again once after installing.
+  - Paired computers whose window shows this one see "Generating 42% · X" on
+    its door, a bar for the progress, and the message and time left on hover.
+    Older Gibsons ignore that frame.
+
+  **Worker figures.** Each worker has a hard hat with a plus on its front:
+  on a paired computer's island (toward the front left), and in front of
+  your own pad for this computer's. Its hat color comes from its name.
+
+  - **Busy:** the whole worker stands under its hat and bobs, with a bar and
+    "42%" over its head.
+  - **Idle:** only its hat, lying on the floor. Point at a hat and its
+    worker pops up from under it; it goes back when the pointer leaves.
+  - **Not ready:** the hat is greyed out (its `caps` failed). Hover to see
+    why.
+  - **Computer away:** the hat is grey like the rest of that island.
+
+  Hovering shows what it makes and the job it has, with the time left. On
+  your own figures it also shows the job's last log lines. Right-click a
+  figure for its menu:
+
+  - **Stop the Job** on your own figure. The asking computer is told
+    "Stopped by that computer's user."
+  - **Show the Job's Log** on another computer's figure (`gibson-gen status`,
+    refreshed in a terminal).
+  - **Update Gibson Through This Worker** on another computer's `run` figure
+    (`gibson-update` in a terminal).
+
+  Double-click a figure to open its computer's door. Gibson asks
+  `<gen-command> workers` for the list when it starts, and again at most
+  every 10 minutes when a computer starts watching. Each worker is one line,
+  tab-separated: name, `1` or `0` for ready, why not, and kinds. `gen-dispatch`
+  answers that from every worker's `caps`, and starts each job with a
+  `WORKER <name>` stderr line so the right figure gets busy. A gen-command
+  without `workers` stands as one figure named after its program. Older
+  Gibsons send no list, so they show no figures.
 - **Right-click a door** for Pair and Open, Forget This Computer or Never Allow
   This Computer.
 

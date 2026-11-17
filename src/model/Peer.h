@@ -91,6 +91,37 @@ namespace Gibson
     constexpr size_t MaxSharedCommands = 12;
     constexpr size_t MaxSharedCommandBytes = 4096;
 
+    // A generation job running on a computer (its GENJOB frames), for its door
+    // and hover card.
+    struct PeerGenJob
+    {
+        bool running{};
+        std::string label;
+        // 0..1 from the worker's PROGRESS lines; negative while it has said nothing.
+        float progress{-1};
+        // The latest PROGRESS line's message.
+        std::string message;
+        // Seconds it had been running when this was sent (or, in a PeerView, by now).
+        double elapsed{};
+        // The worker that has it (gen-dispatch's `WORKER <name>` line); empty when unknown.
+        std::string worker;
+        // The last log lines, oldest first: only for this computer's own job.
+        std::vector<std::string> lines;
+        bool operator==(const PeerGenJob&) const = default;
+    };
+
+    // One of a computer's generation workers (gen-dispatch's `workers`), for its figure.
+    struct PeerWorker
+    {
+        std::string name;
+        bool ready{true};
+        // Why it is not ready.
+        std::string reason;
+        // What it can make, comma-separated ("run", "image,video").
+        std::string kinds;
+        bool operator==(const PeerWorker&) const = default;
+    };
+
     struct PeerView
     {
         std::string fingerprint;
@@ -116,6 +147,10 @@ namespace Gibson
         std::vector<std::string> waiting;
         // What it shares to run on it; see PeerCommand.
         std::vector<PeerCommand> commands;
+        // The generation job running on it, if any.
+        PeerGenJob gen;
+        // Its generation workers, in their order (empty: none, or an older Gibson).
+        std::vector<PeerWorker> workers;
     };
 
     // Whether the door is lit and can be entered.
@@ -135,4 +170,6 @@ namespace Gibson
     constexpr const char* ShareScheme = "gibson://";
     // How a shared command of a peer is known: gibson-run://<fingerprint>/<id>.
     constexpr const char* RunScheme = "gibson-run://";
+    // How a computer's worker figure is known: gibson-worker://<fingerprint>/<worker>.
+    constexpr const char* WorkerScheme = "gibson-worker://";
 }

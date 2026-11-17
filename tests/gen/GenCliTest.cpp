@@ -26,6 +26,18 @@ namespace Gibson
         };
     }
 
+    TEST(GenCli, ReadsStatus)
+    {
+        const auto status = Parse({"status", "--peer", "studio"});
+        ASSERT_TRUE(status);
+        EXPECT_EQ(status->verb, GenCommandLine::Verb::Status);
+        EXPECT_EQ(status->peer, "studio");
+        EXPECT_FALSE(status->json);
+        EXPECT_TRUE(Parse({"status", "--peer", "studio", "--json"})->json);
+        EXPECT_EQ(ErrorOf({"status"}), "--peer is needed");
+        EXPECT_EQ(ErrorOf({"status", "--peer", "x", "--spec", "a.json"}), "unexpected --spec");
+    }
+
     TEST(GenCli, ReadsEachCommand)
     {
         const auto peers = Parse({"peers", "--json"});

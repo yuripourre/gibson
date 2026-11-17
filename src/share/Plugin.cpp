@@ -77,6 +77,8 @@ namespace Gibson
                 const VerbGate off{[](const BulkServices& services) { return services.gen.enabled; }, "Generating is off on that computer."};
                 host.AddVerb(gated(std::make_unique<GenCapsHandler>()), off);
                 host.AddVerb(gated(std::make_unique<GenHandler>()), off);
+                // What a job is doing needs no worker to answer, only jobs to be on.
+                host.AddVerb(std::make_unique<GenStatusHandler>(), off);
             }
         };
     }

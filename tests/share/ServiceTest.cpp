@@ -30,6 +30,13 @@ namespace Gibson
             std::vector<std::string> remoteRuns;
             std::vector<std::string> updates;
             std::vector<std::string> generating;
+            std::vector<std::string> genProgress;
+            std::vector<std::string> genEnded;
+            // The other computer's job, each time its view changed while one ran.
+            std::vector<PeerGenJob> genSeen;
+            // This computer's own job, each time its view changed while one ran.
+            std::vector<PeerGenJob> ownJobSeen;
+            std::atomic<bool> sawGenProgress{false};
             std::unique_ptr<ShareService> service;
 
             explicit Machine(bool remoteCommands = true, UpdatePolicy updatePolicy = UpdatePolicy::Ask,
@@ -57,7 +64,27 @@ namespace Gibson
                     updates.push_back(sender + ":" + archive + ":" + (needsApproval ? "ask" : "auto"));
                 };
                 callbacks.remoteRun = [this](const std::string& sender, const std::string& name) { remoteRuns.push_back(sender + ":" + name); };
-                callbacks.peersChanged = [this](std::vector<PeerView> views) { peers = std::move(views); };
+                callbacks.genProgress = [this](const std::string& sender, const std::string& label, float progress, const std::string& message) {
+                    genProgress.push_back(sender + ":" + label + ":" + std::to_string(static_cast<int>(progress * 100)) + ":" + message);
+                };
+                callbacks.genEnded = [this](const std::string& sender, const std::string& label, const std::string& outcome) {
+                    genEnded.push_back(sender + ":" + label + ":" + outcome);
+                };
+                callbacks.peersChanged = [this](std::vector<PeerView> views) {
+                    peers = std::move(views);
+                    for (const PeerView& view : peers)
+                    {
+                        if (view.self && view.gen.running)
+                        {
+                            ownJobSeen.push_back(view.gen);
+                        }
+                        if (!view.self && view.gen.running)
+                        {
+                            genSeen.push_back(view.gen);
+                            sawGenProgress = sawGenProgress || view.gen.progress >= 0;
+                        }
+                    }
+                };
                 callbacks.askPairing = [this](const PairPrompt& prompt, std::function<void(bool)> answer) {
                     prompts.push_back(prompt);
                     answer(accept);
@@ -532,7 +559,7 @@ namespace Gibson
         EXPECT_NE(protocol.bulk.Find({"CMDS"}), nullptr);
         EXPECT_NE(protocol.bulk.Find({"GENCAPS"}), nullptr);
         EXPECT_NE(protocol.bulk.Find({"GEN", "", "7b7d", "0"}), nullptr);
-        for (const char* verb : {"SUBSCRIBE", "UNSUBSCRIBE", "STATS", "GENERATION", "GOODBYE"})
+        for (const char* verb : {"SUBSCRIBE", "UNSUBSCRIBE", "STATS", "GENJOB", "WORKERS", "GENERATION", "GOODBYE"})
         {
             EXPECT_NE(protocol.control.Find(verb), nullptr) << verb;
         }
@@ -791,11 +818,13 @@ namespace Gibson
         constexpr const char* FakeWorker = R"(#!/bin/sh
 case "$1" in
 caps) printf '{"worker":"fake","kinds":["image"]}\n'; exit 0 ;;
+workers) printf 'fake\t1\t\timage\nslow\t0\tno model\t\n'; exit 0 ;;
 run) ;;
 *) exit 2 ;;
 esac
 job="$2"
 printf '%s' "$job" > HOME/last-job
+echo "WORKER fake" >&2
 echo "PROGRESS 0.5 halfway" >&2
 if grep -q '"wait"' "$job/spec.json"; then
   while true; do touch HOME/alive; sleep 0.1; done
@@ -975,6 +1004,129 @@ exit 0
         // The slot is free again.
         const JobResult next = RunJob(pair, "{}");
         EXPECT_TRUE(next.outcome.done) << next.outcome.error;
+    }
+
+    TEST(Service, AJobsProgressReachesStatusTheDesktopAndWatchers)
+    {
+        PairedPair pair(Generator());
+        ASSERT_TRUE(pair.Pair());
+        // a's window shows b: b's job goes to it as GENJOB frames.
+        pair.a.service->SetWatching(true);
+        ASSERT_TRUE(TestSupport::RunUntil([&] { return pair.b.service->BeingWatched(); }, WaitMs));
+        Fields idle, during;
+        pair.a.home.MakeFolder("out");
+        ASSERT_TRUE(OnConnection(pair.a, pair.b, [&](Channel& channel) {
+            Identity identity;
+            identity.LoadOrCreate(pair.a.home / "data/identity");
+            auto ask = [&](Fields& reply) {
+                std::string error;
+                std::unique_ptr<Channel> other(Channel::Connect("127.0.0.1", pair.b.service->Port(), identity, pair.b.service->Fingerprint(), error));
+                if (other)
+                {
+                    other->WriteFrame({"GENSTATUS"});
+                    other->ReadFrame(reply);
+                }
+            };
+            ask(idle);
+            GenJob job(channel);
+            std::thread watcher([&] {
+                // The PROGRESS line has reached a's view of b (so GENSTATUS has it too).
+                for (int waited = 0; waited < WaitMs && !pair.a.sawGenProgress; waited += 50)
+                {
+                    g_usleep(50 * 1000);
+                }
+                ask(during);
+                job.Cancel();
+            });
+            job.Run({"waits", "{\"wait\":true}", 0}, {}, pair.a.home / "out", nullptr);
+            watcher.join();
+        }, WaitMs * 3));
+
+        const auto before = ParseGenStatusReply(idle);
+        ASSERT_TRUE(before);
+        EXPECT_EQ(before->json, "{\"running\":false}");
+        EXPECT_EQ(before->text, "Idle");
+        const auto status = ParseGenStatusReply(during);
+        ASSERT_TRUE(status) << (during.empty() ? "" : during[0]);
+        EXPECT_NE(status->json.find("\"running\":true,\"label\":\"waits\""), std::string::npos) << status->json;
+        EXPECT_NE(status->json.find("\"progress\":0.5,\"message\":\"halfway\""), std::string::npos) << status->json;
+        EXPECT_EQ(status->text.rfind("waits for ", 0), 0u) << status->text;
+        EXPECT_NE(status->text.find("50% · halfway"), std::string::npos) << status->text;
+
+        // b's desktop heard the progress and the end; a's view of b shows it, then not.
+        ASSERT_EQ(pair.b.genProgress.size(), 1u);
+        EXPECT_NE(pair.b.genProgress[0].find(":waits:50:halfway"), std::string::npos) << pair.b.genProgress[0];
+        ASSERT_TRUE(TestSupport::RunUntil([&] { return !pair.b.genEnded.empty(); }, WaitMs));
+        EXPECT_NE(pair.b.genEnded[0].find(":waits:Cancelled."), std::string::npos) << pair.b.genEnded[0];
+        ASSERT_FALSE(pair.a.genSeen.empty());
+        EXPECT_EQ(pair.a.genSeen.back().label, "waits");
+        EXPECT_FLOAT_EQ(pair.a.genSeen.back().progress, 0.5f);
+        EXPECT_EQ(pair.a.genSeen.back().message, "halfway");
+        ASSERT_TRUE(TestSupport::RunUntil([&] { return pair.a.Other() && !pair.a.Other()->gen.running; }, WaitMs));
+
+        // And afterwards, the last job.
+        Fields after;
+        ASSERT_TRUE(OnConnection(pair.a, pair.b, [&](Channel& channel) {
+            channel.WriteFrame({"GENSTATUS"});
+            channel.ReadFrame(after);
+        }));
+        const auto last = ParseGenStatusReply(after);
+        ASSERT_TRUE(last);
+        EXPECT_NE(last->json.find("\"last\":{\"label\":\"waits\",\"outcome\":\"Cancelled.\""), std::string::npos) << last->json;
+    }
+
+    TEST(Service, WorkersReachWatchersAndTheJobSaysWhichOneHasIt)
+    {
+        PairedPair pair(Generator());
+        ASSERT_TRUE(pair.Pair());
+        // b asked its gen-command for its workers when it started; its own door has them.
+        ASSERT_TRUE(TestSupport::RunUntil([&] { return !pair.b.peers.empty() && pair.b.peers[0].workers.size() == 2; }, WaitMs));
+        EXPECT_EQ(pair.b.peers[0].workers[1], (PeerWorker{"slow", false, "no model", ""}));
+        // a's window shows b: the workers come with the subscription.
+        pair.a.service->SetWatching(true);
+        ASSERT_TRUE(TestSupport::RunUntil([&] { return pair.a.Other() && pair.a.Other()->workers.size() == 2; }, WaitMs));
+        EXPECT_EQ(pair.a.Other()->workers[0], (PeerWorker{"fake", true, "", "image"}));
+
+        // A job: the worker named itself, to b's own view and a's view of b, and its WORKER line is no log line.
+        std::vector<std::string> log;
+        GenOutcome outcome;
+        pair.a.home.MakeFolder("out");
+        ASSERT_TRUE(OnConnection(pair.a, pair.b, [&](Channel& channel) {
+            GenJob job(channel);
+            std::thread stopper([&] {
+                for (int waited = 0; waited < WaitMs && !pair.a.sawGenProgress; waited += 50)
+                {
+                    g_usleep(50 * 1000);
+                }
+                // b's user stops it from the figure's menu.
+                pair.b.service->StopLocalJob();
+            });
+            outcome = job.Run({"waits", "{\"wait\":true}", 0}, {}, pair.a.home / "out", [&](const std::string& line) { log.push_back(line); });
+            stopper.join();
+        }, WaitMs * 3));
+        EXPECT_FALSE(outcome.done);
+        EXPECT_EQ(outcome.error, "Stopped by that computer's user.");
+        EXPECT_EQ(std::count(log.begin(), log.end(), "WORKER fake"), 0) << log.size();
+        ASSERT_FALSE(pair.a.genSeen.empty());
+        EXPECT_EQ(pair.a.genSeen.back().worker, "fake");
+        const auto named = std::find_if(pair.b.ownJobSeen.begin(), pair.b.ownJobSeen.end(), [](const PeerGenJob& job) { return job.worker == "fake"; });
+        EXPECT_NE(named, pair.b.ownJobSeen.end());
+        ASSERT_TRUE(TestSupport::RunUntil([&] { return !pair.b.genEnded.empty(); }, WaitMs));
+        EXPECT_NE(pair.b.genEnded[0].find(":waits:Stopped by that computer's user."), std::string::npos) << pair.b.genEnded[0];
+        // Nothing left to stop.
+        EXPECT_FALSE(pair.b.service->StopLocalJob());
+    }
+
+    TEST(Service, StatusIsRefusedWhereJobsAreOff)
+    {
+        PairedPair pair(Generator(false));
+        ASSERT_TRUE(pair.Pair());
+        Fields reply;
+        ASSERT_TRUE(OnConnection(pair.a, pair.b, [&](Channel& channel) {
+            channel.WriteFrame({"GENSTATUS"});
+            channel.ReadFrame(reply);
+        }));
+        EXPECT_EQ(reply, (Fields{"ERR", "Generating is off on that computer."}));
     }
 
     TEST(Service, DroppingTheConnectionStopsTheWorker)

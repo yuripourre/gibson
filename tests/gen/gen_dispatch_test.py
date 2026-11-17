@@ -87,6 +87,26 @@ class GenDispatchTest(unittest.TestCase):
         self.assertEqual(caps["workers"]["broken"], {"ready": False, "reason": "model missing"})
         self.assertEqual(caps["workers"]["run"]["kinds"], ["run"])
 
+    def test_workers_lists_each_worker_on_a_line_with_run_last(self):
+        self.write_config("beta", extra=f"broken = {self.root}/broken.sh")
+        done = self.dispatch("workers")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(
+            [line.split("\t") for line in done.stdout.splitlines()],
+            [
+                ["alpha", "1", "", "alpha-kind"],
+                ["beta", "1", "", "beta-kind"],
+                ["broken", "0", "model missing", ""],
+                ["run", "1", "", "run"],
+            ],
+        )
+
+    def test_run_says_which_worker_has_the_job(self):
+        done = self.dispatch("run", str(self.job({"worker": "beta"})))
+        self.assertTrue(done.stderr.startswith("WORKER beta\n"), done.stderr)
+        done = self.dispatch("run", str(self.job({})))
+        self.assertTrue(done.stderr.startswith("WORKER alpha\n"), done.stderr)
+
     def test_usage_and_no_config(self):
         self.assertEqual(self.dispatch().returncode, 64)
         # No gen-workers.ini: the built-in run worker alone, and the default.

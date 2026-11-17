@@ -30,18 +30,31 @@ namespace Gibson
         void Start();
 
         // A notification with buttons ({id, label}); `chosen` gets the id pressed ("decline" when dismissed).
+        // `shown` gets the notification's id when the shell showed it.
         void Note(const std::string& title, const std::string& body, std::vector<std::pair<std::string, std::string>> actions,
-            std::function<void(const std::string& action)> chosen);
+            std::function<void(const std::string& action)> chosen, std::function<void(uint32_t id)> shown = nullptr);
         // A stranger wants to pair: asks, then calls `answer`.
         void AskToPair(const PairPrompt& prompt, std::function<void(bool)> answer);
         // Files arrived in our share.
         void OnReceived(const std::string& sender, int count, const std::string& folder);
         // A paired computer started a command here.
         void OnRemoteRun(const std::string& sender, const std::string& name);
-        // A paired computer started a generation job here.
+        // A paired computer started a generation job here; its progress and its
+        // end update that one notification.
         void OnGenerating(const std::string& sender, const std::string& label);
+        void OnGenProgress(const std::string& sender, const std::string& label, float progress, const std::string& message);
+        void OnGenEnded(const std::string& sender, const std::string& label, const std::string& outcome);
 
     private:
+        // The job's notification: its id once shown, and when it last changed.
+        struct GenNote
+        {
+            std::string title;
+            uint32_t id{};
+            int64_t updatedAt{};
+            int percent{-1};
+        };
+        GenNote m_gen;
         AppContext& m_app;
         ShareHost& m_host;
         NotificationWatch m_notifications;

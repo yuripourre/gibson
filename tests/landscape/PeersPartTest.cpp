@@ -311,6 +311,41 @@ namespace Gibson
         EXPECT_LT(quietOut.blocks.size(), out.blocks.size());
     }
 
+    TEST(PeersPart, AJobThereShowsOnTheDoorAndInTheHoverCard)
+    {
+        PeerView peer = Peer("b", "Hunyuan", PeerState::Online, true);
+        PeersPart plain;
+        plain.Set({peer});
+        LandGeometry plainOut;
+        Boxes(plain, plainOut);
+
+        peer.gen.running = true;
+        peer.gen.label = "lifter-v3";
+        peer.gen.progress = 0.25f;
+        peer.gen.message = "step 15000/60000";
+        peer.gen.elapsed = 600;
+        PeersPart part;
+        part.Set({peer});
+        LandGeometry out;
+        Boxes(part, out);
+        EXPECT_NE(std::find_if(out.labels.begin(), out.labels.end(), [](const LandLabel& l) { return l.text == "Generating 25% · lifter-v3"; }), out.labels.end());
+        // Its progress bar.
+        EXPECT_EQ(out.blocks.size(), plainOut.blocks.size() + 1);
+        const std::string detail = out.boxes[0].pick.detail;
+        EXPECT_NE(detail.find("Generating 25% · lifter-v3 · running 10m, about 30m left"), std::string::npos) << detail;
+        EXPECT_NE(detail.find("\nstep 15000/60000"), std::string::npos) << detail;
+
+        // Files moving there take the bar and the label first; the hover card says both.
+        peer.progress = 0.5f;
+        PeersPart sending;
+        sending.Set({peer});
+        LandGeometry sendingOut;
+        Boxes(sending, sendingOut);
+        EXPECT_EQ(std::find_if(sendingOut.labels.begin(), sendingOut.labels.end(), [](const LandLabel& l) { return l.text.rfind("Generating", 0) == 0; }),
+            sendingOut.labels.end());
+        EXPECT_NE(sendingOut.boxes[0].pick.detail.find("Generating 25% · lifter-v3"), std::string::npos);
+    }
+
     TEST(Landscape, DoorsNeedNoSnapshot)
     {
         Landscape landscape;

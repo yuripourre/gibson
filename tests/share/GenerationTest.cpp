@@ -255,4 +255,194 @@ namespace Gibson
         EXPECT_FALSE(g_file_test((dir / "job").c_str(), G_FILE_TEST_EXISTS));
         EXPECT_TRUE(g_file_test((dir / "keep/precious.txt").c_str(), G_FILE_TEST_IS_REGULAR));
     }
+
+    TEST(GenProgress, ReadsTheWorkersProgressLines)
+    {
+        const auto half = ParseGenProgressLine("PROGRESS 0.5 step 30000/60000");
+        ASSERT_TRUE(half);
+        EXPECT_FLOAT_EQ(half->fraction, 0.5f);
+        EXPECT_EQ(half->message, "step 30000/60000");
+        const auto bare = ParseGenProgressLine("PROGRESS 1");
+        ASSERT_TRUE(bare);
+        EXPECT_FLOAT_EQ(bare->fraction, 1.0f);
+        EXPECT_EQ(bare->message, "");
+        EXPECT_FLOAT_EQ(ParseGenProgressLine("PROGRESS 7 over")->fraction, 1.0f);
+        EXPECT_FLOAT_EQ(ParseGenProgressLine("PROGRESS -2 under")->fraction, 0.0f);
+        EXPECT_EQ(ParseGenProgressLine("PROGRESS 0.2 \x1b[31mred")->message, "[31mred");
+        EXPECT_FALSE(ParseGenProgressLine("PROGRESS half done"));
+        EXPECT_FALSE(ParseGenProgressLine("PROGRESS nan"));
+        EXPECT_FALSE(ParseGenProgressLine("PROGRESS "));
+        EXPECT_FALSE(ParseGenProgressLine("step 3 PROGRESS 0.5"));
+        EXPECT_FALSE(ParseGenProgressLine("progress 0.5"));
+    }
+
+    TEST(GenProgress, TheJobStateKeepsTheLatestProgressAndTheLastLines)
+    {
+        GenJobState state;
+        EXPECT_FALSE(state.Line("before any job"));
+        state.Start("ab12", "lifter", 100);
+        EXPECT_FALSE(state.Line("loading"));
+        EXPECT_TRUE(state.Line("PROGRESS 0.25 a quarter"));
+        for (int i = 0; i < 30; ++i)
+        {
+            state.Line("line " + std::to_string(i));
+        }
+        GenJobSnapshot job = state.Snapshot();
+        EXPECT_TRUE(job.running);
+        EXPECT_EQ(job.peer, "ab12");
+        EXPECT_EQ(job.label, "lifter");
+        EXPECT_FLOAT_EQ(job.progress, 0.25f);
+        EXPECT_EQ(job.message, "a quarter");
+        ASSERT_EQ(job.lines.size(), MaxGenStatusLines);
+        EXPECT_EQ(job.lines.front(), "line 10");
+        EXPECT_EQ(job.lines.back(), "line 29");
+
+        state.End("exit 0", 160);
+        job = state.Snapshot();
+        EXPECT_FALSE(job.running);
+        EXPECT_EQ(job.lastLabel, "lifter");
+        EXPECT_EQ(job.lastOutcome, "exit 0");
+        // An early failure after that (no job had started) leaves the last one alone.
+        state.End("connection lost", 170);
+        EXPECT_EQ(state.Snapshot().lastOutcome, "exit 0");
+        // A new job starts with no progress and no lines.
+        state.Start("cd34", "next", 200);
+        job = state.Snapshot();
+        EXPECT_LT(job.progress, 0);
+        EXPECT_TRUE(job.lines.empty());
+    }
+
+    TEST(GenProgress, StatusSaysWhatTheJobIsDoing)
+    {
+        GenJobState state;
+        state.Start("ab12", "lifter", 1000);
+        state.Line("PROGRESS 0.25 step 15000/60000");
+        state.Line("held-out pos 0.19");
+        const GenJobSnapshot job = state.Snapshot();
+        EXPECT_EQ(GenStatusJson(job, "laptop", 1600),
+            "{\"running\":true,\"label\":\"lifter\",\"for\":\"laptop\",\"elapsed\":600,\"progress\":0.25,"
+            "\"message\":\"step 15000/60000\",\"remaining\":1800,\"lines\":[\"held-out pos 0.19\"]}");
+        EXPECT_EQ(GenStatusText(job, "laptop", 1600), "lifter for laptop: 25% · step 15000/60000 · running 10m, about 30m left\n  held-out pos 0.19");
+        state.End("exit 0", 2000);
+        EXPECT_EQ(GenStatusJson(state.Snapshot(), "", 2090),
+            "{\"running\":false,\"last\":{\"label\":\"lifter\",\"outcome\":\"exit 0\",\"ago\":90}}");
+        EXPECT_EQ(GenStatusText(state.Snapshot(), "", 2090), "Idle (last: lifter, exit 0, 1m ago)");
+        EXPECT_EQ(GenStatusText(GenJobState{}.Snapshot(), "", 0), "Idle");
+        // No PROGRESS yet: no percentage and no estimate.
+        GenJobState quiet;
+        quiet.Start("ab12", "render", 0);
+        EXPECT_EQ(GenStatusText(quiet.Snapshot(), "studio", 45), "render for studio: running 45s");
+        EXPECT_NE(GenStatusJson(quiet.Snapshot(), "studio", 45).find("\"progress\":null"), std::string::npos);
+    }
+
+    TEST(GenProgress, StatusRepliesAndJobFramesSurviveTheWire)
+    {
+        const Fields reply = EncodeGenStatusReply({"{\"running\":false}", "Idle\nnext \x1b[2Jline"});
+        const auto status = ParseGenStatusReply(reply);
+        ASSERT_TRUE(status);
+        EXPECT_EQ(status->json, "{\"running\":false}");
+        EXPECT_EQ(status->text, "Idle\nnext [2Jline");
+        EXPECT_FALSE(ParseGenStatusReply({"OK", HexEncode("{}")}));
+        EXPECT_FALSE(ParseGenStatusReply({"ERR", "Generating is off on that computer."}));
+
+        PeerGenJob job;
+        job.running = true;
+        job.label = "lifter-v3";
+        job.progress = 0.4216f;
+        job.message = "step 25296/60000";
+        job.elapsed = 754.9;
+        job.worker = "tm";
+        EXPECT_EQ(EncodeGenJob(job), (Fields{"GENJOB", "1", HexEncode("lifter-v3"), "422", HexEncode("step 25296/60000"), "754", HexEncode("tm")}));
+        const auto back = ParseGenJob(EncodeGenJob(job));
+        ASSERT_TRUE(back);
+        EXPECT_TRUE(back->running);
+        EXPECT_EQ(back->label, "lifter-v3");
+        EXPECT_FLOAT_EQ(back->progress, 0.422f);
+        EXPECT_EQ(back->message, "step 25296/60000");
+        EXPECT_DOUBLE_EQ(back->elapsed, 754);
+        EXPECT_EQ(back->worker, "tm");
+        // From an older Gibson: six fields, no worker. Fields past the known ones are ignored.
+        const auto old = ParseGenJob({"GENJOB", "1", HexEncode("x"), "5", "", "0"});
+        ASSERT_TRUE(old);
+        EXPECT_TRUE(old->worker.empty());
+        EXPECT_TRUE(ParseGenJob({"GENJOB", "1", HexEncode("x"), "5", "", "0", HexEncode("run"), "later"}));
+        EXPECT_TRUE(ParseGenJob({"GENJOB", "1", HexEncode("x"), "5", "", "0", HexEncode("../bad")})->worker.empty());
+        EXPECT_TRUE(ParseGenStatusReply({"OK", HexEncode("{}"), HexEncode("Idle"), "later"}));
+        const auto idle = ParseGenJob(EncodeGenJob({}));
+        ASSERT_TRUE(idle);
+        EXPECT_FALSE(idle->running);
+        EXPECT_LT(idle->progress, 0);
+        EXPECT_FALSE(ParseGenJob({"GENJOB", "1", HexEncode("x"), "1001", "", "0"}));
+        EXPECT_FALSE(ParseGenJob({"GENJOB", "2", HexEncode("x"), "5", "", "0"}));
+        EXPECT_FALSE(ParseGenJob({"GENJOB", "1", "zz", "5", "", "0"}));
+        EXPECT_FALSE(ParseGenJob({"GENJOB", "1", HexEncode("x"), "5", "", "-3"}));
+        EXPECT_FALSE(ParseGenJob({"GENJOB", "1", HexEncode("x"), "5", ""}));
+    }
+
+    TEST(GenWorkers, TheWorkerLineNamesTheWorkerAndIsNotKeptAsALogLine)
+    {
+        EXPECT_EQ(ParseGenWorkerLine("WORKER tm"), "tm");
+        EXPECT_EQ(ParseGenWorkerLine("WORKER moddern-2.1 "), "moddern-2.1");
+        EXPECT_FALSE(ParseGenWorkerLine("WORKER ../x"));
+        EXPECT_FALSE(ParseGenWorkerLine("WORKER "));
+        EXPECT_FALSE(ParseGenWorkerLine("worker tm"));
+        EXPECT_FALSE(ParseGenWorkerLine("WORKER .hidden"));
+
+        GenJobState state;
+        state.Start("ab12", "lifter", 0);
+        EXPECT_FALSE(state.Line("WORKER tm"));
+        state.Line("loading");
+        GenJobSnapshot job = state.Snapshot();
+        EXPECT_EQ(job.worker, "tm");
+        EXPECT_EQ(job.lines, std::vector<std::string>{"loading"});
+        state.Start("ab12", "next", 10);
+        EXPECT_TRUE(state.Snapshot().worker.empty());
+    }
+
+    TEST(GenWorkers, OnlyARunningJobCanBeAskedToStop)
+    {
+        GenJobState state;
+        EXPECT_FALSE(state.RequestStop());
+        EXPECT_FALSE(state.StopRequested());
+        state.Start("ab12", "lifter", 0);
+        EXPECT_TRUE(state.RequestStop());
+        EXPECT_TRUE(state.StopRequested());
+        state.End("Stopped", 5);
+        state.Start("ab12", "next", 10);
+        EXPECT_FALSE(state.StopRequested());
+    }
+
+    TEST(GenWorkers, TheWorkerListIsReadLineByLine)
+    {
+        const auto workers = ParseGenWorkerList("tm\t1\t\timage,video\nmoddern\t0\tmodel missing\t\n\nbad name\t1\nrun\t1\t\trun\ntm\t0\tagain\n");
+        ASSERT_EQ(workers.size(), 3u);
+        EXPECT_EQ(workers[0], (PeerWorker{"tm", true, "", "image,video"}));
+        EXPECT_EQ(workers[1], (PeerWorker{"moddern", false, "model missing", ""}));
+        EXPECT_EQ(workers[2].name, "run");
+        // Two fields are enough; at most MaxGenWorkers are kept.
+        EXPECT_EQ(ParseGenWorkerList("solo\t1"), (std::vector<PeerWorker>{{"solo", true, "", ""}}));
+        std::string many;
+        for (size_t i = 0; i < MaxGenWorkers + 5; ++i)
+        {
+            many += "w" + std::to_string(i) + "\t1\n";
+        }
+        EXPECT_EQ(ParseGenWorkerList(many).size(), MaxGenWorkers);
+    }
+
+    TEST(GenWorkers, TheWorkersFrameSurvivesTheWire)
+    {
+        const std::vector<PeerWorker> workers{{"tm", true, "", "image,video"}, {"moddern", false, "model missing", ""}};
+        const Fields frame = EncodeGenWorkers(workers);
+        EXPECT_EQ(frame[0], "WORKERS");
+        EXPECT_EQ(frame[1], "2");
+        EXPECT_EQ(ParseGenWorkers(frame), workers);
+        EXPECT_EQ(ParseGenWorkers({"WORKERS", "0"}), std::vector<PeerWorker>{});
+        EXPECT_FALSE(ParseGenWorkers({"WORKERS", "1", HexEncode("tm"), "1", ""}));
+        EXPECT_FALSE(ParseGenWorkers({"WORKERS", "1", HexEncode("a b"), "1", "", ""}));
+        EXPECT_FALSE(ParseGenWorkers({"WORKERS", "1", HexEncode("tm"), "2", "", ""}));
+        EXPECT_FALSE(ParseGenWorkers({"WORKERS", "99"}));
+        Fields later = frame;
+        later.push_back("later");
+        EXPECT_EQ(ParseGenWorkers(later), workers);
+    }
 }

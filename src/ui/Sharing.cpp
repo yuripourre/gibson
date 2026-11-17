@@ -28,6 +28,7 @@ namespace Gibson
         , m_remote{app, m_host, m_directory, m_notifier}
         , m_runs{app, m_host, m_directory, m_notifier}
         , m_updates{app, m_host, m_directory, m_notifier}
+        , m_workers{app, m_host, m_notifier}
     {
     }
 
@@ -47,6 +48,12 @@ namespace Gibson
         callbacks.received = [this](const std::string& sender, int count, const std::string& folder) { m_notifier.OnReceived(sender, count, folder); };
         callbacks.remoteRun = [this](const std::string& sender, const std::string& name) { m_notifier.OnRemoteRun(sender, name); };
         callbacks.generating = [this](const std::string& sender, const std::string& label) { m_notifier.OnGenerating(sender, label); };
+        callbacks.genProgress = [this](const std::string& sender, const std::string& label, float progress, const std::string& message) {
+            m_notifier.OnGenProgress(sender, label, progress, message);
+        };
+        callbacks.genEnded = [this](const std::string& sender, const std::string& label, const std::string& outcome) {
+            m_notifier.OnGenEnded(sender, label, outcome);
+        };
         callbacks.updateReceived = [this](const std::string& sender, const std::string& archive, bool needsApproval) {
             m_updates.OnReceived(sender, archive, needsApproval);
         };
@@ -180,5 +187,6 @@ namespace Gibson
         m_remote.Register(actions);
         m_runs.Register(actions);
         m_updates.Register(actions);
+        m_workers.Register(actions);
     }
 }

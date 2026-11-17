@@ -71,11 +71,12 @@ gibson_tests(share
     share/TlsTest.cpp)
 gibson_tests(gen
     gen/GenCliTest.cpp)
-# scripts/gen-dispatch, setup-generate and gibson-run (jobs from paired computers) are Python.
+# scripts/gen-dispatch, setup-generate, gibson-run and gibson-update (jobs from paired computers) are Python.
 find_package(Python3 COMPONENTS Interpreter)
 if(Python3_Interpreter_FOUND)
     add_test(NAME gen_dispatch COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/gen/gen_dispatch_test.py)
     add_test(NAME setup_generate COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/gen/setup_generate_test.py)
+    add_test(NAME gibson_update COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/gen/gibson_update_test.py)
 endif()
 gibson_tests(render
     render/CameraPartsTest.cpp
@@ -93,7 +94,8 @@ gibson_tests(landscape
     landscape/LandscapeTest.cpp
     landscape/PartsTest.cpp
     landscape/PeersPartTest.cpp
-    landscape/StationLayoutTest.cpp)
+    landscape/StationLayoutTest.cpp
+    landscape/WorkersTest.cpp)
 gibson_tests(ui
     ui/ActionRegistryTest.cpp
     ui/AppIconsTest.cpp

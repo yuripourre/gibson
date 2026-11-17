@@ -4,6 +4,7 @@
 //
 //   gibson-gen peers [--json]
 //   gibson-gen caps --peer <name>
+//   gibson-gen status --peer <name> [--json]
 //   gibson-gen run --peer <name> --spec spec.json [--input file]... --out <dir> [--label text]
 
 #include "LocalApi.h"
@@ -27,6 +28,7 @@ namespace Gibson
         {
             Peers,
             Caps,
+            Status,
             Run,
             Help,
         };

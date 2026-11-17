@@ -76,6 +76,8 @@ namespace Gibson
         void SetLinks(std::vector<LinkMark> links);
         // The computers running Gibson, for the doors.
         void SetPeers(std::vector<PeerView> peers);
+        // The pointer is over this worker figure (gibson-worker:// uri), or none: it comes out of its hat.
+        void SetHoveredWorker(const std::string& uri, float now);
         // The services recognised by port, shown on the plates; must outlive the landscape.
         void SetServices(const ServiceCatalog* services);
         // The desktop's open windows, for the apps' buildings.

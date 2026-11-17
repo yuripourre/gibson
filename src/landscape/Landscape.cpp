@@ -154,6 +154,12 @@ namespace Gibson
         m_dirty = true;
     }
 
+    void Landscape::SetHoveredWorker(const std::string& uri, float now)
+    {
+        m_peersPart->SetHoveredWorker(uri, now);
+        m_dirty = true;
+    }
+
     void Landscape::SetServices(const ServiceCatalog* services)
     {
         m_context.services = services;
@@ -262,13 +268,16 @@ namespace Gibson
         {
             BuildPadBorder(*m_padBorder, m_context.dark, m_geometry, m_padAccent);
         }
+        std::vector<ShadowInstance> partShadows = std::move(m_geometry.shadows);
         m_geometry.shadows = LandShadows(m_geometry.blocks, m_geometry.pads);
+        m_geometry.shadows.insert(m_geometry.shadows.end(), partShadows.begin(), partShadows.end());
         m_geometry.glows = LandGlows(m_geometry.blocks, m_geometry.pads);
     }
 
     void Landscape::Upload(GlRenderer& renderer)
     {
         renderer.SetLandBlocks(m_geometry.blocks, m_geometry.blockRanges);
+        renderer.SetLandModels(m_geometry.models);
         renderer.SetLandShadows(m_geometry.shadows);
         renderer.SetGlows(m_geometry.glows);
         renderer.SetFlows(m_geometry.flows);

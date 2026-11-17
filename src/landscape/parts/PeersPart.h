@@ -30,17 +30,37 @@ namespace Gibson
         void Update(const SystemSnapshot&, LandContext& context) override;
         void Build(LandContext& context, LandGeometry& out) const override;
         bool NeedsSnapshot() const override { return false; }
+        // A busy worker figure bobs while the window shows.
+        bool ChangesOverTime(const LandContext& context, float now) const override;
+        Motion MotionAt(const LandContext& context, float now) const override;
 
         // Fingerprints in the order new doors take free places.
         static std::vector<std::string> Order(const std::vector<PeerView>& peers) { return PeerSlots::Order(peers); }
         // The fingerprint at each place (empty when free).
         const std::vector<std::string>& Slots() const { return m_slots.Slots(); }
 
+        // The pointer is over this worker figure (its gibson-worker:// uri; empty:
+        // none) since `now`: it rises out of its hat, and the one left sinks back.
+        void SetHoveredWorker(const std::string& uri, float now);
+        // How far the figure at `uri` is out of its hat at `now` (0..1, past 1 while it pops up).
+        float Raised(const std::string& uri, float now) const;
+
         // The island of each computer with a known address, by that address.
         std::map<std::string, Vec3> WireAnchors(const District& district) const;
 
     private:
+        // A figure on its way out of its hat or back in.
+        struct Rise
+        {
+            float from{};
+            float to{};
+            float since{};
+        };
+        bool Rising(float now) const;
+
         PeerSlots m_slots;
+        std::string m_hoveredWorker;
+        std::map<std::string, Rise> m_rises;
         std::string m_dropFingerprint;
         bool m_dropAccepted{};
         std::string m_dropHint;

@@ -34,6 +34,10 @@ so Gibson's process group, CANCEL and timeout reach the worker unchanged. `caps`
 the default worker's caps with all of them under `"workers"` (`run` among them, with this computer's GPUs). A worker
 that fails or is slow shows as `{"ready": false, "reason": "..."}` there.
 
+`workers` prints one line per worker for Gibson's worker figures, tab-separated: name, ready (1 or 0), why not
+ready, and its kinds (comma-separated), in the order listed with `run` last. `run` starts with a `WORKER <name>`
+line on stderr, so Gibson knows which worker has the job.
+
 GEN_DISPATCH_CONFIG names another config file and GEN_DISPATCH_STATE another state folder (tests).
 """
 
@@ -298,6 +302,8 @@ def run(folder: str) -> int:
         listed = ", ".join(setup.names)
         print(f'gen-dispatch: no worker "{name}" on this computer (listed: {listed})', file=sys.stderr)
         return 2
+    # Gibson reads this line to know which worker has the job.
+    print(f"WORKER {name}", file=sys.stderr, flush=True)
     if name == RUN:
         return run_builtin(spec, path)
     argv = shell_argv(setup.workers[name], "run", str(path))
@@ -307,12 +313,34 @@ def run(folder: str) -> int:
     return 127  # not reached
 
 
+def flat(text: object) -> str:
+    """One TSV field: no tabs or line breaks."""
+    return re.sub(r"[\t\r\n]+", " ", str(text)).strip()
+
+
+def workers() -> int:
+    setup = Setup()
+    with ThreadPoolExecutor(max_workers=max(1, len(setup.workers))) as pool:
+        answers = dict(zip(setup.workers, pool.map(worker_caps, setup.workers.values())))
+    if setup.run_on:
+        answers[RUN] = {"ready": True, "kinds": [RUN]}
+    for name in setup.names:
+        caps = answers[name]
+        ready = caps.get("ready", True) is not False
+        kinds = caps.get("kinds") if isinstance(caps.get("kinds"), list) else []
+        reason = "" if ready else caps.get("reason", "not ready")
+        print("\t".join([flat(name), "1" if ready else "0", flat(reason)[:300], flat(",".join(map(str, kinds)))[:300]]))
+    return 0
+
+
 def main(argv: list[str]) -> int:
     if len(argv) == 1 and argv[0] == "caps":
         return caps()
+    if len(argv) == 1 and argv[0] == "workers":
+        return workers()
     if len(argv) == 2 and argv[0] == "run":
         return run(argv[1])
-    print("usage: gen-dispatch caps | gen-dispatch run <job-folder>", file=sys.stderr)
+    print("usage: gen-dispatch caps | gen-dispatch workers | gen-dispatch run <job-folder>", file=sys.stderr)
     return 64
 
 

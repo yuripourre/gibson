@@ -16,6 +16,7 @@ gibson_package(landscape
         Sky.cpp
         Station.cpp
         Wall.cpp
+        WorkerFigure.cpp
         parts/AppsPart.cpp
         parts/BuiltinParts.cpp
         parts/CircuitsPart.cpp
@@ -35,6 +36,7 @@ gibson_package(landscape
         parts/SocketsPart.cpp
         parts/SymlinksPart.cpp
         parts/WallPart.cpp
+        parts/WorkersBuilder.cpp
     DEPENDS
         gibson_render
         gibson_system

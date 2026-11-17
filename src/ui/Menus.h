@@ -34,6 +34,19 @@ namespace Gibson
     };
     Menu DoorMenu(const DoorContext& context);
 
+    // A generation worker's figure, on another computer's island or our own pad.
+    struct WorkerContext
+    {
+        bool self{};
+        bool reachable{};
+        // It has the job running there now.
+        bool busy{};
+        // gen-dispatch's built-in worker, which runs code (and so can update Gibson there).
+        bool runsCode{};
+    };
+    // Empty when it offers nothing (another computer out of reach, our own idle worker).
+    Menu WorkerMenu(const WorkerContext& context);
+
     // "Run on <computer>" for a command, one item per computer (run-on-0, run-on-1...).
     MenuSection RunOnSection(const std::vector<std::string>& computers);
 

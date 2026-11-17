@@ -5,19 +5,38 @@
 // functions (no network), and the asking end of the stream.
 //
 //   request   GENCAPS                                   reply OK <caps-json-hex>, or ERR <why>
+//   request   GENSTATUS                                 reply OK <status-json-hex> <summary-text-hex>, or ERR <why>
 //   request   GEN <label-hex> <spec-json-hex> <inputs>  reply OK, or ERR <why>
 //   to them   FILE <name-hex> <size> + raw bytes (each input), CANCEL
 //   to us     LOG <line-hex>, then FILE <name-hex> <size> + raw bytes (each file in out/),
 //             and DONE <exit-code>; or FAIL <why-hex> instead
 //
 // Text is hex because a frame's fields have no newlines.
+//
+// A worker reports progress with stderr lines `PROGRESS <0..1> <message>`. They
+// travel as LOG lines like any other, and the computer running the job also
+// keeps the latest one (GenJobState) for GENSTATUS, its own notification and
+// the GENJOB control frame its watchers get:
+//
+//   control   GENJOB <running 0|1> <label-hex> <permille, -1: none> <message-hex> <elapsed-seconds> [<worker-hex>]
+//
+// Its workers (`<gen-command> workers`, one `name TAB ready TAB reason TAB kinds`
+// line each) go to watchers too; the worker that has a job says so first with a
+// stderr line `WORKER <name>`, which is kept and not passed on as a LOG line:
+//
+//   control   WORKERS <count> then <name-hex> <ready 0|1> <reason-hex> <kinds-hex> for each
+//
+// Fields past the ones listed are ignored, so later versions can add some.
 
 #include "Channel.h"
+#include "Peer.h"
 #include "Wire.h"
 
 #include <atomic>
 #include <cstdint>
+#include <deque>
 #include <functional>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -168,6 +187,96 @@ namespace Gibson
         bool m_sent{false};
     };
 
+    // A worker's `PROGRESS <fraction> <message>` line: the fraction clamped to
+    // 0..1, the message made safe to show; nullopt for any other line.
+    struct GenProgress
+    {
+        float fraction{};
+        std::string message;
+    };
+    std::optional<GenProgress> ParseGenProgressLine(std::string_view line);
+
+    // Workers a computer tells about, and how long their names and texts may be.
+    constexpr size_t MaxGenWorkers = 16;
+    constexpr size_t MaxGenWorkerNameBytes = 64;
+    constexpr size_t MaxGenWorkerTextBytes = 300;
+    // A worker's name: 1-64 of [A-Za-z0-9._-], not starting with a dot.
+    bool ValidGenWorkerName(std::string_view name);
+    // `WORKER <name>`: the worker's name; nullopt for any other line or a bad name.
+    std::optional<std::string> ParseGenWorkerLine(std::string_view line);
+    // What `<gen-command> workers` printed; bad lines are skipped, at most MaxGenWorkers kept.
+    std::vector<PeerWorker> ParseGenWorkerList(std::string_view text);
+    Fields EncodeGenWorkers(const std::vector<PeerWorker>& workers);
+    std::optional<std::vector<PeerWorker>> ParseGenWorkers(const Fields& frame);
+
+    // The job log lines GENSTATUS keeps, and how long each may be.
+    constexpr size_t MaxGenStatusLines = 20;
+    constexpr size_t MaxGenStatusLineBytes = 512;
+
+    // What this computer's job is doing, as GENSTATUS reports it. Times are
+    // seconds since the epoch.
+    struct GenJobSnapshot
+    {
+        bool running{};
+        // The asking computer's fingerprint, and the job's label.
+        std::string peer;
+        std::string label;
+        // The worker that has it, once it said (WORKER).
+        std::string worker;
+        double startedAt{};
+        // From the latest PROGRESS line; negative while there has been none.
+        float progress{-1};
+        std::string message;
+        // The last log lines, oldest first.
+        std::vector<std::string> lines;
+        // The job before (or the one that just ended): label, how it went, when.
+        std::string lastLabel;
+        std::string lastOutcome;
+        double lastEndedAt{};
+    };
+
+    // The running job's state, shared by the GEN handler (which feeds it from
+    // the worker's thread) and GENSTATUS (any connection's thread).
+    class GenJobState
+    {
+    public:
+        void Start(const std::string& peer, const std::string& label, double now);
+        // One log line; the progress when it was a PROGRESS line. A WORKER line
+        // only records the worker (see Worker()) and is not kept as a line.
+        std::optional<GenProgress> Line(std::string_view line);
+        void End(const std::string& outcome, double now);
+        GenJobSnapshot Snapshot() const;
+        // This computer's user asked to stop the running job (any thread);
+        // false when none runs. The GEN handler sees it and stops the worker.
+        bool RequestStop();
+        bool StopRequested() const { return m_stop; }
+
+    private:
+        std::atomic<bool> m_stop{false};
+        mutable std::mutex m_mutex;
+        GenJobSnapshot m_job;
+        std::deque<std::string> m_lines;
+    };
+
+    // GENSTATUS's JSON: {"running", "label", "for" (the asking computer's name),
+    // "elapsed", "progress" (null: none), "message", "remaining" (seconds, null
+    // until there is progress), "lines", "last": {"label", "outcome", "ago"}}.
+    std::string GenStatusJson(const GenJobSnapshot& job, const std::string& peerName, double now);
+    // The same for people: "lifter-v3 for laptop: 42% · step 25000/60000 ·
+    // running 12m, about 16m left", the last log lines, or "Idle (last: ...)".
+    std::string GenStatusText(const GenJobSnapshot& job, const std::string& peerName, double now);
+    struct GenStatusReply
+    {
+        std::string json;
+        std::string text;
+    };
+    Fields EncodeGenStatusReply(const GenStatusReply& reply);
+    std::optional<GenStatusReply> ParseGenStatusReply(const Fields& reply);
+
+    // The GENJOB control frame (see the top), and back; nullopt for a bad one.
+    Fields EncodeGenJob(const PeerGenJob& job);
+    std::optional<PeerGenJob> ParseGenJob(const Fields& frame);
+
     // What runs jobs on this computer, and what to tell the user about them.
     struct GenSettings
     {
@@ -181,5 +290,11 @@ namespace Gibson
         // A job started and ended (worker threads): who, its label, and how it went.
         std::function<void(const std::string& peer, const std::string& label)> started;
         std::function<void(const std::string& peer, const std::string& label, const std::string& outcome)> ended;
+        // The worker printed a PROGRESS line (a worker thread).
+        std::function<void(const std::string& peer, const std::string& label, const GenProgress& progress)> progressed;
+        // The worker that has the job said its name (a worker thread).
+        std::function<void(const std::string& peer, const std::string& label, const std::string& worker)> workerNamed;
+        // The running job, for GENSTATUS.
+        std::shared_ptr<GenJobState> job{std::make_shared<GenJobState>()};
     };
 }

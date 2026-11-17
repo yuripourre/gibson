@@ -9,6 +9,7 @@
 #include "Navigator.h"
 #include "ShareUri.h"
 #include "Sharing.h"
+#include "parts/WorkersBuilder.h"
 #include "ShellBridge.h"
 #include "WindowPreviews.h"
 #include "WorldActions.h"
@@ -100,6 +101,11 @@ namespace Gibson
                 {
                     m_app.sharing->RunShared(pick->uri);
                 }
+                else if (const auto worker = ParseWorkerUri(pick->uri))
+                {
+                    // A worker figure: its computer's door.
+                    m_app.sharing->OpenDoor(ShareScheme + worker->fingerprint);
+                }
                 else
                 {
                     m_app.sharing->OpenDoor(pick->uri);
@@ -124,7 +130,25 @@ namespace Gibson
         Menu menu;
         const auto door = index < 0 && m_app.sharing && (m_app.navigator->InWorld() || m_app.scene.HasBrowsePad())
             ? m_app.landscape.Pick(ray) : std::nullopt;
-        if (door && !door->uri.empty())
+        if (door && IsWorkerUri(door->uri))
+        {
+            m_app.menuUri = door->uri;
+            const auto ref = ParseWorkerUri(door->uri);
+            const auto& peers = m_app.sharing->Peers();
+            const auto peer = std::find_if(peers.begin(), peers.end(), [&](const PeerView& p) { return ref && p.fingerprint == ref->fingerprint; });
+            if (peer == peers.end())
+            {
+                return;
+            }
+            const auto worker = std::find_if(peer->workers.begin(), peer->workers.end(), [&](const PeerWorker& w) { return w.name == ref->worker; });
+            const bool busy = worker != peer->workers.end() && WorkerBusy(*peer, static_cast<size_t>(worker - peer->workers.begin()));
+            menu = WorkerMenu({peer->self, Reachable(*peer), busy, ref->worker == "run"});
+            if (menu.empty())
+            {
+                return;
+            }
+        }
+        else if (door && !door->uri.empty())
         {
             m_app.menuUri = door->uri;
             const auto ref = ParseShareUri(door->uri);
