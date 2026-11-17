@@ -18,6 +18,24 @@ namespace Gibson
     {
         constexpr int WaitMs = 15000;
 
+        // This run's discovery port: a free one, the same for every machine in
+        // it, so runs side by side (ctest -j) and a running Gibson stay apart.
+        uint16_t BeaconPortForThisRun()
+        {
+            static const uint16_t port = [] {
+                g_autoptr(GSocket) probe = g_socket_new(G_SOCKET_FAMILY_IPV4, G_SOCKET_TYPE_DATAGRAM, G_SOCKET_PROTOCOL_DEFAULT, nullptr);
+                g_autoptr(GInetAddress) any = g_inet_address_new_any(G_SOCKET_FAMILY_IPV4);
+                g_autoptr(GSocketAddress) address = g_inet_socket_address_new(any, 0);
+                if (probe == nullptr || !g_socket_bind(probe, address, FALSE, nullptr))
+                {
+                    return BeaconPort;
+                }
+                g_autoptr(GSocketAddress) bound = g_socket_get_local_address(probe, nullptr);
+                return bound ? g_inet_socket_address_get_port(G_INET_SOCKET_ADDRESS(bound)) : BeaconPort;
+            }();
+            return port;
+        }
+
         // One machine: its own folders and callbacks, two of them in one process.
         struct Machine
         {
@@ -50,6 +68,7 @@ namespace Gibson
                 settings.shareFolder = home / "share";
                 settings.cacheFolder = home / "cache";
                 settings.testMode = true;
+                settings.beaconPort = BeaconPortForThisRun();
                 settings.remoteCommands = remoteCommands;
                 settings.commandScopes = false;
                 settings.updatePolicy = updatePolicy;
@@ -458,6 +477,7 @@ namespace Gibson
                 settings.shareFolder = bHome / "share";
                 settings.cacheFolder = bHome / "cache";
                 settings.testMode = true;
+                settings.beaconPort = BeaconPortForThisRun();
                 ShareCallbacks callbacks;
                 callbacks.peersChanged = [peers](std::vector<PeerView> views) { *peers = std::move(views); };
                 callbacks.askPairing = [](const PairPrompt&, std::function<void(bool)> answer) { answer(true); };

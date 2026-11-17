@@ -61,6 +61,8 @@ namespace Gibson
         std::string cacheFolder;
         // Several instances on one machine, for tests: loopback counts as a network.
         bool testMode{};
+        // The discovery port (DiscoverySettings::beaconPort).
+        uint16_t beaconPort{BeaconPort};
         // Whether paired computers may run commands here.
         bool remoteCommands{};
         // Run those in a systemd user scope (tests have no user manager).

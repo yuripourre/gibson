@@ -153,7 +153,7 @@ namespace Gibson
             return false;
         }
         m_running = true;
-        m_discovery.Start({m_identity.Fingerprint(), m_selfName, m_port, m_settings.testMode});
+        m_discovery.Start({m_identity.Fingerprint(), m_selfName, m_port, m_settings.testMode, m_settings.beaconPort});
         m_dialTimer = g_timeout_add(DialTickMs, [](gpointer data) -> gboolean {
             static_cast<ShareService*>(data)->DialTick();
             return G_SOURCE_CONTINUE;

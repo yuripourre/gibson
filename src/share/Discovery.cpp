@@ -62,7 +62,7 @@ namespace Gibson
         g_socket_set_broadcast(m_udp, TRUE);
         g_socket_set_blocking(m_udp, FALSE);
         g_autoptr(GInetAddress) any = g_inet_address_new_any(G_SOCKET_FAMILY_IPV4);
-        g_autoptr(GSocketAddress) address = g_inet_socket_address_new(any, BeaconPort);
+        g_autoptr(GSocketAddress) address = g_inet_socket_address_new(any, m_settings.beaconPort);
         if (!g_socket_bind(m_udp, address, TRUE, &error))
         {
             std::cerr << "no discovery: " << error->message << std::endl;
@@ -92,7 +92,7 @@ namespace Gibson
         {
             return;
         }
-        g_autoptr(GSocketAddress) to = g_inet_socket_address_new_from_string(FormatIpv4(address).c_str(), BeaconPort);
+        g_autoptr(GSocketAddress) to = g_inet_socket_address_new_from_string(FormatIpv4(address).c_str(), m_settings.beaconPort);
         const std::string data = EncodeBeacon(beacon);
         g_socket_send_to(m_udp, to, data.data(), data.size(), nullptr, nullptr);
     }
