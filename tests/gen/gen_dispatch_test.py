@@ -150,6 +150,13 @@ class GenDispatchTest(unittest.TestCase):
         self.assertEqual((folder / "out" / "n").read_text(), "2\n")
         self.assertTrue((self.root / "state" / "count" / "n").exists())
 
+    def test_run_says_what_it_runs_in_one_line(self):
+        done, _, _ = self.run_job({"run": {"script": "true\ntrue\ntrue"}})
+        self.assertIn("gen-dispatch: run a bash script (3 lines)\n", done.stderr)
+        self.assertNotIn("true\ntrue", done.stderr)
+        done, _, _ = self.run_job({"run": {"argv": ["sh", "-c", "exit 0"]}})
+        self.assertIn("gen-dispatch: run sh -c exit 0\n", done.stderr)
+
     def test_run_sends_stdout_back_on_stderr(self):
         done, _, _ = self.run_job({"run": {"argv": ["sh", "-c", "echo to-stdout; echo to-stderr >&2"]}})
         self.assertIn("to-stdout", done.stderr)

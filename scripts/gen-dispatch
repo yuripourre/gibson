@@ -258,7 +258,10 @@ def run_builtin(spec: dict, folder: Path) -> int:
         print(f"gen-dispatch: {error}", file=sys.stderr)
         write_result(out, 2, str(error))
         return 2
-    print(f"gen-dispatch: run {' '.join(argv)[:200]}", file=sys.stderr)
+    # One line, so a script does not fill the job's last log lines (GENSTATUS keeps 20).
+    script = spec["run"].get("script")
+    what = f"a bash script ({len(script.splitlines())} lines)" if script is not None else " ".join(argv)
+    print(f"gen-dispatch: run {flat(what)[:200]}", file=sys.stderr)
     sys.stderr.flush()
     try:
         # Gibson forwards stderr and discards stdout: the job's stdout goes to stderr, so both come back.
