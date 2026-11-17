@@ -20,6 +20,7 @@ namespace Gibson
 
     private:
         std::vector<BlockInstance> m_blocks;
+        std::vector<ModelDrawBatch> m_models;
         std::vector<FlowInstance> m_flows;
         std::string m_labelsKey;
         SkyColors m_sky{};

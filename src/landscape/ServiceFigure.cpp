@@ -16,8 +16,7 @@ namespace Gibson
         constexpr int Stacks = 12;
 
         constexpr Vec3 BodyWhite{1, 1, 1};
-        constexpr Vec3 CapWhite{0.97f, 0.97f, 0.98f};
-        constexpr Vec3 CrossRed{0.86f, 0.16f, 0.22f};
+        constexpr Vec3 CapWhite{0.97f, 0.97f, 0.97f};
         constexpr Vec3 EyeColor{0.07f, 0.07f, 0.09f};
         constexpr Vec3 ShineColor{1.0f, 1.0f, 1.0f};
         constexpr Vec3 MouthColor{0.32f, 0.08f, 0.14f};
@@ -28,13 +27,10 @@ namespace Gibson
         constexpr Vec3 HeadCenter{0, 0.50f, 0};
         constexpr Vec3 HeadRadius{0.27f, 0.25f, 0.25f};
 
-        // The status badge, pinned to the cap's band (in the mesh's own space, then scaled with the figure).
-        constexpr float PanelX = 0.118f;
-        constexpr float PanelY = 0.75f;
-        constexpr float PanelZ = 0.115f;
-        constexpr float PanelWidth = 0.045f;
-        constexpr float PanelHeight = 0.045f;
-        constexpr float PanelDepth = 0.03f;
+        // Rec. 601 weights, so a gray face keeps the same light and dark as the colored one.
+        constexpr float LumaRed = 0.299f;
+        constexpr float LumaGreen = 0.587f;
+        constexpr float LumaBlue = 0.114f;
         constexpr float LabelHeight = 0.24f;
         constexpr float LabelGap = 0.16f;
         constexpr float PickHalf = 0.30f;
@@ -126,6 +122,20 @@ namespace Gibson
             return mesh;
         }
 
+        // The same shape, with the hue taken out of every vertex.
+        std::shared_ptr<const ModelMesh> Desaturated(const std::shared_ptr<const ModelMesh>& colored)
+        {
+            auto mesh = std::make_shared<ModelMesh>(*colored);
+            for (ModelVertex& vertex : mesh->vertices)
+            {
+                const float luma = vertex.color[0] * LumaRed + vertex.color[1] * LumaGreen + vertex.color[2] * LumaBlue;
+                vertex.color[0] = luma;
+                vertex.color[1] = luma;
+                vertex.color[2] = luma;
+            }
+            return mesh;
+        }
+
         // The point on the head's front at (x, y), pushed `sink` back into it.
         Vec3 OnHead(float x, float y, float sink)
         {
@@ -163,6 +173,7 @@ namespace Gibson
                 // The lower half of a small ellipsoid: a "D" on its side.
                 {mouth, {0.034f, 0.026f, 0.02f}, MouthColor, -1e9f, mouth.y},
             });
+            meshes.faceGray = Desaturated(meshes.face);
             // Round boots, a shade of the figure's color, standing on the floor.
             meshes.boots = Mesh({
                 {{-0.10f, 0.06f, 0.05f}, {0.09f, 0.06f, 0.11f}, BootShade},
@@ -173,9 +184,10 @@ namespace Gibson
                 {{0, 0.69f, -0.02f}, {0.175f, 0.10f, 0.165f}, CapWhite, 0.69f},
                 {{0, 0.765f, 0.095f}, {0.165f, 0.085f, 0.035f}, CapWhite},
             });
+            // White, so the instance tint is the status color (or gray, with the rest of the figure).
             meshes.cross = Mesh({
-                {{0, 0.775f, 0.128f}, {0.016f, 0.048f, 0.01f}, CrossRed},
-                {{0, 0.775f, 0.128f}, {0.048f, 0.016f, 0.01f}, CrossRed},
+                {{0, 0.775f, 0.128f}, {0.016f, 0.048f, 0.01f}, BodyWhite},
+                {{0, 0.775f, 0.128f}, {0.048f, 0.016f, 0.01f}, BodyWhite},
             });
             return meshes;
         }
@@ -197,24 +209,23 @@ namespace Gibson
         return BodyColors[g_str_hash(name.c_str()) % BodyColors.size()];
     }
 
-    void AddServiceFigure(LandGeometry& out, float x, float y, float z, float height, Vec3 body, Vec3 panel, float glow, bool dark, const std::string& name,
+    void AddServiceFigure(LandGeometry& out, float x, float y, float z, float height, Vec3 body, Vec3 cross, bool gray, bool dark, const std::string& name,
         const std::string& detail)
     {
         const ServiceFigureMeshes& meshes = ServiceFigure();
         const Vec3 plain{1, 1, 1};
-        AddModelInstance(out, meshes.body, Instance(x, y, z, height, body));
-        AddModelInstance(out, meshes.face, Instance(x, y, z, height, plain));
-        AddModelInstance(out, meshes.boots, Instance(x, y, z, height, body));
-        AddModelInstance(out, meshes.cap, Instance(x, y, z, height, plain));
-        AddModelInstance(out, meshes.cross, Instance(x, y, z, height, plain));
-        // A block, not part of the mesh: its color is what the redraw tracker compares.
-        const float px = x + PanelX * height;
-        const float py = y + PanelY * height;
-        const float pz = z + PanelZ * height;
-        out.blocks.push_back(Lit(Block(px, py, pz, PanelWidth * height, PanelHeight * height, PanelDepth * height, panel), glow));
+        const Vec3 cloth = gray ? NurseGray : body;
+        const Vec3 mark = gray ? NurseGray : cross;
+        const Vec3 skin = gray ? NurseGray : plain;
+        AddModelInstance(out, meshes.body, Instance(x, y, z, height, cloth));
+        AddModelInstance(out, gray ? meshes.faceGray : meshes.face, Instance(x, y, z, height, skin));
+        AddModelInstance(out, meshes.boots, Instance(x, y, z, height, cloth));
+        AddModelInstance(out, meshes.cap, Instance(x, y, z, height, skin));
+        AddModelInstance(out, meshes.cross, Instance(x, y, z, height, mark));
         const float half = height * PickHalf;
         out.shadows.push_back({{x, z}, {half, half}, half, 0.35f, 0.2f, y});
-        out.labels.push_back({ShortLabel(name), x, z + height * 0.28f + LabelGap, height * LabelHeight, PaletteFor(dark).subtext, 1});
+        const Vec3 label = gray ? TextColorsFor(dark).muted : PaletteFor(dark).subtext;
+        out.labels.push_back({ShortLabel(name), x, z + height * 0.28f + LabelGap, height * LabelHeight, label, 1});
         const float top = y + height * FigureTop;
         out.boxes.push_back({{x - half, y, z - half}, {x + half, top, z + half}, {name, detail, {x, top, z}}});
     }

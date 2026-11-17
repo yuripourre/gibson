@@ -1,27 +1,31 @@
 #include "ServiceYard.h"
 
 #include "ServiceFigure.h"
+#include "Station.h"
 #include "Theme.h"
 
 namespace Gibson
 {
     namespace
     {
-        constexpr size_t Rows = 16;
+        // Across, then the next row further in front of the pad.
+        constexpr size_t Columns = 16;
         constexpr float Step = 0.52f;
         constexpr float FigureHeight = 0.46f;
-        constexpr float FrontRow = 1.6f;
-        // Past the container yard's four columns, so the figures do not stand on the boxes.
-        constexpr float Clearance = 5.6f;
+        // The first row is where this computer's workers used to stand.
+        constexpr float FrontGap = 0.75f;
         constexpr float ExtraLabelHeight = 0.16f;
 
-        // Where figure `index` stands: column 0 nearest the pad, then outward.
+        // Where figure `index` stands: across a row, then the next row toward the camera.
         void ServiceCell(const District& district, size_t index, float& x, float& z)
         {
-            const size_t column = index / Rows;
-            const size_t row = index % Rows;
-            x = district.ox - district.padLeft - Clearance - static_cast<float>(column) * Step;
-            z = district.oz + FrontRow - static_cast<float>(row) * Step;
+            const size_t column = index % Columns;
+            const size_t row = index / Columns;
+            const float span = static_cast<float>(Columns - 1) * Step;
+            const Vec3 center = LocalStationCenter(district);
+            const float front = StationFrontEdge(center, LocalScale().padDepth) + FrontGap;
+            x = center.x - span / 2 + static_cast<float>(column) * Step;
+            z = front + static_cast<float>(row) * Step;
         }
     }
 
@@ -57,9 +61,9 @@ namespace Gibson
             float x = 0;
             float z = 0;
             ServiceCell(district, i, x, z);
-            const Vec3 panel = ServiceStatusColor(service.active, signals, text);
-            const float glow = ServiceStatusGlow(service.active, service.fileState);
-            AddServiceFigure(out, x, 0, z, FigureHeight, ServiceBodyColor(service.name), panel, glow, dark, service.name, ServiceDetail(service));
+            const bool gray = ServiceNurseGray(service);
+            const Vec3 cross = ServiceStatusColor(service.active, signals, text);
+            AddServiceFigure(out, x, 0, z, FigureHeight, ServiceBodyColor(service.name), cross, gray, dark, service.name, ServiceDetail(service));
         }
         if (extra > 0)
         {

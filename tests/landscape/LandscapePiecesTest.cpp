@@ -1,4 +1,5 @@
 #include "LandAtlas.h"
+#include "ModelMesh.h"
 #include "RedrawTracker.h"
 #include "parts/BuiltinParts.h"
 #include "parts/CircuitsPart.h"
@@ -59,6 +60,19 @@ namespace Gibson
         SkyColors other = sky;
         other.zenith.y += 0.5f;
         EXPECT_TRUE(tracker.Differs(OneBlock(1), other, "a\n"));
+    }
+
+    TEST(RedrawTracker, AModelThatChangedRedraws)
+    {
+        RedrawTracker tracker;
+        LandGeometry geometry = OneBlock(1);
+        const SkyColors sky{};
+        const auto mesh = std::make_shared<ModelMesh>();
+        geometry.models.push_back({mesh, {{{0, 0, 0}, 1, {1, 0, 0}, 0}}});
+        tracker.Remember(geometry, sky, "");
+        EXPECT_FALSE(tracker.Differs(geometry, sky, ""));
+        geometry.models[0].instances[0].tint[1] = 1;
+        EXPECT_TRUE(tracker.Differs(geometry, sky, ""));
     }
 
     TEST(LandAtlas, LabelsAreRequestedInOrderAndKeyed)

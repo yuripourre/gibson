@@ -93,8 +93,10 @@ namespace Gibson
                 out.labels.push_back(percent);
             }
             const float top = row.baseY + h * WorkerFigureTop(pose);
+            // The job's name while this worker has it; the computer and worker otherwise.
+            const std::string title = busy && !peer.gen.label.empty() ? peer.gen.label : peer.name + " · " + worker.name;
             out.boxes.push_back({{x - h * PickHalf, row.baseY, row.z - h * PickHalf}, {x + h * PickHalf, top, row.z + h * PickHalf},
-                {peer.name + " · " + worker.name, WorkerDetail(peer, worker, busy, wallNow), {x, top, row.z}, 0, uri}});
+                {title, WorkerDetail(peer, worker, busy, wallNow), {x, top, row.z}, 0, uri}});
         }
         if (peer.workers.size() > shown)
         {

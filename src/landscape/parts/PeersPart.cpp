@@ -52,10 +52,10 @@ namespace Gibson
         constexpr float IslandWorkerZ = 0.95f;
         constexpr float IslandWorkerStep = 0.7f;
         constexpr float IslandWorkerHeight = 0.55f;
-        // In front of this computer's pad, on the floor: its front row holds the port plates and the CPU label.
-        constexpr float LocalWorkerGap = 0.75f;
-        constexpr float LocalWorkerStep = 0.85f;
-        constexpr float LocalWorkerHeight = 0.7f;
+        // This computer's own row, on its pad the same way: front left, standing
+        // on the pad, in front of the port plates so it does not cover them.
+        constexpr float LocalWorkerX = -3.8f;
+        constexpr float LocalWorkerZ = 1.55f;
         // The bus from this computer's pad to each island.
         constexpr float BusWidth = 0.045f;
         constexpr float BusLanePitch = 0.3f;
@@ -195,15 +195,13 @@ namespace Gibson
                 context.now, now, context.dark, out, raised);
             BuildBus(context, slot, lit, out);
         }
-        // This computer's own workers, on its own pad.
+        // This computer's own workers, on its pad, as on the other computers' islands.
         for (const PeerView& peer : m_slots.Peers())
         {
             if (peer.self && !peer.workers.empty())
             {
                 const Vec3 center = LocalStationCenter(context.district);
-                const float first = -static_cast<float>(std::min(peer.workers.size(), MaxWorkerFigures) - 1) / 2.0f * LocalWorkerStep;
-                const float front = StationFrontEdge(center, LocalScale().padDepth) + LocalWorkerGap;
-                BuildWorkers(peer, {center.x + first, front, LocalWorkerStep, LocalWorkerHeight, 0}, true,
+                BuildWorkers(peer, {center.x + LocalWorkerX, center.z + LocalWorkerZ, IslandWorkerStep, IslandWorkerHeight, LocalScale().padHeight}, true,
                     context.now, now, context.dark, out, raised);
             }
         }

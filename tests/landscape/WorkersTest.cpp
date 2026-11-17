@@ -166,11 +166,15 @@ namespace Gibson
         EXPECT_TRUE(HasLabel(busy, "42%"));
         // The empty bar and the part done (plus the door's own bar).
         EXPECT_EQ(busy.blocks.size(), idle.blocks.size() + 3);
-        const std::string detail = BoxFor(busy, "gibson-worker://b/run")->pick.detail;
-        EXPECT_EQ(detail.rfind("Working 42% on lifter-v3 · running 10m, about 13m left", 0), 0u) << detail;
+        const LandBox* run = BoxFor(busy, "gibson-worker://b/run");
+        ASSERT_TRUE(run);
+        EXPECT_EQ(run->pick.title, "lifter-v3");
+        EXPECT_EQ(run->pick.detail.rfind("Working 42% on lifter-v3 · running 10m, about 13m left", 0), 0u) << run->pick.detail;
+        EXPECT_EQ(BoxFor(busy, "gibson-worker://b/tm")->pick.title, "Hunyuan · tm");
         EXPECT_EQ(BoxFor(busy, "gibson-worker://b/tm")->pick.detail.rfind("Waiting: Hunyuan runs one job at a time", 0), 0u);
         // With detached jobs in line behind it.
         peer.gen.queued = 3;
+        EXPECT_EQ(BoxFor(Build({peer}), "gibson-worker://b/run")->pick.title, "lifter-v3");
         EXPECT_EQ(BoxFor(Build({peer}), "gibson-worker://b/run")->pick.detail.rfind("Working 42% on lifter-v3 · running 10m, about 13m left · 3 more waiting", 0), 0u);
         peer.gen.queued = 0;
         // Only the worker at work stands there whole; the other is its hat, lying on the pad.
@@ -216,7 +220,7 @@ namespace Gibson
         EXPECT_TRUE(HasLabel(out, "+2"));
     }
 
-    TEST(Workers, ThisComputersWorkersStandInFrontOfItsPadWithTheirLog)
+    TEST(Workers, ThisComputersWorkersStandOnTheLeftOfItsPadWithTheirLog)
     {
         PeerView self = Peer("a", "Me", PeerState::Online, true);
         self.workers = {{"run", true, "", "run"}};
@@ -229,8 +233,11 @@ namespace Gibson
         const LandBox* run = BoxFor(out, "gibson-worker://a/run");
         ASSERT_TRUE(run);
         const District district = Context().district;
-        EXPECT_GT(run->min.z, StationFrontEdge(LocalStationCenter(district), LocalScale().padDepth));
-        EXPECT_FLOAT_EQ(run->min.y, 0);
+        const Vec3 center = LocalStationCenter(district);
+        EXPECT_LT(run->max.x, center.x);
+        EXPECT_GT(run->min.z, center.z);
+        EXPECT_LT(run->max.z, StationFrontEdge(center, LocalScale().padDepth));
+        EXPECT_FLOAT_EQ(run->min.y, LocalScale().padHeight);
         EXPECT_NE(run->pick.detail.find("\n  epoch 3\n  loss 0.12"), std::string::npos) << run->pick.detail;
         // No workers (generation off, or an older Gibson): no figures.
         EXPECT_EQ(Figures(Build({Peer("a", "Me", PeerState::Online, true)})), 0u);

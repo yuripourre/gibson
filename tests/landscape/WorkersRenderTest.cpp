@@ -6,12 +6,13 @@
 
 #include "GlRenderer.h"
 #include "HeadlessGl.h"
-#include "Station.h"
 #include "Theme.h"
 #include "parts/PeersPart.h"
 #include "parts/WorkersBuilder.h"
 
 #include <gtest/gtest.h>
+
+#include <algorithm>
 
 namespace Gibson
 {
@@ -20,6 +21,8 @@ namespace Gibson
         using TestSupport::HeadlessGl;
 
         constexpr Vec3 Fog{0.9f, 0.9f, 0.95f};
+        constexpr float CameraLift = 1.0f;
+        constexpr float CameraDistance = 2.2f;
 
         PeerView Computer(const std::string& fingerprint, const std::string& name, bool self, std::vector<PeerWorker> workers)
         {
@@ -33,17 +36,30 @@ namespace Gibson
             return peer;
         }
 
-        // Close in front of this computer's pad, on its middle worker; the
-        // islands across the river are past the fog, so they are culled.
-        FrameParams Frame(const District& district, float time)
+        const LandBox* WorkerBox(const LandGeometry& out, const std::string& uri)
         {
-            const Vec3 center = LocalStationCenter(district);
-            const float row = StationFrontEdge(center, LocalScale().padDepth) + 0.75f;
-            const Vec3 eye{center.x, 1.0f, row + 2.0f};
-            const Vec3 focus{center.x, 0.15f, row};
+            const auto found = std::find_if(out.boxes.begin(), out.boxes.end(), [&](const LandBox& box) { return box.pick.uri == uri; });
+            return found == out.boxes.end() ? nullptr : &*found;
+        }
+
+        // On this computer's worker. The islands across the river are past the fog, so they are culled.
+        FrameParams Frame(Vec3 focus, float time)
+        {
+            const Vec3 eye{focus.x, focus.y + CameraLift, focus.z + CameraDistance};
             const float aspect = static_cast<float>(HeadlessGl::Width) / HeadlessGl::Height;
             const Mat4 viewProj = Perspective(0.9f, aspect, 0.1f, 100) * LookAt(eye, focus, {0, 1, 0});
             return {viewProj, eye, &PaletteFor(false), 4, 8, Fog, Fog, time, focus};
+        }
+
+        Vec3 WorkerFocus(const LandGeometry& out)
+        {
+            const LandBox* run = WorkerBox(out, MakeWorkerUri("a", "run"));
+            EXPECT_NE(run, nullptr);
+            if (run == nullptr)
+            {
+                return {};
+            }
+            return {(run->min.x + run->max.x) / 2, (run->min.y + run->max.y) / 2, (run->min.z + run->max.z) / 2};
         }
 
         void Draw(const HeadlessGl& gl, GlRenderer& renderer, const LandGeometry& out, const FrameParams& frame)
@@ -89,7 +105,7 @@ namespace Gibson
             context.now = now;
             LandGeometry out;
             part.Build(context, out);
-            Draw(gl, renderer, out, Frame(context.district, now));
+            Draw(gl, renderer, out, Frame(WorkerFocus(out), now));
             ASSERT_EQ(gl.Error(), static_cast<GLenum>(GL_NO_ERROR)) << "frame " << frame;
         }
 
@@ -101,11 +117,12 @@ namespace Gibson
         part.Set({self, other});
         LandGeometry with;
         part.Build(context, with);
-        Draw(gl, renderer, with, Frame(context.district, 10));
+        const FrameParams frame = Frame(WorkerFocus(with), 10);
+        Draw(gl, renderer, with, frame);
         const auto figure = gl.Pixel(x, y);
         LandGeometry without = with;
         without.models.clear();
-        Draw(gl, renderer, without, Frame(context.district, 10));
+        Draw(gl, renderer, without, frame);
         EXPECT_NE(gl.Pixel(x, y), figure);
         EXPECT_EQ(gl.Error(), static_cast<GLenum>(GL_NO_ERROR));
         renderer.Unrealize();
