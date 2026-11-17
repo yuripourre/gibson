@@ -166,6 +166,8 @@ class GpuProbeTest(unittest.TestCase):
     def test_amd_cards_from_sysfs(self):
         from importlib.machinery import SourceFileLoader
 
+        # Loading the script as a module would leave scripts/__pycache__ behind.
+        sys.dont_write_bytecode = True
         dispatch = SourceFileLoader("gen_dispatch", str(SCRIPT)).load_module()
         with tempfile.TemporaryDirectory() as tmp:
             drm = Path(tmp)
