@@ -24,10 +24,11 @@ namespace Gibson
         constexpr float MonolithScreenDepth = 0.02f;
         constexpr float MonolithDarken = 0.45f;
         constexpr size_t MaxCommandTitleChars = 40;
-        // Plates in a row near the pad's front edge; eight fit its width.
+        // Plates in a row on the pad; eight fit its width.
         constexpr size_t MaxIslandPorts = 8;
         constexpr float PortStep = 0.55f;
-        constexpr float PortRowInset = 0.5f;
+        // Back from the front edge, past the door, and still in front of the workers.
+        constexpr float PortRowInset = 0.9f;
 
         std::string Truncated(const std::string& text, size_t characters)
         {

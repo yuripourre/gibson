@@ -491,6 +491,30 @@ namespace Gibson
         EXPECT_EQ(std::count_if(out.boxes.begin(), out.boxes.end(), [](const LandBox& box) { return box.pick.title.rfind("Bob · C", 0) == 0 && std::isdigit(static_cast<unsigned char>(box.pick.title.back())); }), 5);
     }
 
+    TEST(PeerPorts, NumberedPlatesSitBehindTheDoor)
+    {
+        PeerView peer = Peer("a", "Bob", PeerState::Online, true);
+        peer.stats.known = true;
+        peer.stats.ports = {{22, PortListening}, {443, PortListening}};
+        PeersPart part;
+        part.Set({peer});
+        LandContext context = Context();
+        LandGeometry out;
+        part.Build(context, out);
+        const BlockInstance& frame = out.blocks[0];
+        const float doorBack = frame.position[2] - frame.scale[2] / 2.0f;
+        int numbers = 0;
+        for (const LandLabel& label : out.labels)
+        {
+            if (label.text == "22" || label.text == "443")
+            {
+                ++numbers;
+                EXPECT_LT(label.z, doorBack);
+            }
+        }
+        EXPECT_EQ(numbers, 2);
+    }
+
     TEST(PeerPorts, AnOnlinePeerShowsAPlatePerPortAndTheServiceIcon)
     {
         PeerView peer = Peer("a", "Bob", PeerState::Online, true);
