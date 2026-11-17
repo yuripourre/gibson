@@ -4,7 +4,6 @@
 #include <pango/pangocairo.h>
 
 #include <algorithm>
-#include <cstring>
 
 namespace Gibson
 {
@@ -36,6 +35,8 @@ namespace Gibson
         TextImage* Rasterize(const std::vector<TextRequest>& requests)
         {
             // Font maps are per thread, so this is safe off the main thread.
+            // Each one holds the whole font set (a few MB), which is why every
+            // atlas is drawn on the same thread.
             PangoFontMap* fontMap = pango_cairo_font_map_get_default();
             PangoContext* context = pango_font_map_create_context(fontMap);
 
@@ -71,7 +72,12 @@ namespace Gibson
             image->width = AtlasWidth;
             image->height = std::min(MaxAtlasHeight, std::max(4, (y + rowHeight + 3) / 4 * 4));
 
-            cairo_surface_t* surface = cairo_image_surface_create(CAIRO_FORMAT_A8, image->width, image->height);
+            // Drawn straight into the texture's pixels: an A8 row of the
+            // atlas width is already 4-byte aligned, so cairo needs no padding.
+            static_assert(AtlasWidth % 4 == 0);
+            const int stride = cairo_format_stride_for_width(CAIRO_FORMAT_A8, image->width);
+            image->pixels.assign(static_cast<size_t>(stride) * image->height, 0);
+            cairo_surface_t* surface = cairo_image_surface_create_for_data(image->pixels.data(), CAIRO_FORMAT_A8, image->width, image->height, stride);
             cairo_t* cr = cairo_create(surface);
             cairo_set_source_rgba(cr, 0, 0, 0, 1);
             for (auto& item : placed)
@@ -84,15 +90,6 @@ namespace Gibson
             }
             cairo_destroy(cr);
             cairo_surface_flush(surface);
-
-            // Cairo pads rows to 4 bytes; the texture wants them tight.
-            const int stride = cairo_image_surface_get_stride(surface);
-            const unsigned char* data = cairo_image_surface_get_data(surface);
-            image->pixels.resize(static_cast<size_t>(image->width) * image->height);
-            for (int row = 0; row < image->height; ++row)
-            {
-                std::memcpy(&image->pixels[static_cast<size_t>(row) * image->width], data + static_cast<size_t>(row) * stride, image->width);
-            }
             cairo_surface_destroy(surface);
             g_object_unref(context);
             return image;
@@ -103,6 +100,22 @@ namespace Gibson
             std::vector<TextRequest> requests;
             std::function<void(std::shared_ptr<TextImage>)> done;
         };
+
+        void RasterizeJob(gpointer data, gpointer)
+        {
+            GTask* task = G_TASK(data);
+            auto* job = static_cast<Job*>(g_task_get_task_data(task));
+            g_task_return_pointer(task, Rasterize(job->requests), [](gpointer image) { delete static_cast<TextImage*>(image); });
+            g_object_unref(task);
+        }
+
+        // One thread of its own, kept for good, so there is one font map
+        // besides GTK's rather than one per pool thread that ever drew text.
+        GThreadPool* TextThread()
+        {
+            static GThreadPool* pool = g_thread_pool_new(RasterizeJob, nullptr, 1, TRUE, nullptr);
+            return pool;
+        }
     }
 
     void RasterizeText(std::vector<TextRequest> requests, std::function<void(std::shared_ptr<TextImage>)> done)
@@ -117,10 +130,8 @@ namespace Gibson
             },
             job);
         g_task_set_task_data(task, job, nullptr);
-        g_task_run_in_thread(task, [](GTask* task, gpointer, gpointer data, GCancellable*) {
-            auto* job = static_cast<Job*>(data);
-            g_task_return_pointer(task, Rasterize(job->requests), [](gpointer image) { delete static_cast<TextImage*>(image); });
-        });
-        g_object_unref(task);
+        // The pool's thread takes this reference and returns the result
+        // through the task, so `done` still runs on the caller's main context.
+        g_thread_pool_push(TextThread(), task, nullptr);
     }
 }

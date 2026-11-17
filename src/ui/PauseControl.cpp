@@ -8,6 +8,10 @@
 
 #include <iostream>
 
+#ifdef __GLIBC__
+#include <malloc.h>
+#endif
+
 namespace Gibson
 {
     void PauseControl::SetPaused(bool paused)
@@ -29,6 +33,14 @@ namespace Gibson
         }
         m_app.sharing->SetWatching(!paused);
         m_app.marks->ApplyRunning();
+#ifdef __GLIBC__
+        if (paused)
+        {
+            // Hand back the pages what just stopped has freed: glibc keeps
+            // them in its arenas otherwise, for as long as Gibson stays covered.
+            malloc_trim(0);
+        }
+#endif
         if (!paused)
         {
             m_resumed();

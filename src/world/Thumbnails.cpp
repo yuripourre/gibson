@@ -34,13 +34,16 @@ namespace Gibson
             entry.icon = serialized ? serialized : "";
         }
 
+        // A new reference, or null.
         GAppInfo* ShownAppForProgram(std::string_view program)
         {
             if (program.empty())
             {
                 return nullptr;
             }
-            g_autoptr(GList) apps = g_app_info_get_all();
+            // The list owns a reference to every app (each holding its whole
+            // .desktop file), so they all go with it.
+            g_autolist(GAppInfo) apps = g_app_info_get_all();
             for (GList* link = apps; link != nullptr; link = link->next)
             {
                 GAppInfo* app = G_APP_INFO(link->data);
@@ -56,7 +59,7 @@ namespace Gibson
                 }
                 if (g_app_info_should_show(app))
                 {
-                    return app;
+                    return G_APP_INFO(g_object_ref(app));
                 }
             }
             return nullptr;
@@ -136,7 +139,7 @@ namespace Gibson
     void FillCommandAppIcon(Entry& entry, std::string_view command)
     {
         const std::string program = CommandProgramBasename(command);
-        GAppInfo* app = ShownAppForProgram(program);
+        g_autoptr(GAppInfo) app = ShownAppForProgram(program);
         if (app == nullptr)
         {
             return;

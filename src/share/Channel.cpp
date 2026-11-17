@@ -20,6 +20,25 @@ namespace Gibson
             return Identity::FingerprintOf(certificate) == *static_cast<const std::string*>(data);
         }
 
+        // Peers are known by their pinned fingerprint, never by a certificate
+        // authority, so the system's trust store is no use here. Left unset,
+        // the first connection loads and keeps every system CA (about 18 MB).
+        // It must be null from the start: the backend fetches the default
+        // database while it makes the connection, before a setter could run.
+        GIOStream* NewServerTls(GIOStream* base, GTlsCertificate* certificate, GError** error)
+        {
+            GTlsBackend* backend = g_tls_backend_get_default();
+            return G_IO_STREAM(g_initable_new(g_tls_backend_get_server_connection_type(backend), nullptr, error, "base-io-stream", base,
+                "certificate", certificate, "database", nullptr, nullptr));
+        }
+
+        GIOStream* NewClientTls(GIOStream* base, GError** error)
+        {
+            GTlsBackend* backend = g_tls_backend_get_default();
+            return G_IO_STREAM(g_initable_new(g_tls_backend_get_client_connection_type(backend), nullptr, error, "base-io-stream", base,
+                "database", nullptr, nullptr));
+        }
+
         std::string PeerFingerprintOf(GTlsConnection* tls)
         {
             // Owned by the connection.
@@ -141,7 +160,7 @@ namespace Gibson
         g_socket_set_timeout(socket, HandshakeTimeoutSeconds);
         EnableKeepalive(socket);
         g_autoptr(GError) error = nullptr;
-        GIOStream* tls = g_tls_server_connection_new(G_IO_STREAM(connection), identity.Certificate(), &error);
+        GIOStream* tls = NewServerTls(G_IO_STREAM(connection), identity.Certificate(), &error);
         if (tls == nullptr)
         {
             return nullptr;
@@ -180,7 +199,7 @@ namespace Gibson
         GSocket* socket = g_socket_connection_get_socket(connection);
         g_socket_set_timeout(socket, HandshakeTimeoutSeconds);
         EnableKeepalive(socket);
-        GIOStream* tls = g_tls_client_connection_new(G_IO_STREAM(connection), nullptr, &failure);
+        GIOStream* tls = NewClientTls(G_IO_STREAM(connection), &failure);
         if (tls == nullptr)
         {
             error = failure ? failure->message : "no tls";
