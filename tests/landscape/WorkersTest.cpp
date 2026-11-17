@@ -133,7 +133,7 @@ namespace Gibson
         EXPECT_EQ(Count(out, WorkerFigure().mark), 3u);
         EXPECT_EQ(Count(out, WorkerFigure().body), 0u);
         EXPECT_TRUE(HasLabel(out, "tm"));
-        EXPECT_TRUE(HasLabel(out, "run"));
+        EXPECT_FALSE(HasLabel(out, "run"));
         const LandBox* tm = BoxFor(out, "gibson-worker://b/tm");
         ASSERT_TRUE(tm);
         EXPECT_EQ(tm->pick.title, "Hunyuan · tm");

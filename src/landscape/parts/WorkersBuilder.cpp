@@ -21,6 +21,8 @@ namespace Gibson
         constexpr float PercentLift = 1.45f;
         constexpr float PickHalf = 0.45f;
         constexpr float BarGlow = 0.6f;
+        // gen-dispatch's built-in worker: the word is not a name worth painting on the pad.
+        constexpr const char* DefaultWorkerName = "run";
     }
 
     bool WorkerBusy(const PeerView& peer, size_t index)
@@ -69,7 +71,10 @@ namespace Gibson
             const WorkerPose pose = !lit ? WorkerPose::Away : busy ? WorkerPose::Busy : worker.ready ? WorkerPose::Idle : WorkerPose::NotReady;
             const std::string uri = MakeWorkerUri(peer.fingerprint, worker.name);
             AddWorkerFigure(out, x, row.baseY, row.z, h, WorkerHatColor(peer.name, i), pose, now, signals, raised ? raised(uri) : 0);
-            out.labels.push_back(PadLabel(worker.name, x, row.z + h * LabelGap, h * LabelHeight, lit ? palette.subtext : signals.stone * 1.6f));
+            if (worker.name != DefaultWorkerName)
+            {
+                out.labels.push_back(PadLabel(worker.name, x, row.z + h * LabelGap, h * LabelHeight, lit ? palette.subtext : signals.stone * 1.6f));
+            }
             if (busy && peer.gen.progress >= 0)
             {
                 const float y = row.baseY + h * BarLift;
