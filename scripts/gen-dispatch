@@ -15,7 +15,8 @@ The built-in `run` worker runs the code the job carries, in the job folder:
 - Environment: GIBSON_JOB (the folder), GIBSON_INPUTS, GIBSON_OUT, the spec's `env` (strings), and GIBSON_STATE when
   the spec names a `state`: ~/.cache/gibson/state/<state>, kept between jobs (Gibson removes the job folder when the
   job ends), so a long job can checkpoint there and a job sent again picks up where it stopped.
-- Its exit code is the job's. If it writes no out/result.json, one is written listing out/'s files.
+- Its stdout and stderr both stream back to the caller. Its exit code is the job's. If it writes no
+  out/result.json, one is written listing out/'s files.
 - Off with `run = off` under [dispatch].
 
 Other workers are listed in ~/.config/gibson/gen-workers.ini (optional):
@@ -256,7 +257,8 @@ def run_builtin(spec: dict, folder: Path) -> int:
     print(f"gen-dispatch: run {' '.join(argv)[:200]}", file=sys.stderr)
     sys.stderr.flush()
     try:
-        child = subprocess.Popen(argv, cwd=folder, env=env, stdin=subprocess.DEVNULL)
+        # Gibson forwards stderr and discards stdout: the job's stdout goes to stderr, so both come back.
+        child = subprocess.Popen(argv, cwd=folder, env=env, stdin=subprocess.DEVNULL, stdout=sys.stderr)
     except OSError as error:
         print(f"gen-dispatch: cannot start {argv[0]}: {error}", file=sys.stderr)
         write_result(out, 127, str(error))
