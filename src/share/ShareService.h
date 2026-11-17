@@ -17,6 +17,7 @@
 #include "ChannelTracker.h"
 #include "Discovery.h"
 #include "FetchCache.h"
+#include "GenJobs.h"
 #include "Generation.h"
 #include "GuardedPeerBook.h"
 #include "Identity.h"
@@ -74,6 +75,8 @@ namespace Gibson
         std::string genCommand;
         int genTimeoutSeconds{DefaultGenTimeoutSeconds};
         std::string genFolder;
+        // Where detached jobs are kept until fetched (~/.cache/gibson/jobs); empty: no detached jobs.
+        std::string genJobsFolder;
         // The socket programs of this user ask for the paired computers on
         // (see LocalApi.h); empty: none.
         std::string apiSocket;
@@ -181,6 +184,7 @@ namespace Gibson
         void OnGenEnded(const std::string& peer, const std::string& label, const std::string& outcome);
         void OnGenProgress(const std::string& peer, const std::string& label, const GenProgress& progress);
         void OnGenWorker(const std::string& peer, const std::string& label, const std::string& worker);
+        void OnGenQueue(int queued);
         // This computer's job changed: tell watchers, and redraw our own figures
         // (at once for a start, an end or a new worker; otherwise at most every GenRedrawSeconds).
         void LocalGenChanged(bool now);
@@ -204,6 +208,8 @@ namespace Gibson
         SharedCommandBook m_sharedCommands;
         UpdateInbox m_updates;
         GenSettings m_gen;
+        // Uses m_gen; stopped first thing in the destructor, as its thread posts to m_pool.
+        GenJobs m_jobs;
         Identity m_identity;
         ShareFs m_fs;
         std::string m_selfName;
@@ -251,6 +257,8 @@ namespace Gibson
         std::map<std::string, std::vector<PeerWorker>> m_peerWorkers;
         // The job running here, and when it started and was last redrawn.
         PeerGenJob m_localGen;
+        // Detached jobs waiting here.
+        int m_localQueued{};
         double m_localGenStarted{};
         double m_localGenDrawn{};
         // This computer's workers, and when they were asked for.

@@ -107,6 +107,8 @@ namespace Gibson
         std::string worker;
         // The last log lines, oldest first: only for this computer's own job.
         std::vector<std::string> lines;
+        // Detached jobs waiting their turn behind it.
+        int queued{};
         bool operator==(const PeerGenJob&) const = default;
     };
 

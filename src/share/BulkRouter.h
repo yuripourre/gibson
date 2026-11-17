@@ -5,6 +5,7 @@
 // one for a request, so a new verb is one new handler and one Add().
 
 #include "Channel.h"
+#include "GenJobs.h"
 #include "Generation.h"
 #include "GuardedPeerBook.h"
 #include "RemoteExec.h"
@@ -30,6 +31,7 @@ namespace Gibson
         const SharedCommandBook& commands;
         UpdateInbox& updates;
         const GenSettings& gen;
+        GenJobs& jobs;
     };
 
     // One connection's requests, from one paired computer.

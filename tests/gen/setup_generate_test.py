@@ -94,6 +94,72 @@ class GibsonRunTest(unittest.TestCase):
             self.assertEqual(spec["state"], "s1")
             self.assertEqual(json.loads((root / "back" / "result.json").read_text())["exitCode"], 3)
 
+    def fake_gen(self, root: Path) -> dict:
+        """A gibson-gen that logs its arguments; start prints an id, attach and fetch say the job exited 3."""
+        fake = root / "gibson-gen"
+        fake.write_text(
+            "#!/bin/sh\n"
+            f'printf "%s\\n" "$*" >> {root / "calls"}\n'
+            'verb=$1; out=; spec=\n'
+            'while [ $# -gt 0 ]; do case "$1" in --out) out=$2;; --spec) spec=$2;; esac; shift; done\n'
+            'case "$verb" in\n'
+            f'start) cp "$spec" {root / "sent-spec.json"}; echo k3x9a0b2c4d1; echo "gibson-gen: queued, 2nd in line" >&2; exit 0;;\n'
+            'attach) echo "a log line" >&2; exit 3;;\n'
+            'fetch) mkdir -p "$out"; echo made > "$out/got.txt"; exit 3;;\n'
+            "esac\nexit 64\n"
+        )
+        fake.chmod(0o755)
+        return dict(os.environ, GIBSON_GEN=str(fake))
+
+    def calls(self, root: Path) -> list[str]:
+        return (root / "calls").read_text().splitlines()
+
+    def test_detach_starts_a_job_and_prints_its_id(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            env = self.fake_gen(root)
+            (root / "data.txt").write_text("payload")
+            done = subprocess.run(
+                [sys.executable, str(SCRIPTS / "gibson-run"), "--peer", "x", "--detach", "--input", str(root / "data.txt"),
+                 "--state", "s1", "--label", "night run", "-c", "python3 inputs/train.py"],
+                capture_output=True, text=True, env=env,
+            )
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertEqual(done.stdout, "k3x9a0b2c4d1\n")
+            self.assertIn("--attach k3x9a0b2c4d1", done.stderr)
+            [call] = self.calls(root)
+            self.assertTrue(call.startswith("start --peer x --spec "), call)
+            self.assertIn("--label night run --input " + str(root / "data.txt"), call)
+            spec = json.loads((root / "sent-spec.json").read_text())
+            self.assertEqual(spec["run"], {"script": "python3 inputs/train.py"})
+            self.assertEqual(spec["state"], "s1")
+
+    def test_attach_follows_then_fetches_and_fetch_only_fetches(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            env = self.fake_gen(root)
+            run = lambda *a: subprocess.run([sys.executable, str(SCRIPTS / "gibson-run"), *a], capture_output=True, text=True, env=env)  # noqa: E731
+            done = run("--peer", "x", "--attach", "k3x9a0b2c4d1", "--out", str(root / "back"))
+            self.assertEqual(done.returncode, 3, done.stderr)
+            self.assertIn("a log line", done.stderr)
+            self.assertEqual((root / "back" / "got.txt").read_text(), "made\n")
+            self.assertEqual(
+                self.calls(root),
+                ["attach --peer x k3x9a0b2c4d1", f"fetch --peer x k3x9a0b2c4d1 --out {root / 'back'}"],
+            )
+            (root / "calls").unlink()
+            done = run("--peer", "x", "--fetch", "k3x9a0b2c4d1", "--out", str(root / "again"))
+            self.assertEqual(done.returncode, 3, done.stderr)
+            self.assertEqual(self.calls(root), [f"fetch --peer x k3x9a0b2c4d1 --out {root / 'again'}"])
+
+    def test_detached_options_that_do_not_go_together(self):
+        run = lambda *a: subprocess.run([sys.executable, str(SCRIPTS / "gibson-run"), *a], capture_output=True, text=True)  # noqa: E731
+        self.assertEqual(run("--peer", "x", "--attach", "../etc").returncode, 64)
+        self.assertEqual(run("--peer", "x", "--attach", "k3x9a0b2c4d1", "--fetch", "k3x9a0b2c4d1").returncode, 64)
+        self.assertEqual(run("--peer", "x", "--fetch", "k3x9a0b2c4d1", "--", "true").returncode, 64)
+        self.assertEqual(run("--peer", "x", "--detach", "--out", "o", "--", "true").returncode, 64)
+        self.assertEqual(run("--peer", "x", "--detach").returncode, 64)
+
     def test_needs_a_peer_and_one_command(self):
         run = lambda *a: subprocess.run([sys.executable, str(SCRIPTS / "gibson-run"), *a], capture_output=True, text=True)  # noqa: E731
         self.assertEqual(run("--", "true").returncode, 64)

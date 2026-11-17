@@ -337,6 +337,16 @@ namespace Gibson
         const std::string detail = out.boxes[0].pick.detail;
         EXPECT_NE(detail.find("Generating 25% · lifter-v3 · running 10m, about 30m left"), std::string::npos) << detail;
         EXPECT_NE(detail.find("\nstep 15000/60000"), std::string::npos) << detail;
+        EXPECT_EQ(detail.find("waiting"), std::string::npos) << detail;
+
+        // Detached jobs waiting behind it are counted.
+        peer.gen.queued = 2;
+        PeersPart line;
+        line.Set({peer});
+        LandGeometry lineOut;
+        Boxes(line, lineOut);
+        EXPECT_NE(lineOut.boxes[0].pick.detail.find("running 10m, about 30m left · 2 more waiting"), std::string::npos) << lineOut.boxes[0].pick.detail;
+        peer.gen.queued = 0;
 
         // Files moving there take the bar and the label first; the hover card says both.
         peer.progress = 0.5f;

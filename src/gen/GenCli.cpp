@@ -1,8 +1,13 @@
 #include "GenCli.h"
 
+#include "Generation.h"
+
 #include <glib.h>
 
 #include <algorithm>
+#include <cstdlib>
+#include <iterator>
+#include <utility>
 
 namespace Gibson
 {
@@ -58,26 +63,57 @@ namespace Gibson
         {
             line.verb = GenCommandLine::Verb::Status;
         }
-        else if (args[0] == "run")
-        {
-            line.verb = GenCommandLine::Verb::Run;
-        }
         else
         {
-            error = "unknown command: " + args[0];
-            return std::nullopt;
+            static const std::pair<const char*, GenCommandLine::Verb> More[] = {{"run", GenCommandLine::Verb::Run},
+                {"start", GenCommandLine::Verb::Start}, {"jobs", GenCommandLine::Verb::Jobs}, {"attach", GenCommandLine::Verb::Attach},
+                {"fetch", GenCommandLine::Verb::Fetch}, {"cancel", GenCommandLine::Verb::Cancel}, {"remove", GenCommandLine::Verb::Remove}};
+            const auto found = std::find_if(std::begin(More), std::end(More), [&](const auto& verb) { return args[0] == verb.first; });
+            if (found == std::end(More))
+            {
+                error = "unknown command: " + args[0];
+                return std::nullopt;
+            }
+            line.verb = found->second;
         }
-        const bool peers = line.verb == GenCommandLine::Verb::Peers;
-        const bool run = line.verb == GenCommandLine::Verb::Run;
+        using Verb = GenCommandLine::Verb;
+        const Verb verb = line.verb;
+        const bool peers = verb == Verb::Peers;
+        const bool run = verb == Verb::Run;
+        const bool start = verb == Verb::Start;
+        const bool fetch = verb == Verb::Fetch;
+        const bool takesId = verb == Verb::Attach || fetch || verb == Verb::Cancel || verb == Verb::Remove;
         for (size_t i = 1; i < args.size(); ++i)
         {
             const std::string& option = args[i];
-            if (option == "--json" && (peers || line.verb == GenCommandLine::Verb::Status))
+            if (option == "--json" && (peers || verb == Verb::Status || verb == Verb::Jobs))
             {
                 line.json = true;
                 continue;
             }
-            const bool takesValue = (option == "--peer" && !peers) || (run && (option == "--spec" || option == "--input" || option == "--out" || option == "--label"));
+            if (option == "--keep" && fetch)
+            {
+                line.keep = true;
+                continue;
+            }
+            if (takesId && option.rfind("-", 0) != 0)
+            {
+                if (!line.id.empty())
+                {
+                    error = "unexpected " + option;
+                    return std::nullopt;
+                }
+                if (!ValidGenJobId(option))
+                {
+                    error = option + " is not a job id (gibson-gen jobs lists them)";
+                    return std::nullopt;
+                }
+                line.id = option;
+                continue;
+            }
+            const bool takesValue = (option == "--peer" && !peers) ||
+                                    ((run || start) && (option == "--spec" || option == "--input" || option == "--label")) ||
+                                    ((run || fetch) && option == "--out") || (verb == Verb::Attach && option == "--from");
             if (!takesValue)
             {
                 error = "unexpected " + option;
@@ -105,6 +141,17 @@ namespace Gibson
             {
                 line.out = value;
             }
+            else if (option == "--from")
+            {
+                char* end = nullptr;
+                const unsigned long long from = std::strtoull(value.c_str(), &end, 10);
+                if (!g_ascii_isdigit(value[0]) || *end != '\0')
+                {
+                    error = "--from needs a line number";
+                    return std::nullopt;
+                }
+                line.from = from;
+            }
             else
             {
                 line.label = value;
@@ -120,6 +167,21 @@ namespace Gibson
             error = "run needs --spec and --out";
             return std::nullopt;
         }
+        if (start && line.spec.empty())
+        {
+            error = "start needs --spec";
+            return std::nullopt;
+        }
+        if (takesId && line.id.empty())
+        {
+            error = args[0] + " needs a job id (gibson-gen jobs lists them)";
+            return std::nullopt;
+        }
+        if (fetch && line.out.empty())
+        {
+            error = "fetch needs --out";
+            return std::nullopt;
+        }
         return line;
     }
 
@@ -129,11 +191,24 @@ namespace Gibson
                "       gibson-gen caps --peer <name>\n"
                "       gibson-gen status --peer <name> [--json]\n"
                "       gibson-gen run --peer <name> --spec spec.json [--input file]... --out <dir> [--label text]\n"
+               "       gibson-gen start --peer <name> --spec spec.json [--input file]... [--label text]\n"
+               "       gibson-gen jobs --peer <name> [--json]\n"
+               "       gibson-gen attach --peer <name> <id> [--from N]\n"
+               "       gibson-gen fetch --peer <name> <id> --out <dir> [--keep]\n"
+               "       gibson-gen cancel --peer <name> <id>\n"
+               "       gibson-gen remove --peer <name> <id>\n"
                "\n"
                "Runs asset generation jobs on a paired computer that has generate=true and a gen-command in its\n"
                "gibson.conf. <name> is a computer's name or the start of its fingerprint. `run` exits with the\n"
                "worker's exit code, or 70 when the job could not run; Ctrl+C cancels the job there. `status`\n"
-               "says what that computer's job is doing (its worker's PROGRESS lines), from any paired computer.\n";
+               "says what that computer's job is doing (its worker's PROGRESS lines), from any paired computer.\n"
+               "\n"
+               "`start` sends a detached job and prints its id: it runs there even when this computer goes away\n"
+               "or that computer's Gibson restarts, waits its turn behind other jobs, and its files stay there\n"
+               "until fetched. `jobs` lists them; `attach` follows one's log from line N (Ctrl+C only stops\n"
+               "following) and exits with its exit code when it ends; `fetch` writes its files into --out, exits\n"
+               "with its exit code and removes it there (unless --keep); `cancel` stops it (its files stay);\n"
+               "`remove` drops one that has ended. Any paired computer may do these to any job.\n";
     }
 
     const ApiPeer* FindPeer(const std::vector<ApiPeer>& peers, const std::string& query, std::string& error)

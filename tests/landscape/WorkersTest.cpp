@@ -139,6 +139,10 @@ namespace Gibson
         const std::string detail = BoxFor(busy, "gibson-worker://b/run")->pick.detail;
         EXPECT_EQ(detail.rfind("Working 42% on lifter-v3 · running 10m, about 13m left", 0), 0u) << detail;
         EXPECT_EQ(BoxFor(busy, "gibson-worker://b/tm")->pick.detail.rfind("Waiting: Hunyuan runs one job at a time", 0), 0u);
+        // With detached jobs in line behind it.
+        peer.gen.queued = 3;
+        EXPECT_EQ(BoxFor(Build({peer}), "gibson-worker://b/run")->pick.detail.rfind("Working 42% on lifter-v3 · running 10m, about 13m left · 3 more waiting", 0), 0u);
+        peer.gen.queued = 0;
         // Only the worker at work stands there whole; the other is its hat, lying on the pad.
         EXPECT_EQ(Count(busy, WorkerFigure().body), 1u);
         EXPECT_EQ(Count(busy, WorkerFigure().boots), 1u);

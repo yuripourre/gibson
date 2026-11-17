@@ -2,6 +2,7 @@
 
 #include "handlers/ExecHandler.h"
 #include "handlers/GenHandler.h"
+#include "handlers/GenJobHandlers.h"
 #include "handlers/UpdateHandler.h"
 
 namespace Gibson
@@ -77,8 +78,14 @@ namespace Gibson
                 const VerbGate off{[](const BulkServices& services) { return services.gen.enabled; }, "Generating is off on that computer."};
                 host.AddVerb(gated(std::make_unique<GenCapsHandler>()), off);
                 host.AddVerb(gated(std::make_unique<GenHandler>()), off);
-                // What a job is doing needs no worker to answer, only jobs to be on.
+                host.AddVerb(gated(std::make_unique<GenStartHandler>()), off);
+                // What a job is doing, and the detached jobs kept here, need no worker to answer, only jobs to be on.
                 host.AddVerb(std::make_unique<GenStatusHandler>(), off);
+                host.AddVerb(std::make_unique<GenJobsHandler>(), off);
+                host.AddVerb(std::make_unique<GenAttachHandler>(), off);
+                host.AddVerb(std::make_unique<GenFetchHandler>(), off);
+                host.AddVerb(std::make_unique<GenCancelHandler>(), off);
+                host.AddVerb(std::make_unique<GenRemoveHandler>(), off);
             }
         };
     }

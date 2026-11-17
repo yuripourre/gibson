@@ -52,7 +52,9 @@ namespace Gibson
               [this](const std::string& peer, const std::string& label) { OnGenStarted(peer, label); },
               [this](const std::string& peer, const std::string& label, const std::string& outcome) { OnGenEnded(peer, label, outcome); },
               [this](const std::string& peer, const std::string& label, const GenProgress& progress) { OnGenProgress(peer, label, progress); },
-              [this](const std::string& peer, const std::string& label, const std::string& worker) { OnGenWorker(peer, label, worker); }}
+              [this](const std::string& peer, const std::string& label, const std::string& worker) { OnGenWorker(peer, label, worker); },
+              [this](int queued) { OnGenQueue(queued); }}
+        , m_jobs{m_gen, m_settings.genJobsFolder}
         , m_client{m_identity, m_channels}
         , m_book{m_settings.peersFile}
         , m_pairing{m_pool, m_book, m_client, m_identity, m_selfName,
@@ -72,7 +74,7 @@ namespace Gibson
         , m_discovery{[this](const Beacon& beacon, uint32_t address) { HandleBeacon(beacon, address); }}
         , m_controlServices{m_pool, m_links, m_stats, m_sends, MakePeerEvents()}
         , m_linkManager{m_controlServices, m_protocol.control, m_client, m_identity, m_folder}
-        , m_bulkServer{m_protocol.bulk, BulkServices{m_fs, m_book, m_folder, m_exec, m_sharedCommands, m_updates, m_gen}, m_pool, [this](const BulkReceipt& receipt) { OnBulkReceived(receipt); }}
+        , m_bulkServer{m_protocol.bulk, BulkServices{m_fs, m_book, m_folder, m_exec, m_sharedCommands, m_updates, m_gen, m_jobs}, m_pool, [this](const BulkReceipt& receipt) { OnBulkReceived(receipt); }}
     {
         MakeBuiltinProtocol(m_protocol, ProtocolParts{m_selfName, m_pairing, m_linkManager, m_bulkServer});
         AddPlugin(MakeExecPlugin());
@@ -89,6 +91,8 @@ namespace Gibson
 
     ShareService::~ShareService()
     {
+        // Its thread reports through m_pool, which goes before it. The detached jobs themselves run on.
+        m_jobs.Stop();
         if (!m_running)
         {
             return;
@@ -161,6 +165,8 @@ namespace Gibson
             std::cerr << "sharing: cannot open " << m_settings.apiSocket << " (gibson-gen will not find the paired computers)" << std::endl;
         }
         RefreshLocalWorkers();
+        // Detached jobs that ran on while Gibson was away, and the line of those still waiting.
+        m_jobs.Start();
         std::cout << "sharing " << m_settings.shareFolder << " as \"" << m_selfName << "\" on port " << m_port << std::endl;
         Publish();
         return true;
@@ -183,6 +189,7 @@ namespace Gibson
         if (m_localGen.running)
         {
             self.gen = m_localGen;
+            self.gen.queued = m_localQueued;
             self.gen.elapsed = std::max(0.0, Now() - m_localGenStarted);
             std::vector<std::string> lines = m_gen.job->Snapshot().lines;
             const size_t keep = std::min(lines.size(), OwnJobLines);
@@ -456,11 +463,13 @@ namespace Gibson
     {
         const std::string sender = m_book.NameOf(peer);
         std::cout << "gen: " << label << " for " << sender << std::endl;
-        m_pool.Post([this, sender, label] {
+        // A detached job Gibson finds still running when it starts began before it.
+        const double startedAt = std::min(Now(), m_gen.job->Snapshot().startedAt);
+        m_pool.Post([this, sender, label, startedAt] {
             m_localGen = {};
             m_localGen.running = true;
             m_localGen.label = label;
-            m_localGenStarted = Now();
+            m_localGenStarted = startedAt > 0 ? startedAt : Now();
             LocalGenChanged(true);
             if (m_callbacks.generating)
             {
@@ -512,10 +521,24 @@ namespace Gibson
         });
     }
 
+    // How many detached jobs wait here changed (any thread).
+    void ShareService::OnGenQueue(int queued)
+    {
+        m_pool.Post([this, queued] {
+            if (m_localQueued != queued)
+            {
+                m_localQueued = queued;
+                LocalGenChanged(true);
+            }
+        });
+    }
+
     void ShareService::LocalGenChanged(bool now)
     {
         PeerGenJob shared = m_localGen;
         shared.lines.clear();
+        shared.queued = m_localQueued;
+        shared.elapsed = shared.running ? std::max(0.0, Now() - m_localGenStarted) : 0;
         m_stats.SetGenJob(shared);
         if (now || Now() - m_localGenDrawn >= GenRedrawSeconds)
         {

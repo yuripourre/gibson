@@ -50,7 +50,6 @@ namespace Gibson
         constexpr const char* CannotStart = "Cannot start the generator on that computer.";
         constexpr const char* Cancelled = "Cancelled.";
         constexpr const char* StoppedHere = "Stopped by that computer's user.";
-        constexpr const char* BadStream = "bad request";
 
         // The worker, in a session of its own so the whole group can be stopped.
         class Worker
@@ -328,45 +327,6 @@ namespace Gibson
             return channel.WriteFrame(EncodeGenFrame(frame));
         }
 
-        // The inputs the caller sends after the OK. False, with what to answer
-        // in `why` (empty when the connection is simply gone).
-        bool ReceiveInputs(Channel& channel, const JobFolder& job, int count, std::string& why)
-        {
-            uint64_t total = 0;
-            for (int i = 0; i < count; ++i)
-            {
-                Fields fields;
-                if (!channel.ReadFrame(fields))
-                {
-                    return false;
-                }
-                const std::optional<GenFrame> frame = ParseGenFrame(fields);
-                if (frame && frame->kind == GenFrame::Kind::Cancel)
-                {
-                    why = Cancelled;
-                    return false;
-                }
-                if (!frame || frame->kind != GenFrame::Kind::File)
-                {
-                    why = BadStream;
-                    return false;
-                }
-                total += frame->size;
-                if (total > MaxGenInputBytes)
-                {
-                    why = "The inputs are too big (2 GB at most).";
-                    return false;
-                }
-                std::string error;
-                if (!ReceiveGenFile(channel, job.Inputs() + "/" + frame->text, frame->size, error))
-                {
-                    why = channel.Closed() ? "" : "Cannot store the input " + frame->text + " (is a name sent twice?).";
-                    return false;
-                }
-            }
-            return true;
-        }
-
         // Reads what the caller sends while the worker runs: CANCEL, or nothing.
         // Either way, `stop` then tells the worker to end.
         void Listen(Channel& channel, std::atomic<bool>& cancel, std::atomic<bool>& gone, std::atomic<bool>& stop)
@@ -386,20 +346,20 @@ namespace Gibson
             stop = true;
         }
 
-        // Keeps the job slot taken for as long as a job runs.
-        class BusyScope
+        // Keeps the job slot taken for as long as an attached job runs; the line of detached ones goes on after.
+        class AttachedScope
         {
         public:
-            explicit BusyScope(std::atomic<bool>& busy)
-                : m_busy{busy}
+            explicit AttachedScope(GenJobs& jobs)
+                : m_jobs{jobs}
             {
             }
-            ~BusyScope() { m_busy = false; }
-            BusyScope(const BusyScope&) = delete;
-            BusyScope& operator=(const BusyScope&) = delete;
+            ~AttachedScope() { m_jobs.EndAttached(); }
+            AttachedScope(const AttachedScope&) = delete;
+            AttachedScope& operator=(const AttachedScope&) = delete;
 
         private:
-            std::atomic<bool>& m_busy;
+            GenJobs& m_jobs;
         };
     }
 
@@ -469,7 +429,8 @@ namespace Gibson
     // What the job here is doing (or the last one did), for any paired computer.
     BulkNext GenStatusHandler::Handle(BulkSession& session, const Fields&)
     {
-        const GenJobSnapshot job = session.services.gen.job->Snapshot();
+        GenJobSnapshot job = session.services.gen.job->Snapshot();
+        job.queued = session.services.jobs.Queued();
         const std::string name = job.peer.empty() ? std::string() : session.services.book.NameOf(job.peer);
         const double now = Now();
         session.channel.WriteFrame(EncodeGenStatusReply({GenStatusJson(job, name, now), GenStatusText(job, name, now)}));
@@ -488,13 +449,13 @@ namespace Gibson
             channel.WriteFrame({"ERR", error});
             return BulkNext::Continue;
         }
-        bool idle = false;
-        if (!m_busy.compare_exchange_strong(idle, true))
+        // One job at a time on this computer, attached or detached; detached ones waiting go first.
+        if (!session.services.jobs.BeginAttached())
         {
             channel.WriteFrame({"ERR", Busy});
             return BulkNext::Continue;
         }
-        BusyScope busy(m_busy);
+        AttachedScope busy(session.services.jobs);
         JobFolder job;
         if (!job.Make(settings.folder, parsed->spec))
         {
@@ -513,7 +474,7 @@ namespace Gibson
             }
         };
         std::string why;
-        if (!ReceiveInputs(channel, job, parsed->inputs, why))
+        if (!ReceiveGenInputs(channel, job.Inputs(), parsed->inputs, why))
         {
             if (!why.empty())
             {

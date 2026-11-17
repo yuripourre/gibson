@@ -45,9 +45,5 @@ namespace Gibson
         std::string_view Verb() const override { return "GEN"; }
         size_t FieldCount() const override { return 4; }
         BulkNext Handle(BulkSession& session, const Fields& request) override;
-
-    private:
-        // One job at a time on this computer.
-        std::atomic<bool> m_busy{false};
     };
 }

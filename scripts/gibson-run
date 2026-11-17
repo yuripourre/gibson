@@ -4,6 +4,8 @@
     gibson-run --peer Hunyuan -- nvidia-smi
     gibson-run --peer Hunyuan -c 'python3 inputs/train.py > out/log.txt' --input train.py --state lifter
     gibson-run --peer Hunyuan --script job.sh --input data.tar --out results/
+    gibson-run --peer Hunyuan --detach -c 'python3 inputs/train.py' --input train.py --state lifter
+    gibson-run --peer Hunyuan --attach k3x9a0b2c4d1 --out results/
 
 Options:
   --peer NAME         the computer (name or the start of its fingerprint; `gibson-gen peers` lists them)
@@ -15,10 +17,17 @@ Options:
   --state NAME        a folder there kept between jobs (GIBSON_STATE), for checkpoints and data
   --out DIR           where out/ comes back (default ./gibson-out/<label>)
   --label TEXT        shown in the other computer's notification (default: the command)
+  --detach            send it as a detached job and return at once, printing its id: it runs there even when this
+                      computer goes away or that computer's Gibson restarts, waits its turn behind other jobs, and
+                      its files stay there until fetched
+  --attach ID         follow a detached job's log until it ends, then fetch its files into --out (Ctrl+C only
+                      stops following; the job goes on)
+  --fetch ID          fetch a detached job's files into --out (it must have ended); it is removed there
 
 The job's stderr streams here; files it writes into out/ ($GIBSON_OUT) come back, with out/result.json. Exit code: the
-job's, or gibson-gen's (70: could not run, 64: bad arguments). Ctrl+C cancels it there. Only paired computers with
-generation on (`make install` there) accept jobs. GIBSON_GEN names another gibson-gen.
+job's, or gibson-gen's (70: could not run, 64: bad arguments). Ctrl+C cancels it there (but not a detached one: use
+`gibson-gen cancel`). `gibson-gen jobs --peer NAME` lists detached jobs. Only paired computers with generation on
+(`make install` there) accept jobs. GIBSON_GEN names another gibson-gen.
 """
 
 from __future__ import annotations
@@ -39,11 +48,45 @@ def fail(message: str) -> int:
     return 64
 
 
+def gen_command() -> str:
+    return os.environ.get("GIBSON_GEN", "gibson-gen")
+
+
+def call(args: list[str], **kwargs) -> subprocess.CompletedProcess | None:
+    try:
+        return subprocess.run(args, **kwargs)
+    except FileNotFoundError:
+        print(f"gibson-run: {args[0]} not found (make install in gibson)", file=sys.stderr)
+        return None
+
+
+def fetch(peer: str, job: str, out_dir: Path) -> int:
+    done = call([gen_command(), "fetch", "--peer", peer, job, "--out", str(out_dir)])
+    if done is None:
+        return 70
+    print(f"gibson-run: exit {done.returncode}, output in {out_dir}", file=sys.stderr)
+    return done.returncode
+
+
+def attach(peer: str, job: str, out_dir: Path) -> int:
+    # Ctrl+C reaches gibson-gen, which stops following (the job goes on there) and says how to pick up again.
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+    done = call([gen_command(), "attach", "--peer", peer, job])
+    if done is None:
+        return 70
+    if done.returncode in (64, 130):
+        return done.returncode
+    # It ended, however it went: what it left comes back.
+    return fetch(peer, job, out_dir)
+
+
 def main(argv: list[str]) -> int:
     peer = label = state = script = out = None
     inputs: list[str] = []
     env: dict[str, str] = {}
     command: list[str] | None = None
+    detach = False
+    attach_id = fetch_id = None
     i = 0
     while i < len(argv):
         arg = argv[i]
@@ -53,6 +96,10 @@ def main(argv: list[str]) -> int:
         if arg in ("-h", "--help"):
             print(__doc__.strip())
             return 0
+        if arg == "--detach":
+            detach = True
+            i += 1
+            continue
         if i + 1 >= len(argv):
             return fail(f"{arg} needs a value")
         value = argv[i + 1]
@@ -78,10 +125,24 @@ def main(argv: list[str]) -> int:
             out = value
         elif arg == "--label":
             label = value
+        elif arg == "--attach":
+            attach_id = value
+        elif arg == "--fetch":
+            fetch_id = value
         else:
             return fail(f"unknown option {arg} (--help)")
     if not peer:
         return fail("--peer is required (gibson-gen peers lists them)")
+    existing = attach_id or fetch_id
+    if existing:
+        if attach_id and fetch_id or detach or command is not None or script is not None or inputs or env or state or label:
+            return fail("--attach and --fetch take a job's id, --peer and --out only")
+        if not re.match(r"^[0-9a-z]{8,32}$", existing):
+            return fail(f"{existing} is not a job id (gibson-gen jobs --peer {peer} lists them)")
+        out_dir = Path(out or Path("gibson-out") / existing)
+        return attach(peer, existing, out_dir) if attach_id else fetch(peer, existing, out_dir)
+    if detach and out:
+        return fail("--out goes with --attach or --fetch later, not with --detach")
     if (command is None or not command) == (script is None):
         return fail("give the command after --, or a script with -c / --script (one of them)")
     run = {"argv": command} if command else {"script": script}
@@ -96,7 +157,22 @@ def main(argv: list[str]) -> int:
     with tempfile.TemporaryDirectory(prefix="gibson-run-") as tmp:
         spec_path = Path(tmp) / "spec.json"
         spec_path.write_text(json.dumps(spec, indent=2))
-        args = [os.environ.get("GIBSON_GEN", "gibson-gen"), "run", "--peer", peer, "--spec", str(spec_path)]
+        if detach:
+            args = [gen_command(), "start", "--peer", peer, "--spec", str(spec_path), "--label", label]
+            for path in inputs:
+                args += ["--input", path]
+            # gibson-gen prints the id on stdout, and where the job went on stderr.
+            done = call(args, stdout=subprocess.PIPE, text=True)
+            if done is None:
+                return 70
+            job = done.stdout.strip()
+            if done.returncode != 0 or not job:
+                return done.returncode or 70
+            print(job)
+            print(f"gibson-run: follow it and get its files with `gibson-run --peer {peer} --attach {job}`,", file=sys.stderr)
+            print(f"            or only the files once it ended with `gibson-run --peer {peer} --fetch {job}`.", file=sys.stderr)
+            return 0
+        args = [gen_command(), "run", "--peer", peer, "--spec", str(spec_path)]
         args += ["--out", str(out_dir), "--label", label]
         for path in inputs:
             args += ["--input", path]

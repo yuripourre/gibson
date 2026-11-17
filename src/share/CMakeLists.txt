@@ -12,6 +12,7 @@ gibson_package(share
         DeviceName.cpp
         Discovery.cpp
         FetchCache.cpp
+        GenJobs.cpp
         Generation.cpp
         GuardedPeerBook.cpp
         Identity.cpp
@@ -43,6 +44,7 @@ gibson_package(share
         handlers/ExecHandler.cpp
         handlers/FileHandlers.cpp
         handlers/GenHandler.cpp
+        handlers/GenJobHandlers.cpp
         handlers/UpdateHandler.cpp
     DEPENDS
         gibson_model

@@ -15,10 +15,12 @@
 #include <atomic>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <thread>
+#include <variant>
 #include <vector>
 
 namespace Gibson
@@ -45,6 +47,10 @@ namespace Gibson
     std::optional<std::string> AnswerApi(std::string_view request, const std::vector<ApiPeer>& peers);
     // `text` as a JSON string, quotes included.
     std::string JsonString(std::string_view text);
+    // The little JSON a peer line or a job's job.json is: one flat object of
+    // strings, numbers and booleans; nullopt for anything else (null included).
+    using JsonValue = std::variant<std::string, double, bool>;
+    std::optional<std::map<std::string, JsonValue>> ParseFlatJson(std::string_view text);
 
     // $XDG_RUNTIME_DIR/gibson/api.sock.
     std::string ApiSocketPath();

@@ -6,9 +6,16 @@
 //   gibson-gen caps --peer <name>
 //   gibson-gen status --peer <name> [--json]
 //   gibson-gen run --peer <name> --spec spec.json [--input file]... --out <dir> [--label text]
+//   gibson-gen start --peer <name> --spec spec.json [--input file]... [--label text]
+//   gibson-gen jobs --peer <name> [--json]
+//   gibson-gen attach --peer <name> <id> [--from N]
+//   gibson-gen fetch --peer <name> <id> --out <dir> [--keep]
+//   gibson-gen cancel --peer <name> <id>
+//   gibson-gen remove --peer <name> <id>
 
 #include "LocalApi.h"
 
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <vector>
@@ -30,6 +37,13 @@ namespace Gibson
             Caps,
             Status,
             Run,
+            // Detached jobs.
+            Start,
+            Jobs,
+            Attach,
+            Fetch,
+            Cancel,
+            Remove,
             Help,
         };
         Verb verb{Verb::Help};
@@ -40,6 +54,12 @@ namespace Gibson
         std::string out;
         // Empty: the spec file's name without .json.
         std::string label;
+        // A detached job (attach, fetch, cancel, remove).
+        std::string id;
+        // attach: the first log line to show (0: from the start).
+        uint64_t from{};
+        // fetch: leave the job there afterwards.
+        bool keep{};
     };
 
     // `args` without the program name. Nullopt (and `error`) when it does not make sense.

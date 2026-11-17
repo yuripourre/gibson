@@ -92,7 +92,7 @@ layering fails to compile. Lowest first:
 | `src/world` | model | the placed objects (`World`, a facade over `WorldStore`, `WorldPlacement`, `WorldFile` and `SaveDebounce`; what each kind of object is lives in the `ObjectKindRegistry` under `kinds/`; `WorldEntries`), config, the folder path (`Navigation`), and the file system: `EntryReader` (a file → an `Entry`), `DirectoryLister`, `EntryStat`, `FolderWatcher`, `FileOps`, `Thumbnails` |
 | `src/share` | model, system, util | other computers: identity (a self-signed certificate), the beacon and its `PeerTable` state machine, TLS channels pinned to a fingerprint, pairing, the live-stats links, and the file transfer (`ShareService`, a thin facade over the pieces: `Discovery`, `Pairing`, `LinkManager`, `SendQueues`, `FetchCache`…, with `ShareFs` doing every disk access under the shared folder, and the wire protocol as routers of handlers: `ConnectionRouter`, `BulkRouter`, `ControlRouter`, put together by `MakeBuiltinProtocol`) |
 | `src/attach` | | `gibson-attach`, run inside the terminal for a remote command: it joins the terminal to the stream over a private unix socket (no GTK; installed beside `gibson`) |
-| `src/gen` | share | `gibson-gen`, which runs asset generation jobs on a paired computer: it asks the running Gibson who is paired over a private socket (`LocalApi`) and talks to them itself with this computer's identity (no GTK; installed beside `gibson`) |
+| `src/gen` | share | `gibson-gen`, which runs asset generation jobs (attached or detached) on a paired computer: it asks the running Gibson who is paired over a private socket (`LocalApi`) and talks to them itself with this computer's identity (no GTK; installed beside `gibson`) |
 | `src/render` | model | layout and culling; the `Scene` (its parts under `scene/`: animation, blocks, shadows, labels, picking); the `Camera` (under `camera/`: inertia, glide, flights, walking); and the OpenGL `GlRenderer`, a list of passes under `passes/` (sky, floor, blocks, shadows, floor strips, textured quads) |
 | `src/landscape` | render, system | the live system as a list of `LandPart`s under `parts/` (sky, CPU, memory, circuits, apps, containers, sockets, river, links, doors, wall, commands, symlinks), each quantizing its slice of a snapshot and drawing it with the builders beside them (`Obelisk`, `MemoryTank`, `River`…); `MakeBuiltinParts` lists them, `Landscape` runs them and decides when to redraw (`RedrawTracker`), and `LandAtlas` holds the label and icon pictures; a door and an island come from `PeerSlots`, `DoorBuilder`, `IslandBuilder` and `PeerText` |
 | `src/ui` | everything | the window and the app's parts, wired by `App`: `PointerInput` and `KeyboardInput` (with `ObjectDrag`, `HeldKeys` and the key binding table in `Keymap`), the `Navigator` (a `NavigationStack`, the `WorldLoader` and `BrowseLoader`, `Places`, the `Presenter` and the `LocationPrompt`), `Highlights`, `FrameLoop`, `FileActions`, `WorldActions` (a facade over `ObjectPlacer`, `ObjectEditor`, `ObjectAssigner`, `LookActions` and `CommandActions`, with the dialogs of each object kind in `kinds/`), `LiveMarks`, `Sharing` (a facade over `ShareHost`, `PeerDirectory`, `ShareNotifier`, `DoorActions` and `RemoteFiles`, under `sharing/`), the `ActionRegistry` under `actions/` that every menu action is registered in, `ThemeWatch`, `PauseControl`, the menus (`Menus`, `ContextMenu`) and dialogs (`NameDialog`, `FormDialog`) |
@@ -191,7 +191,12 @@ functions in `Generation.h`) sit behind two gates, `generate` and then a
 `gen-command` being set, and stream a child process's output and files both
 ways. `GENSTATUS` (behind `generate` alone) reports the running job, which
 `GenJobState` keeps from the worker's `PROGRESS` lines, and the control
-link's `GENJOB` frames carry it to watching computers. Only the core of the protocol (hello, pairing,
+link's `GENJOB` frames carry it to watching computers. Detached jobs
+(`GENSTART`, `GENJOBS`, `GENATTACH`, `GENFETCH`, `GENCANCEL`, `GENREMOVE`, in
+`handlers/GenJobHandlers.cpp`) live in `GenJobs`: their folders, the line, the
+supervisor that outlives Gibson, and picking them up again when it starts.
+The same `GenJobState` and callbacks serve both, so a detached job looks like
+any other to `GENSTATUS`, the figures and the notification. Only the core of the protocol (hello, pairing,
 files, the control link) is in `MakeBuiltinProtocol`.
 
 ### A service on the islands
@@ -287,6 +292,30 @@ gibson-gen run --peer studio --spec spec.json --input key.png --out out/ [--labe
 worker's log lines on stderr, writes the files it made into `--out`, and exits
 with the worker's exit code, or 70 when the job could not run (not paired,
 offline, refused, cancelled, connection lost); Ctrl+C cancels the job there.
+
+A job that takes hours is better sent **detached**: it does not need this
+computer to stay connected, it survives the other computer's Gibson
+restarting (an update, a crash), and its files wait there until you come for
+them.
+
+```sh
+gibson-gen start --peer studio --spec spec.json [--input key.png]... [--label text]  # prints the job's id
+gibson-gen jobs --peer studio [--json]                     # its detached jobs: waiting, running, ended
+gibson-gen attach --peer studio <id> [--from N]            # its log from line N, live until it ends
+gibson-gen fetch --peer studio <id> --out out/ [--keep]    # its files; removes it there unless --keep
+gibson-gen cancel --peer studio <id>                       # out of the line, or stopped (its files stay)
+gibson-gen remove --peer studio <id>                       # an ended job and its files, gone
+```
+
+While that computer runs a job, detached jobs wait in line and start in the
+order they came; `start` says where it went ("queued, 2nd in line"). An
+attached `run` is refused with "Busy with another job." while anything runs
+or waits, as before. `attach` and `fetch` exit with the job's exit code (70
+when it failed or was cancelled, with why); Ctrl+C in `attach` only stops
+following, and it tells the `--from` to pick up at. Nothing is swept by age:
+a job stays until it is fetched or removed (at most 100 are kept). Any paired
+computer may list, follow, fetch, cancel or remove any job there. An older
+Gibson there answers "does not know detached jobs yet (update it first)".
 
 ### Updating another computer from a terminal
 
@@ -415,6 +444,19 @@ else needs setting up: each one appears as a smaller station pad in front of the
   come back. A notification says what is being made, and for whom. Like
   `remote-commands`, this runs a program as you on their behalf: turn it on
   only on a machine whose paired computers you trust.
+  **Detached jobs** (`gibson-gen start`, `gibson-run --detach`) are kept in
+  `~/.cache/gibson/jobs/<id>/` instead: `job.json` (who sent it, its state,
+  times, exit code), `spec.json`, `inputs/`, `out/` and `log` (the worker's
+  stdout and stderr). Each runs under a small `/bin/sh` supervisor started in
+  a session of its own and adopted by init, so quitting or updating Gibson
+  leaves it running; the supervisor enforces `gen-timeout` itself and writes
+  the exit code to `status`. Gibson follows its `log` for the progress,
+  figures and notification, and starts the next one in line when it ends.
+  When Gibson starts it reads the folder back: a job still running is
+  followed again (its pid is checked against its start time, so a reused pid
+  is not mistaken for it), one that ended meanwhile gets its exit code, one
+  that died with no exit code (a reboot) is marked failed, and the line goes
+  on in order.
   **Run code there.** `make install` turns this on: it sets `generate=true`,
   `gen-command=<bin>/gen-dispatch` and `gen-timeout=21600` in `gibson.conf`
   when they are not set yet, and leaves values you set alone. `make install
@@ -427,6 +469,9 @@ else needs setting up: each one appears as a smaller station pad in front of the
   ```sh
   gibson-run --peer Hunyuan -- nvidia-smi
   gibson-run --peer Hunyuan -c 'python3 inputs/train.py > out/log.txt' --input train.py --state lifter
+  gibson-run --peer Hunyuan --detach -c 'python3 inputs/train.py' --input train.py --state lifter   # prints its id
+  gibson-run --peer Hunyuan --attach <id> --out results/   # follow it, then get its files
+  gibson-run --peer Hunyuan --fetch <id> --out results/    # only the files, once it ended
   ```
 
   How a job runs there:
@@ -456,7 +501,8 @@ else needs setting up: each one appears as a smaller station pad in front of the
 
   A job goes to the worker its `spec.json` names in `"worker"`. `caps` prints
   the default worker's caps with every worker's under `"workers"`; `run`'s
-  includes this computer's GPUs. Still one job at a time per computer.
+  includes this computer's GPUs. Still one job at a time per computer;
+  detached jobs wait their turn.
 
   **Progress.** A worker reports progress with stderr lines
   `PROGRESS <0..1> <message>`, for example `PROGRESS 0.42 step 25000/60000`.
@@ -469,8 +515,11 @@ else needs setting up: each one appears as a smaller station pad in front of the
     percentage, and says how the job ended. This needs the extension from this
     version: log in again once after installing.
   - Paired computers whose window shows this one see "Generating 42% · X" on
-    its door, a bar for the progress, and the message and time left on hover.
+    its door, a bar for the progress, and the message and time left on hover
+    (with "2 more waiting" when detached jobs wait behind it).
     Older Gibsons ignore that frame.
+  - A detached job does all of this like an attached one, also when Gibson
+    picks it up again after a restart.
 
   **Worker figures.** Each worker has a hard hat with a plus on its front:
   on a paired computer's island (toward the front left), and in front of
@@ -489,7 +538,8 @@ else needs setting up: each one appears as a smaller station pad in front of the
   figure for its menu:
 
   - **Stop the Job** on your own figure. The asking computer is told
-    "Stopped by that computer's user."
+    "Stopped by that computer's user." (a detached job is cancelled with that
+    reason, its files kept).
   - **Show the Job's Log** on another computer's figure (`gibson-gen status`,
     refreshed in a terminal).
   - **Update Gibson Through This Worker** on another computer's `run` figure
@@ -522,8 +572,10 @@ What is exposed: only the shared folder (`share=`, listing and reading, with no
 following of links out of it), to computers you have paired; and, with
 `remote-commands=true`, the ability to run anything as you (verb `EXEC`, a
 pty over a TLS connection; the list of shared commands is verb `CMDS`); and,
-with `generate=true`, running the worker on the jobs they send (verbs `GEN`
-and `GENCAPS`). Leave them off unless you trust every paired computer. On this
+with `generate=true`, running the worker on the jobs they send (verbs `GEN`,
+`GENSTART` and `GENCAPS`) and listing, following, fetching, cancelling and
+removing the detached ones (`GENSTATUS`, `GENJOBS`, `GENATTACH`, `GENFETCH`,
+`GENCANCEL`, `GENREMOVE`). Leave them off unless you trust every paired computer. On this
 computer, programs of yours can ask the running Gibson who is paired over
 `$XDG_RUNTIME_DIR/gibson/api.sock` (only you can open it; it answers `PEERS`
 and nothing else; the keys never leave their files). Pairing is mutual

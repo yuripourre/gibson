@@ -37,13 +37,14 @@ namespace Gibson
             // This computer's own job, each time its view changed while one ran.
             std::vector<PeerGenJob> ownJobSeen;
             std::atomic<bool> sawGenProgress{false};
+            ShareSettings settings;
+            ShareCallbacks callbacks;
             std::unique_ptr<ShareService> service;
 
             explicit Machine(bool remoteCommands = true, UpdatePolicy updatePolicy = UpdatePolicy::Ask,
                 const std::function<void(ShareSettings&, TestSupport::TempDir&)>& tweak = {})
             {
                 home.MakeFolder("share");
-                ShareSettings settings;
                 settings.dataFolder = home / "data";
                 settings.peersFile = home / "peers.ini";
                 settings.shareFolder = home / "share";
@@ -54,11 +55,11 @@ namespace Gibson
                 settings.updatePolicy = updatePolicy;
                 settings.updateFolder = home / "update";
                 settings.genFolder = home / "gen";
+                settings.genJobsFolder = home / "jobs";
                 if (tweak)
                 {
                     tweak(settings, home);
                 }
-                ShareCallbacks callbacks;
                 callbacks.generating = [this](const std::string& sender, const std::string& label) { generating.push_back(sender + ":" + label); };
                 callbacks.updateReceived = [this](const std::string& sender, const std::string& archive, bool needsApproval) {
                     updates.push_back(sender + ":" + archive + ":" + (needsApproval ? "ask" : "auto"));
@@ -94,6 +95,15 @@ namespace Gibson
                 };
                 callbacks.watchedChanged = [this](bool watching) { watched.push_back(watching); };
                 service = std::make_unique<ShareService>(settings, callbacks);
+            }
+
+            // Gibson quits and starts again (an update, a crash) over the same folders.
+            bool Restart()
+            {
+                service.reset();
+                peers.clear();
+                service = std::make_unique<ShareService>(settings, callbacks);
+                return service->Start();
             }
 
             const PeerView* Other() const
@@ -559,6 +569,13 @@ namespace Gibson
         EXPECT_NE(protocol.bulk.Find({"CMDS"}), nullptr);
         EXPECT_NE(protocol.bulk.Find({"GENCAPS"}), nullptr);
         EXPECT_NE(protocol.bulk.Find({"GEN", "", "7b7d", "0"}), nullptr);
+        EXPECT_NE(protocol.bulk.Find({"GENSTATUS"}), nullptr);
+        EXPECT_NE(protocol.bulk.Find({"GENSTART", "", "7b7d", "0"}), nullptr);
+        EXPECT_NE(protocol.bulk.Find({"GENJOBS"}), nullptr);
+        EXPECT_NE(protocol.bulk.Find({"GENATTACH", "x", "0"}), nullptr);
+        EXPECT_NE(protocol.bulk.Find({"GENFETCH", "x", "1"}), nullptr);
+        EXPECT_NE(protocol.bulk.Find({"GENCANCEL", "x"}), nullptr);
+        EXPECT_NE(protocol.bulk.Find({"GENREMOVE", "x"}), nullptr);
         for (const char* verb : {"SUBSCRIBE", "UNSUBSCRIBE", "STATS", "GENJOB", "WORKERS", "GENERATION", "GOODBYE"})
         {
             EXPECT_NE(protocol.control.Find(verb), nullptr) << verb;
@@ -814,7 +831,8 @@ namespace Gibson
         // A stand-in for `tm worker`: caps prints what it makes; run copies
         // inputs/key.png to out/copy.png, writes out/result.json and says how
         // it goes on stderr. A spec with "fail" exits 3; with "wait" it keeps
-        // touching <home>/alive until stopped.
+        // touching <home>/alive until stopped; with "hold":"<name>" it adds the
+        // name to <home>/order and waits for <home>/release-<name> first.
         constexpr const char* FakeWorker = R"(#!/bin/sh
 case "$1" in
 caps) printf '{"worker":"fake","kinds":["image"]}\n'; exit 0 ;;
@@ -826,6 +844,12 @@ job="$2"
 printf '%s' "$job" > HOME/last-job
 echo "WORKER fake" >&2
 echo "PROGRESS 0.5 halfway" >&2
+hold=$(grep -o '"hold":"[a-z0-9]*' "$job/spec.json" | cut -d'"' -f4)
+if [ -n "$hold" ]; then
+  echo "$hold" >> HOME/order
+  echo "holding $hold" >&2
+  while [ ! -e HOME/release-$hold ]; do sleep 0.1; done
+fi
 if grep -q '"wait"' "$job/spec.json"; then
   while true; do touch HOME/alive; sleep 0.1; done
 fi
@@ -1212,5 +1236,338 @@ exit 0
         pair.b.service.reset();
         pair.a.service.reset();
         EXPECT_FALSE(g_file_test(path.c_str(), G_FILE_TEST_EXISTS));
+    }
+
+    namespace
+    {
+        GenStartOutcome StartJob(Machine& from, Machine& to, const std::string& label, const std::string& spec, const std::vector<std::string>& inputs = {})
+        {
+            GenStartOutcome outcome;
+            EXPECT_TRUE(OnConnection(from, to, [&](Channel& channel) { outcome = GenJob(channel).Start({label, spec, 0}, inputs); }));
+            return outcome;
+        }
+
+        GenStatusReply ListJobs(Machine& from, Machine& to)
+        {
+            GenStatusReply reply;
+            std::string error;
+            EXPECT_TRUE(OnConnection(from, to, [&](Channel& channel) { EXPECT_TRUE(AskGenJobs(channel, reply, error)) << error; }));
+            return reply;
+        }
+
+        // A job's state in GENJOBS's JSON ("" when it is not listed).
+        std::string StateIn(const std::string& json, const std::string& id)
+        {
+            const size_t at = json.find("{\"id\":\"" + id + "\"");
+            const std::string key = "\"state\":\"";
+            const size_t state = at == std::string::npos ? std::string::npos : json.find(key, at);
+            return state == std::string::npos ? std::string() : json.substr(state + key.size(), json.find('"', state + key.size()) - state - key.size());
+        }
+
+        bool WaitForState(Machine& from, Machine& to, const std::string& id, const std::string& state, int waitMs = WaitMs)
+        {
+            const gint64 end = g_get_monotonic_time() + static_cast<gint64>(waitMs) * 1000;
+            while (g_get_monotonic_time() < end)
+            {
+                if (StateIn(ListJobs(from, to).json, id) == state)
+                {
+                    return true;
+                }
+                TestSupport::RunUntil([] { return false; }, 100);
+            }
+            return false;
+        }
+
+        GenOutcome FetchJob(Machine& from, Machine& to, const std::string& id, bool remove, const std::string& out)
+        {
+            GenOutcome outcome;
+            from.home.MakeFolder(out);
+            EXPECT_TRUE(OnConnection(from, to, [&](Channel& channel) { outcome = GenJob(channel).Fetch(id, remove, from.home / out); }));
+            return outcome;
+        }
+
+        std::optional<GenJobPhase> CancelJob(Machine& from, Machine& to, const std::string& id, std::string& error)
+        {
+            std::optional<GenJobPhase> phase;
+            EXPECT_TRUE(OnConnection(from, to, [&](Channel& channel) { phase = CancelGenJob(channel, id, error); }));
+            return phase;
+        }
+
+        // GENATTACH from line `from` until the job ends; `onLine` sees each line as it comes.
+        GenOutcome AttachJob(Machine& from, Machine& to, const std::string& id, uint64_t line, std::vector<std::string>& log,
+            const std::function<void(const std::string&)>& onLine = {}, GenAttachReply* opened = nullptr)
+        {
+            GenOutcome outcome;
+            EXPECT_TRUE(OnConnection(from, to, [&](Channel& channel) {
+                outcome = GenJob(channel).Attach(
+                    id, line,
+                    [&](const GenAttachReply& reply) {
+                        if (opened)
+                        {
+                            *opened = reply;
+                        }
+                    },
+                    [&](const std::string& text) {
+                        log.push_back(text);
+                        if (onLine)
+                        {
+                            onLine(text);
+                        }
+                    });
+            }, WaitMs * 2));
+            return outcome;
+        }
+
+        // Waits until the fake worker has started on the job held by `name`.
+        bool Holding(Machine& machine, const std::string& name)
+        {
+            return TestSupport::RunUntil([&] { return Contents(machine.home / "order").find(name + "\n") != std::string::npos; }, WaitMs);
+        }
+
+        void Release(Machine& machine, const std::string& name)
+        {
+            machine.home.MakeFile("release-" + name);
+        }
+    }
+
+    TEST(Service, ADetachedJobRunsOnWithoutItsCallerAndItsFilesWaitToBeFetched)
+    {
+        PairedPair pair(Generator());
+        ASSERT_TRUE(pair.Pair());
+        pair.a.home.MakeFile("key.png", std::string("PNG\0data\n", 9));
+        const GenStartOutcome started = StartJob(pair.a, pair.b, "fire wall", "{\"hold\":\"one\"}", {pair.a.home / "key.png"});
+        ASSERT_TRUE(started.ok) << started.error;
+        EXPECT_TRUE(ValidGenJobId(started.id));
+        EXPECT_EQ(started.position, 0);
+        // The caller is gone; the job runs on, in its folder under jobs/.
+        ASSERT_TRUE(Holding(pair.b, "one"));
+        EXPECT_EQ(Contents(pair.b.home / "last-job"), pair.b.home / ("jobs/" + started.id));
+        ASSERT_TRUE(TestSupport::RunUntil([&] { return !pair.b.generating.empty(); }, WaitMs));
+        EXPECT_EQ(pair.b.generating[0], pair.b.Other()->name + ":fire wall");
+
+        // Listed, in GENSTATUS as the running job, and not yet fetchable.
+        const GenStatusReply listed = ListJobs(pair.a, pair.b);
+        EXPECT_EQ(StateIn(listed.json, started.id), "running");
+        EXPECT_NE(listed.text.find(started.id + "  running  fire wall for "), std::string::npos) << listed.text;
+        Fields status;
+        ASSERT_TRUE(OnConnection(pair.a, pair.b, [&](Channel& channel) { channel.WriteFrame({"GENSTATUS"}) && channel.ReadFrame(status); }));
+        const auto parsed = ParseGenStatusReply(status);
+        ASSERT_TRUE(parsed);
+        EXPECT_NE(parsed->json.find("\"label\":\"fire wall\""), std::string::npos) << parsed->json;
+        EXPECT_NE(parsed->json.find("\"job\":\"" + started.id + "\""), std::string::npos) << parsed->json;
+        const GenOutcome early = FetchJob(pair.a, pair.b, started.id, true, "early");
+        EXPECT_FALSE(early.done);
+        EXPECT_EQ(early.error, "That job is still running.");
+
+        // Following it: what it wrote so far, then live until it ends.
+        std::vector<std::string> log;
+        GenAttachReply opened;
+        const GenOutcome followed = AttachJob(pair.a, pair.b, started.id, 0, log, [&](const std::string& line) {
+            if (line == "holding one")
+            {
+                Release(pair.b, "one");
+            }
+        }, &opened);
+        EXPECT_EQ(opened.phase, GenJobPhase::Running);
+        ASSERT_TRUE(followed.done) << followed.error;
+        EXPECT_EQ(followed.exitCode, 0);
+        EXPECT_EQ(log, (std::vector<std::string>{"PROGRESS 0.5 halfway", "holding one", "done"}));
+        ASSERT_TRUE(TestSupport::RunUntil([&] { return !pair.b.genEnded.empty(); }, WaitMs));
+        EXPECT_NE(pair.b.genEnded[0].find(":fire wall:exit 0"), std::string::npos) << pair.b.genEnded[0];
+        EXPECT_FALSE(pair.b.genProgress.empty());
+
+        // Again later, from a line on.
+        std::vector<std::string> rest;
+        EXPECT_TRUE(AttachJob(pair.a, pair.b, started.id, 2, rest).done);
+        EXPECT_EQ(rest, (std::vector<std::string>{"done"}));
+
+        // Fetched and kept, then fetched and removed.
+        const GenOutcome kept = FetchJob(pair.a, pair.b, started.id, false, "kept");
+        ASSERT_TRUE(kept.done) << kept.error;
+        EXPECT_EQ(kept.files, (std::vector<std::string>{"copy.png", "result.json"}));
+        EXPECT_EQ(Contents(pair.a.home / "kept/copy.png"), std::string("PNG\0data\n", 9));
+        EXPECT_EQ(StateIn(ListJobs(pair.a, pair.b).json, started.id), "done");
+        const GenOutcome taken = FetchJob(pair.a, pair.b, started.id, true, "taken");
+        ASSERT_TRUE(taken.done) << taken.error;
+        EXPECT_EQ(taken.exitCode, 0);
+        EXPECT_EQ(taken.files.size(), 2u);
+        EXPECT_FALSE(g_file_test((pair.b.home / ("jobs/" + started.id)).c_str(), G_FILE_TEST_EXISTS));
+        EXPECT_EQ(ListJobs(pair.a, pair.b).text, "No detached jobs.");
+        const GenOutcome gone = FetchJob(pair.a, pair.b, started.id, true, "gone");
+        EXPECT_EQ(gone.error, "No such job on that computer.");
+    }
+
+    TEST(Service, DetachedJobsWaitInLineAndCanBeCancelledWaitingOrRunning)
+    {
+        PairedPair pair(Generator());
+        ASSERT_TRUE(pair.Pair());
+        pair.a.service->SetWatching(true);
+        const GenStartOutcome one = StartJob(pair.a, pair.b, "one", "{\"hold\":\"one\"}");
+        const GenStartOutcome two = StartJob(pair.a, pair.b, "two", "{\"hold\":\"two\"}");
+        const GenStartOutcome three = StartJob(pair.a, pair.b, "three", "{\"hold\":\"three\"}");
+        ASSERT_TRUE(one.ok && two.ok && three.ok) << one.error << two.error << three.error;
+        EXPECT_EQ(one.position, 0);
+        EXPECT_EQ(two.position, 1);
+        EXPECT_EQ(three.position, 2);
+        ASSERT_TRUE(Holding(pair.b, "one"));
+
+        // Everyone sees the line: GENSTATUS, b's own door, a's view of b.
+        Fields status;
+        ASSERT_TRUE(OnConnection(pair.a, pair.b, [&](Channel& channel) { channel.WriteFrame({"GENSTATUS"}) && channel.ReadFrame(status); }));
+        const auto parsed = ParseGenStatusReply(status);
+        ASSERT_TRUE(parsed);
+        EXPECT_NE(parsed->json.find("\"queued\":2"), std::string::npos) << parsed->json;
+        EXPECT_NE(parsed->text.find("2 queued"), std::string::npos) << parsed->text;
+        ASSERT_TRUE(TestSupport::RunUntil([&] { return !pair.b.peers.empty() && pair.b.peers[0].gen.queued == 2; }, WaitMs));
+        ASSERT_TRUE(TestSupport::RunUntil([&] { return pair.a.Other() && pair.a.Other()->gen.running && pair.a.Other()->gen.queued == 2; }, WaitMs));
+        GenAttachReply waiting;
+        std::vector<std::string> none;
+        ASSERT_TRUE(OnConnection(pair.a, pair.b, [&](Channel& channel) {
+            Fields reply;
+            channel.WriteFrame(EncodeGenAttachRequest({three.id, 0}));
+            channel.ReadFrame(reply);
+            waiting = ParseGenAttachReply(reply).value_or(GenAttachReply{});
+        }));
+        EXPECT_EQ(waiting.phase, GenJobPhase::Queued);
+        EXPECT_EQ(waiting.position, 2);
+
+        // An attached job is turned away while they run and wait, as before.
+        const JobResult attached = RunJob(pair, "{}");
+        EXPECT_FALSE(attached.outcome.done);
+        EXPECT_EQ(attached.outcome.error, "Busy with another job.");
+
+        // A waiting job leaves the line; it never runs.
+        std::string error;
+        EXPECT_EQ(CancelJob(pair.a, pair.b, three.id, error), GenJobPhase::Cancelled) << error;
+        EXPECT_EQ(StateIn(ListJobs(pair.a, pair.b).json, three.id), "cancelled");
+        EXPECT_FALSE(CancelJob(pair.a, pair.b, three.id, error));
+        EXPECT_NE(error.find("ended already"), std::string::npos) << error;
+
+        // One ends, so two starts.
+        Release(pair.b, "one");
+        ASSERT_TRUE(Holding(pair.b, "two"));
+        ASSERT_TRUE(WaitForState(pair.a, pair.b, one.id, "done"));
+        EXPECT_EQ(StateIn(ListJobs(pair.a, pair.b).json, two.id), "running");
+
+        // A running job is stopped; what it wrote stays.
+        EXPECT_EQ(CancelJob(pair.a, pair.b, two.id, error), GenJobPhase::Cancelled) << error;
+        const GenOutcome fetched = FetchJob(pair.a, pair.b, two.id, false, "two");
+        EXPECT_FALSE(fetched.done);
+        EXPECT_EQ(fetched.error, "Cancelled.");
+        EXPECT_EQ(Contents(pair.b.home / "order"), "one\ntwo\n");
+        ASSERT_TRUE(TestSupport::RunUntil([&] {
+            return std::any_of(pair.b.genEnded.begin(), pair.b.genEnded.end(), [](const std::string& e) { return e.find(":two:Cancelled.") != std::string::npos; });
+        }, WaitMs));
+
+        // Stopped from b's own figure, like an attached one.
+        const GenStartOutcome four = StartJob(pair.a, pair.b, "four", "{\"hold\":\"four\"}");
+        ASSERT_TRUE(four.ok) << four.error;
+        EXPECT_EQ(four.position, 0);
+        ASSERT_TRUE(Holding(pair.b, "four"));
+        ASSERT_TRUE(TestSupport::RunUntil([&] { return pair.b.service->StopLocalJob(); }, WaitMs));
+        ASSERT_TRUE(WaitForState(pair.a, pair.b, four.id, "cancelled"));
+        EXPECT_NE(ListJobs(pair.a, pair.b).text.find("Stopped by that computer's user."), std::string::npos);
+
+        // The slot is free again for an attached job; a job that has ended can be removed, one that has not cannot.
+        const JobResult after = RunJob(pair, "{}");
+        EXPECT_TRUE(after.outcome.done) << after.outcome.error;
+        bool removed = false;
+        ASSERT_TRUE(OnConnection(pair.a, pair.b, [&](Channel& channel) { removed = RemoveGenJob(channel, one.id, error); }));
+        EXPECT_TRUE(removed) << error;
+        EXPECT_FALSE(g_file_test((pair.b.home / ("jobs/" + one.id)).c_str(), G_FILE_TEST_EXISTS));
+        EXPECT_EQ(StateIn(ListJobs(pair.a, pair.b).json, one.id), "");
+    }
+
+    TEST(Service, AnyPairedComputerCanFollowCancelAndFetchAnothersJob)
+    {
+        PairedPair pair(Generator());
+        ASSERT_TRUE(pair.Pair());
+        // c pairs with b too.
+        Machine c;
+        ASSERT_TRUE(c.service->Start());
+        ASSERT_TRUE(TestSupport::RunUntil([&] {
+            return std::any_of(c.peers.begin(), c.peers.end(), [&](const PeerView& v) { return v.fingerprint == pair.b.service->Fingerprint(); });
+        }, WaitMs));
+        bool finished = false, accepted = false;
+        c.service->Pair(pair.b.service->Fingerprint(), [&](const PairProgress& progress) {
+            finished = progress.finished;
+            accepted = progress.accepted;
+        });
+        ASSERT_TRUE(TestSupport::RunUntil([&] { return finished; }, WaitMs));
+        ASSERT_TRUE(accepted);
+
+        const GenStartOutcome started = StartJob(pair.a, pair.b, "a's job", "{\"hold\":\"one\"}");
+        ASSERT_TRUE(started.ok) << started.error;
+        ASSERT_TRUE(Holding(pair.b, "one"));
+        const GenStatusReply seen = ListJobs(c, pair.b);
+        EXPECT_EQ(StateIn(seen.json, started.id), "running");
+        // Said with the name b knows a by, whoever asks.
+        EXPECT_NE(seen.json.find("\"for\":" + JsonString(pair.a.service->SelfName()) + ",\"peer\":\"" + pair.a.service->Fingerprint()), std::string::npos)
+            << seen.json;
+        std::string error;
+        EXPECT_EQ(CancelJob(c, pair.b, started.id, error), GenJobPhase::Cancelled) << error;
+        std::vector<std::string> log;
+        const GenOutcome followed = AttachJob(c, pair.b, started.id, 0, log);
+        EXPECT_EQ(followed.error, "Cancelled.");
+        // (An interactive shell whose child was killed may add a line of its own.)
+        ASSERT_GE(log.size(), 2u);
+        EXPECT_EQ(std::vector<std::string>(log.begin(), log.begin() + 2), (std::vector<std::string>{"PROGRESS 0.5 halfway", "holding one"}));
+        const GenOutcome fetched = FetchJob(c, pair.b, started.id, true, "out");
+        EXPECT_EQ(fetched.error, "Cancelled.");
+        EXPECT_EQ(ListJobs(pair.a, pair.b).text, "No detached jobs.");
+    }
+
+    TEST(Service, DetachedJobsOutliveGibsonAndAreFoundAgainWhenItStarts)
+    {
+        PairedPair pair(Generator());
+        ASSERT_TRUE(pair.Pair());
+        const GenStartOutcome fast = StartJob(pair.a, pair.b, "fast", "{}");
+        ASSERT_TRUE(fast.ok) << fast.error;
+        ASSERT_TRUE(WaitForState(pair.a, pair.b, fast.id, "done"));
+        const GenStartOutcome one = StartJob(pair.a, pair.b, "one", "{\"hold\":\"one\"}");
+        const GenStartOutcome two = StartJob(pair.a, pair.b, "two", "{\"hold\":\"two\"}");
+        ASSERT_TRUE(one.ok && two.ok);
+        ASSERT_TRUE(Holding(pair.b, "one"));
+
+        // Gibson goes away; the job does not.
+        pair.b.service.reset();
+        const std::optional<std::string> pidText = [&]() -> std::optional<std::string> {
+            const std::string text = Contents(pair.b.home / ("jobs/" + one.id + "/pid"));
+            return text == "<missing>" ? std::nullopt : std::optional{text};
+        }();
+        ASSERT_TRUE(pidText);
+        const pid_t supervisor = static_cast<pid_t>(std::atoi(pidText->c_str()));
+        ASSERT_GT(supervisor, 1);
+        TestSupport::RunUntil([] { return false; }, 500);
+        EXPECT_EQ(kill(supervisor, 0), 0);
+
+        // It comes back, finds the job still running and follows it again; the line is as it was.
+        const size_t heard = pair.b.generating.size();
+        ASSERT_TRUE(pair.b.Restart());
+        ASSERT_TRUE(TestSupport::RunUntil([&] { return pair.b.generating.size() > heard; }, WaitMs));
+        EXPECT_NE(pair.b.generating.back().find(":one"), std::string::npos) << pair.b.generating.back();
+        GenStatusReply listed = ListJobs(pair.a, pair.b);
+        EXPECT_EQ(StateIn(listed.json, fast.id), "done");
+        EXPECT_EQ(StateIn(listed.json, one.id), "running");
+        EXPECT_EQ(StateIn(listed.json, two.id), "queued");
+
+        // Away again, and this time the job dies with no one there (a reboot, an OOM kill).
+        pair.b.service.reset();
+        kill(-supervisor, SIGKILL);
+        TestSupport::RunUntil([&] { return kill(supervisor, 0) != 0; }, WaitMs);
+        ASSERT_TRUE(pair.b.Restart());
+        ASSERT_TRUE(Holding(pair.b, "two"));
+        listed = ListJobs(pair.a, pair.b);
+        EXPECT_EQ(StateIn(listed.json, one.id), "failed");
+        EXPECT_NE(listed.json.find("while Gibson was not running"), std::string::npos) << listed.json;
+        EXPECT_EQ(StateIn(listed.json, two.id), "running");
+        Release(pair.b, "two");
+        ASSERT_TRUE(WaitForState(pair.a, pair.b, two.id, "done"));
+
+        // What ended before the restarts is still there to fetch.
+        const GenOutcome fetched = FetchJob(pair.a, pair.b, fast.id, true, "fast");
+        ASSERT_TRUE(fetched.done) << fetched.error;
+        EXPECT_EQ(fetched.exitCode, 0);
+        EXPECT_NE(Contents(pair.a.home / "fast/result.json").find("\"main\""), std::string::npos);
     }
 }

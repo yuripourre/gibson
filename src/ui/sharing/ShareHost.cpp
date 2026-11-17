@@ -81,6 +81,8 @@ namespace Gibson
         settings.genTimeoutSeconds = m_app.config.genTimeout;
         g_autofree char* genFolder = g_build_filename(g_get_user_cache_dir(), AppFolder, "gen", nullptr);
         settings.genFolder = genFolder;
+        g_autofree char* genJobsFolder = g_build_filename(g_get_user_cache_dir(), AppFolder, "jobs", nullptr);
+        settings.genJobsFolder = genJobsFolder;
         settings.apiSocket = ApiSocketPath();
 
         m_service = std::make_unique<ShareService>(std::move(settings), std::move(callbacks));

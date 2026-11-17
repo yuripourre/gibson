@@ -50,9 +50,6 @@ namespace Gibson
             return true;
         }
 
-        // The little JSON a peer line is: one flat object of strings, numbers and booleans.
-        using JsonValue = std::variant<std::string, double, bool>;
-
         class FlatJson
         {
         public:
@@ -262,6 +259,11 @@ namespace Gibson
         };
     }
 
+    std::optional<std::map<std::string, JsonValue>> ParseFlatJson(std::string_view text)
+    {
+        return FlatJson(text).Object();
+    }
+
     std::vector<ApiPeer> ApiPeersOf(const std::vector<PeerView>& views)
     {
         std::vector<ApiPeer> peers;
@@ -310,7 +312,7 @@ namespace Gibson
 
     std::optional<ApiPeer> ParseApiPeer(std::string_view line)
     {
-        const auto object = FlatJson(line).Object();
+        const auto object = ParseFlatJson(line);
         if (!object)
         {
             return std::nullopt;

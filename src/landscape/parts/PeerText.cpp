@@ -13,6 +13,12 @@ namespace Gibson
             return FormatDuration(std::max(0.0, seconds)) + " ago";
         }
 
+        // " · 2 more waiting": the detached jobs in line behind this one.
+        std::string WaitingText(const PeerGenJob& job)
+        {
+            return job.queued > 0 ? " · " + std::to_string(job.queued) + " more waiting" : std::string();
+        }
+
         // "running 10m, about 30m left": linear from what is done so far.
         std::string RunningText(const PeerGenJob& job)
         {
@@ -114,7 +120,7 @@ namespace Gibson
         }
         if (peer.gen.running)
         {
-            text += "\n" + GeneratingText(peer) + " · " + peer.gen.label + " · " + RunningText(peer.gen);
+            text += "\n" + GeneratingText(peer) + " · " + peer.gen.label + " · " + RunningText(peer.gen) + WaitingText(peer.gen);
             if (!peer.gen.message.empty())
             {
                 text += "\n" + peer.gen.message;
@@ -163,7 +169,7 @@ namespace Gibson
             {
                 text += " " + std::to_string(static_cast<int>(peer.gen.progress * PercentScale)) + "%";
             }
-            text += " on " + peer.gen.label + " · " + RunningText(peer.gen);
+            text += " on " + peer.gen.label + " · " + RunningText(peer.gen) + WaitingText(peer.gen);
             if (!peer.gen.message.empty())
             {
                 text += "\n" + peer.gen.message;

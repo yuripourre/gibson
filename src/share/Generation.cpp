@@ -18,7 +18,10 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <limits>
+#include <map>
 #include <set>
+#include <variant>
 
 namespace Gibson
 {
@@ -135,42 +138,66 @@ namespace Gibson
         return ValidFileName(name);
     }
 
+    namespace
+    {
+        Fields EncodeRequestAs(const char* verb, const GenRequest& request)
+        {
+            return {verb, HexEncode(SanitizeText(request.label, MaxGenLabelBytes)), HexEncode(request.spec), std::to_string(request.inputs)};
+        }
+
+        std::optional<GenRequest> ParseRequestAs(const char* verb, const Fields& fields, std::string& error)
+        {
+            error = "bad request";
+            if (fields.size() != RequestFields || fields[0] != verb)
+            {
+                return std::nullopt;
+            }
+            const std::optional<std::string> label = HexDecode(fields[1]);
+            const std::optional<std::string> spec = HexDecode(fields[2]);
+            const std::optional<uint64_t> inputs = WholeNumber(fields[3]);
+            if (!label || !spec || !inputs || spec->empty())
+            {
+                return std::nullopt;
+            }
+            if (spec->size() > MaxGenSpecBytes)
+            {
+                error = "The spec is too big.";
+                return std::nullopt;
+            }
+            if (*inputs > static_cast<uint64_t>(MaxGenFiles))
+            {
+                error = "Too many input files.";
+                return std::nullopt;
+            }
+            error.clear();
+            GenRequest request;
+            request.label = SanitizeText(*label, MaxGenLabelBytes);
+            request.spec = *spec;
+            request.inputs = static_cast<int>(*inputs);
+            return request;
+        }
+    }
+
     Fields EncodeGenRequest(const GenRequest& request)
     {
-        return {"GEN", HexEncode(SanitizeText(request.label, MaxGenLabelBytes)), HexEncode(request.spec), std::to_string(request.inputs)};
+        return EncodeRequestAs("GEN", request);
     }
 
     std::optional<GenRequest> ParseGenRequest(const Fields& fields, std::string& error)
     {
-        error = "bad request";
-        if (fields.size() != RequestFields || fields[0] != "GEN")
-        {
-            return std::nullopt;
-        }
-        const std::optional<std::string> label = HexDecode(fields[1]);
-        const std::optional<std::string> spec = HexDecode(fields[2]);
-        const std::optional<uint64_t> inputs = WholeNumber(fields[3]);
-        if (!label || !spec || !inputs || spec->empty())
-        {
-            return std::nullopt;
-        }
-        if (spec->size() > MaxGenSpecBytes)
-        {
-            error = "The spec is too big.";
-            return std::nullopt;
-        }
-        if (*inputs > static_cast<uint64_t>(MaxGenFiles))
-        {
-            error = "Too many input files.";
-            return std::nullopt;
-        }
-        error.clear();
-        GenRequest request;
-        request.label = SanitizeText(*label, MaxGenLabelBytes);
-        request.spec = *spec;
-        request.inputs = static_cast<int>(*inputs);
-        return request;
+        return ParseRequestAs("GEN", fields, error);
     }
+
+    Fields EncodeGenStartRequest(const GenRequest& request)
+    {
+        return EncodeRequestAs("GENSTART", request);
+    }
+
+    std::optional<GenRequest> ParseGenStartRequest(const Fields& fields, std::string& error)
+    {
+        return ParseRequestAs("GENSTART", fields, error);
+    }
+
 
     Fields EncodeGenCapsReply(const std::string& caps)
     {
@@ -344,6 +371,43 @@ namespace Gibson
         }
     }
 
+    bool ReceiveGenInputs(Channel& channel, const std::string& folder, int count, std::string& why)
+    {
+        uint64_t total = 0;
+        for (int i = 0; i < count; ++i)
+        {
+            Fields fields;
+            if (!channel.ReadFrame(fields))
+            {
+                return false;
+            }
+            const std::optional<GenFrame> frame = ParseGenFrame(fields);
+            if (frame && frame->kind == GenFrame::Kind::Cancel)
+            {
+                why = Cancelled;
+                return false;
+            }
+            if (!frame || frame->kind != GenFrame::Kind::File)
+            {
+                why = "bad request";
+                return false;
+            }
+            total += frame->size;
+            if (total > MaxGenInputBytes)
+            {
+                why = "The inputs are too big (2 GB at most).";
+                return false;
+            }
+            std::string error;
+            if (!ReceiveGenFile(channel, folder + "/" + frame->text, frame->size, error))
+            {
+                why = channel.Closed() ? "" : "Cannot store the input " + frame->text + " (is a name sent twice?).";
+                return false;
+            }
+        }
+        return true;
+    }
+
     bool SendGenFile(Channel& channel, const std::string& path, const std::string& name, uint64_t size)
     {
         uint64_t actual = 0;
@@ -392,29 +456,59 @@ namespace Gibson
         return true;
     }
 
+    namespace
+    {
+        constexpr const char* NotUnderstood = "That computer sent something this Gibson does not understand.";
+
+        // Why a request and its inputs cannot go out as they are; empty when they can.
+        std::string CheckRequest(const GenRequest& request, const std::vector<std::string>& inputs)
+        {
+            if (request.spec.empty() || request.spec.size() > MaxGenSpecBytes)
+            {
+                return "The spec must be between 1 byte and " + std::to_string(MaxGenSpecBytes / 1024) + " KB.";
+            }
+            if (inputs.size() > static_cast<size_t>(MaxGenFiles))
+            {
+                return "Too many input files.";
+            }
+            std::set<std::string> names;
+            for (const std::string& input : inputs)
+            {
+                g_autofree char* base = g_path_get_basename(input.c_str());
+                if (!ValidGenName(base) || !names.insert(base).second)
+                {
+                    return std::string("Cannot send ") + input + ": inputs need distinct plain file names.";
+                }
+            }
+            return {};
+        }
+    }
+
+    std::string GenReplyError(const Fields& reply)
+    {
+        if (reply.empty())
+        {
+            return Lost;
+        }
+        if (reply[0] != "ERR" || reply.size() < 2)
+        {
+            return NotUnderstood;
+        }
+        if (reply[1] == "unknown request")
+        {
+            return "That computer's Gibson does not know detached jobs yet (update it first).";
+        }
+        return SanitizeText(reply[1], MaxGenReasonBytes);
+    }
+
     GenOutcome GenJob::Run(const GenRequest& request, const std::vector<std::string>& inputs, const std::string& outFolder,
         const std::function<void(const std::string&)>& log)
     {
         GenOutcome outcome;
-        if (request.spec.empty() || request.spec.size() > MaxGenSpecBytes)
+        outcome.error = CheckRequest(request, inputs);
+        if (!outcome.error.empty())
         {
-            outcome.error = "The spec must be between 1 byte and " + std::to_string(MaxGenSpecBytes / 1024) + " KB.";
             return outcome;
-        }
-        if (inputs.size() > static_cast<size_t>(MaxGenFiles))
-        {
-            outcome.error = "Too many input files.";
-            return outcome;
-        }
-        std::set<std::string> names;
-        for (const std::string& input : inputs)
-        {
-            g_autofree char* base = g_path_get_basename(input.c_str());
-            if (!ValidGenName(base) || !names.insert(base).second)
-            {
-                outcome.error = std::string("Cannot send ") + input + ": inputs need distinct plain file names.";
-                return outcome;
-            }
         }
 
         // The worker may be quiet for a long time; the keepalive ends dead links.
@@ -431,7 +525,97 @@ namespace Gibson
         {
             return outcome;
         }
+        Receive(outFolder, log, outcome);
+        return outcome;
+    }
 
+    GenStartOutcome GenJob::Start(const GenRequest& request, const std::vector<std::string>& inputs)
+    {
+        GenStartOutcome outcome;
+        outcome.error = CheckRequest(request, inputs);
+        if (!outcome.error.empty())
+        {
+            return outcome;
+        }
+        GenRequest sent = request;
+        sent.inputs = static_cast<int>(inputs.size());
+        Fields reply;
+        if (!m_channel.WriteFrame(EncodeGenStartRequest(sent)) || !m_channel.ReadFrame(reply) || reply.size() != 2 || reply[0] != "OK")
+        {
+            outcome.error = GenReplyError(reply);
+            return outcome;
+        }
+        outcome.id = reply[1];
+        if (!SendInputs(inputs, outcome.error))
+        {
+            return outcome;
+        }
+        Fields last;
+        if (!m_channel.ReadFrame(last))
+        {
+            outcome.error = Lost;
+            return outcome;
+        }
+        if (const std::optional<GenStartReply> placed = ParseGenStartReply(last))
+        {
+            outcome.ok = placed->id == outcome.id;
+            outcome.position = placed->position;
+            outcome.error = outcome.ok ? std::string() : NotUnderstood;
+            return outcome;
+        }
+        const std::optional<GenFrame> failed = ParseGenFrame(last);
+        outcome.error = failed && failed->kind == GenFrame::Kind::Fail ? failed->text : NotUnderstood;
+        return outcome;
+    }
+
+    GenOutcome GenJob::Attach(const std::string& id, uint64_t from, const std::function<void(const GenAttachReply&)>& opened,
+        const std::function<void(const std::string&)>& log)
+    {
+        GenOutcome outcome;
+        // A queued job may wait for hours before its first line; the keepalive ends dead links.
+        m_channel.SetIdleForever();
+        Fields reply;
+        if (!m_channel.WriteFrame(EncodeGenAttachRequest({id, from})) || !m_channel.ReadFrame(reply))
+        {
+            outcome.error = Lost;
+            return outcome;
+        }
+        const std::optional<GenAttachReply> state = ParseGenAttachReply(reply);
+        if (!state)
+        {
+            outcome.error = GenReplyError(reply);
+            return outcome;
+        }
+        if (opened)
+        {
+            opened(*state);
+        }
+        // Only LOG and the end come; FILE would be a broken peer, and lands nowhere.
+        Receive("", log, outcome);
+        return outcome;
+    }
+
+    GenOutcome GenJob::Fetch(const std::string& id, bool remove, const std::string& outFolder)
+    {
+        GenOutcome outcome;
+        m_channel.SetIdleForever();
+        Fields reply;
+        if (!m_channel.WriteFrame(EncodeGenFetchRequest({id, remove})) || !m_channel.ReadFrame(reply))
+        {
+            outcome.error = Lost;
+            return outcome;
+        }
+        if (reply != Fields{"OK"})
+        {
+            outcome.error = GenReplyError(reply);
+            return outcome;
+        }
+        Receive(outFolder, nullptr, outcome);
+        return outcome;
+    }
+
+    void GenJob::Receive(const std::string& outFolder, const std::function<void(const std::string&)>& log, GenOutcome& outcome)
+    {
         uint64_t received = 0;
         Fields fields;
         while (m_channel.ReadFrame(fields))
@@ -439,8 +623,8 @@ namespace Gibson
             const std::optional<GenFrame> frame = ParseGenFrame(fields);
             if (!frame)
             {
-                outcome.error = "That computer sent something this Gibson does not understand.";
-                return outcome;
+                outcome.error = NotUnderstood;
+                return;
             }
             switch (frame->kind)
             {
@@ -453,23 +637,28 @@ namespace Gibson
             case GenFrame::Kind::File:
             {
                 received += frame->size;
+                if (outFolder.empty())
+                {
+                    outcome.error = NotUnderstood;
+                    return;
+                }
                 if (outcome.files.size() >= static_cast<size_t>(MaxGenFiles) || received > MaxGenOutputBytes)
                 {
                     outcome.error = "The job's files are too big.";
-                    return outcome;
+                    return;
                 }
                 const std::string path = outFolder + "/" + frame->text;
                 const std::string partial = path + PartialSuffix;
                 unlink(partial.c_str());
                 if (!ReceiveGenFile(m_channel, partial, frame->size, outcome.error))
                 {
-                    return outcome;
+                    return;
                 }
                 if (rename(partial.c_str(), path.c_str()) != 0)
                 {
                     unlink(partial.c_str());
                     outcome.error = "Cannot write " + path + ".";
-                    return outcome;
+                    return;
                 }
                 outcome.files.push_back(frame->text);
                 break;
@@ -477,17 +666,16 @@ namespace Gibson
             case GenFrame::Kind::Done:
                 outcome.done = true;
                 outcome.exitCode = frame->exitCode;
-                return outcome;
+                return;
             case GenFrame::Kind::Fail:
                 outcome.error = frame->text;
-                return outcome;
+                return;
             case GenFrame::Kind::Cancel:
-                outcome.error = "That computer sent something this Gibson does not understand.";
-                return outcome;
+                outcome.error = NotUnderstood;
+                return;
             }
         }
         outcome.error = m_cancel ? Cancelled : Lost;
-        return outcome;
     }
 
     bool GenJob::SendInputs(const std::vector<std::string>& inputs, std::string& error)
@@ -693,7 +881,7 @@ namespace Gibson
         return workers;
     }
 
-    void GenJobState::Start(const std::string& peer, const std::string& label, double now)
+    void GenJobState::Start(const std::string& peer, const std::string& label, double startedAt, const std::string& id)
     {
         std::lock_guard lock(m_mutex);
         m_stop = false;
@@ -701,7 +889,8 @@ namespace Gibson
         m_job.peer = peer;
         m_job.label = label;
         m_job.worker.clear();
-        m_job.startedAt = now;
+        m_job.id = id;
+        m_job.startedAt = startedAt;
         m_job.progress = -1;
         m_job.message.clear();
         m_lines.clear();
@@ -789,6 +978,10 @@ namespace Gibson
         {
             const double elapsed = std::max(0.0, now - job.startedAt);
             out += ",\"label\":" + JsonString(job.label) + ",\"for\":" + JsonString(peerName);
+            if (!job.id.empty())
+            {
+                out += ",\"job\":" + JsonString(job.id);
+            }
             out += ",\"elapsed\":" + JsonNumber(elapsed);
             out += ",\"progress\":" + (job.progress >= 0 ? JsonNumber(job.progress) : std::string("null"));
             out += ",\"message\":" + JsonString(job.message);
@@ -801,6 +994,10 @@ namespace Gibson
                 out += (i ? "," : "") + JsonString(job.lines[i]);
             }
             out += "]";
+        }
+        if (job.queued > 0)
+        {
+            out += ",\"queued\":" + std::to_string(job.queued);
         }
         if (!job.lastLabel.empty())
         {
@@ -847,6 +1044,10 @@ namespace Gibson
             {
                 text += ", about " + FormatDuration(elapsed * (1 - job.progress) / job.progress) + " left";
             }
+            if (job.queued > 0)
+            {
+                text += " · " + std::to_string(job.queued) + " queued";
+            }
             for (const std::string& line : job.lines)
             {
                 text += "\n  " + line;
@@ -854,7 +1055,7 @@ namespace Gibson
         }
         else
         {
-            text = "Idle";
+            text = job.queued > 0 ? "Idle, " + std::to_string(job.queued) + " queued" : "Idle";
             if (!job.lastLabel.empty())
             {
                 text += " (last: " + job.lastLabel + ", " + job.lastOutcome + ", " + FormatDuration(std::max(0.0, now - job.lastEndedAt)) + " ago)";
@@ -888,7 +1089,7 @@ namespace Gibson
         const int permille = job.progress < 0 ? -1 : static_cast<int>(std::lround(std::clamp(job.progress, 0.0f, 1.0f) * 1000));
         return {"GENJOB", job.running ? "1" : "0", HexEncode(job.label.substr(0, MaxGenLabelBytes)), std::to_string(permille),
             HexEncode(job.message.substr(0, MaxGenStatusLineBytes)), std::to_string(static_cast<long long>(std::max(0.0, job.elapsed))),
-            HexEncode(job.worker.substr(0, MaxGenWorkerNameBytes))};
+            HexEncode(job.worker.substr(0, MaxGenWorkerNameBytes)), std::to_string(std::max(0, job.queued))};
     }
 
     std::optional<PeerGenJob> ParseGenJob(const Fields& frame)
@@ -924,6 +1125,488 @@ namespace Gibson
                 job.worker = *worker;
             }
         }
+        // Older Gibsons have no queue to tell about.
+        int queued = 0;
+        if (frame.size() > 7 && number(frame[7], queued) && queued >= 0)
+        {
+            job.queued = std::min(queued, MaxGenJobsKept);
+        }
         return job;
+    }
+
+
+    // ---- Detached jobs ----
+
+    namespace
+    {
+        constexpr size_t MinJobIdChars = 8;
+        constexpr size_t MaxJobIdChars = 32;
+        constexpr size_t NewJobIdChars = 12;
+        constexpr size_t MaxBootIdChars = 64;
+        // In /proc/<pid>/stat, after the ")" that ends the name: the state, then field 4 on; the start time is field 22.
+        constexpr size_t StartFieldAfterName = 22 - 3;
+
+        constexpr GenJobPhase Phases[] = {GenJobPhase::Receiving, GenJobPhase::Queued, GenJobPhase::Running, GenJobPhase::Done,
+            GenJobPhase::Failed, GenJobPhase::Cancelled};
+
+        std::string JsonText(const std::map<std::string, JsonValue>& object, const char* key)
+        {
+            const auto found = object.find(key);
+            const std::string* text = found != object.end() ? std::get_if<std::string>(&found->second) : nullptr;
+            return text ? *text : std::string();
+        }
+
+        std::optional<double> JsonNumberOf(const std::map<std::string, JsonValue>& object, const char* key)
+        {
+            const auto found = object.find(key);
+            const double* number = found != object.end() ? std::get_if<double>(&found->second) : nullptr;
+            if (!number || !std::isfinite(*number))
+            {
+                return std::nullopt;
+            }
+            return *number;
+        }
+
+        std::string Seconds(double seconds)
+        {
+            return JsonNumber(std::max(0.0, seconds));
+        }
+
+        std::string NullOr(bool known, const std::string& value)
+        {
+            return known ? value : std::string("null");
+        }
+
+        // How long a job has run: until now while it runs, until it ended afterwards.
+        double RanFor(const GenJobRecord& job, double now)
+        {
+            if (job.startedAt <= 0)
+            {
+                return 0;
+            }
+            return std::max(0.0, (job.endedAt > 0 ? job.endedAt : now) - job.startedAt);
+        }
+
+        std::optional<GenJobPhase> PhaseField(const std::string& field)
+        {
+            const std::optional<GenJobPhase> phase = ParseGenJobPhase(field);
+            if (!phase || *phase == GenJobPhase::Receiving)
+            {
+                return std::nullopt;
+            }
+            return phase;
+        }
+    }
+
+    std::string_view GenJobPhaseName(GenJobPhase phase)
+    {
+        switch (phase)
+        {
+        case GenJobPhase::Receiving:
+            return "receiving";
+        case GenJobPhase::Queued:
+            return "queued";
+        case GenJobPhase::Running:
+            return "running";
+        case GenJobPhase::Done:
+            return "done";
+        case GenJobPhase::Failed:
+            return "failed";
+        case GenJobPhase::Cancelled:
+            return "cancelled";
+        }
+        return "failed";
+    }
+
+    std::optional<GenJobPhase> ParseGenJobPhase(std::string_view name)
+    {
+        for (const GenJobPhase phase : Phases)
+        {
+            if (GenJobPhaseName(phase) == name)
+            {
+                return phase;
+            }
+        }
+        return std::nullopt;
+    }
+
+    bool ValidGenJobId(std::string_view id)
+    {
+        return id.size() >= MinJobIdChars && id.size() <= MaxJobIdChars &&
+               std::all_of(id.begin(), id.end(), [](char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z'); });
+    }
+
+    std::string NewGenJobId()
+    {
+        static constexpr char Digits[] = "0123456789abcdefghijklmnopqrstuvwxyz";
+        std::string id;
+        for (size_t i = 0; i < NewJobIdChars; ++i)
+        {
+            id += Digits[g_random_int_range(0, static_cast<gint32>(sizeof(Digits) - 1))];
+        }
+        return id;
+    }
+
+    std::string EncodeGenJobRecord(const GenJobRecord& job)
+    {
+        std::string out = "{\n  \"id\": " + JsonString(job.id);
+        out += ",\n  \"label\": " + JsonString(job.label);
+        out += ",\n  \"peer\": " + JsonString(job.peer);
+        out += ",\n  \"state\": " + JsonString(GenJobPhaseName(job.phase));
+        out += ",\n  \"seq\": " + std::to_string(job.seq);
+        out += ",\n  \"sentAt\": " + JsonNumber(job.sentAt);
+        out += ",\n  \"startedAt\": " + JsonNumber(job.startedAt);
+        out += ",\n  \"endedAt\": " + JsonNumber(job.endedAt);
+        out += ",\n  \"exitCode\": " + std::to_string(job.exitCode);
+        out += ",\n  \"outcome\": " + JsonString(job.outcome);
+        out += ",\n  \"worker\": " + JsonString(job.worker);
+        out += ",\n  \"progress\": " + (job.progress >= 0 ? JsonNumber(job.progress) : std::string("-1"));
+        out += ",\n  \"message\": " + JsonString(job.message);
+        out += ",\n  \"pid\": " + std::to_string(job.pid);
+        out += ",\n  \"pidStart\": " + std::to_string(job.pidStart);
+        out += ",\n  \"boot\": " + JsonString(job.boot);
+        return out + "\n}\n";
+    }
+
+    std::optional<GenJobRecord> ParseGenJobRecord(std::string_view json)
+    {
+        const auto object = ParseFlatJson(json);
+        if (!object)
+        {
+            return std::nullopt;
+        }
+        GenJobRecord job;
+        job.id = JsonText(*object, "id");
+        const std::optional<GenJobPhase> phase = ParseGenJobPhase(JsonText(*object, "state"));
+        const std::optional<double> seq = JsonNumberOf(*object, "seq");
+        if (!ValidGenJobId(job.id) || !phase || !seq || *seq < 0)
+        {
+            return std::nullopt;
+        }
+        job.phase = *phase;
+        job.seq = static_cast<uint64_t>(*seq);
+        job.label = SanitizeText(JsonText(*object, "label"), MaxGenLabelBytes);
+        job.peer = JsonText(*object, "peer");
+        job.sentAt = JsonNumberOf(*object, "sentAt").value_or(0);
+        job.startedAt = JsonNumberOf(*object, "startedAt").value_or(0);
+        job.endedAt = JsonNumberOf(*object, "endedAt").value_or(0);
+        job.exitCode = static_cast<int>(std::clamp(JsonNumberOf(*object, "exitCode").value_or(-1), -1.0, static_cast<double>(MaxGenExitCode)));
+        job.outcome = JsonText(*object, "outcome");
+        const std::string worker = JsonText(*object, "worker");
+        job.worker = ValidGenWorkerName(worker) ? worker : std::string();
+        const double progress = JsonNumberOf(*object, "progress").value_or(-1);
+        job.progress = progress < 0 ? -1.0f : static_cast<float>(std::min(progress, 1.0));
+        job.message = JsonText(*object, "message");
+        const double pid = JsonNumberOf(*object, "pid").value_or(0);
+        job.pid = pid > 1 && pid < std::numeric_limits<int>::max() ? static_cast<int>(pid) : 0;
+        job.pidStart = static_cast<uint64_t>(std::max(0.0, JsonNumberOf(*object, "pidStart").value_or(0)));
+        job.boot = JsonText(*object, "boot").substr(0, MaxBootIdChars);
+        return job;
+    }
+
+    std::string GenJobsJson(const std::vector<GenJobListing>& jobs, bool attached, double now)
+    {
+        std::string out = "{\"attached\":" + std::string(attached ? "true" : "false") + ",\"jobs\":[";
+        for (size_t i = 0; i < jobs.size(); ++i)
+        {
+            const GenJobRecord& job = jobs[i].record;
+            out += i ? "," : "";
+            out += "{\"id\":" + JsonString(job.id) + ",\"label\":" + JsonString(job.label) + ",\"for\":" + JsonString(jobs[i].peerName) +
+                   ",\"peer\":" + JsonString(job.peer) + ",\"state\":" + JsonString(GenJobPhaseName(job.phase));
+            out += ",\"position\":" + NullOr(jobs[i].position > 0, std::to_string(jobs[i].position));
+            out += ",\"sent\":" + Seconds(now - job.sentAt);
+            out += ",\"ran\":" + NullOr(job.startedAt > 0, Seconds(RanFor(job, now)));
+            out += ",\"ended\":" + NullOr(job.endedAt > 0, Seconds(now - job.endedAt));
+            out += ",\"progress\":" + NullOr(job.progress >= 0, JsonNumber(job.progress));
+            out += ",\"message\":" + JsonString(job.message);
+            out += ",\"exitCode\":" + NullOr(job.exitCode >= 0, std::to_string(job.exitCode));
+            out += ",\"outcome\":" + JsonString(job.outcome) + ",\"worker\":" + JsonString(job.worker) + "}";
+        }
+        return out + "]}";
+    }
+
+    std::string GenJobsText(const std::vector<GenJobListing>& jobs, bool attached, double now)
+    {
+        std::string text;
+        size_t width = 0;
+        for (const GenJobListing& job : jobs)
+        {
+            width = std::max(width, GenJobPhaseName(job.record.phase).size());
+        }
+        for (const GenJobListing& listing : jobs)
+        {
+            const GenJobRecord& job = listing.record;
+            std::string state(GenJobPhaseName(job.phase));
+            state.resize(width, ' ');
+            text += job.id + "  " + state + "  ";
+            if (job.phase == GenJobPhase::Queued)
+            {
+                text += "#" + std::to_string(listing.position) + " · ";
+            }
+            text += job.label + (listing.peerName.empty() ? std::string() : " for " + listing.peerName);
+            if (job.phase == GenJobPhase::Queued)
+            {
+                text += " · sent " + FormatDuration(std::max(0.0, now - job.sentAt)) + " ago";
+            }
+            else if (job.phase == GenJobPhase::Running)
+            {
+                if (job.progress >= 0)
+                {
+                    text += " · " + std::to_string(static_cast<int>(job.progress * 100)) + "%";
+                }
+                if (!job.message.empty())
+                {
+                    text += " · " + job.message;
+                }
+                text += " · running " + FormatDuration(RanFor(job, now));
+            }
+            else
+            {
+                text += " · " + job.outcome + " · ended " + FormatDuration(std::max(0.0, now - job.endedAt)) + " ago";
+            }
+            text += "\n";
+        }
+        if (attached)
+        {
+            text += "An attached job runs now (gibson-gen status).\n";
+        }
+        if (text.empty())
+        {
+            text = "No detached jobs.\n";
+        }
+        text.pop_back();
+        return text;
+    }
+
+    Fields EncodeGenStartReply(const GenStartReply& reply)
+    {
+        if (reply.position <= 0)
+        {
+            return {"STARTED", reply.id};
+        }
+        return {"QUEUED", reply.id, std::to_string(reply.position)};
+    }
+
+    std::optional<GenStartReply> ParseGenStartReply(const Fields& reply)
+    {
+        if (reply.size() >= 2 && reply[0] == "STARTED" && ValidGenJobId(reply[1]))
+        {
+            return GenStartReply{reply[1], 0};
+        }
+        const std::optional<uint64_t> position = reply.size() >= 3 ? WholeNumber(reply[2]) : std::nullopt;
+        if (reply.size() >= 3 && reply[0] == "QUEUED" && ValidGenJobId(reply[1]) && position && *position >= 1 &&
+            *position <= static_cast<uint64_t>(MaxGenJobsKept))
+        {
+            return GenStartReply{reply[1], static_cast<int>(*position)};
+        }
+        return std::nullopt;
+    }
+
+    Fields EncodeGenAttachRequest(const GenAttachRequest& request)
+    {
+        return {"GENATTACH", request.id, std::to_string(request.from)};
+    }
+
+    std::optional<GenAttachRequest> ParseGenAttachRequest(const Fields& fields)
+    {
+        const std::optional<uint64_t> from = fields.size() == 3 ? WholeNumber(fields[2]) : std::nullopt;
+        if (fields.size() != 3 || fields[0] != "GENATTACH" || !ValidGenJobId(fields[1]) || !from)
+        {
+            return std::nullopt;
+        }
+        return GenAttachRequest{fields[1], *from};
+    }
+
+    Fields EncodeGenFetchRequest(const GenFetchRequest& request)
+    {
+        return {"GENFETCH", request.id, request.remove ? "1" : "0"};
+    }
+
+    std::optional<GenFetchRequest> ParseGenFetchRequest(const Fields& fields)
+    {
+        if (fields.size() != 3 || fields[0] != "GENFETCH" || !ValidGenJobId(fields[1]) || (fields[2] != "0" && fields[2] != "1"))
+        {
+            return std::nullopt;
+        }
+        return GenFetchRequest{fields[1], fields[2] == "1"};
+    }
+
+    std::optional<std::string> ParseGenJobIdRequest(const Fields& fields, std::string_view verb)
+    {
+        if (fields.size() != 2 || fields[0] != verb || !ValidGenJobId(fields[1]))
+        {
+            return std::nullopt;
+        }
+        return fields[1];
+    }
+
+    Fields EncodeGenAttachReply(const GenAttachReply& reply)
+    {
+        return {"OK", std::string(GenJobPhaseName(reply.phase)), std::to_string(std::max(0, reply.position))};
+    }
+
+    std::optional<GenAttachReply> ParseGenAttachReply(const Fields& reply)
+    {
+        const std::optional<GenJobPhase> phase = reply.size() >= 2 && reply[0] == "OK" ? PhaseField(reply[1]) : std::nullopt;
+        if (!phase)
+        {
+            return std::nullopt;
+        }
+        GenAttachReply parsed;
+        parsed.phase = *phase;
+        const std::optional<uint64_t> position = reply.size() >= 3 ? WholeNumber(reply[2]) : std::nullopt;
+        parsed.position = position && *position <= static_cast<uint64_t>(MaxGenJobsKept) ? static_cast<int>(*position) : 0;
+        return parsed;
+    }
+
+    GenJobEnd DecideGenJobEnd(const GenJobTrace& trace, int timeoutSeconds, bool watched)
+    {
+        GenJobEnd end;
+        end.exitCode = trace.status ? std::clamp(*trace.status, 0, MaxGenExitCode) : -1;
+        if (trace.cancelled)
+        {
+            end.phase = GenJobPhase::Cancelled;
+            end.outcome = trace.cancelReason.empty() ? std::string(Cancelled) : SanitizeText(trace.cancelReason, MaxGenReasonBytes);
+        }
+        else if (trace.timedOut)
+        {
+            end.phase = GenJobPhase::Failed;
+            end.outcome = "Stopped after " + std::to_string(timeoutSeconds) + " seconds (gen-timeout).";
+        }
+        else if (trace.status)
+        {
+            end.phase = GenJobPhase::Done;
+            end.outcome = "exit " + std::to_string(end.exitCode);
+        }
+        else
+        {
+            end.phase = GenJobPhase::Failed;
+            end.outcome = watched ? "It stopped without an exit code (was it killed?)." : "It stopped without an exit code while Gibson was not running.";
+        }
+        return end;
+    }
+
+    std::optional<ProcStat> ParseProcStat(std::string_view text)
+    {
+        // The name may hold spaces and parentheses: what follows the last ")" is plain.
+        const size_t close = text.rfind(')');
+        if (close == std::string_view::npos)
+        {
+            return std::nullopt;
+        }
+        std::vector<std::string_view> fields;
+        size_t at = close + 1;
+        while (at < text.size() && fields.size() <= StartFieldAfterName)
+        {
+            while (at < text.size() && text[at] == ' ')
+            {
+                ++at;
+            }
+            const size_t end = std::min(text.find(' ', at), text.size());
+            if (end > at)
+            {
+                fields.push_back(text.substr(at, end - at));
+            }
+            at = end;
+        }
+        if (fields.size() <= StartFieldAfterName || fields[0].size() != 1)
+        {
+            return std::nullopt;
+        }
+        std::string start(fields[StartFieldAfterName]);
+        while (!start.empty() && g_ascii_isspace(start.back()))
+        {
+            start.pop_back();
+        }
+        const std::optional<uint64_t> ticks = WholeNumber(start);
+        if (!ticks)
+        {
+            return std::nullopt;
+        }
+        return ProcStat{fields[0][0], *ticks};
+    }
+
+    std::string GenSupervisorScript()
+    {
+        // $1 seconds, $2 the shell, $3 the worker script. The trap keeps this
+        // shell alive through the TERM a cancel or the watchdog sends the whole
+        // group, so it can still write the worker's exit code; sh runs a trap
+        // only once the foreground worker has ended. The watchdog's sleep is
+        // killed with it, so nothing is left behind once the job is over.
+        return "echo $$ > pid\n"
+               "trap 'stopping=1' TERM INT HUP\n"
+               "(\n"
+               "  trap 'kill \"$s\" 2>/dev/null; exit 0' TERM\n"
+               "  sleep \"$1\" & s=$!\n"
+               "  wait \"$s\" || exit 0\n"
+               "  trap '' TERM\n"
+               "  : > timed-out\n"
+               "  kill -TERM 0\n"
+               "  sleep 5\n"
+               "  kill -KILL 0\n"
+               ") &\n"
+               "watchdog=$!\n"
+               "\"$2\" -lic \"$3\" 3>>log 4>>log\n"
+               "code=$?\n"
+               "kill \"$watchdog\" 2>/dev/null\n"
+               "echo \"$code\" > status.partial && mv -f status.partial status\n";
+    }
+
+    std::vector<std::string> GenSupervisorArgv(int timeoutSeconds, const std::string& shell, const std::string& workerScript)
+    {
+        return {"/bin/sh", "-c", GenSupervisorScript(), "gibson-job", std::to_string(std::max(1, timeoutSeconds)), shell, workerScript};
+    }
+
+    bool AskGenJobs(Channel& channel, GenStatusReply& reply, std::string& error)
+    {
+        Fields answer;
+        if (!channel.WriteFrame({"GENJOBS"}) || !channel.ReadFrame(answer))
+        {
+            error = Lost;
+            return false;
+        }
+        const std::optional<GenStatusReply> parsed = ParseGenStatusReply(answer);
+        if (!parsed)
+        {
+            error = GenReplyError(answer);
+            return false;
+        }
+        reply = *parsed;
+        return true;
+    }
+
+    std::optional<GenJobPhase> CancelGenJob(Channel& channel, const std::string& id, std::string& error)
+    {
+        Fields answer;
+        // The other end waits for a running job to stop before it answers.
+        channel.SetIdleForever();
+        if (!channel.WriteFrame({"GENCANCEL", id}) || !channel.ReadFrame(answer))
+        {
+            error = Lost;
+            return std::nullopt;
+        }
+        const std::optional<GenAttachReply> state = ParseGenAttachReply(answer);
+        if (!state)
+        {
+            error = GenReplyError(answer);
+            return std::nullopt;
+        }
+        return state->phase;
+    }
+
+    bool RemoveGenJob(Channel& channel, const std::string& id, std::string& error)
+    {
+        Fields answer;
+        if (!channel.WriteFrame({"GENREMOVE", id}) || !channel.ReadFrame(answer))
+        {
+            error = Lost;
+            return false;
+        }
+        if (answer != Fields{"OK"})
+        {
+            error = GenReplyError(answer);
+            return false;
+        }
+        return true;
     }
 }

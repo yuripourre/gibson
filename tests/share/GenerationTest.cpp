@@ -1,5 +1,6 @@
 #include "Generation.h"
 
+#include "Names.h"
 #include "RemoteExec.h"
 #include "TempDir.h"
 
@@ -352,7 +353,8 @@ namespace Gibson
         job.message = "step 25296/60000";
         job.elapsed = 754.9;
         job.worker = "tm";
-        EXPECT_EQ(EncodeGenJob(job), (Fields{"GENJOB", "1", HexEncode("lifter-v3"), "422", HexEncode("step 25296/60000"), "754", HexEncode("tm")}));
+        job.queued = 2;
+        EXPECT_EQ(EncodeGenJob(job), (Fields{"GENJOB", "1", HexEncode("lifter-v3"), "422", HexEncode("step 25296/60000"), "754", HexEncode("tm"), "2"}));
         const auto back = ParseGenJob(EncodeGenJob(job));
         ASSERT_TRUE(back);
         EXPECT_TRUE(back->running);
@@ -361,10 +363,13 @@ namespace Gibson
         EXPECT_EQ(back->message, "step 25296/60000");
         EXPECT_DOUBLE_EQ(back->elapsed, 754);
         EXPECT_EQ(back->worker, "tm");
-        // From an older Gibson: six fields, no worker. Fields past the known ones are ignored.
+        EXPECT_EQ(back->queued, 2);
+        // From an older Gibson: six fields, no worker, no queue. Fields past the known ones are ignored.
         const auto old = ParseGenJob({"GENJOB", "1", HexEncode("x"), "5", "", "0"});
         ASSERT_TRUE(old);
         EXPECT_TRUE(old->worker.empty());
+        EXPECT_EQ(old->queued, 0);
+        EXPECT_EQ(ParseGenJob({"GENJOB", "1", HexEncode("x"), "5", "", "0", "", "-1"})->queued, 0);
         EXPECT_TRUE(ParseGenJob({"GENJOB", "1", HexEncode("x"), "5", "", "0", HexEncode("run"), "later"}));
         EXPECT_TRUE(ParseGenJob({"GENJOB", "1", HexEncode("x"), "5", "", "0", HexEncode("../bad")})->worker.empty());
         EXPECT_TRUE(ParseGenStatusReply({"OK", HexEncode("{}"), HexEncode("Idle"), "later"}));
@@ -444,5 +449,273 @@ namespace Gibson
         Fields later = frame;
         later.push_back("later");
         EXPECT_EQ(ParseGenWorkers(later), workers);
+    }
+
+    TEST(GenJobs, AStartRequestIsAGenRequestUnderAnotherVerb)
+    {
+        GenRequest request{"lifter", "{\"worker\":\"run\"}", 2};
+        const Fields fields = EncodeGenStartRequest(request);
+        EXPECT_EQ(fields[0], "GENSTART");
+        std::string error;
+        const auto parsed = ParseGenStartRequest(fields, error);
+        ASSERT_TRUE(parsed) << error;
+        EXPECT_EQ(parsed->label, "lifter");
+        EXPECT_EQ(parsed->spec, request.spec);
+        EXPECT_EQ(parsed->inputs, 2);
+        // Each verb reads only its own.
+        EXPECT_FALSE(ParseGenRequest(fields, error));
+        EXPECT_FALSE(ParseGenStartRequest(EncodeGenRequest(request), error));
+        GenRequest big{"x", std::string(MaxGenSpecBytes + 1, 'x'), 0};
+        EXPECT_FALSE(ParseGenStartRequest(EncodeGenStartRequest(big), error));
+        EXPECT_EQ(error, "The spec is too big.");
+    }
+
+    TEST(GenJobs, IdsArePlainAndNewOnesAreValid)
+    {
+        EXPECT_TRUE(ValidGenJobId("k3x9a0b2c4d1"));
+        EXPECT_FALSE(ValidGenJobId("short"));
+        EXPECT_FALSE(ValidGenJobId("../../etc/passwd"));
+        EXPECT_FALSE(ValidGenJobId("ABCDEFGH1234"));
+        EXPECT_FALSE(ValidGenJobId(std::string(33, 'a')));
+        const std::string id = NewGenJobId();
+        EXPECT_EQ(id.size(), 12u);
+        EXPECT_TRUE(ValidGenJobId(id));
+        EXPECT_NE(NewGenJobId(), id);
+    }
+
+    TEST(GenJobs, PhasesHaveNamesAndOnlyThreeAreEndings)
+    {
+        for (const GenJobPhase phase : {GenJobPhase::Receiving, GenJobPhase::Queued, GenJobPhase::Running, GenJobPhase::Done, GenJobPhase::Failed,
+                 GenJobPhase::Cancelled})
+        {
+            EXPECT_EQ(ParseGenJobPhase(GenJobPhaseName(phase)), phase);
+        }
+        EXPECT_FALSE(ParseGenJobPhase("paused"));
+        EXPECT_FALSE(GenJobEnded(GenJobPhase::Queued));
+        EXPECT_FALSE(GenJobEnded(GenJobPhase::Running));
+        EXPECT_TRUE(GenJobEnded(GenJobPhase::Done));
+        EXPECT_TRUE(GenJobEnded(GenJobPhase::Failed));
+        EXPECT_TRUE(GenJobEnded(GenJobPhase::Cancelled));
+    }
+
+    TEST(GenJobs, ARecordSurvivesItsFile)
+    {
+        GenJobRecord job;
+        job.id = "k3x9a0b2c4d1";
+        job.label = "lifter \"v3\"\nnight";
+        job.peer = std::string(64, 'a');
+        job.phase = GenJobPhase::Running;
+        job.seq = 41;
+        job.sentAt = 1700000000.25;
+        job.startedAt = 1700000005.5;
+        job.exitCode = -1;
+        job.worker = "run";
+        job.progress = 0.5f;
+        job.message = "step 3/6";
+        job.pid = 31337;
+        job.pidStart = 987654321012ull;
+        job.boot = "0f6e2a4c-1111-2222-3333-444455556666";
+        const std::string json = EncodeGenJobRecord(job);
+        const auto back = ParseGenJobRecord(json);
+        ASSERT_TRUE(back) << json;
+        GenJobRecord expected = job;
+        // Labels are made safe to show on the way in.
+        expected.label = SanitizeText(job.label, MaxGenLabelBytes);
+        EXPECT_EQ(*back, expected);
+
+        GenJobRecord done = job;
+        done.phase = GenJobPhase::Done;
+        done.exitCode = 3;
+        done.outcome = "exit 3";
+        done.progress = -1;
+        done.pid = 0;
+        done.label = "plain";
+        EXPECT_EQ(ParseGenJobRecord(EncodeGenJobRecord(done)), done);
+
+        EXPECT_FALSE(ParseGenJobRecord("{}"));
+        EXPECT_FALSE(ParseGenJobRecord("{\"id\":\"../escape1\",\"state\":\"done\",\"seq\":1}"));
+        EXPECT_FALSE(ParseGenJobRecord("{\"id\":\"k3x9a0b2c4d1\",\"state\":\"paused\",\"seq\":1}"));
+        EXPECT_FALSE(ParseGenJobRecord("not json"));
+        // Missing fields take their defaults; a bad worker name is dropped.
+        const auto bare = ParseGenJobRecord("{\"id\":\"k3x9a0b2c4d1\",\"state\":\"queued\",\"seq\":2,\"worker\":\"a b\"}");
+        ASSERT_TRUE(bare);
+        EXPECT_EQ(bare->exitCode, -1);
+        EXPECT_LT(bare->progress, 0);
+        EXPECT_TRUE(bare->worker.empty());
+    }
+
+    TEST(GenJobs, TheListingSaysWhereEachJobStands)
+    {
+        GenJobListing running;
+        running.record.id = "aaaaaaaa0001";
+        running.record.label = "lifter";
+        running.record.peer = "ab12";
+        running.record.phase = GenJobPhase::Running;
+        running.record.sentAt = 900;
+        running.record.startedAt = 1000;
+        running.record.progress = 0.25f;
+        running.record.message = "step 1/4";
+        running.record.worker = "run";
+        running.peerName = "laptop";
+        GenJobListing queued;
+        queued.record.id = "aaaaaaaa0002";
+        queued.record.label = "render";
+        queued.record.phase = GenJobPhase::Queued;
+        queued.record.sentAt = 1100;
+        queued.position = 1;
+        queued.peerName = "studio";
+        GenJobListing done;
+        done.record.id = "aaaaaaaa0003";
+        done.record.label = "clip";
+        done.record.phase = GenJobPhase::Done;
+        done.record.sentAt = 100;
+        done.record.startedAt = 200;
+        done.record.endedAt = 260;
+        done.record.exitCode = 0;
+        done.record.outcome = "exit 0";
+        done.peerName = "laptop";
+
+        const std::string json = GenJobsJson({running, queued, done}, false, 1200);
+        EXPECT_EQ(json.rfind("{\"attached\":false,\"jobs\":[{\"id\":\"aaaaaaaa0001\",\"label\":\"lifter\",\"for\":\"laptop\",\"peer\":\"ab12\",\"state\":\"running\"", 0), 0u) << json;
+        EXPECT_NE(json.find("\"position\":null,\"sent\":300,\"ran\":200,\"ended\":null,\"progress\":0.25,\"message\":\"step 1/4\",\"exitCode\":null"), std::string::npos) << json;
+        EXPECT_NE(json.find("\"state\":\"queued\",\"position\":1,\"sent\":100,\"ran\":null"), std::string::npos) << json;
+        EXPECT_NE(json.find("\"state\":\"done\",\"position\":null,\"sent\":1100,\"ran\":60,\"ended\":940,\"progress\":null,\"message\":\"\",\"exitCode\":0,\"outcome\":\"exit 0\""), std::string::npos) << json;
+        EXPECT_EQ(GenJobsJson({}, true, 0), "{\"attached\":true,\"jobs\":[]}");
+
+        EXPECT_EQ(GenJobsText({running, queued, done}, true, 1200),
+            "aaaaaaaa0001  running  lifter for laptop · 25% · step 1/4 · running 3m\n"
+            "aaaaaaaa0002  queued   #1 · render for studio · sent 1m ago\n"
+            "aaaaaaaa0003  done     clip for laptop · exit 0 · ended 15m ago\n"
+            "An attached job runs now (gibson-gen status).");
+        EXPECT_EQ(GenJobsText({}, false, 0), "No detached jobs.");
+    }
+
+    TEST(GenJobs, RepliesAndRequestsSurviveTheWire)
+    {
+        EXPECT_EQ(EncodeGenStartReply({"k3x9a0b2c4d1", 0}), (Fields{"STARTED", "k3x9a0b2c4d1"}));
+        EXPECT_EQ(EncodeGenStartReply({"k3x9a0b2c4d1", 3}), (Fields{"QUEUED", "k3x9a0b2c4d1", "3"}));
+        const auto queued = ParseGenStartReply({"QUEUED", "k3x9a0b2c4d1", "3"});
+        ASSERT_TRUE(queued);
+        EXPECT_EQ(queued->position, 3);
+        EXPECT_EQ(ParseGenStartReply({"STARTED", "k3x9a0b2c4d1"})->position, 0);
+        EXPECT_FALSE(ParseGenStartReply({"QUEUED", "k3x9a0b2c4d1", "0"}));
+        EXPECT_FALSE(ParseGenStartReply({"STARTED", "../x"}));
+        EXPECT_FALSE(ParseGenStartReply({"FAIL", HexEncode("no")}));
+
+        EXPECT_EQ(EncodeGenAttachRequest({"k3x9a0b2c4d1", 12}), (Fields{"GENATTACH", "k3x9a0b2c4d1", "12"}));
+        EXPECT_EQ(ParseGenAttachRequest({"GENATTACH", "k3x9a0b2c4d1", "12"})->from, 12u);
+        EXPECT_FALSE(ParseGenAttachRequest({"GENATTACH", "k3x9a0b2c4d1", "-1"}));
+        EXPECT_FALSE(ParseGenAttachRequest({"GENATTACH", "bad/id/here", "0"}));
+        EXPECT_EQ(EncodeGenFetchRequest({"k3x9a0b2c4d1", true}), (Fields{"GENFETCH", "k3x9a0b2c4d1", "1"}));
+        EXPECT_FALSE(ParseGenFetchRequest({"GENFETCH", "k3x9a0b2c4d1", "1"})->remove == false);
+        EXPECT_FALSE(ParseGenFetchRequest({"GENFETCH", "k3x9a0b2c4d1", "yes"}));
+        EXPECT_EQ(ParseGenJobIdRequest({"GENCANCEL", "k3x9a0b2c4d1"}, "GENCANCEL"), "k3x9a0b2c4d1");
+        EXPECT_FALSE(ParseGenJobIdRequest({"GENCANCEL", "k3x9a0b2c4d1"}, "GENREMOVE"));
+        EXPECT_FALSE(ParseGenJobIdRequest({"GENREMOVE", "x"}, "GENREMOVE"));
+
+        EXPECT_EQ(EncodeGenAttachReply({GenJobPhase::Queued, 2}), (Fields{"OK", "queued", "2"}));
+        const auto attached = ParseGenAttachReply({"OK", "running", "0"});
+        ASSERT_TRUE(attached);
+        EXPECT_EQ(attached->phase, GenJobPhase::Running);
+        EXPECT_EQ(ParseGenAttachReply({"OK", "cancelled"})->position, 0);
+        EXPECT_FALSE(ParseGenAttachReply({"OK", "receiving", "0"}));
+        EXPECT_FALSE(ParseGenAttachReply({"ERR", "No such job on that computer."}));
+
+        // An older Gibson does not know the verbs: the caller is told so plainly.
+        EXPECT_NE(GenReplyError({"ERR", "unknown request"}).find("does not know detached jobs"), std::string::npos);
+        EXPECT_EQ(GenReplyError({"ERR", "No such job on that computer."}), "No such job on that computer.");
+        EXPECT_EQ(GenReplyError({}), "The connection was lost.");
+    }
+
+    TEST(GenJobs, HowAJobEndedComesFromWhatItsSupervisorLeft)
+    {
+        GenJobTrace exited;
+        exited.status = 3;
+        GenJobEnd end = DecideGenJobEnd(exited, 60, true);
+        EXPECT_EQ(end.phase, GenJobPhase::Done);
+        EXPECT_EQ(end.exitCode, 3);
+        EXPECT_EQ(end.outcome, "exit 3");
+
+        // A cancel wins over the code the stopped worker exited with.
+        GenJobTrace cancelled{true, "Stopped by that computer's user.", false, 143};
+        end = DecideGenJobEnd(cancelled, 60, true);
+        EXPECT_EQ(end.phase, GenJobPhase::Cancelled);
+        EXPECT_EQ(end.outcome, "Stopped by that computer's user.");
+        EXPECT_EQ(DecideGenJobEnd(GenJobTrace{true, "", false, {}}, 60, true).outcome, "Cancelled.");
+
+        GenJobTrace late{false, "", true, 143};
+        end = DecideGenJobEnd(late, 60, true);
+        EXPECT_EQ(end.phase, GenJobPhase::Failed);
+        EXPECT_EQ(end.outcome, "Stopped after 60 seconds (gen-timeout).");
+
+        end = DecideGenJobEnd({}, 60, false);
+        EXPECT_EQ(end.phase, GenJobPhase::Failed);
+        EXPECT_EQ(end.exitCode, -1);
+        EXPECT_NE(end.outcome.find("while Gibson was not running"), std::string::npos);
+        EXPECT_NE(DecideGenJobEnd({}, 60, true).outcome.find("killed"), std::string::npos);
+    }
+
+    TEST(GenJobs, AProcessStartTimeIsReadPastItsName)
+    {
+        const auto stat = ParseProcStat("4242 (my (odd) name) S 1 4242 4242 0 -1 4194560 120 0 0 0 0 0 0 0 20 0 1 0 987654 1234 56 18446744073709551615\n");
+        ASSERT_TRUE(stat);
+        EXPECT_EQ(stat->state, 'S');
+        EXPECT_EQ(stat->start, 987654u);
+        EXPECT_FALSE(ParseProcStat("4242 (sh) S 1 2"));
+        EXPECT_FALSE(ParseProcStat("garbage"));
+        // This very process.
+        g_autofree char* own = nullptr;
+        ASSERT_TRUE(g_file_get_contents("/proc/self/stat", &own, nullptr, nullptr));
+        const auto self = ParseProcStat(own);
+        ASSERT_TRUE(self);
+        EXPECT_GT(self->start, 0u);
+    }
+
+    namespace
+    {
+        // Runs the supervisor in `folder` to its end; its exit status.
+        int Supervise(const std::string& folder, int seconds, const std::string& body)
+        {
+            const std::vector<std::string> args = GenSupervisorArgv(seconds, "/bin/sh", "{ " + body + "\n} 1>&3 2>&4 3>&- 4>&-\n");
+            std::vector<char*> argv;
+            for (const std::string& arg : args)
+            {
+                argv.push_back(const_cast<char*>(arg.c_str()));
+            }
+            argv.push_back(nullptr);
+            int status = -1;
+            // In a session of its own, as Gibson starts it: its watchdog signals its whole group.
+            g_spawn_sync(folder.c_str(), argv.data(), nullptr, G_SPAWN_DEFAULT, [](gpointer) { setsid(); }, nullptr, nullptr, nullptr, &status, nullptr);
+            return status;
+        }
+
+        std::string Read(const std::string& path)
+        {
+            g_autofree char* contents = nullptr;
+            gsize length = 0;
+            return g_file_get_contents(path.c_str(), &contents, &length, nullptr) ? std::string(contents, length) : std::string("<missing>");
+        }
+    }
+
+    TEST(GenJobs, TheSupervisorLogsBothStreamsAndKeepsTheExitCode)
+    {
+        TestSupport::TempDir dir;
+        Supervise(dir.Path(), 30, "echo out; echo 'PROGRESS 0.5 half' >&2; sh -c 'exit 7'");
+        EXPECT_EQ(Read(dir / "status"), "7\n");
+        EXPECT_EQ(Read(dir / "log"), "out\nPROGRESS 0.5 half\n");
+        EXPECT_NE(Read(dir / "pid"), "<missing>");
+        EXPECT_FALSE(g_file_test((dir / "timed-out").c_str(), G_FILE_TEST_EXISTS));
+    }
+
+    TEST(GenJobs, TheSupervisorStopsAWorkerPastItsTime)
+    {
+        TestSupport::TempDir dir;
+        const gint64 start = g_get_monotonic_time();
+        Supervise(dir.Path(), 1, "echo started; exec sleep 30");
+        const double took = static_cast<double>(g_get_monotonic_time() - start) / 1e6;
+        EXPECT_LT(took, 10);
+        EXPECT_TRUE(g_file_test((dir / "timed-out").c_str(), G_FILE_TEST_EXISTS));
+        EXPECT_EQ(Read(dir / "log").rfind("started\n", 0), 0u);
+        EXPECT_EQ(DecideGenJobEnd({false, "", true, std::nullopt}, 1, true).phase, GenJobPhase::Failed);
     }
 }

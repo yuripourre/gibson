@@ -1,4 +1,5 @@
-// gibson-gen: runs asset generation jobs on a paired computer. It asks the
+// gibson-gen: runs asset generation jobs on a paired computer, attached or
+// detached (start, jobs, attach, fetch, cancel, remove). It asks the
 // running Gibson who is paired and where (over its private socket), then
 // talks to that computer itself, with this computer's identity, so the other
 // side sees the same paired fingerprint as for everything else.
@@ -154,6 +155,177 @@ namespace
         return 0;
     }
 
+    // Loads this computer's identity and connects to the peer the line names; null (and why) otherwise.
+    std::unique_ptr<Channel> Open(const GenCommandLine& line, Identity& identity, std::string& error)
+    {
+        return LoadIdentity(identity, error) ? ConnectTo(line.peer, identity, error) : nullptr;
+    }
+
+    std::string Ordinal(int n)
+    {
+        const int tens = n % 100;
+        const char* suffix = (tens >= 11 && tens <= 13) ? "th" : n % 10 == 1 ? "st" : n % 10 == 2 ? "nd" : n % 10 == 3 ? "rd" : "th";
+        return std::to_string(n) + suffix;
+    }
+
+    int Start(const GenCommandLine& line)
+    {
+        GenRequest request;
+        request.label = line.label.empty() ? DefaultGenLabel(line.spec) : line.label;
+        g_autofree char* spec = nullptr;
+        gsize specSize = 0;
+        if (!g_file_get_contents(line.spec.c_str(), &spec, &specSize, nullptr))
+        {
+            return CannotRun("cannot read " + line.spec);
+        }
+        request.spec.assign(spec, specSize);
+        Identity identity;
+        std::string error;
+        std::unique_ptr<Channel> channel = Open(line, identity, error);
+        if (!channel)
+        {
+            return CannotRun(error);
+        }
+        const GenStartOutcome started = GenJob(*channel).Start(request, line.inputs);
+        if (!started.ok)
+        {
+            return CannotRun(started.error);
+        }
+        // The id alone on stdout, for scripts; the rest for people.
+        std::printf("%s\n", started.id.c_str());
+        const std::string where = started.position == 0 ? "started" : "queued, " + Ordinal(started.position) + " in line";
+        std::fprintf(stderr, "gibson-gen: %s on %s. Follow it with `gibson-gen attach --peer %s %s`, get its files with `gibson-gen fetch --peer %s %s --out <dir>`.\n",
+            where.c_str(), line.peer.c_str(), line.peer.c_str(), started.id.c_str(), line.peer.c_str(), started.id.c_str());
+        return 0;
+    }
+
+    int Jobs(const GenCommandLine& line)
+    {
+        Identity identity;
+        std::string error;
+        std::unique_ptr<Channel> channel = Open(line, identity, error);
+        if (!channel)
+        {
+            return CannotRun(error);
+        }
+        GenStatusReply jobs;
+        if (!AskGenJobs(*channel, jobs, error))
+        {
+            return CannotRun(error);
+        }
+        std::fputs((line.json ? jobs.json : jobs.text).c_str(), stdout);
+        std::fputc('\n', stdout);
+        return 0;
+    }
+
+    int Attach(const GenCommandLine& line, const sigset_t& signals)
+    {
+        // Ctrl+C only stops following: the job goes on there, and says where to pick up again.
+        std::atomic<uint64_t> next{line.from};
+        std::thread watcher([&] {
+            int signal = 0;
+            if (sigwait(&signals, &signal) == 0 && signal != SIGUSR1)
+            {
+                std::fprintf(stderr, "gibson-gen: stopped following; it goes on there (gibson-gen attach --peer %s %s --from %llu)\n",
+                    line.peer.c_str(), line.id.c_str(), static_cast<unsigned long long>(next.load()));
+                _exit(130);
+            }
+        });
+        auto finish = [&](int status) {
+            pthread_kill(watcher.native_handle(), SIGUSR1);
+            watcher.join();
+            return status;
+        };
+        Identity identity;
+        std::string error;
+        std::unique_ptr<Channel> channel = Open(line, identity, error);
+        if (!channel)
+        {
+            return finish(CannotRun(error));
+        }
+        const GenOutcome outcome = GenJob(*channel).Attach(
+            line.id, line.from,
+            [&](const GenAttachReply& reply) {
+                if (reply.phase == GenJobPhase::Queued)
+                {
+                    std::fprintf(stderr, "gibson-gen: %s is %s in line; waiting for it to start\n", line.id.c_str(), Ordinal(reply.position).c_str());
+                }
+            },
+            [&](const std::string& text) {
+                std::fputs(text.c_str(), stderr);
+                std::fputc('\n', stderr);
+                ++next;
+            });
+        finish(0);
+        if (!outcome.done)
+        {
+            return CannotRun(outcome.error);
+        }
+        return outcome.exitCode;
+    }
+
+    int Fetch(const GenCommandLine& line)
+    {
+        if (g_mkdir_with_parents(line.out.c_str(), 0777) != 0 || !g_file_test(line.out.c_str(), G_FILE_TEST_IS_DIR))
+        {
+            return CannotRun("cannot make " + line.out);
+        }
+        Identity identity;
+        std::string error;
+        std::unique_ptr<Channel> channel = Open(line, identity, error);
+        if (!channel)
+        {
+            return CannotRun(error);
+        }
+        const GenOutcome outcome = GenJob(*channel).Fetch(line.id, !line.keep, line.out);
+        if (!outcome.files.empty())
+        {
+            std::fprintf(stderr, "gibson-gen: %zu file%s in %s\n", outcome.files.size(), outcome.files.size() == 1 ? "" : "s", line.out.c_str());
+        }
+        if (!outcome.done)
+        {
+            return CannotRun(outcome.error);
+        }
+        return outcome.exitCode;
+    }
+
+    int Cancel(const GenCommandLine& line)
+    {
+        Identity identity;
+        std::string error;
+        std::unique_ptr<Channel> channel = Open(line, identity, error);
+        if (!channel)
+        {
+            return CannotRun(error);
+        }
+        const std::optional<GenJobPhase> phase = CancelGenJob(*channel, line.id, error);
+        if (!phase)
+        {
+            return CannotRun(error);
+        }
+        if (*phase == GenJobPhase::Running)
+        {
+            std::fprintf(stderr, "gibson-gen: %s is still stopping\n", line.id.c_str());
+        }
+        else
+        {
+            std::fprintf(stderr, "gibson-gen: %s %s\n", line.id.c_str(), std::string(GenJobPhaseName(*phase)).c_str());
+        }
+        return 0;
+    }
+
+    int Remove(const GenCommandLine& line)
+    {
+        Identity identity;
+        std::string error;
+        std::unique_ptr<Channel> channel = Open(line, identity, error);
+        if (!channel || !RemoveGenJob(*channel, line.id, error))
+        {
+            return CannotRun(error);
+        }
+        return 0;
+    }
+
     int Run(const GenCommandLine& line, const sigset_t& signals)
     {
         // Ctrl+C asks the other computer to stop and waits for its answer; a second
@@ -246,7 +418,7 @@ int main(int argc, char** argv)
     sigaddset(&signals, SIGINT);
     sigaddset(&signals, SIGTERM);
     sigaddset(&signals, SIGUSR1);
-    if (line->verb == GenCommandLine::Verb::Run)
+    if (line->verb == GenCommandLine::Verb::Run || line->verb == GenCommandLine::Verb::Attach)
     {
         pthread_sigmask(SIG_BLOCK, &signals, nullptr);
     }
@@ -260,6 +432,18 @@ int main(int argc, char** argv)
         return Status(*line);
     case GenCommandLine::Verb::Run:
         return Run(*line, signals);
+    case GenCommandLine::Verb::Start:
+        return Start(*line);
+    case GenCommandLine::Verb::Jobs:
+        return Jobs(*line);
+    case GenCommandLine::Verb::Attach:
+        return Attach(*line, signals);
+    case GenCommandLine::Verb::Fetch:
+        return Fetch(*line);
+    case GenCommandLine::Verb::Cancel:
+        return Cancel(*line);
+    case GenCommandLine::Verb::Remove:
+        return Remove(*line);
     case GenCommandLine::Verb::Help:
         std::fputs(GenUsage().c_str(), stdout);
         return 0;

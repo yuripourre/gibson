@@ -62,6 +62,49 @@ namespace Gibson
         EXPECT_EQ(Parse({"--help"})->verb, GenCommandLine::Verb::Help);
     }
 
+    TEST(GenCli, ReadsTheDetachedJobCommands)
+    {
+        const auto start = Parse({"start", "--peer", "studio", "--spec", "s.json", "--input", "a.png", "--label", "night"});
+        ASSERT_TRUE(start);
+        EXPECT_EQ(start->verb, GenCommandLine::Verb::Start);
+        EXPECT_EQ(start->spec, "s.json");
+        EXPECT_EQ(start->inputs, std::vector<std::string>{"a.png"});
+        EXPECT_EQ(start->label, "night");
+        EXPECT_EQ(ErrorOf({"start", "--peer", "studio"}), "start needs --spec");
+        EXPECT_EQ(ErrorOf({"start", "--peer", "studio", "--spec", "s.json", "--out", "o"}), "unexpected --out");
+
+        const auto jobs = Parse({"jobs", "--peer", "studio", "--json"});
+        ASSERT_TRUE(jobs);
+        EXPECT_EQ(jobs->verb, GenCommandLine::Verb::Jobs);
+        EXPECT_TRUE(jobs->json);
+
+        const auto attach = Parse({"attach", "--peer", "studio", "k3x9a0b2c4d1", "--from", "40"});
+        ASSERT_TRUE(attach);
+        EXPECT_EQ(attach->verb, GenCommandLine::Verb::Attach);
+        EXPECT_EQ(attach->id, "k3x9a0b2c4d1");
+        EXPECT_EQ(attach->from, 40u);
+        EXPECT_EQ(Parse({"attach", "k3x9a0b2c4d1", "--peer", "studio"})->from, 0u);
+        EXPECT_EQ(ErrorOf({"attach", "--peer", "studio", "k3x9a0b2c4d1", "--from", "x"}), "--from needs a line number");
+
+        const auto fetch = Parse({"fetch", "--peer", "studio", "k3x9a0b2c4d1", "--out", "o"});
+        ASSERT_TRUE(fetch);
+        EXPECT_EQ(fetch->verb, GenCommandLine::Verb::Fetch);
+        EXPECT_EQ(fetch->out, "o");
+        EXPECT_FALSE(fetch->keep);
+        EXPECT_TRUE(Parse({"fetch", "--peer", "studio", "k3x9a0b2c4d1", "--out", "o", "--keep"})->keep);
+        EXPECT_EQ(ErrorOf({"fetch", "--peer", "studio", "k3x9a0b2c4d1"}), "fetch needs --out");
+
+        EXPECT_EQ(Parse({"cancel", "--peer", "studio", "k3x9a0b2c4d1"})->verb, GenCommandLine::Verb::Cancel);
+        EXPECT_EQ(Parse({"remove", "--peer", "studio", "k3x9a0b2c4d1"})->verb, GenCommandLine::Verb::Remove);
+        EXPECT_EQ(ErrorOf({"cancel", "--peer", "studio"}), "cancel needs a job id (gibson-gen jobs lists them)");
+        EXPECT_EQ(ErrorOf({"cancel", "--peer", "studio", "../x"}), "../x is not a job id (gibson-gen jobs lists them)");
+        EXPECT_EQ(ErrorOf({"cancel", "--peer", "studio", "k3x9a0b2c4d1", "k3x9a0b2c4d2"}), "unexpected k3x9a0b2c4d2");
+        EXPECT_EQ(ErrorOf({"remove", "--peer", "studio", "k3x9a0b2c4d1", "--keep"}), "unexpected --keep");
+        // Only the commands about one job take an id.
+        EXPECT_EQ(ErrorOf({"jobs", "--peer", "studio", "k3x9a0b2c4d1"}), "unexpected k3x9a0b2c4d1");
+        EXPECT_NE(GenUsage().find("gibson-gen attach --peer <name> <id> [--from N]"), std::string::npos);
+    }
+
     TEST(GenCli, SaysWhatIsMissingOrWrong)
     {
         EXPECT_EQ(ErrorOf({"make"}), "unknown command: make");

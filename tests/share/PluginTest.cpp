@@ -54,6 +54,12 @@ namespace Gibson
         EXPECT_NE(protocol.bulk.Find({"GENSTATUS"}), nullptr);
         EXPECT_NE(protocol.bulk.Find({"GEN", "", "7b7d", "0"}), nullptr);
         EXPECT_EQ(protocol.bulk.Find({"GEN", "", "7b7d"}), nullptr);
+        EXPECT_NE(protocol.bulk.Find({"GENSTART", "", "7b7d", "0"}), nullptr);
+        EXPECT_NE(protocol.bulk.Find({"GENJOBS"}), nullptr);
+        EXPECT_NE(protocol.bulk.Find({"GENATTACH", "x", "0"}), nullptr);
+        EXPECT_NE(protocol.bulk.Find({"GENFETCH", "x", "0"}), nullptr);
+        EXPECT_NE(protocol.bulk.Find({"GENCANCEL", "x"}), nullptr);
+        EXPECT_NE(protocol.bulk.Find({"GENREMOVE", "x"}), nullptr);
         EXPECT_EQ(MakeGenPlugin()->Id(), "gen");
     }
 }

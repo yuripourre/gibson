@@ -65,8 +65,10 @@ namespace Gibson
     std::unique_ptr<Plugin> MakeExecPlugin();
     // UPDATE: a new Gibson sent over the link, gated by the `updates` setting.
     std::unique_ptr<Plugin> MakeUpdatePlugin();
-    // Asset generation: GEN (a job for the worker here) and GENCAPS (what it
-    // can make), gated by the `generate` setting and a `gen-command` being set;
-    // GENSTATUS (what the job is doing), gated by `generate` alone.
+    // Asset generation: GEN (a job for the worker here), GENSTART (a detached
+    // one) and GENCAPS (what it can make), gated by the `generate` setting and a
+    // `gen-command` being set; GENSTATUS (what the job is doing) and GENJOBS,
+    // GENATTACH, GENFETCH, GENCANCEL, GENREMOVE (the detached jobs kept here),
+    // gated by `generate` alone.
     std::unique_ptr<Plugin> MakeGenPlugin();
 }

@@ -77,10 +77,11 @@ namespace Gibson
         bool changedState = false;
         {
             std::lock_guard lock(m_mutex);
-            changedState = job.running != m_gen.running || job.label != m_gen.label || job.worker != m_gen.worker;
+            changedState = job.running != m_gen.running || job.label != m_gen.label || job.worker != m_gen.worker || job.queued != m_gen.queued;
             if (job.running && changedState)
             {
-                m_genStarted = Now();
+                // A detached job Gibson found running when it started has been at it a while.
+                m_genStarted = Now() - std::max(0.0, job.elapsed);
             }
             m_gen = job;
         }
