@@ -135,6 +135,9 @@ namespace Gibson
         Pulse,
         // A dashed line.
         Dashes,
+        // A steady surface under things (a river bed, the ground under a row of
+        // buildings): it covers the floor rather than lighting it.
+        Mat,
     };
 
     struct FlowInstance

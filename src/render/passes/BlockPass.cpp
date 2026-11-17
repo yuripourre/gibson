@@ -80,11 +80,7 @@ namespace Gibson
         glCullFace(GL_BACK);
         glFrontFace(GL_CCW);
         SetCommonUniforms(m_program, frame);
-        const Vec3 sun = SunDirection();
-        const Vec3 ground = frame.palette->hemiGround;
-        glUniform3f(m_program.sunDir, sun.x, sun.y, sun.z);
-        glUniform3f(m_program.skyDir, SkyDirection.x, SkyDirection.y, SkyDirection.z);
-        glUniform3f(m_program.ground, ground.x, ground.y, ground.z);
+        SetLightUniforms(m_program, frame);
         const Frustum frustum = FrustumFrom(frame.viewProj);
         for (auto [blocks, ranges] : {std::pair{&m_blocks, &m_blockRanges}, std::pair{&m_landBlocks, &m_landRanges}})
         {

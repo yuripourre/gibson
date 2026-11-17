@@ -271,7 +271,12 @@ namespace Gibson
         std::vector<ShadowInstance> partShadows = std::move(m_geometry.shadows);
         m_geometry.shadows = LandShadows(m_geometry.blocks, m_geometry.pads);
         m_geometry.shadows.insert(m_geometry.shadows.end(), partShadows.begin(), partShadows.end());
-        m_geometry.glows = LandGlows(m_geometry.blocks, m_geometry.pads);
+        m_geometry.glows = LandGlows(m_geometry.blocks, m_geometry.pads, PaletteFor(m_context.dark).glowStrength);
+    }
+
+    Vec3 Landscape::StationCenter() const
+    {
+        return LocalStationCenter(m_context.district);
     }
 
     void Landscape::Upload(GlRenderer& renderer)

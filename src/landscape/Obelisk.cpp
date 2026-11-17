@@ -28,9 +28,6 @@ namespace Gibson
         constexpr float LabelGap = 1.6f;
         constexpr float SocketRow = 1.05f;
         // The deck over the rim, which alone shows the stall.
-        constexpr float DeckHeight = 0.02f;
-        constexpr float DeckInset = 0.08f;
-        constexpr float RimLighten = 0.14f;
         constexpr float SocketStep = 0.5f;
         constexpr float PostHeight = 0.05f;
         constexpr float StatusGlow = 0.35f;
@@ -74,20 +71,22 @@ namespace Gibson
         const Vec3 center = LocalStationCenter(district);
         const float ox = center.x;
         const float oz = center.z;
-        const Vec3 rimColor = Lighten(Pressure(signals.stone, signals, state.stall), RimLighten);
+        // Tasks stalled waiting for CPU redden the rim.
+        constexpr float StrainFrom = 0.5f;
+        constexpr float StrainSpan = 0.4f;
+        const PadRim rim = PadRimFor(signals, true, (state.stall - StrainFrom) / StrainSpan);
         // Only as wide as what stands on it, so it is not centered on the CPU.
         const float padMinX = ox - district.padLeft, padMaxX = ox + district.padRight;
         StationScale pad = scale;
         pad.padWidth = padMaxX - padMinX;
         pad.padHeight = scale.padHeight;
-        BuildStationPad((padMinX + padMaxX) / 2, oz, pad, rimColor, out);
+        BuildStationPad((padMinX + padMaxX) / 2, oz, pad, rim, out);
 
         const float pz = oz + scale.pieceZ;
         const Vec3 glow = state.celsius > 0 ? LoadColor(signals, HeatOf(state.celsius)) : LoadColor(signals, state.cpu);
         const float heat = state.celsius > 0 ? HeatOf(state.celsius) : state.cpu;
         const float top = BuildPyramid(ox, scale.padHeight, pz, scale.size, glow, out, 0.15f + 0.35f * heat);
 
-        const float deckWidth = pad.padWidth - 2 * DeckInset;
         const std::vector<float>& cores = state.cores;
         const size_t count = cores.size();
         const bool twoRings = count > OneRingCores;
@@ -124,7 +123,7 @@ namespace Gibson
         const float half = PyramidBaseWidth * scale.size / 2;
         out.boxes.push_back({{ox - half, 0, pz - half}, {ox + half, top, pz + half}, {"CPU", detail, {ox, top, pz}}});
         // Last, to keep the pieces' order; flush with the pad's top, so what stands there meets it.
-        out.blocks.push_back(Block((padMinX + padMaxX) / 2, scale.padHeight - DeckHeight, oz, deckWidth, DeckHeight + 0.001f, scale.padDepth - 2 * DeckInset, Lighten(signals.stone, scale.padLighten)));
+        BuildPadDeck((padMinX + padMaxX) / 2, oz, pad.padWidth, scale.padDepth, scale, signals, out);
         out.boxes.push_back({{padMinX, 0, oz - scale.padDepth / 2}, {padMaxX, scale.padHeight, oz + scale.padDepth / 2},
             {"CPU", detail, {ox, top, pz}}});
     }

@@ -5,6 +5,8 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
+#include <utility>
 
 namespace Gibson
 {
@@ -42,14 +44,17 @@ namespace Gibson
         constexpr float StripeLift = 1.008f;
         constexpr float PlusLift = 1.02f;
 
-        // Hat colors: warm and cool, far enough apart to tell side by side.
-        constexpr std::array<Vec3, 6> HatColors{{
-            {0.98f, 0.78f, 0.22f},
-            {0.36f, 0.72f, 0.95f},
-            {0.95f, 0.47f, 0.35f},
-            {0.45f, 0.82f, 0.50f},
-            {0.78f, 0.55f, 0.92f},
-            {0.30f, 0.80f, 0.78f},
+        // Hat colors: saturated, so they read on the navy floor, and far enough
+        // apart to tell side by side.
+        constexpr std::array<Vec3, 8> HatColors{{
+            Hex(0x3fe6ff), // cyan
+            Hex(0xff4fd8), // magenta
+            Hex(0xff9a3c), // orange
+            Hex(0x3ee08a), // green
+            Hex(0x4f7dff), // electric blue
+            Hex(0xffd84a), // yellow
+            Hex(0xff6f8e), // pink
+            Hex(0xa86bff), // violet
         }};
 
         struct Ellipsoid
@@ -191,9 +196,27 @@ namespace Gibson
         return meshes;
     }
 
-    Vec3 WorkerHatColor(const std::string& name)
+    Vec3 WorkerHatColor(const std::string& computer, size_t index)
     {
-        return HatColors[g_str_hash(name.c_str()) % HatColors.size()];
+        // A Fisher-Yates shuffle of the hat colors, seeded by the computer's
+        // name (splitmix64): each computer has its own order, the same every time.
+        std::array<size_t, HatColors.size()> order{};
+        for (size_t i = 0; i < order.size(); ++i)
+        {
+            order[i] = i;
+        }
+        uint64_t state = g_str_hash(computer.c_str());
+        const auto next = [&state] {
+            uint64_t z = (state += 0x9e3779b97f4a7c15ull);
+            z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ull;
+            z = (z ^ (z >> 27)) * 0x94d049bb133111ebull;
+            return z ^ (z >> 31);
+        };
+        for (size_t i = order.size() - 1; i > 0; --i)
+        {
+            std::swap(order[i], order[next() % (i + 1)]);
+        }
+        return HatColors[order[index % order.size()]];
     }
 
     float WorkerFigureTop(WorkerPose pose)

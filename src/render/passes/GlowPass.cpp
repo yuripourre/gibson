@@ -24,6 +24,8 @@ namespace Gibson
         }
         SetCommonUniforms(m_program, frame);
         m_glows.Bind();
+        UseLightBlending(frame);
         glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, m_glows.Count());
+        UseCoverBlending();
     }
 }

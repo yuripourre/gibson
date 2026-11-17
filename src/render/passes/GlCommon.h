@@ -16,6 +16,12 @@ namespace Gibson
 
     // Uses `program` and sets what every shader takes: view, eye and fog.
     void SetCommonUniforms(const GlProgram& program, const FrameParams& frame);
+    // What lit surfaces take: the sun, the sky and the ground, the rim light.
+    void SetLightUniforms(const GlProgram& program, const FrameParams& frame);
+    // Lights add up rather than cover (the palette's additiveLight).
+    void UseLightBlending(const FrameParams& frame);
+    // Back to plain alpha blending.
+    void UseCoverBlending();
 
     // A float attribute read once per instance, `offset` bytes into each.
     void InstanceAttribute(GLuint location, GLint size, GLsizei stride, size_t offset);

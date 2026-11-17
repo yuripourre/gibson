@@ -131,13 +131,18 @@ namespace Gibson
     // Adds `instance` of `mesh` to `out`, in the batch of that mesh.
     void AddModelInstance(LandGeometry& out, const std::shared_ptr<const ModelMesh>& mesh, const ModelInstance& instance);
     FlowInstance Flow(float x0, float z0, float x1, float z1, float width, FlowKind kind, float speed, float phase, Vec3 color, float alpha);
+    // A line through `points` (x, z on the floor), one strip per leg. At each
+    // turn the leg in runs on half the width and the leg out starts half the
+    // width on, so they meet edge to edge: no notch outside the corner, and no
+    // piece drawn twice inside it (lights add up, so that would show).
+    void AddPolyline(LandGeometry& out, const std::vector<Vec3>& points, float width, FlowKind kind, Vec3 color, float alpha);
     // A soft shadow for each block standing on the floor, thrown away from the
     // sun. Flat plates, thin posts and whatever stands on another block get none.
     std::vector<ShadowInstance> LandShadows(const std::vector<BlockInstance>& blocks, const std::vector<LandPad>& pads = {});
     // The block shining by its own light: 0 is lit by the sun alone, 1 only by itself.
     BlockInstance Lit(BlockInstance block, float emissive);
     // Light on the floor around each block that shines, in its color.
-    std::vector<GlowInstance> LandGlows(const std::vector<BlockInstance>& blocks, const std::vector<LandPad>& pads = {});
+    std::vector<GlowInstance> LandGlows(const std::vector<BlockInstance>& blocks, const std::vector<LandPad>& pads = {}, float strength = 0.16f);
     Vec3 Lighten(Vec3 color, float amount);
     // Stone when idle, the trace color by half load, hot at full.
     Vec3 LoadColor(const Signals& signals, float load);

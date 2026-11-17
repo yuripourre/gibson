@@ -90,17 +90,40 @@ namespace Gibson
         return shadows;
     }
 
+    void AddPolyline(LandGeometry& out, const std::vector<Vec3>& points, float width, FlowKind kind, Vec3 color, float alpha)
+    {
+        constexpr float Same = 1e-5f;
+        std::vector<Vec3> corners;
+        for (const Vec3& point : points)
+        {
+            if (corners.empty() || std::hypot(point.x - corners.back().x, point.z - corners.back().z) > Same)
+            {
+                corners.push_back(point);
+            }
+        }
+        const float half = width / 2;
+        for (size_t i = 1; i < corners.size(); ++i)
+        {
+            const Vec3& a = corners[i - 1];
+            const Vec3& b = corners[i];
+            const float length = std::hypot(b.x - a.x, b.z - a.z);
+            const float dx = (b.x - a.x) / length, dz = (b.z - a.z) / length;
+            const float in = i > 1 ? half : 0;
+            const float on = i + 1 < corners.size() ? half : 0;
+            out.flows.push_back(Flow(a.x + dx * in, a.z + dz * in, b.x + dx * on, b.z + dz * on, width, kind, 0, 0, color, alpha));
+        }
+    }
+
     BlockInstance Lit(BlockInstance block, float emissive)
     {
         block.emissive = std::clamp(emissive, 0.0f, 1.0f);
         return block;
     }
 
-    std::vector<GlowInstance> LandGlows(const std::vector<BlockInstance>& blocks, const std::vector<LandPad>& pads)
+    std::vector<GlowInstance> LandGlows(const std::vector<BlockInstance>& blocks, const std::vector<LandPad>& pads, float strength)
     {
         // Below this it would not show on the floor anyway.
         constexpr float Faintest = 0.2f;
-        constexpr float Strength = 0.16f;
         std::vector<GlowInstance> glows;
         for (const BlockInstance& block : blocks)
         {
@@ -111,12 +134,14 @@ namespace Gibson
             const float width = block.scale[0], depth = block.scale[2];
             const LandPad* pad = PadUnder(pads, block.position[0], block.position[1], block.position[2]);
             // Wide enough to reach past whatever the block stands on.
-            const float blur = std::max(0.5f, std::max(width, depth) * 0.9f) + block.position[1] * 0.35f;
+            // A wide pad's rim glows close around it rather than across the floor.
+            constexpr float WidestSpread = 1.4f;
+            const float blur = std::max(0.5f, std::min(std::max(width, depth) * 0.9f, WidestSpread)) + block.position[1] * 0.35f;
             glows.push_back({{block.position[0], block.position[2]},
                 {width / 2, depth / 2},
                 std::min(width, depth) * 0.16f,
                 blur,
-                {block.color[0], block.color[1], block.color[2], Strength * block.emissive},
+                {block.color[0], block.color[1], block.color[2], strength * block.emissive},
                 pad ? pad->height : 0});
         }
         return glows;
@@ -298,7 +323,10 @@ namespace Gibson
     {
         constexpr float AccentWidthFactor = 2.0f;
         constexpr float AccentHeightFactor = 1.5f;
-        const Vec3 stone = accent ? SignalsFor(dark).ok : dark ? Hex(0x4a4d55) : Hex(0xc8c4bc);
+        const Signals& signals = SignalsFor(dark);
+        // A line of light around the pad.
+        const Vec3 stone = accent ? signals.ok : signals.trace;
+        const float glow = accent ? 0.9f : 0.75f;
         const float h = accent ? 0.06f * AccentHeightFactor : 0.06f;
         const float w = accent ? 0.12f * AccentWidthFactor : 0.12f;
         const float cx = (pad.minX + pad.maxX) / 2;
@@ -306,10 +334,10 @@ namespace Gibson
         const float hw = (pad.maxX - pad.minX) / 2 + w;
         const float hd = (pad.maxZ - pad.minZ) / 2 + w;
         const size_t first = out.blocks.size();
-        out.blocks.push_back(Block(cx, h / 2, pad.minZ - w / 2, hw * 2, h, w, stone));
-        out.blocks.push_back(Block(cx, h / 2, pad.maxZ + w / 2, hw * 2, h, w, stone));
-        out.blocks.push_back(Block(pad.minX - w / 2, h / 2, cz, w, h, hd * 2, stone));
-        out.blocks.push_back(Block(pad.maxX + w / 2, h / 2, cz, w, h, hd * 2, stone));
+        out.blocks.push_back(Lit(Block(cx, h / 2, pad.minZ - w / 2, hw * 2, h, w, stone), glow));
+        out.blocks.push_back(Lit(Block(cx, h / 2, pad.maxZ + w / 2, hw * 2, h, w, stone), glow));
+        out.blocks.push_back(Lit(Block(pad.minX - w / 2, h / 2, cz, w, h, hd * 2, stone), glow));
+        out.blocks.push_back(Lit(Block(pad.maxX + w / 2, h / 2, cz, w, h, hd * 2, stone), glow));
         MarkPart(out, first);
     }
 }

@@ -25,8 +25,10 @@ namespace Gibson
     // Built on first use; about one unit tall, standing on y=0, facing +z.
     const WorkerFigureMeshes& WorkerFigure();
 
-    // The hat color of the worker called `name`: the same name, the same color.
-    Vec3 WorkerHatColor(const std::string& name);
+    // The hat color of the `index`th worker on `computer`: each computer goes
+    // through the colors in an order of its own, so its workers differ from
+    // one another and the order is the same every time.
+    Vec3 WorkerHatColor(const std::string& computer, size_t index);
 
     enum class WorkerPose
     {

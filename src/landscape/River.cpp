@@ -65,7 +65,7 @@ namespace Gibson
         const float ox = district.ox;
         const float zr = district.oz - RiverGap;
         const float reach = std::max(70.0f, district.worldWidth / 2 + 40);
-        out.flows.push_back(Flow(ox - reach, zr, ox + reach, zr, Bed, FlowKind::Trace, 0, 0, signals.haze, dark ? 0.35f : 0.5f));
+        out.flows.push_back(Flow(ox - reach, zr, ox + reach, zr, Bed, FlowKind::Mat, 0, 0, signals.haze, dark ? 0.35f : 0.5f));
         const float zDown = zr + LaneGap / 2 + lanes.downWidth / 2;
         const float zUp = zr - LaneGap / 2 - lanes.upWidth / 2;
         // Retransmissions muddy the water.

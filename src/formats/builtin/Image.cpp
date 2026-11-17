@@ -9,6 +9,6 @@ namespace Gibson
     FileFormat ImageFormat()
     {
         return {"image", {Role::File, true}, std::make_unique<MimeMatcher>(MimeMatcher::Rules{{}, {"image/"}, {}}),
-            std::make_unique<BlockModel>(Tint{0xf2a6b5, 0xd98e9c}), std::make_unique<FileView>()};
+            std::make_unique<BlockModel>(Tint{0xff5c9e, 0xff4f9a}), std::make_unique<FileView>()};
     }
 }

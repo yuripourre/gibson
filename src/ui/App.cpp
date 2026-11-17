@@ -14,6 +14,7 @@
 #include "Navigator.h"
 #include "WorldActions.h"
 
+#include <cstdio>
 #include <iostream>
 
 namespace Gibson
@@ -235,6 +236,19 @@ namespace Gibson
     void App::Spin(double pixels)
     {
         m_app.camera.Orbit(static_cast<float>(pixels), 0);
+        m_frames->Animate();
+    }
+
+    void App::View(const std::string& pose)
+    {
+        float v[6]{};
+        const int n = std::sscanf(pose.c_str(), "%f,%f,%f,%f,%f,%f", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5]);
+        if (n < 3)
+        {
+            return;
+        }
+        const Vec3 target = n >= 6 ? Vec3{v[3], v[4], v[5]} : m_app.landscape.StationCenter();
+        m_app.camera.FlyTo({target, v[0], v[1], v[2]}, 0.01f);
         m_frames->Animate();
     }
 

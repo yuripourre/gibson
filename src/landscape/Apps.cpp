@@ -23,6 +23,10 @@ namespace Gibson
         constexpr float LabelHeight = 0.15f;
         constexpr float CapHeight = 0.06f;
         constexpr float CapGap = 0.03f;
+        // The lit plate on top of the dark column, in the load's color.
+        constexpr float ScreenHeight = 0.05f;
+        constexpr float ScreenWidth = 0.8f;
+        constexpr float ScreenGlow = 0.35f;
         constexpr float IconSize = 0.4f;
         constexpr float IconLift = 0.05f;
         constexpr char KeySeparator = '\x1f';
@@ -160,7 +164,7 @@ namespace Gibson
             const float z = district.oz;
             const float from = district.ox + district.padRight + PadGap - Footprint / 2 - MatMargin;
             const float to = from + static_cast<float>(columns - 1) * ColumnStep + Footprint + 2 * MatMargin;
-            out.flows.push_back(Flow(from, z, to, z, MatDepth, FlowKind::Trace, 0, 0, signals.haze, dark ? 0.3f : 0.4f));
+            out.flows.push_back(Flow(from, z, to, z, MatDepth, FlowKind::Mat, 0, 0, signals.haze, dark ? 0.3f : 0.4f));
         }
         for (size_t slot = 0; slot < apps.size(); ++slot)
         {
@@ -176,8 +180,9 @@ namespace Gibson
             {
                 window = candidate.id == app.windowId && app.windowId != 0 ? &candidate : window;
             }
-            const Vec3 column = StarredWindow(window) ? signals.warn : LoadColor(signals, app.load);
-            out.blocks.push_back(Block(x, 0, z, Footprint, app.height, Footprint, column));
+            const Vec3 screen = StarredWindow(window) ? signals.warn : LoadColor(signals, app.load);
+            out.blocks.push_back(Block(x, 0, z, Footprint, app.height - ScreenHeight, Footprint, palette.casing));
+            out.blocks.push_back(Lit(Block(x, app.height - ScreenHeight, z, Footprint * ScreenWidth, ScreenHeight, Footprint * ScreenWidth, screen), ScreenGlow));
             const RunningApp& exact = app.exact;
             const size_t count = WindowsOf(windows, exact.desktopId).size();
             std::string detail = FormatSize(exact.memory) + " · " + Percent(exact.cpu) + " CPU · " + std::to_string(exact.processes) +

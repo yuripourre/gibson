@@ -9,6 +9,7 @@
 #include "passes/BlockPass.h"
 #include "passes/FloorPass.h"
 #include "passes/FlowPass.h"
+#include "passes/PacketPass.h"
 #include "passes/MsaaTarget.h"
 #include "passes/QuadPass.h"
 #include "passes/GlowPass.h"
@@ -64,7 +65,11 @@ namespace Gibson
         void SetLandModels(std::vector<ModelDrawBatch> batches) { m_landModels.SetBatches(std::move(batches)); }
         void SetLandShadows(std::vector<ShadowInstance> shadows) { m_shadows.SetLandShadows(std::move(shadows)); }
         void SetGlows(std::vector<GlowInstance> glows) { m_glows.SetGlows(std::move(glows)); }
-        void SetFlows(std::vector<FlowInstance> flows) { m_flows.SetFlows(std::move(flows)); }
+        void SetFlows(std::vector<FlowInstance> flows)
+        {
+            m_packets.SetFlows(flows);
+            m_flows.SetFlows(std::move(flows));
+        }
         void SetLandText(std::vector<QuadInstance> quads) { m_quads.SetLandText(std::move(quads)); }
         void SetLandIcons(std::vector<QuadInstance> quads) { m_quads.SetLandIcons(std::move(quads)); }
         void SetLandIconAtlas(std::shared_ptr<ThumbImage> image) { m_quads.SetLandIconAtlas(std::move(image)); }
@@ -89,6 +94,7 @@ namespace Gibson
         ShadowPass m_shadows;
         GlowPass m_glows;
         FlowPass m_flows;
+        PacketPass m_packets;
         QuadPass m_quads;
         // In drawing order.
         std::vector<RenderPass*> m_opaque;

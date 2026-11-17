@@ -9,6 +9,6 @@ namespace Gibson
     FileFormat AppFormat()
     {
         return {"app", {Role::File, false, true}, std::make_unique<MimeMatcher>(MimeMatcher::Rules{{"application/x-desktop"}, {}, {}}),
-            std::make_unique<BlockModel>(Tint{0xb7c2f2, 0x9ca8dc}), std::make_unique<FileView>()};
+            std::make_unique<BlockModel>(Tint{0x7a76ff, 0x6f6bff}), std::make_unique<FileView>()};
     }
 }

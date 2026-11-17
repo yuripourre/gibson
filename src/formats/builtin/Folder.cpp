@@ -9,6 +9,6 @@ namespace Gibson
     FileFormat FolderFormat()
     {
         return {std::string(FormatNames::Folder), {Role::Container}, std::make_unique<DirectoryMatcher>(),
-            std::make_unique<FolderModel>(Tint{0x8fb0e6, 0x7c9bd0}), std::make_unique<FolderView>()};
+            std::make_unique<FolderModel>(Tint{0x34b4f5, 0x2fb8ff}), std::make_unique<FolderView>()};
     }
 }

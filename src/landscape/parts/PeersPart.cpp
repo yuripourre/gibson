@@ -9,6 +9,7 @@
 #include <glib.h>
 
 #include <algorithm>
+#include <cmath>
 
 namespace Gibson
 {
@@ -55,6 +56,31 @@ namespace Gibson
         constexpr float LocalWorkerGap = 0.75f;
         constexpr float LocalWorkerStep = 0.85f;
         constexpr float LocalWorkerHeight = 0.7f;
+        // The bus from this computer's pad to each island.
+        constexpr float BusWidth = 0.045f;
+        constexpr float BusLanePitch = 0.3f;
+        constexpr float BusTurnNear = 0.5f;
+        constexpr float BusTurnSpan = 2.0f;
+        constexpr float BusAlpha = 0.4f;
+        constexpr float BusAwayAlpha = 0.15f;
+
+        // From the back of this computer's pad to the front of the island in
+        // `slot`, in right angles like a board's traces. The farther out an
+        // island, the sooner its trace turns, so no two traces cross.
+        void BuildBus(const LandContext& context, size_t slot, bool lit, LandGeometry& out)
+        {
+            const float middle = static_cast<float>(PeerSlots::MaxDoors - 1) / 2.0f;
+            const float offset = static_cast<float>(slot) - middle;
+            const Vec3 island = IslandCenter(context.district, slot, PeerSlots::MaxDoors);
+            const Vec3 station = LocalStationCenter(context.district);
+            const float sx = station.x + offset * BusLanePitch;
+            const float sz = station.z - LocalScale().padDepth / 2;
+            const float ez = IslandFrontEdge(island);
+            const float turn = ez + BusTurnNear + BusTurnSpan * std::fabs(offset) / middle;
+            const Vec3 color = SignalsFor(context.dark).trace;
+            const float alpha = lit ? BusAlpha : BusAwayAlpha;
+            AddPolyline(out, {{sx, 0, sz}, {sx, 0, turn}, {island.x, 0, turn}, {island.x, 0, ez}}, BusWidth, FlowKind::Trace, color, alpha);
+        }
     }
 
     namespace
@@ -161,11 +187,13 @@ namespace Gibson
             drop.welcome = drop.dropping && m_dropAccepted;
             drop.hint = m_dropHint;
             // Each island has its door at the front edge.
-            BuildDoor(peer, island.x, IslandFrontEdge(island), lit, target, detail, drop, palette, signals, TextColorsFor(context.dark), out);
+            BuildDoor(peer, island.x, IslandFrontEdge(island), IslandScale().padHeight, lit, target, detail, drop, palette, signals,
+                TextColorsFor(context.dark), out);
             BuildIsland(peer, island.x, island.z, lit, target, detail, signals, context.dark, context.services, out);
             const float padTop = IslandScale().padHeight;
             BuildWorkers(peer, {island.x + IslandWorkerX, island.z + IslandWorkerZ, IslandWorkerStep, IslandWorkerHeight, padTop}, lit,
                 context.now, now, context.dark, out, raised);
+            BuildBus(context, slot, lit, out);
         }
         // This computer's own workers, on its own pad.
         for (const PeerView& peer : m_slots.Peers())

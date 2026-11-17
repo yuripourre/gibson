@@ -68,7 +68,7 @@ namespace Gibson
             const bool busy = lit && WorkerBusy(peer, i);
             const WorkerPose pose = !lit ? WorkerPose::Away : busy ? WorkerPose::Busy : worker.ready ? WorkerPose::Idle : WorkerPose::NotReady;
             const std::string uri = MakeWorkerUri(peer.fingerprint, worker.name);
-            AddWorkerFigure(out, x, row.baseY, row.z, h, WorkerHatColor(worker.name), pose, now, signals, raised ? raised(uri) : 0);
+            AddWorkerFigure(out, x, row.baseY, row.z, h, WorkerHatColor(peer.name, i), pose, now, signals, raised ? raised(uri) : 0);
             out.labels.push_back(PadLabel(worker.name, x, row.z + h * LabelGap, h * LabelHeight, lit ? palette.subtext : signals.stone * 1.6f));
             if (busy && peer.gen.progress >= 0)
             {

@@ -38,7 +38,12 @@ namespace Gibson
     {
         const BlockModel model{Grey};
         const Shape small = Build(model, 1e3), big = Build(model, 1e9);
-        ASSERT_EQ(small.partCount, 1);
+        // A dark body, and a lit plate in the format's color on top of it.
+        ASSERT_EQ(small.partCount, 2);
+        EXPECT_EQ(small.parts[0].style, PartStyle::Casing);
+        EXPECT_EQ(small.parts[1].style, PartStyle::Screen);
+        EXPECT_FLOAT_EQ(small.parts[1].y, small.parts[0].height);
+        EXPECT_LT(small.parts[1].width, small.parts[0].width);
         EXPECT_GT(big.top, small.top);
         EXPECT_LT(big.top, 3 * small.top);
         EXPECT_FLOAT_EQ(Build(model, 0).top, 0.3f);

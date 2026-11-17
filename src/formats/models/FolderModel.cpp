@@ -20,7 +20,7 @@ namespace Gibson
 
     void FolderModel::Build(const Entry& entry, Shape& shape) const
     {
-        shape.Add({Width, BaseHeight, 0});
+        shape.Add({Width, BaseHeight, 0, PartStyle::Casing});
         for (int page = 0; page < PagesFor(entry.childCount); ++page)
         {
             shape.Add({PageWidth, PageHeight, BaseHeight + PageGap + static_cast<float>(page) * (PageHeight + PageGap), PartStyle::Page});

@@ -200,6 +200,35 @@ namespace Gibson
         EXPECT_LT(glows[0].color[3], glows[1].color[3]);
     }
 
+    TEST(LandGlows, AWidePadGlowsCloseAroundIt)
+    {
+        const std::vector<GlowInstance> glows = LandGlows({Lit(Block(0, 0, 0, 20, 0.16f, 6, {0, 1, 1}), 1)});
+        ASSERT_EQ(glows.size(), 1u);
+        EXPECT_LE(glows[0].blur, 1.5f);
+    }
+
+    TEST(LandGlows, TheThemeSetsHowStrongly)
+    {
+        const std::vector<BlockInstance> blocks{Lit(Block(0, 0, 0, 1, 1, 1, {1, 1, 1}), 1)};
+        EXPECT_LT(LandGlows(blocks, {}, 0.1f)[0].color[3], LandGlows(blocks, {}, 0.3f)[0].color[3]);
+    }
+
+    TEST(AddPolyline, LegsMeetEdgeToEdgeAtEachTurn)
+    {
+        LandGeometry out;
+        // Along x, then along z, with a repeated point that adds no leg.
+        AddPolyline(out, {{0, 0, 0}, {2, 0, 0}, {2, 0, 0}, {2, 0, 3}}, 0.1f, FlowKind::Trace, {1, 1, 1}, 1);
+        ASSERT_EQ(out.flows.size(), 2u);
+        // The ends of the line stay where they are.
+        EXPECT_FLOAT_EQ(out.flows[0].segment[0], 0);
+        EXPECT_FLOAT_EQ(out.flows[1].segment[3], 3);
+        // The leg in covers the corner; the leg out starts just past it.
+        EXPECT_FLOAT_EQ(out.flows[0].segment[2], 2.05f);
+        EXPECT_FLOAT_EQ(out.flows[0].segment[3], 0);
+        EXPECT_FLOAT_EQ(out.flows[1].segment[0], 2);
+        EXPECT_FLOAT_EQ(out.flows[1].segment[1], 0.05f);
+    }
+
     TEST(Lit, StaysInRange)
     {
         EXPECT_FLOAT_EQ(Lit(Block(0, 0, 0, 1, 1, 1, {1, 1, 1}), 2).emissive, 1);

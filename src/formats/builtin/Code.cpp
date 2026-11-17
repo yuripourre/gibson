@@ -13,7 +13,7 @@ namespace Gibson
             "application/xml", "text/xml", "application/x-yaml", "application/toml", "application/x-executable", "application/x-sharedlib",
             "application/sql", "application/x-php"};
         rules.prefixes = {"text/x-"};
-        return {"code", {}, std::make_unique<MimeMatcher>(std::move(rules)), std::make_unique<BlockModel>(Tint{0x99d3dc, 0x80bcc5}),
+        return {"code", {}, std::make_unique<MimeMatcher>(std::move(rules)), std::make_unique<BlockModel>(Tint{0x3f80ff, 0x2f74ff}),
             std::make_unique<FileView>()};
     }
 }

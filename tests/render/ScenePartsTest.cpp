@@ -80,28 +80,51 @@ namespace Gibson
         std::vector<BlockInstance> blocks(static_cast<size_t>(layout.items[1].partCount));
         BlockWriter{TestFormats()}.Write(layout.items[1], folder, anims[1], true, blocks.data());
         const Vec3 body = TestFormats().Of(folder).model->Colors(true).body;
-        EXPECT_FLOAT_EQ(blocks[0].color[0], body.x);
+        // The base is the theme's dark casing; the pages carry the format's color, lightened.
+        EXPECT_FLOAT_EQ(blocks[0].color[0], PaletteFor(true).casing.x);
         EXPECT_FLOAT_EQ(blocks[0].position[0], 4);
-        // Pages are lighter than the base.
-        EXPECT_GT(blocks[1].color[0], blocks[0].color[0]);
+        EXPECT_GT(blocks[1].color[0], body.x);
+        EXPECT_FLOAT_EQ(blocks[1].emissive, 0);
+    }
+
+    TEST(BlockWriter, AFilesColorIsInTheLitPlateOnItsCasing)
+    {
+        const Layout layout = TwoInARow();
+        const EntryAnimations anims = Resting(2);
+        Entry file = MakeEntry("a");
+        std::vector<BlockInstance> blocks(static_cast<size_t>(layout.items[0].partCount));
+        BlockWriter writer{TestFormats()};
+        writer.Write(layout.items[0], file, anims[0], true, blocks.data());
+        ASSERT_EQ(blocks.size(), 2u);
+        const Vec3 body = TestFormats().Of(file).model->Colors(true).body;
+        EXPECT_FLOAT_EQ(blocks[0].color[0], PaletteFor(true).casing.x);
+        EXPECT_FLOAT_EQ(blocks[0].emissive, 0);
+        EXPECT_FLOAT_EQ(blocks[1].color[0], body.x);
+        EXPECT_GT(blocks[1].emissive, 0);
+        // A missing file's plate goes out.
+        file.missing = true;
+        writer.Write(layout.items[0], file, anims[0], true, blocks.data());
+        EXPECT_FLOAT_EQ(blocks[1].emissive, 0);
     }
 
     TEST(BlockWriter, MissingFilesFadeAndLiftedOnesRise)
     {
         const Layout layout = TwoInARow();
         Entry entry = MakeEntry("a");
-        BlockInstance normal{}, missing{}, lifted{};
+        // One instance per part of the entry's model.
+        const auto parts = static_cast<size_t>(layout.items[0].partCount);
+        std::vector<BlockInstance> normal(parts), missing(parts), lifted(parts);
         EntryAnimations::Anim rest;
         BlockWriter writer{TestFormats()};
-        writer.Write(layout.items[0], entry, rest, true, &normal);
+        writer.Write(layout.items[0], entry, rest, true, normal.data());
         entry.missing = true;
-        writer.Write(layout.items[0], entry, rest, true, &missing);
-        EXPECT_NE(normal.color[0], missing.color[0]);
+        writer.Write(layout.items[0], entry, rest, true, missing.data());
+        EXPECT_NE(normal[0].color[0], missing[0].color[0]);
         entry.missing = false;
         EntryAnimations::Anim up;
         up.lift = 0.1f;
-        writer.Write(layout.items[0], entry, up, true, &lifted);
-        EXPECT_FLOAT_EQ(lifted.position[1], normal.position[1] + 0.1f);
+        writer.Write(layout.items[0], entry, up, true, lifted.data());
+        EXPECT_FLOAT_EQ(lifted[0].position[1], normal[0].position[1] + 0.1f);
     }
 
     TEST(BuildShadows, OneUnderEachGrownEntryLongerWhenTaller)
@@ -209,12 +232,14 @@ namespace Gibson
         }
         const Layout grid = ComputeLayout(entries, TestFormats());
         std::vector<int> first;
+        int next = 0;
         for (int i = 0; i < 9; ++i)
         {
-            first.push_back(i);
+            first.push_back(next);
+            next += grid.items[static_cast<size_t>(i)].partCount;
         }
         const CullRanges rows = BuildCullRanges(grid, first);
         EXPECT_EQ(rows.ranges.size(), static_cast<size_t>(grid.rows));
-        EXPECT_EQ(rows.ranges[0].count, static_cast<uint32_t>(grid.cols));
+        EXPECT_EQ(rows.ranges[0].count, static_cast<uint32_t>(grid.cols * grid.items[0].partCount));
     }
 }

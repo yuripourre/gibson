@@ -64,6 +64,8 @@ namespace
                 {"hover", +[](GSimpleAction*, GVariant* p, gpointer) { WithApp([&](auto& app) { app.Hover(g_variant_get_int32(p)); }); }, "i", nullptr, nullptr, {}},
                 {"select", +[](GSimpleAction*, GVariant* p, gpointer) { WithApp([&](auto& app) { app.Select(g_variant_get_int32(p)); }); }, "i", nullptr, nullptr, {}},
                 {"activate-entry", +[](GSimpleAction*, GVariant* p, gpointer) { WithApp([&](auto& app) { app.Activate(g_variant_get_int32(p)); }); }, "i", nullptr, nullptr, {}},
+                {"theme", +[](GSimpleAction*, GVariant* p, gpointer) { WithApp([&](auto& app) { app.ShowTheme(g_variant_get_boolean(p)); }); }, "b", nullptr, nullptr, {}},
+                {"view", +[](GSimpleAction*, GVariant* p, gpointer) { WithApp([&](auto& app) { app.View(g_variant_get_string(p, nullptr)); }); }, "s", nullptr, nullptr, {}},
                 {"spin", +[](GSimpleAction*, GVariant* p, gpointer) { WithApp([&](auto& app) { app.Spin(g_variant_get_double(p)); }); }, "d", nullptr, nullptr, {}},
                 {"menu", +[](GSimpleAction*, GVariant* p, gpointer) { WithApp([&](auto& app) { app.MenuAction(g_variant_get_string(p, nullptr)); }); }, "s", nullptr, nullptr, {}},
                 {"open-door", +[](GSimpleAction*, GVariant* p, gpointer) { WithApp([&](auto& app) { app.OpenDoor(g_variant_get_string(p, nullptr)); }); }, "s", nullptr, nullptr, {}},

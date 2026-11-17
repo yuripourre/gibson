@@ -53,12 +53,24 @@ namespace Gibson
             return [value]() { return value; };
         }
 
+        // Each leg runs on half its width past the turn and the next starts
+        // half its width after it: both point back to the same corner.
         void ExpectFlowChain(const std::vector<FlowInstance>& flows, size_t begin, size_t count)
         {
+            const auto direction = [](const FlowInstance& flow) {
+                const float dx = flow.segment[2] - flow.segment[0], dz = flow.segment[3] - flow.segment[1];
+                const float length = std::hypot(dx, dz);
+                return std::pair{dx / length, dz / length};
+            };
             for (size_t i = begin + 1; i < begin + count; ++i)
             {
-                EXPECT_FLOAT_EQ(flows[i - 1].segment[2], flows[i].segment[0]);
-                EXPECT_FLOAT_EQ(flows[i - 1].segment[3], flows[i].segment[1]);
+                const FlowInstance& in = flows[i - 1];
+                const FlowInstance& out = flows[i];
+                const float half = in.params[0] / 2;
+                const auto [ix, iz] = direction(in);
+                const auto [ox, oz] = direction(out);
+                EXPECT_NEAR(in.segment[2] - ix * half, out.segment[0] - ox * half, 1e-4f);
+                EXPECT_NEAR(in.segment[3] - iz * half, out.segment[1] - oz * half, 1e-4f);
             }
         }
     }
@@ -596,14 +608,14 @@ namespace Gibson
             {13, "build", "org.gnome.Terminal", false, true}};
         LandGeometry out;
         BuildApps(Here, apps, windows, true, out);
-        // Two terminals, each a building and a cap; pipewire's building alone.
-        ASSERT_EQ(out.blocks.size(), 5u);
+        // Two terminals, each a building, its plate and a cap; pipewire's building and plate alone.
+        ASSERT_EQ(out.blocks.size(), 8u);
         // Side by side, not stacked: the second place is behind the first.
-        EXPECT_NE(out.blocks[0].position[2], out.blocks[2].position[2]);
-        EXPECT_FLOAT_EQ(out.blocks[0].position[0], out.blocks[2].position[0]);
+        EXPECT_NE(out.blocks[0].position[2], out.blocks[3].position[2]);
+        EXPECT_FLOAT_EQ(out.blocks[0].position[0], out.blocks[3].position[0]);
         // The focused window is lit, the minimized one dim.
-        EXPECT_FLOAT_EQ(out.blocks[1].color[0], SignalsFor(true).ok.x);
-        EXPECT_FLOAT_EQ(out.blocks[3].color[0], SignalsFor(true).stone.x);
+        EXPECT_FLOAT_EQ(out.blocks[2].color[0], SignalsFor(true).ok.x);
+        EXPECT_FLOAT_EQ(out.blocks[5].color[0], SignalsFor(true).stone.x);
         ASSERT_EQ(out.boxes.size(), 3u);
         EXPECT_EQ(out.boxes[0].pick.title, "~/git");
         EXPECT_EQ(out.boxes[0].pick.windowId, 11u);
@@ -725,14 +737,17 @@ namespace Gibson
         const std::vector<OpenWindow> starred{{11, "* build", "org.gnome.Terminal", false, false}};
         LandGeometry starredOut;
         BuildApps(Here, apps, starred, true, starredOut);
-        ASSERT_GE(starredOut.blocks.size(), 1u);
-        EXPECT_FLOAT_EQ(starredOut.blocks[0].color[0], SignalsFor(true).warn.x);
+        // The color is in the lit plate on top; the column itself is the dark casing.
+        ASSERT_GE(starredOut.blocks.size(), 2u);
+        EXPECT_FLOAT_EQ(starredOut.blocks[0].color[0], PaletteFor(true).casing.x);
+        EXPECT_FLOAT_EQ(starredOut.blocks[1].color[0], SignalsFor(true).warn.x);
+        EXPECT_GT(starredOut.blocks[1].emissive, 0);
 
         const std::vector<OpenWindow> plain{{11, "build", "org.gnome.Terminal", false, false}};
         LandGeometry plainOut;
         BuildApps(Here, apps, plain, true, plainOut);
-        ASSERT_GE(plainOut.blocks.size(), 1u);
-        EXPECT_FLOAT_EQ(plainOut.blocks[0].color[0], LoadColor(SignalsFor(true), 0.2f).x);
+        ASSERT_GE(plainOut.blocks.size(), 2u);
+        EXPECT_FLOAT_EQ(plainOut.blocks[1].color[0], LoadColor(SignalsFor(true), 0.2f).x);
     }
 
     TEST(AppPlaceKeys, GivesEachWindowItsOwnPlace)
@@ -755,12 +770,14 @@ namespace Gibson
         containers[2] = {"a-very-long-container-name", 0.5f, 0, {"a-very-long-container-name", "", "podman", 8e6, 0, 1}};
         LandGeometry out;
         BuildContainers(Here, containers, true, out);
-        // A box and a lid each, left of the obelisk.
-        ASSERT_EQ(out.blocks.size(), 4u);
+        // A dark box, a lid in the engine's color and a lit plate in the load's, each, left of the obelisk.
+        ASSERT_EQ(out.blocks.size(), 6u);
         EXPECT_LT(out.blocks[0].position[0], Here.ox - 3);
+        EXPECT_FLOAT_EQ(out.blocks[0].color[0], PaletteFor(true).casing.x);
         EXPECT_FLOAT_EQ(out.blocks[1].position[1], 1.0f);
         EXPECT_FLOAT_EQ(out.blocks[1].color[0], SignalsFor(true).down.x);
-        EXPECT_FLOAT_EQ(out.blocks[3].color[0], SignalsFor(true).up.x);
+        EXPECT_FLOAT_EQ(out.blocks[2].color[0], LoadColor(SignalsFor(true), 0.3f).x);
+        EXPECT_FLOAT_EQ(out.blocks[4].color[0], SignalsFor(true).up.x);
         EXPECT_EQ(Texts(out), (std::vector<std::string>{"web", "🐳", "a-very-long-…", "🦭"}));
         // The mascot stands on the front face, in the engine's color.
         EXPECT_TRUE(out.labels[1].upright);
@@ -958,8 +975,9 @@ namespace Gibson
         apps[3] = {"An app with a very long name", 0.6f, 0, {"An app with a very long name", 30e6, 0, 1}, "", 0};
         LandGeometry out;
         BuildApps(Here, apps, {}, true, out);
-        ASSERT_EQ(out.blocks.size(), 2u);
-        EXPECT_FLOAT_EQ(out.blocks[0].scale[1], 1.5f);
+        // A dark column and the lit plate on top, as tall as the app's memory.
+        ASSERT_EQ(out.blocks.size(), 4u);
+        EXPECT_FLOAT_EQ(out.blocks[1].position[1] + out.blocks[1].scale[1], 1.5f);
         // Right of the obelisk, the second place behind the first.
         EXPECT_GT(out.blocks[0].position[0], Here.ox + 3);
         EXPECT_EQ(Texts(out), (std::vector<std::string>{"Terminal", "An app with …"}));

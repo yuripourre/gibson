@@ -90,7 +90,22 @@ namespace Gibson
 
     Vec3 VideoFillColor(const Signals& signals, float fill);
 
-    void BuildStationPad(float x, float z, const StationScale& scale, Vec3 color, LandGeometry& out);
+    // A pad's base, which shows as its rim around the deck: its color, and how
+    // much it shines by its own light.
+    struct PadRim
+    {
+        Vec3 color;
+        float glow{};
+    };
+
+    // A lit pad's rim is a band of the trace color's light, turning through
+    // `up` to `hot` with `strain` (0..1); a computer that is away keeps a dim one.
+    PadRim PadRimFor(const Signals& signals, bool lit, float strain = 0);
+
+    void BuildStationPad(float x, float z, const StationScale& scale, PadRim rim, LandGeometry& out);
+    // The deck on top of a pad, inset so the rim shows around it; flush with
+    // the pad's top, so what stands there meets it.
+    void BuildPadDeck(float x, float z, float width, float depth, const StationScale& scale, const Signals& signals, LandGeometry& out);
 
     struct StationDisk
     {
@@ -109,7 +124,7 @@ namespace Gibson
         const std::vector<StationDisk>& disks, LandGeometry& out, const std::string& target = {});
 
     // CPU + memory (+ swap when `swapFill` >= 0) on a pad at (x, z).
-    float BuildStationCore(float x, float z, const StationScale& scale, bool lit, Vec3 padColor, float cpuLoad, float memoryFill, float swapFill,
+    float BuildStationCore(float x, float z, const StationScale& scale, bool lit, PadRim pad, float cpuLoad, float memoryFill, float swapFill,
         const Signals& signals, LandGeometry& out, std::vector<LandBox>* boxes = nullptr, const std::string& namePrefix = {},
         const std::string& target = {}, const std::string& cpuDetail = {}, const std::string& memoryDetail = {},
         const std::string& swapDetail = {});

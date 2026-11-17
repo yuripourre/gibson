@@ -20,6 +20,7 @@ gibson_package(render
         passes/GlCommon.cpp
         passes/GlowPass.cpp
         passes/MsaaTarget.cpp
+        passes/PacketPass.cpp
         passes/QuadPass.cpp
         passes/ShadowPass.cpp
         passes/SkyPass.cpp

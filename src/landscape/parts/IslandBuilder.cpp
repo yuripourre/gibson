@@ -56,13 +56,13 @@ namespace Gibson
         const StationScale scale = IslandScale();
         const float cpu = known ? static_cast<float>(peer.stats.cpuPercent) / PercentScale : 0.0f;
         const float memory = known ? Fraction(peer.stats.memUsed, peer.stats.memTotal) : 0.0f;
-        const Vec3 padColor = lit ? Lighten(signals.stone, scale.padLighten) : signals.stone;
+        const PadRim pad = PadRimFor(signals, lit);
         const std::string cpuText = known ? "CPU " + std::to_string(peer.stats.cpuPercent) + "%" +
                 (peer.stats.cores > 0 ? " of " + std::to_string(peer.stats.cores) + " cores" : std::string())
                                           : std::string("CPU");
         const std::string memoryText = known ? FormatSize(peer.stats.memUsed) + " of " + FormatSize(peer.stats.memTotal) : std::string("Memory");
         std::vector<LandBox> boxes;
-        BuildStationCore(x, z, scale, lit, padColor, cpu, memory, -1, signals, out, &boxes, peer.name, target, cpuText, memoryText, {});
+        BuildStationCore(x, z, scale, lit, pad, cpu, memory, -1, signals, out, &boxes, peer.name, target, cpuText, memoryText, {});
         out.boxes.push_back({{x - scale.padWidth / 2, 0, z - scale.padDepth / 2}, {x + scale.padWidth / 2, scale.padHeight, z + scale.padDepth / 2},
             {peer.name, detail, {x, scale.padHeight, z}, 0, target}});
         for (LandBox& box : boxes)
@@ -136,5 +136,7 @@ namespace Gibson
                 {peer.name + " · " + Truncated(title, MaxCommandTitleChars), command.command + (lit ? "\nDouble-click to run it on " + peer.name : std::string()),
                     {cx, scale.padHeight + MonolithHeight, back}, 0, lit ? RunScheme + peer.fingerprint + "/" + command.id : target}});
         }
+        // Last, to keep the pieces' order: the deck the rim shows around.
+        BuildPadDeck(x, z, scale.padWidth, scale.padDepth, scale, signals, out);
     }
 }

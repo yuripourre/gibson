@@ -21,7 +21,7 @@ namespace Gibson
         constexpr float ObeliskBackOffset = 0.9f;
         constexpr float ObeliskLaneHalfWidth = 3.2f;
         constexpr float WireLanePitch = 0.18f;
-        constexpr float TraceWidth = 0.07f;
+        constexpr float TraceWidth = 0.045f;
         constexpr uint32_t HostColumns = 14;
         constexpr float HostColumnStep = 1.4f;
         constexpr uint32_t HostRows = 4;
@@ -48,12 +48,7 @@ namespace Gibson
 
         void EmitWirePath(LandGeometry& out, const WirePath& path, FlowKind kind, Vec3 color, float alpha)
         {
-            for (size_t i = 1; i < path.points.size(); ++i)
-            {
-                const Vec3& a = path.points[i - 1];
-                const Vec3& b = path.points[i];
-                out.flows.push_back(Flow(a.x, a.z, b.x, b.z, TraceWidth, kind, 0, 0, color, alpha));
-            }
+            AddPolyline(out, path.points, TraceWidth, kind, color, alpha);
         }
 
         std::optional<Vec3> SingleAppOrigin(const Remote& remote, const std::map<std::string, AppWireOrigin>& appOrigins)

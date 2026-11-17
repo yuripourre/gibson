@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cstring>
 
 namespace Gibson
@@ -46,6 +47,81 @@ namespace Gibson
             LandContext context = Context();
             part.Build(context, out);
             return out.boxes.size();
+        }
+    }
+
+    TEST(PeersPart, ATraceRunsFromThePadToEachIslandInRightAngles)
+    {
+        PeersPart part;
+        part.Set({Peer("a", "Me", PeerState::Online, true, true), Peer("b", "Bob", PeerState::Online, true), Peer("c", "Cy", PeerState::Online, true)});
+        const auto traces = [&](bool dark) {
+            LandContext context = Context();
+            context.dark = dark;
+            LandGeometry out;
+            part.Build(context, out);
+            std::vector<FlowInstance> found;
+            for (const FlowInstance& flow : out.flows)
+            {
+                if (flow.params[1] == static_cast<float>(FlowKind::Trace))
+                {
+                    found.push_back(flow);
+                }
+            }
+            return found;
+        };
+        // Three legs to each of the two other computers; none to this one.
+        const std::vector<FlowInstance> dark = traces(true);
+        ASSERT_EQ(dark.size(), 6u);
+        EXPECT_EQ(traces(false).size(), 6u);
+        for (const FlowInstance& leg : dark)
+        {
+            EXPECT_TRUE(leg.segment[0] == leg.segment[2] || leg.segment[1] == leg.segment[3]);
+        }
+        // Each one ends at its island's front edge, where the door is.
+        for (size_t island = 0; island < 2; ++island)
+        {
+            const FlowInstance& last = dark[island * 3 + 2];
+            const Vec3 center = IslandCenter(Context().district, island, PeerSlots::MaxDoors);
+            EXPECT_FLOAT_EQ(last.segment[2], center.x);
+            EXPECT_FLOAT_EQ(last.segment[3], IslandFrontEdge(center));
+        }
+    }
+
+    TEST(PeersPart, ADoorStandsOnItsIslandBehindTheRim)
+    {
+        PeersPart part;
+        part.Set({Peer("b", "Bob", PeerState::Online, true)});
+        LandContext context = Context();
+        LandGeometry out;
+        part.Build(context, out);
+        const Vec3 island = IslandCenter(context.district, 0, PeerSlots::MaxDoors);
+        const float top = IslandScale().padHeight;
+        // The door's frame: the first block, as wide as a door and standing at its x.
+        const BlockInstance& frame = out.blocks[0];
+        EXPECT_FLOAT_EQ(frame.position[0], island.x);
+        EXPECT_FLOAT_EQ(frame.position[1], top);
+        // Its front stays on the deck, clear of the shining rim (0.08 wide).
+        EXPECT_LT(frame.position[2] + frame.scale[2] / 2, IslandFrontEdge(island) - 0.08f);
+    }
+
+    TEST(PeersPart, AnIslandsRimShinesAroundItsDeck)
+    {
+        PeersPart part;
+        part.Set({Peer("b", "Bob", PeerState::Online, true)});
+        for (bool dark : {true, false})
+        {
+            LandContext context = Context();
+            context.dark = dark;
+            LandGeometry out;
+            part.Build(context, out);
+            // The pad stands on the floor and shines; the deck lies flush with its top.
+            const float top = IslandScale().padHeight;
+            const auto pad = std::find_if(out.blocks.begin(), out.blocks.end(), [](const BlockInstance& b) { return b.position[1] == 0 && b.emissive >= 0.5f; });
+            ASSERT_NE(pad, out.blocks.end());
+            const auto deck = std::find_if(out.blocks.begin(), out.blocks.end(), [&](const BlockInstance& b) {
+                return std::fabs(b.position[1] + b.scale[1] - top) < 0.002f && b.scale[0] < pad->scale[0] && b.scale[0] > pad->scale[0] - 0.5f;
+            });
+            EXPECT_NE(deck, out.blocks.end());
         }
     }
 

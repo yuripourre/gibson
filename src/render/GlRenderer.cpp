@@ -1,5 +1,7 @@
 #include "GlRenderer.h"
 
+#include "passes/GlCommon.h"
+
 #include <cairo.h>
 
 #include <iostream>
@@ -22,7 +24,7 @@ namespace Gibson
 
     GlRenderer::GlRenderer()
         : m_opaque{&m_sky, &m_floor, &m_blocks, &m_models, &m_landModels}
-        , m_blended{&m_shadows, &m_glows, &m_flows, &m_quads}
+        , m_blended{&m_shadows, &m_glows, &m_flows, &m_packets, &m_quads}
     {
     }
 
@@ -91,7 +93,7 @@ namespace Gibson
         // so GTK composites the area as opaque.
         glEnable(GL_DEPTH_TEST);
         glEnable(GL_BLEND);
-        glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
+        UseCoverBlending();
         glDepthMask(GL_FALSE);
         for (RenderPass* pass : m_blended)
         {

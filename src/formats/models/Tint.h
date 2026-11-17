@@ -11,7 +11,7 @@ namespace Gibson
     struct Tint
     {
         uint32_t bodyLight, bodyDark;
-        uint32_t accentLight{0xe8c870}, accentDark{0xe0c06a};
+        uint32_t accentLight{0xf2b82e}, accentDark{0xffd84a};
 
         FormatColors For(bool dark) const
         {

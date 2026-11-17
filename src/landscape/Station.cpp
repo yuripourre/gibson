@@ -191,9 +191,24 @@ namespace Gibson
         return Lerp(signals.down, signals.hot, std::clamp((fill - VideoWarmFrom) / VideoWarmSpan, 0.0f, 1.0f));
     }
 
-    void BuildStationPad(float x, float z, const StationScale& scale, Vec3 color, LandGeometry& out)
+    PadRim PadRimFor(const Signals& signals, bool lit, float strain)
     {
-        out.blocks.push_back(Block(x, 0, z, scale.padWidth, scale.padHeight, scale.padDepth, color));
+        constexpr float NeonGlow = 0.8f;
+        constexpr float AwayTrace = 0.25f;
+        if (!lit)
+        {
+            return {Lerp(signals.stone, signals.trace, AwayTrace), 0};
+        }
+        // Through `up` rather than straight across: the trace color and hot
+        // face each other on the color wheel, and halfway between them is grey.
+        const float s = std::clamp(strain, 0.0f, 1.0f);
+        const Vec3 color = s < 0.5f ? Lerp(signals.trace, signals.up, s * 2) : Lerp(signals.up, signals.hot, s * 2 - 1);
+        return {color, NeonGlow};
+    }
+
+    void BuildStationPad(float x, float z, const StationScale& scale, PadRim rim, LandGeometry& out)
+    {
+        out.blocks.push_back(Lit(Block(x, 0, z, scale.padWidth, scale.padHeight, scale.padDepth, rim.color), rim.glow));
         out.pads.push_back({x - scale.padWidth / 2, x + scale.padWidth / 2, z - scale.padDepth / 2, z + scale.padDepth / 2, scale.padHeight});
     }
 
@@ -224,11 +239,19 @@ namespace Gibson
         }
     }
 
-    float BuildStationCore(float x, float z, const StationScale& scale, bool lit, Vec3 padColor, float cpuLoad, float memoryFill, float swapFill,
+    void BuildPadDeck(float x, float z, float width, float depth, const StationScale& scale, const Signals& signals, LandGeometry& out)
+    {
+        constexpr float DeckHeight = 0.02f;
+        constexpr float DeckInset = 0.08f;
+        out.blocks.push_back(Block(x, scale.padHeight - DeckHeight, z, width - 2 * DeckInset, DeckHeight + 0.001f, depth - 2 * DeckInset,
+            Lighten(signals.stone, scale.padLighten)));
+    }
+
+    float BuildStationCore(float x, float z, const StationScale& scale, bool lit, PadRim pad, float cpuLoad, float memoryFill, float swapFill,
         const Signals& signals, LandGeometry& out, std::vector<LandBox>* boxes, const std::string& namePrefix, const std::string& target,
         const std::string& cpuDetail, const std::string& memoryDetail, const std::string& swapDetail)
     {
-        BuildStationPad(x, z, scale, padColor, out);
+        BuildStationPad(x, z, scale, pad, out);
         const float pz = z + scale.pieceZ;
         const Vec3 cpuGlow = lit ? LoadColor(signals, cpuLoad) : signals.stone;
         const float top = BuildPyramid(x, scale.padHeight, pz, scale.size, cpuGlow, out, lit ? 0.15f + 0.35f * cpuLoad : 0);

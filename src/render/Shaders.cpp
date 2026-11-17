@@ -39,6 +39,9 @@ uniform vec3 uSkyDir;
 uniform vec3 uGround;
 uniform vec3 uFogColor;
 uniform vec2 uFog;
+uniform float uAdditive;
+uniform vec3 uRimLight;
+uniform float uRimStrength;
 out vec4 fragColor;
 void main() {
     vec3 n = normalize(vNormal);
@@ -47,7 +50,12 @@ void main() {
     vec3 toEye = normalize(uEye - vWorld);
     float spec = pow(max(dot(n, normalize(uSunDir + toEye)), 0.0), 32.0) * 0.05;
     float ao = mix(0.78, 1.0, clamp(vWorld.y * 3.0, 0.0, 1.0));
-    vec3 color = mix(vColor * (ambient + sun) * ao + spec, vColor, vEmissive);
+    // Where lights add up, what shines by its own light shines a little past its color.
+    vec3 glow = vColor * (1.0 + 0.45 * uAdditive * vEmissive);
+    vec3 color = mix(vColor * (ambient + sun) * ao + spec, glow, vEmissive);
+    // A light around the silhouette, from behind.
+    float rim = pow(1.0 - max(dot(n, toEye), 0.0), 3.0);
+    color += uRimLight * (rim * uRimStrength * (1.0 - vEmissive));
     float fog = clamp((distance(uEye, vWorld) - uFog.x) / (uFog.y - uFog.x), 0.0, 1.0);
     fragColor = vec4(mix(color, uFogColor, fog), 1.0);
 }
@@ -97,12 +105,44 @@ uniform vec3 uFogColor;
 uniform vec2 uFog;
 uniform vec3 uFocus;
 uniform float uFloorGlow;
+uniform vec3 uFloorLine;
+uniform float uFloorPattern;
 out vec4 fragColor;
+// Slow, uneven waves across the floor, about 0..1: cheaper than noise and,
+// this large, just as irregular to the eye.
+float Patches(vec2 p) {
+    return 0.5 + 0.25 * (sin(p.x * 0.37 + sin(p.y * 0.23) * 2.0) + sin(p.y * 0.31 + sin(p.x * 0.19) * 1.7));
+}
+// Hexagons `size` across their flats: how far `p` is from the nearest edge.
+float Hexagons(vec2 p, float size) {
+    const vec2 r = vec2(1.0, 1.7320508);
+    p /= size;
+    vec2 a = mod(p, r) - r * 0.5;
+    vec2 b = mod(p - r * 0.5, r) - r * 0.5;
+    vec2 g = dot(a, a) < dot(b, b) ? a : b;
+    g = abs(g);
+    float d = max(dot(g, vec2(0.5, 0.8660254)), g.x);
+    return (0.5 - d) * size;
+}
 void main() {
     // A pool of light around what the camera is looking at.
     float pool = 1.0 - smoothstep(0.0, uFog.x * 0.6, distance(uFocus.xz, vWorld.xz));
     vec3 floorColor = uFloor * (1.0 + uFloorGlow * pool);
     float fog = clamp((distance(uEye, vWorld) - uFog.x) / (uFog.y - uFog.x), 0.0, 1.0);
+    if (uFloorPattern > 0.0) {
+        // Patterns fade out before they are too fine to draw cleanly.
+        float pixel = fwidth(vWorld.x) + fwidth(vWorld.z);
+        // Traced in patches that fade in and out across the board; the
+        // hexagons are only worked out where they show.
+        float shown = uFloorPattern * smoothstep(0.55, 0.85, Patches(vWorld.xz * 0.5)) * (1.0 - smoothstep(0.1, 0.5, pixel)) * (1.0 - fog);
+        if (shown > 0.0) {
+            float edge = Hexagons(vWorld.xz, 6.0);
+            float line = 1.0 - smoothstep(0.025, 0.025 + pixel, edge);
+            // A soft light inside the edge, as if the line were lit.
+            line += 0.3 * (1.0 - smoothstep(0.0, 0.4, edge));
+            floorColor = mix(floorColor, uFloorLine, 0.25 * line * shown);
+        }
+    }
     // Dithered: this gradient spans only a few 8-bit levels, and would band.
     float noise = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
     fragColor = vec4(mix(floorColor, uFogColor, fog) + (noise - 0.5) / 255.0, 1.0);
@@ -303,6 +343,7 @@ layout(location = 0) in vec4 iSegment;
 layout(location = 1) in vec4 iParams;
 layout(location = 2) in vec4 iColor;
 uniform mat4 uViewProj;
+uniform float uAdditive;
 out vec2 vCoord;
 out vec3 vWorld;
 flat out vec4 vParams;
@@ -315,7 +356,10 @@ void main() {
     float len = max(length(d), 1e-4);
     vec2 dir = d / len;
     vec2 n = vec2(-dir.y, dir.x);
-    float across = corner.y * 2.0 - 1.0;
+    // A pulse carries a halo around it; lines stay as thin as they are.
+    bool pulse = iParams.y > 1.5 && iParams.y < 2.5;
+    float spread = pulse ? 4.0 : 1.0;
+    float across = (corner.y * 2.0 - 1.0) * spread;
     vec2 p = a + dir * (corner.x * len) + n * (across * iParams.x * 0.5);
     // Pulses ride just above the line they travel.
     float lift = iParams.y > 1.5 && iParams.y < 2.5 ? 0.012 : 0.006;
@@ -338,6 +382,7 @@ uniform float uTime;
 uniform vec3 uEye;
 uniform vec3 uFogColor;
 uniform vec2 uFog;
+uniform float uAdditive;
 out vec4 fragColor;
 void main() {
     float s = vCoord.x;
@@ -345,6 +390,18 @@ void main() {
     float edge = 1.0 - smoothstep(0.7, 1.0, abs(t));
     vec3 color = vColor.rgb;
     float alpha = vColor.a * edge;
+    bool line = vParams.y > 0.5 && vParams.y < 3.5;
+    bool pulse = vParams.y > 1.5 && vParams.y < 2.5;
+    if (line) {
+        // Where lights add up, lines run hot toward white.
+        color = mix(color, vec3(1.0), 0.25 * uAdditive);
+    }
+    if (pulse) {
+        // A core, in a soft halo of its color.
+        float core = 1.0 - smoothstep(0.8, 1.4, abs(t));
+        float halo = exp(-t * t * 0.4) * mix(0.3, 0.6, uAdditive);
+        alpha = vColor.a * (core + halo);
+    }
     if (vParams.y < 0.5) {
         // Water: two layers of ripples drifting downstream.
         float flow = s - uTime * vParams.z;
@@ -361,7 +418,7 @@ void main() {
         float live = step(0.0, progress) * step(progress, 1.0);
         alpha *= tail * live;
         color = mix(color, vec3(1.0), 0.35 * tail);
-    } else if (vParams.y > 2.5) {
+    } else if (vParams.y > 2.5 && vParams.y < 3.5) {
         // Antialiased dashes that settle to their average when too small to resolve.
         float dashes = s * 2.2;
         float w = fwidth(dashes);
@@ -371,6 +428,53 @@ void main() {
     }
     float fog = clamp((distance(uEye, vWorld) - uFog.x) / (uFog.y - uFog.x), 0.0, 1.0);
     fragColor = vec4(mix(color, uFogColor, fog), alpha * (1.0 - fog * 0.6));
+}
+)";
+
+        const char* PacketVertex = R"(
+layout(location = 0) in vec4 iSegment;
+layout(location = 1) in vec4 iParams;
+layout(location = 2) in vec4 iColor;
+uniform mat4 uViewProj;
+uniform float uTime;
+out vec3 vLocal;
+out vec3 vWorld;
+flat out vec4 vColor;
+const vec3 Corners[8] = vec3[8](vec3(-0.5, -0.5, -0.5), vec3(0.5, -0.5, -0.5), vec3(0.5, 0.5, -0.5), vec3(-0.5, 0.5, -0.5),
+    vec3(-0.5, -0.5, 0.5), vec3(0.5, -0.5, 0.5), vec3(0.5, 0.5, 0.5), vec3(-0.5, 0.5, 0.5));
+const int Faces[36] = int[36](0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 3, 6, 2, 3, 7, 6, 0, 4, 7, 0, 7, 3, 1, 2, 6, 1, 6, 5);
+void main() {
+    // Where the pulse's head is: the same timing as the flow shader's.
+    float progress = (uTime - iParams.w) / max(iParams.z, 0.01);
+    float live = step(0.0, progress) * step(progress, 1.0);
+    vec2 head = mix(iSegment.xy, iSegment.zw, clamp(progress, 0.0, 1.0));
+    vec3 local = Corners[Faces[gl_VertexID]];
+    // A cube not under way collapses to nothing.
+    float size = 0.26 * live;
+    vLocal = local;
+    vWorld = vec3(head.x, 0.2, head.y) + local * size;
+    vColor = iColor;
+    gl_Position = uViewProj * vec4(vWorld, 1.0);
+}
+)";
+
+        const char* PacketFragment = R"(
+in vec3 vLocal;
+in vec3 vWorld;
+flat in vec4 vColor;
+uniform vec3 uEye;
+uniform vec2 uFog;
+uniform float uAdditive;
+out vec4 fragColor;
+void main() {
+    // Bright along the cube's edges, a faint glass between them.
+    vec3 q = abs(vLocal) * 2.0;
+    vec3 w = fwidth(q);
+    vec3 near = smoothstep(vec3(0.84) - w, vec3(0.84), q);
+    float edge = max(max(near.x * near.y, near.y * near.z), near.x * near.z);
+    vec3 color = mix(vColor.rgb, vec3(1.0), 0.55 * edge * uAdditive);
+    float fog = clamp((distance(uEye, vWorld) - uFog.x) / (uFog.y - uFog.x), 0.0, 1.0);
+    fragColor = vec4(color, (0.12 + 0.88 * edge) * vColor.a * (1.0 - fog));
 }
 )";
 
@@ -401,6 +505,7 @@ void main() {
     const ShaderSource SkyShader{SkyVertex, SkyFragment};
     const ShaderSource FlowShader{FlowVertex, FlowFragment};
     const ShaderSource ModelShader{ModelVertex, ModelFragment};
+    const ShaderSource PacketShader{PacketVertex, PacketFragment};
 
     GlProgram Link(const ShaderSource& source, bool useEs)
     {
@@ -438,6 +543,11 @@ void main() {
         p.time = glGetUniformLocation(p.id, "uTime");
         p.focus = glGetUniformLocation(p.id, "uFocus");
         p.floorGlow = glGetUniformLocation(p.id, "uFloorGlow");
+        p.additive = glGetUniformLocation(p.id, "uAdditive");
+        p.floorLine = glGetUniformLocation(p.id, "uFloorLine");
+        p.floorPattern = glGetUniformLocation(p.id, "uFloorPattern");
+        p.rimLight = glGetUniformLocation(p.id, "uRimLight");
+        p.rimStrength = glGetUniformLocation(p.id, "uRimStrength");
         return p;
     }
 }

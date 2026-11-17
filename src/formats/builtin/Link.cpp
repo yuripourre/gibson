@@ -7,7 +7,7 @@ namespace Gibson
 {
     FileFormat LinkFormat()
     {
-        return {std::string(FormatNames::Link), {Role::Link}, nullptr, std::make_unique<PylonModel>(Tint{0xc9d4dc, 0x9aa6b0, 0x7cc4e4, 0x6fb8d9}),
+        return {std::string(FormatNames::Link), {Role::Link}, nullptr, std::make_unique<PylonModel>(Tint{0xb3c0d8, 0x8fa0c0, 0x1fa8e0, 0x3fe6ff}),
             std::make_unique<LinkView>()};
     }
 }

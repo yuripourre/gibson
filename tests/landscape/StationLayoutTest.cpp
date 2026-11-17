@@ -15,6 +15,39 @@
 
 namespace Gibson
 {
+    TEST(PadRim, ALitPadsRimShinesInTheTraceColor)
+    {
+        for (bool dark : {true, false})
+        {
+            const Signals& signals = SignalsFor(dark);
+            const PadRim lit = PadRimFor(signals, true);
+            EXPECT_GT(lit.glow, 0);
+            EXPECT_FLOAT_EQ(lit.color.x, signals.trace.x);
+            EXPECT_FLOAT_EQ(lit.color.z, signals.trace.z);
+            // Strain turns it to hot, by way of up, never grey.
+            EXPECT_FLOAT_EQ(PadRimFor(signals, true, 1).color.x, signals.hot.x);
+            EXPECT_FLOAT_EQ(PadRimFor(signals, true, 0.5f).color.y, signals.up.y);
+            // A computer that is away keeps a dim rim that does not shine.
+            EXPECT_FLOAT_EQ(PadRimFor(signals, false).glow, 0);
+        }
+    }
+
+    TEST(PadRim, ThePadIsItsRimAndTheDeckLiesInsideIt)
+    {
+        const StationScale scale = IslandScale();
+        LandGeometry out;
+        BuildStationPad(1, 2, scale, {{0, 1, 1}, 0.8f}, out);
+        BuildPadDeck(1, 2, scale.padWidth, scale.padDepth, scale, SignalsFor(true), out);
+        ASSERT_EQ(out.blocks.size(), 2u);
+        EXPECT_FLOAT_EQ(out.blocks[0].emissive, 0.8f);
+        EXPECT_EQ(out.pads.size(), 1u);
+        // The deck is flush with the pad's top and leaves the rim showing around it.
+        EXPECT_NEAR(out.blocks[1].position[1] + out.blocks[1].scale[1], scale.padHeight, 0.002f);
+        EXPECT_LT(out.blocks[1].scale[0], out.blocks[0].scale[0]);
+        EXPECT_LT(out.blocks[1].scale[2], out.blocks[0].scale[2]);
+        EXPECT_FLOAT_EQ(out.blocks[1].emissive, 0);
+    }
+
     TEST(StationLayout, TheLocalPadIsBiggerThanAnIsland)
     {
         const StationScale local = LocalScale();

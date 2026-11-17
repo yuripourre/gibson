@@ -8,7 +8,7 @@ namespace Gibson
     // Anything no other format claims.
     FileFormat OtherFormat()
     {
-        return {std::string(FormatNames::Other), {}, nullptr, std::make_unique<BlockModel>(Tint{0xd2cdc5, 0xaaa59e}),
+        return {std::string(FormatNames::Other), {}, nullptr, std::make_unique<BlockModel>(Tint{0xa3afc8, 0x8a96b8}),
             std::make_unique<FileView>()};
     }
 }

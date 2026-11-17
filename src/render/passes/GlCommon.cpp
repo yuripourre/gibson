@@ -11,6 +11,32 @@ namespace Gibson
         glUniform3f(p.eye, frame.eye.x, frame.eye.y, frame.eye.z);
         glUniform3f(p.fogColor, frame.fogColor.x, frame.fogColor.y, frame.fogColor.z);
         glUniform2f(p.fog, frame.fogStart, frame.fogEnd);
+        glUniform1f(p.additive, frame.palette->additiveLight ? 1.0f : 0.0f);
+    }
+
+    void SetLightUniforms(const GlProgram& p, const FrameParams& frame)
+    {
+        const Vec3 sun = SunDirection();
+        const Vec3 ground = frame.palette->hemiGround;
+        const Vec3 rim = frame.palette->rimLight;
+        glUniform3f(p.sunDir, sun.x, sun.y, sun.z);
+        glUniform3f(p.skyDir, SkyDirection.x, SkyDirection.y, SkyDirection.z);
+        glUniform3f(p.ground, ground.x, ground.y, ground.z);
+        glUniform3f(p.rimLight, rim.x, rim.y, rim.z);
+        glUniform1f(p.rimStrength, frame.palette->rimStrength);
+    }
+
+    void UseLightBlending(const FrameParams& frame)
+    {
+        if (frame.palette->additiveLight)
+        {
+            glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE, GL_ZERO, GL_ONE);
+        }
+    }
+
+    void UseCoverBlending()
+    {
+        glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
     }
 
     void InstanceAttribute(GLuint location, GLint size, GLsizei stride, size_t offset)

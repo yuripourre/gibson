@@ -51,6 +51,12 @@ namespace Gibson
         void OpenDoor(const std::string& uri);
         void MenuAction(const std::string& action);
         void Spin(double pixels);
+        // "alpha,beta,radius[,x,y,z]": places the camera there at once, looking
+        // at x,y,z (this computer's station when left out).
+        void View(const std::string& pose);
+        // Shows the dark or the light theme, whatever the desktop prefers
+        // (until the desktop's preference changes).
+        void ShowTheme(bool dark) { OnThemeChanged(dark); }
         // "url|name|address", "command|name|command line|folder" or "path|uri".
         void AddToWorld(const std::string& spec);
 

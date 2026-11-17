@@ -209,7 +209,7 @@ namespace Gibson
         SystemSnapshot s;
         s.containers = {{"web", "nginx", "docker", 64e6, 0.2f, 3}, {"db", "", "podman", 1e6, 0, 1}};
         f.Update(part, s);
-        EXPECT_EQ(f.Build(part).blocks.size(), 4u);
+        EXPECT_EQ(f.Build(part).blocks.size(), 6u);
     }
 
     TEST(RiverPart, FlowsWithTrafficAndHandsOnItsEdge)

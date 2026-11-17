@@ -102,6 +102,8 @@ namespace Gibson
         void Upload(GlRenderer& renderer);
 
         Vec3 Horizon() const { return m_sky.horizon; }
+        // Where this computer's station stands (for development views).
+        Vec3 StationCenter() const;
         Vec3 Zenith() const { return m_sky.zenith; }
         // What the last rebuild made.
         const LandGeometry& Geometry() const { return m_geometry; }

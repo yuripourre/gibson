@@ -7,8 +7,9 @@
 
 namespace Gibson
 {
-    // Minimal, soft palette. Each kind of file gets a muted pastel; the dark
-    // variants are a touch deeper so blocks don't glow against the charcoal floor.
+    // A circuit board, by night and by day. Dark: saturated blocks on a navy
+    // floor, cyan traces and rims that glow. Light: the same board on pale ice
+    // blue, blue traces and rims, colors a little deeper so they hold on white.
 
     constexpr Vec3 Hex(uint32_t rgb)
     {
@@ -26,12 +27,58 @@ namespace Gibson
         float shadowStrength;
         // How much brighter the floor is around what the camera looks at.
         float floorGlow;
+        // The dark body of files and processes, under the lit plate that
+        // carries their color (as commands have always looked).
+        Vec3 casing{};
+        // The hexagons drawn faintly on the floor, and how
+        // strongly (0: a plain floor).
+        Vec3 floorLine{};
+        float floorPattern{};
+        // A light around the silhouettes of blocks, facing away from the eye.
+        Vec3 rimLight{};
+        float rimStrength{};
+        // How much light a lit block casts on the floor around it, per unit of
+        // its emissive.
+        float glowStrength{0.16f};
+        // Glows, traces and packets add their light instead of covering what is
+        // under them, and lit cores run toward white: on a dark floor this reads
+        // as neon, on a light one it would only wash out.
+        bool additiveLight{};
     };
 
     constexpr Palette DarkPalette{
-        Hex(0x1c1d20), Hex(0x24262a), Hex(0xe6e4e0), Hex(0x8f9197), Hex(0x5f6268), Hex(0x3a3c42), 0.55f, 0.14f};
+        .background = Hex(0x081a4a),
+        .floor = Hex(0x0c2766),
+        .text = Hex(0xe6e4e0),
+        .subtext = Hex(0x9aa8c8),
+        .separator = Hex(0x3f5590),
+        .hemiGround = Hex(0x1a3a80),
+        .shadowStrength = 0.6f,
+        .floorGlow = 0.28f,
+        .casing = Hex(0x2a3242),
+        .floorLine = Hex(0x3a6ad8),
+        .floorPattern = 1.0f,
+        .rimLight = Hex(0x48c8ff),
+        .rimStrength = 0.35f,
+        .glowStrength = 0.3f,
+        .additiveLight = true,
+    };
     constexpr Palette LightPalette{
-        Hex(0xf2efe9), Hex(0xe8e4dc), Hex(0x45433f), Hex(0x6d6a63), Hex(0xb3afa6), Hex(0xbdb8ae), 0.32f, 0.035f};
+        .background = Hex(0xcddcf2),
+        .floor = Hex(0xd8e5f7),
+        .text = Hex(0x1b2a4a),
+        .subtext = Hex(0x46567a),
+        .separator = Hex(0xa3b6d6),
+        .hemiGround = Hex(0xb9cbe6),
+        .shadowStrength = 0.3f,
+        .floorGlow = 0.035f,
+        .casing = Hex(0x3a4458),
+        .floorLine = Hex(0x6f96dc),
+        .floorPattern = 1.0f,
+        .rimLight = Hex(0xffffff),
+        .rimStrength = 0.25f,
+        .glowStrength = 0.22f,
+    };
 
     inline const Palette& PaletteFor(bool dark)
     {
@@ -42,13 +89,13 @@ namespace Gibson
     // tag, the dashed line from a symlink to its target.
     inline Vec3 MarkerColor(bool dark)
     {
-        return Hex(dark ? 0xe0c06a : 0xe8c870);
+        return Hex(dark ? 0xffd84a : 0xf2b82e);
     }
 
     // What belongs to a running command: its screen, gauges and traces.
     inline Vec3 CommandColor(bool dark)
     {
-        return Hex(dark ? 0x7fd6a0 : 0x6cc48f);
+        return Hex(dark ? 0x3ee08a : 0x2fb872);
     }
 
     // Live-system colors, shared by the sky, the obelisk, the river and the
@@ -68,9 +115,9 @@ namespace Gibson
     };
 
     constexpr Signals DarkSignals{
-        Hex(0x6b4c1f), Hex(0x6e2228), Hex(0x7fd6a0), Hex(0x5fb4d8), Hex(0xc78be0), Hex(0x4f8f8a), Hex(0x55575e), Hex(0x3b3e45), Hex(0xe0805a)};
+        Hex(0x6b4c1f), Hex(0x6e2228), Hex(0x3ee08a), Hex(0x4f8dff), Hex(0xe05cff), Hex(0x3fe6ff), Hex(0x16357a), Hex(0x2a3242), Hex(0xff9a3c)};
     constexpr Signals LightSignals{
-        Hex(0xf2d29c), Hex(0xf0aaa2), Hex(0x5cbf85), Hex(0x5aaed6), Hex(0xb57fd6), Hex(0x6cb0a8), Hex(0xc9c6c0), Hex(0xcfcac2), Hex(0xe5785a)};
+        Hex(0xf2d29c), Hex(0xf0aaa2), Hex(0x2fb872), Hex(0x3d8bfd), Hex(0xb04fe0), Hex(0x1fa8e0), Hex(0xc2d4ef), Hex(0xe9eff8), Hex(0xf07a2a)};
 
     inline const Signals& SignalsFor(bool dark)
     {
@@ -91,8 +138,8 @@ namespace Gibson
         Vec3 muted;
     };
 
-    constexpr TextColors DarkTextColors{Hex(0xe0805a), Hex(0xdcb46a), Hex(0x7fd6a0), Hex(0x5fb4d8), Hex(0xc78be0), Hex(0x74777d)};
-    constexpr TextColors LightTextColors{Hex(0xa83a24), Hex(0x80590f), Hex(0x2c7a50), Hex(0x24709a), Hex(0x8346a8), Hex(0x85827a)};
+    constexpr TextColors DarkTextColors{Hex(0xff8a66), Hex(0xffc56a), Hex(0x3ee08a), Hex(0x6fb0ff), Hex(0xe68cff), Hex(0x7f8fb3)};
+    constexpr TextColors LightTextColors{Hex(0xb03a22), Hex(0x7a540c), Hex(0x1b7044), Hex(0x1f5fb0), Hex(0x7e3cab), Hex(0x66748f)};
 
     inline const TextColors& TextColorsFor(bool dark)
     {

@@ -14,6 +14,10 @@ namespace Gibson
         Page,
         // The format's accent color.
         Accent,
+        // The theme's dark body, the same for every format.
+        Casing,
+        // A plate on a casing: the body color, shining a little by its own light.
+        Screen,
     };
 
     // A block or one of a folder's "pages". The unit block spans x/z in

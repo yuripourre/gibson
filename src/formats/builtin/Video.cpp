@@ -8,6 +8,6 @@ namespace Gibson
     FileFormat VideoFormat()
     {
         return {"video", {}, std::make_unique<MimeMatcher>(MimeMatcher::Rules{{}, {"video/"}, {}}),
-            std::make_unique<BlockModel>(Tint{0xc2a5ec, 0xa98fd4}), std::make_unique<FileView>()};
+            std::make_unique<BlockModel>(Tint{0x9d6bff, 0x9a5cff}), std::make_unique<FileView>()};
     }
 }

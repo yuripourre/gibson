@@ -89,8 +89,38 @@ namespace Gibson
                 EXPECT_LT(index, mesh->vertices.size());
             }
         }
-        // The same name, the same hat.
-        EXPECT_EQ(WorkerHatColor("tm").x, WorkerHatColor("tm").x);
+    }
+
+    TEST(Workers, EachComputerHasItsOwnOrderOfHatColors)
+    {
+        const auto same = [](Vec3 a, Vec3 b) { return a.x == b.x && a.y == b.y && a.z == b.z; };
+        // The same computer and place, the same hat, every time.
+        EXPECT_TRUE(same(WorkerHatColor("Hunyuan", 2), WorkerHatColor("Hunyuan", 2)));
+        // The workers on one computer all differ, as far as the colors go.
+        constexpr size_t Colors = 8;
+        for (size_t i = 0; i < Colors; ++i)
+        {
+            for (size_t j = i + 1; j < Colors; ++j)
+            {
+                EXPECT_FALSE(same(WorkerHatColor("Hunyuan", i), WorkerHatColor("Hunyuan", j))) << i << " " << j;
+            }
+        }
+        // Then the order repeats.
+        EXPECT_TRUE(same(WorkerHatColor("Hunyuan", 0), WorkerHatColor("Hunyuan", Colors)));
+        // Other computers go through them in other orders.
+        size_t differing = 0;
+        for (const char* name : {"chubby", "fedora", "laptop", "tower", "pi"})
+        {
+            for (size_t i = 0; i < 3; ++i)
+            {
+                if (!same(WorkerHatColor("Hunyuan", i), WorkerHatColor(name, i)))
+                {
+                    ++differing;
+                    break;
+                }
+            }
+        }
+        EXPECT_GE(differing, 4u);
     }
 
     TEST(Workers, EachWorkerStandsOnItsComputersIslandAndAnswersToHover)

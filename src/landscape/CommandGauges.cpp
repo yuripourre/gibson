@@ -11,6 +11,7 @@ namespace Gibson
     namespace
     {
         constexpr float PulseSpeed = 7;
+        constexpr float TraceWidth = 0.045f;
 
         bool TalksTo(const Remote& remote, const std::string& id)
         {
@@ -111,8 +112,7 @@ namespace Gibson
                     continue;
                 }
                 const Vec3 node = RemoteNodePosition(district, remote.address, ends);
-                out.flows.push_back(Flow(x, z, x, node.z, 0.06f, FlowKind::Trace, 0, 0, accent, 0.4f));
-                out.flows.push_back(Flow(x - 0.03f, node.z, node.x, node.z, 0.06f, FlowKind::Trace, 0, 0, accent, 0.4f));
+                AddPolyline(out, {{x, 0, z}, {x, 0, node.z}, {node.x, 0, node.z}}, TraceWidth, FlowKind::Trace, accent, 0.4f);
             }
         }
     }

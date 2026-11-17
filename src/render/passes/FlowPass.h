@@ -12,7 +12,8 @@ namespace Gibson
     class FlowPass : public RenderPass
     {
     public:
-        void SetFlows(std::vector<FlowInstance> flows) { m_flows.Set(std::move(flows)); }
+        // Covering flows (mats, water) are drawn first, then the lights over them.
+        void SetFlows(std::vector<FlowInstance> flows);
 
         void Realize(bool useEs) override;
         void Unrealize() override;
@@ -22,5 +23,7 @@ namespace Gibson
     private:
         GlProgram m_program;
         InstanceBuffer<FlowInstance> m_flows;
+        // How many of them, from the first, cover rather than light.
+        GLsizei m_covering{};
     };
 }

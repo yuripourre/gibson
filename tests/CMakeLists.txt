@@ -86,6 +86,7 @@ gibson_tests(render
     render/GlBatchTest.cpp
     render/LayoutTest.cpp
     render/ModelPassTest.cpp
+    render/NeonPassesTest.cpp
     render/ScenePartsTest.cpp
     render/SceneTest.cpp
     render/WindowFrameTest.cpp
