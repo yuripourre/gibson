@@ -40,6 +40,7 @@ gibson_tests(system
     system/ProcessParsersTest.cpp
     system/ProbesTest.cpp
     system/ServiceCatalogTest.cpp
+    system/ServicesTest.cpp
     system/VideoParsersTest.cpp)
 gibson_tests(world
     world/ConfigTest.cpp
@@ -96,6 +97,7 @@ gibson_tests(landscape
     landscape/LandscapeTest.cpp
     landscape/PartsTest.cpp
     landscape/PeersPartTest.cpp
+    landscape/ServicesTest.cpp
     landscape/StationLayoutTest.cpp
     landscape/WorkersRenderTest.cpp
     landscape/WorkersTest.cpp)

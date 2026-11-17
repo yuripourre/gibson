@@ -171,6 +171,12 @@ namespace Gibson
         }
     }
 
+    void AdvanceServices(const SystemSample& previous, const SystemSample& current, SystemSnapshot& s)
+    {
+        (void)previous;
+        s.services = current.services;
+    }
+
     void AdvanceVideo(const SystemSample& previous, const SystemSample& current, SystemSnapshot& s)
     {
         (void)previous;
@@ -188,6 +194,7 @@ namespace Gibson
             [](const AdvanceInput& in, SystemSnapshot& s) { AdvanceDisks(in.previous, in.current, in.seconds, s); },
             [](const AdvanceInput& in, SystemSnapshot& s) { AdvanceApps(in.previous, in.current, in.seconds, s); },
             [](const AdvanceInput& in, SystemSnapshot& s) { AdvanceContainers(in.previous, in.current, in.seconds, s); },
+            [](const AdvanceInput& in, SystemSnapshot& s) { AdvanceServices(in.previous, in.current, s); },
             [](const AdvanceInput& in, SystemSnapshot& s) { AdvanceVideo(in.previous, in.current, s); },
         };
         return steps;

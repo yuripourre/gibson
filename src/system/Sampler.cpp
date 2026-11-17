@@ -9,6 +9,7 @@
 #include "probes/MemoryProbe.h"
 #include "probes/NetworkProbe.h"
 #include "probes/PressureProbe.h"
+#include "probes/ServiceProbe.h"
 #include "probes/SocketOwnerProbe.h"
 #include "probes/ThermalProbe.h"
 #include "probes/VideoProbe.h"
@@ -49,6 +50,7 @@ namespace Gibson
         probes.push_back(std::make_unique<DiskProbe>(files));
         probes.push_back(std::make_unique<AppProbe>(files, manager));
         probes.push_back(std::make_unique<ContainerProbe>(files, manager, AskDockerSocket));
+        probes.push_back(std::make_unique<ServiceProbe>());
         return probes;
     }
 }

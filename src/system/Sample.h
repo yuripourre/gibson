@@ -72,6 +72,8 @@ namespace Gibson
             int processes{};
         };
         std::vector<Container> containers;
+        // Every system *.service, already joined with its file state.
+        std::vector<SystemService> services;
         double vramUsed{};
         double vramTotal{};
         std::string vramName;

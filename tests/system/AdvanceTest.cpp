@@ -205,6 +205,7 @@ namespace Gibson
 
     TEST(Advance, TheBuiltinStepsCoverEveryConcern)
     {
-        EXPECT_EQ(BuiltinAdvanceSteps().size(), 7u);
+        // Memory, CPU, network, disks, apps, containers, services, video.
+        EXPECT_EQ(BuiltinAdvanceSteps().size(), 8u);
     }
 }

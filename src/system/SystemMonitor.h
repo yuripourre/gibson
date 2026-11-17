@@ -64,6 +64,20 @@ namespace Gibson
         std::string iconFile{};
     };
 
+    // One system service (a *.service unit): installed or only loaded, running or not.
+    struct SystemService
+    {
+        // The unit without its ".service" suffix ("docker").
+        std::string name;
+        std::string description;
+        // active, inactive, failed, activating, deactivating.
+        std::string active;
+        // running, dead, exited, and the other sub-states.
+        std::string sub;
+        // enabled, disabled, static, masked, transient, and the other file states.
+        std::string fileState;
+    };
+
     // A Docker or podman container, from its cgroup.
     struct RunningContainer
     {
@@ -123,6 +137,8 @@ namespace Gibson
         // What runs in the session, by name, from the user's cgroups.
         std::vector<RunningApp> apps;
         std::vector<RunningContainer> containers;
+        // Every system service, failed first, then by name.
+        std::vector<SystemService> services;
 
         // Dedicated GPU VRAM (0 when none or unknown).
         double vramUsed{};

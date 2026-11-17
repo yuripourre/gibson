@@ -24,6 +24,8 @@ namespace Gibson
     // Units become apps by AppName, those with the same name added up.
     void AdvanceApps(const SystemSample& previous, const SystemSample& current, double seconds, SystemSnapshot& snapshot);
     void AdvanceContainers(const SystemSample& previous, const SystemSample& current, double seconds, SystemSnapshot& snapshot);
+    // System services from the later sample (no rate to compute).
+    void AdvanceServices(const SystemSample& previous, const SystemSample& current, SystemSnapshot& snapshot);
     // Dedicated GPU VRAM from the later sample.
     void AdvanceVideo(const SystemSample& previous, const SystemSample& current, SystemSnapshot& snapshot);
 
@@ -39,7 +41,7 @@ namespace Gibson
     // (the snapshot starts empty and each step fills in its part).
     using AdvanceStep = void (*)(const AdvanceInput& input, SystemSnapshot& snapshot);
 
-    // Memory, CPU, network, disks, apps and containers, in that order.
+    // Memory, CPU, network, disks, apps, containers and services, in that order.
     const std::vector<AdvanceStep>& BuiltinAdvanceSteps();
 
     // Runs each step in order.

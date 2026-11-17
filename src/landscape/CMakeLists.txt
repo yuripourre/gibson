@@ -13,7 +13,9 @@ gibson_package(landscape
         OpenWindows.cpp
         RedrawTracker.cpp
         River.cpp
+        ServiceFigure.cpp
         ServiceModel.cpp
+        ServiceYard.cpp
         Sky.cpp
         Station.cpp
         Wall.cpp
@@ -34,6 +36,7 @@ gibson_package(landscape
         parts/PeersPart.cpp
         parts/RiverPart.cpp
         parts/SkyPart.cpp
+        parts/ServicesPart.cpp
         parts/SocketsPart.cpp
         parts/SymlinksPart.cpp
         parts/WallPart.cpp

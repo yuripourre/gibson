@@ -1,0 +1,23 @@
+#pragma once
+
+#include "LandPart.h"
+#include "ServiceYard.h"
+
+#include <string>
+#include <vector>
+
+namespace Gibson
+{
+    // A little nurse per system service, each keeping its place.
+    class ServicesPart : public LandPart
+    {
+    public:
+        void Update(const SystemSnapshot& snapshot, LandContext& context) override;
+        void Build(LandContext& context, LandGeometry& out) const override;
+
+    private:
+        std::vector<std::string> m_slots;
+        std::vector<SystemService> m_shown;
+        size_t m_extra{};
+    };
+}
