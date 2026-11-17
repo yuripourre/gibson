@@ -44,6 +44,7 @@ install-files: build
 	install -m 755 $(BUILD_DIR)/gibson $(BIN_DIR)/gibson
 	install -m 755 $(BUILD_DIR)/gibson-attach $(BIN_DIR)/gibson-attach
 	install -m 755 $(BUILD_DIR)/gibson-gen $(BIN_DIR)/gibson-gen
+	install -m 755 scripts/gen-dispatch $(BIN_DIR)/gen-dispatch
 	install -m 644 extension/metadata.json extension/extension.js $(EXT_DIR)/
 	install -m 644 data/icons/ollama.svg $(PREFIX)/share/gibson/icons/ollama.svg
 	install -m 644 data/services/*.ini $(PREFIX)/share/gibson/services/
@@ -74,7 +75,7 @@ remote-update:
 
 uninstall:
 	-gnome-extensions disable $(EXT_UUID)
-	rm -f $(BIN_DIR)/gibson $(BIN_DIR)/gibson-attach $(BIN_DIR)/gibson-gen
+	rm -f $(BIN_DIR)/gibson $(BIN_DIR)/gibson-attach $(BIN_DIR)/gibson-gen $(BIN_DIR)/gen-dispatch
 	rm -rf $(EXT_DIR)
 
 clean:

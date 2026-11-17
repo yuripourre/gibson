@@ -71,6 +71,11 @@ gibson_tests(share
     share/TlsTest.cpp)
 gibson_tests(gen
     gen/GenCliTest.cpp)
+# scripts/gen-dispatch (several generation workers behind one gen-command) is Python.
+find_package(Python3 COMPONENTS Interpreter)
+if(Python3_Interpreter_FOUND)
+    add_test(NAME gen_dispatch COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/gen/gen_dispatch_test.py)
+endif()
 gibson_tests(render
     render/CameraPartsTest.cpp
     render/CameraTest.cpp

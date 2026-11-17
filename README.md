@@ -394,6 +394,21 @@ else needs setting up: each one appears as a smaller station pad in front of the
   come back. A notification says what is being made, and for whom. Like
   `remote-commands`, this runs a program as you on their behalf: turn it on
   only on a machine whose paired computers you trust.
+  Several workers on one computer: set `gen-command=gen-dispatch` (installed
+  beside `gibson-gen`) and list them in `~/.config/gibson/gen-workers.ini`:
+
+  ```ini
+  [workers]
+  tm = node ~/git/trailer-machine/packages/cli/bin/tm.ts worker
+  moddern = python3 ~/git/moddern/tools/gibson-worker/worker.py
+
+  [dispatch]
+  default = tm
+  ```
+
+  A job goes to the worker its `spec.json` names in `"worker"` (none: the
+  default). `caps` prints the default worker's caps with every worker's under
+  `"workers"`. Still one job at a time per computer.
 - **Right-click a door** for Pair and Open, Forget This Computer or Never Allow
   This Computer.
 

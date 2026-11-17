@@ -1,0 +1,131 @@
+#!/usr/bin/env python3
+"""Several generation workers behind one gen-command.
+
+Gibson runs one `gen-command` per computer (`<gen-command> caps`, `<gen-command> run <job-folder>`). Point it at this
+script and list the workers in ~/.config/gibson/gen-workers.ini:
+
+    [workers]
+    tm = node ~/git/trailer-machine/packages/cli/bin/tm.ts worker
+    moddern = python3 ~/git/moddern/tools/gibson-worker/worker.py
+
+    [dispatch]
+    default = tm
+
+`run` reads the job's spec.json `worker` field (missing: the default worker, so callers that predate the dispatcher
+keep working) and replaces itself with `<that worker's command> run <job-folder>`, so Gibson's process group, CANCEL
+and timeout reach the worker unchanged. `caps` asks every worker at once and prints the default worker's caps with
+all of them under `"workers"`: `{..default's caps.., "dispatcher": "gen-dispatch", "workers": {"tm": {...}, ...}}`.
+A worker that fails or is slow shows as `{"ready": false, "reason": "..."}` there.
+
+GEN_DISPATCH_CONFIG names another config file (tests).
+"""
+
+from __future__ import annotations
+
+import configparser
+import json
+import os
+import subprocess
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+VERSION = "1"
+# Gibson gives `caps` 60 s in all; leave room for the slowest worker plus our own start-up.
+CAPS_TIMEOUT_S = 45
+
+
+def config_path() -> Path:
+    override = os.environ.get("GEN_DISPATCH_CONFIG")
+    if override:
+        return Path(override)
+    base = os.environ.get("XDG_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config")
+    return Path(base) / "gibson" / "gen-workers.ini"
+
+
+def load_workers() -> tuple[dict[str, str], str | None]:
+    """Worker name -> command, in file order, and the default worker's name."""
+    path = config_path()
+    parser = configparser.ConfigParser(interpolation=None)
+    parser.optionxform = str  # keep worker names as written
+    if not parser.read(path):
+        raise SystemExit(f"gen-dispatch: no workers: {path} is missing")
+    if not parser.has_section("workers") or not parser.items("workers"):
+        raise SystemExit(f"gen-dispatch: no workers: {path} has no [workers] entries")
+    workers = {name: command.strip() for name, command in parser.items("workers") if command.strip()}
+    default = parser.get("dispatch", "default", fallback=None)
+    if default is not None and default not in workers:
+        raise SystemExit(f'gen-dispatch: default worker "{default}" is not listed under [workers] in {path}')
+    return workers, default or next(iter(workers))
+
+
+def shell_argv(command: str, *args: str) -> list[str]:
+    """`command` through sh (so `~`, variables and quoting work as in gibson.conf), with `args` passed safely."""
+    return ["/bin/sh", "-c", f'{command} "$@"', "gen-dispatch", *args]
+
+
+def worker_caps(command: str) -> dict:
+    try:
+        done = subprocess.run(
+            shell_argv(command, "caps"),
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=CAPS_TIMEOUT_S,
+        )
+    except subprocess.TimeoutExpired:
+        return {"ready": False, "reason": f"caps took longer than {CAPS_TIMEOUT_S} s"}
+    except OSError as error:
+        return {"ready": False, "reason": str(error)}
+    if done.returncode != 0:
+        tail = (done.stderr.strip().splitlines() or [f"exit {done.returncode}"])[-1]
+        return {"ready": False, "reason": tail[:500]}
+    try:
+        caps = json.loads(done.stdout)
+    except json.JSONDecodeError:
+        return {"ready": False, "reason": "caps did not print JSON"}
+    return caps if isinstance(caps, dict) else {"ready": False, "reason": "caps did not print a JSON object"}
+
+
+def caps() -> int:
+    workers, default = load_workers()
+    with ThreadPoolExecutor(max_workers=len(workers)) as pool:
+        answers = dict(zip(workers, pool.map(worker_caps, workers.values())))
+    merged = dict(answers[default]) if default in answers else {}
+    merged.update({"dispatcher": "gen-dispatch", "dispatcherVersion": VERSION, "default": default, "workers": answers})
+    json.dump(merged, sys.stdout, indent=2)
+    sys.stdout.write("\n")
+    return 0
+
+
+def run(folder: str) -> int:
+    workers, default = load_workers()
+    spec_path = Path(folder) / "spec.json"
+    try:
+        spec = json.loads(spec_path.read_text())
+    except (OSError, json.JSONDecodeError) as error:
+        print(f"gen-dispatch: cannot read {spec_path}: {error}", file=sys.stderr)
+        return 2
+    name = spec.get("worker", default) if isinstance(spec, dict) else default
+    if not isinstance(name, str) or name not in workers:
+        listed = ", ".join(workers)
+        print(f'gen-dispatch: no worker "{name}" on this computer (listed: {listed})', file=sys.stderr)
+        return 2
+    argv = shell_argv(workers[name], "run", folder)
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os.execv(argv[0], argv)
+    return 127  # not reached
+
+
+def main(argv: list[str]) -> int:
+    if len(argv) == 1 and argv[0] == "caps":
+        return caps()
+    if len(argv) == 2 and argv[0] == "run":
+        return run(argv[1])
+    print("usage: gen-dispatch caps | gen-dispatch run <job-folder>", file=sys.stderr)
+    return 64
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
