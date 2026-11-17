@@ -9,7 +9,7 @@ BIN_DIR     = $(PREFIX)/bin
 EXT_UUID    = gibson@yuripourre.github.com
 EXT_DIR     = $(HOME)/.local/share/gnome-shell/extensions/$(EXT_UUID)
 
-.PHONY: all deps-check configure build test dev install install-files reload remote-update uninstall clean
+.PHONY: all deps-check configure build test test-asan dev install install-files reload remote-update uninstall clean
 
 all: build
 
@@ -35,6 +35,19 @@ build: configure
 
 test: build
 	ctest --test-dir $(BUILD_DIR) --output-on-failure
+
+# The tests again, built with AddressSanitizer and UBSan in their own folder:
+# reading freed memory, an overflow or undefined behaviour fails the test that
+# did it, with the line. Leaks are not reported (GLib and Mesa keep memory for
+# the life of the process). Sanitized compiles are heavy: it runs at low
+# priority on half the cores (ASAN_JOBS= changes that).
+ASAN_DIR ?= build-asan
+ASAN_JOBS ?= $(shell echo $$(( ($$(nproc) + 1) / 2 )))
+test-asan:
+	cmake -S . -B $(ASAN_DIR) -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DGIBSON_SANITIZE=ON
+	nice -n 19 cmake --build $(ASAN_DIR) -j $(ASAN_JOBS)
+	ASAN_OPTIONS=detect_leaks=0:abort_on_error=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 \
+		nice -n 19 ctest --test-dir $(ASAN_DIR) --output-on-failure -j $(ASAN_JOBS)
 
 dev: build
 	$(BUILD_DIR)/gibson --windowed $(ARGS)
@@ -85,4 +98,4 @@ uninstall:
 	rm -rf $(EXT_DIR)
 
 clean:
-	rm -rf $(BUILD_DIR)
+	rm -rf $(BUILD_DIR) $(ASAN_DIR)

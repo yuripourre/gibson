@@ -85,6 +85,7 @@ gibson_tests(render
     render/GeometryTest.cpp
     render/GlBatchTest.cpp
     render/LayoutTest.cpp
+    render/ModelPassTest.cpp
     render/ScenePartsTest.cpp
     render/SceneTest.cpp
     render/WindowFrameTest.cpp
@@ -95,6 +96,7 @@ gibson_tests(landscape
     landscape/PartsTest.cpp
     landscape/PeersPartTest.cpp
     landscape/StationLayoutTest.cpp
+    landscape/WorkersRenderTest.cpp
     landscape/WorkersTest.cpp)
 gibson_tests(ui
     ui/ActionRegistryTest.cpp

@@ -248,6 +248,7 @@ make build
 
 ```sh
 make test                             # unit tests (GoogleTest: sudo dnf install gtest-devel)
+make test-asan                        # the same with AddressSanitizer and UBSan, in build-asan/ (low priority, half the cores)
 make dev                              # in a normal window
 make dev ARGS=--root=$HOME/Downloads  # another folder
 make install                          # binaries (gibson, gibson-attach, gibson-gen) + GNOME extension
