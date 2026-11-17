@@ -156,5 +156,27 @@ class GenDispatchTest(unittest.TestCase):
         self.assertNotIn("run", json.loads(self.dispatch("caps").stdout)["workers"])
 
 
+class GpuProbeTest(unittest.TestCase):
+    def test_amd_cards_from_sysfs(self):
+        from importlib.machinery import SourceFileLoader
+
+        dispatch = SourceFileLoader("gen_dispatch", str(SCRIPT)).load_module()
+        with tempfile.TemporaryDirectory() as tmp:
+            drm = Path(tmp)
+            for card, vendor in (("card0", "0x8086"), ("card1", "0x1002")):
+                device = drm / card / "device"
+                device.mkdir(parents=True)
+                (device / "vendor").write_text(vendor + "\n")
+                (device / "mem_info_vram_total").write_text(str(32 << 30))
+                (device / "mem_info_vram_used").write_text(str(1 << 30))
+                (device / "product_name").write_text("Radeon PRO W7900\n")
+            (drm / "card1-DP-1").mkdir()
+            amd = [g for g in dispatch.gpus(drm) if g["vendor"] == "amd"]
+        self.assertEqual(
+            amd,
+            [{"name": "Radeon PRO W7900", "vendor": "amd", "backend": "rocm", "memoryMiB": 32768, "usedMiB": 1024}],
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
