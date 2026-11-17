@@ -20,6 +20,8 @@ namespace Gibson
         EXPECT_EQ(spec->ports, (std::vector<int>{11434, 11435}));
         EXPECT_EQ(spec->binaries.size(), 2u);
         EXPECT_EQ(spec->icon, "/x/ollama.svg");
+        EXPECT_TRUE(spec->model.empty());
+        EXPECT_EQ(ParseServiceSpec("id=ollama\nports=11434\nmodel=/x/ollama.glb\n")->model, "/x/ollama.glb");
     }
 
     TEST(ServiceCatalog, ManifestNeedsAnIdAndAValidPort)

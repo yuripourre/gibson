@@ -174,19 +174,6 @@ namespace Gibson
             return meshes;
         }
 
-        void AddInstance(LandGeometry& out, const std::shared_ptr<const ModelMesh>& mesh, const ModelInstance& instance)
-        {
-            for (ModelDrawBatch& batch : out.models)
-            {
-                if (batch.mesh == mesh)
-                {
-                    batch.instances.push_back(instance);
-                    return;
-                }
-            }
-            out.models.push_back({mesh, {instance}});
-        }
-
         ModelInstance Instance(float x, float y, float z, float scale, Vec3 tint, float glow)
         {
             return {{x, y, z}, scale, {tint.x, tint.y, tint.z}, glow};
@@ -252,11 +239,11 @@ namespace Gibson
         const float at = y - sink + lift;
         if (raised > Hidden)
         {
-            AddInstance(out, meshes.body, Instance(x, at, z, height, body, 0));
-            AddInstance(out, meshes.boots, Instance(x, at, z, height, hat, 0));
+            AddModelInstance(out, meshes.body, Instance(x, at, z, height, body, 0));
+            AddModelInstance(out, meshes.boots, Instance(x, at, z, height, hat, 0));
         }
-        AddInstance(out, meshes.hat, Instance(x, at, z, height, hat, 0));
-        AddInstance(out, meshes.mark, Instance(x, at, z, height, mark, 0));
+        AddModelInstance(out, meshes.hat, Instance(x, at, z, height, hat, 0));
+        AddModelInstance(out, meshes.mark, Instance(x, at, z, height, mark, 0));
         const float standing = std::clamp(raised, 0.0f, 1.0f);
         const float half = height * (0.45f - 0.05f * standing);
         out.shadows.push_back({{x, z}, {half, half}, half, 0.35f + 0.15f * standing, 0.2f + 0.05f * standing, y});

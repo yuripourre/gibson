@@ -4,7 +4,10 @@
 #include "parts/PeersPart.h"
 #include "Obelisk.h"
 #include "River.h"
+#include "ServiceModel.h"
 #include "Station.h"
+#include "TempDir.h"
+#include "MeshLimits.h"
 
 #include <gtest/gtest.h>
 
@@ -462,5 +465,60 @@ namespace Gibson
         EXPECT_FLOAT_EQ(quads[0].color[0], PaletteFor(true).text.x);
         EXPECT_FLOAT_EQ(quads[0].color[1], PaletteFor(true).text.y);
         EXPECT_FLOAT_EQ(quads[0].color[2], PaletteFor(true).text.z);
+    }
+
+    namespace
+    {
+        // A box as an OBJ: a model ServiceModel can read.
+        const char* const BoxObj = "v 0 0 0\nv 1 0 0\nv 1 2 0\nv 0 2 0\nv 0 0 1\nv 1 0 1\nv 1 2 1\nv 0 2 1\n"
+                                   "f 1 2 3 4\nf 5 6 7 8\nf 1 2 6 5\nf 4 3 7 8\nf 1 4 8 5\nf 2 3 7 6\n";
+    }
+
+    TEST(LocalPorts, AServiceWithAModelStandsItOnThePlateInsteadOfItsIcon)
+    {
+        TestSupport::TempDir dir;
+        dir.MakeFile("box.obj", BoxObj);
+        ServiceCatalog catalog;
+        catalog.Add(*ParseServiceSpec("id=ollama\nports=11434\nicon=/x/ollama.svg\nmodel=" + (dir / "box.obj") + "\n"));
+        LandGeometry out;
+        BuildSockets(District{}, {"11434"}, {}, true, out, &catalog);
+        EXPECT_TRUE(out.icons.empty());
+        ASSERT_EQ(out.models.size(), 1u);
+        ASSERT_EQ(out.models[0].instances.size(), 1u);
+        const ModelMesh& mesh = *out.models[0].mesh;
+        const ModelInstance& llama = out.models[0].instances[0];
+        // No wider than its plate, and above it.
+        EXPECT_LE(llama.scale * std::max(mesh.size.x, mesh.size.z), 0.46f + 1e-4f);
+        const auto plate = std::find_if(out.boxes.begin(), out.boxes.end(), [](const LandBox& box) { return box.pick.title.find("11434") != std::string::npos; });
+        ASSERT_NE(plate, out.boxes.end());
+        EXPECT_GE(plate->max.y, llama.position[1] + llama.scale * mesh.size.y - 1e-4f);
+        EXPECT_FLOAT_EQ(llama.tint[0], 1.0f);
+
+        LandGeometry installed;
+        BuildPortPlate(0, 0, 0.1f, 11434, PortInstalled, catalog.ForPort(11434), true, {}, installed);
+        ASSERT_EQ(installed.models.size(), 1u);
+        EXPECT_LT(installed.models[0].instances[0].tint[0], 1.0f);
+    }
+
+    TEST(LocalPorts, AModelThatCannotBeReadFallsBackToTheIcon)
+    {
+        ServiceCatalog catalog;
+        catalog.Add(*ParseServiceSpec("id=ollama\nports=11434\nicon=/x/ollama.svg\nmodel=/nowhere/ollama.glb\n"));
+        LandGeometry out;
+        BuildSockets(District{}, {"11434"}, {}, true, out, &catalog);
+        EXPECT_TRUE(out.models.empty());
+        ASSERT_EQ(out.icons.size(), 1u);
+        EXPECT_EQ(out.icons[0].file, "/x/ollama.svg");
+    }
+
+    TEST(LocalPorts, TheShippedLlamaLoadsWhole)
+    {
+        const std::shared_ptr<const ModelMesh> llama = ServiceModel(GIBSON_DATA_DIR "/icons/ollama.glb");
+        ASSERT_TRUE(llama);
+        EXPECT_TRUE(llama->colored);
+        // Within the import limit, which would simplify it otherwise.
+        EXPECT_LE(llama->indices.size() / 3, MaxModelTriangles);
+        // Taller than wide, standing on the floor.
+        EXPECT_GT(llama->size.y, llama->size.x);
     }
 }

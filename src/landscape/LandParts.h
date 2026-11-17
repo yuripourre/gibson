@@ -128,6 +128,8 @@ namespace Gibson
     using Random = std::function<double()>;
 
     BlockInstance Block(float x, float y, float z, float sx, float sy, float sz, Vec3 color);
+    // Adds `instance` of `mesh` to `out`, in the batch of that mesh.
+    void AddModelInstance(LandGeometry& out, const std::shared_ptr<const ModelMesh>& mesh, const ModelInstance& instance);
     FlowInstance Flow(float x0, float z0, float x1, float z1, float width, FlowKind kind, float speed, float phase, Vec3 color, float alpha);
     // A soft shadow for each block standing on the floor, thrown away from the
     // sun. Flat plates, thin posts and whatever stands on another block get none.

@@ -1,0 +1,274 @@
+#!/usr/bin/env python3
+"""Builds a cute, fluffy llama as a vertex-colored glTF binary (.glb).
+
+Y up, facing +z, standing on y=0. The wool is round puffs (spheres sunk into
+a core), darker where they meet, the way creases hold shadow. Colors are per
+vertex. Kept under Gibson's model triangle limit (8000) so it is not simplified.
+
+usage: scripts/make-llama-model data/icons/ollama.glb
+"""
+import json
+import math
+import struct
+import sys
+
+import numpy as np
+
+WOOL = np.array([1.0, 0.91, 0.76])
+SKIN = np.array([0.98, 0.92, 0.82])
+INNER_EAR = np.array([0.93, 0.64, 0.40])
+HOOF = np.array([0.60, 0.38, 0.17])
+EYE = np.array([0.13, 0.06, 0.04])
+SHINE = np.array([1.0, 1.0, 1.0])
+LINE = np.array([0.33, 0.19, 0.11])
+BLUSH = np.array([0.97, 0.66, 0.58])
+
+parts = []  # (positions Nx3, normals Nx3, colors Nx3, triangles Mx3)
+
+
+def fibonacci(n):
+    i = np.arange(n) + 0.5
+    phi = np.arccos(1 - 2 * i / n)
+    theta = np.pi * (1 + 5 ** 0.5) * i
+    return np.stack([np.sin(phi) * np.sin(theta), np.cos(phi), np.sin(phi) * np.cos(theta)], 1)
+
+
+def grid(slices, stacks, surface):
+    """A latitude-longitude surface: surface(dirs) -> (points, colors) for unit directions."""
+    phi = np.linspace(0, np.pi, stacks + 1)
+    theta = np.linspace(0, 2 * np.pi, slices + 1)
+    P, T = np.meshgrid(phi, theta, indexing="ij")
+    dirs = np.stack([np.sin(P) * np.sin(T), np.cos(P), np.sin(P) * np.cos(T)], -1).reshape(-1, 3)
+    pts, cols = surface(dirs)
+    # Normals from the surface itself: nudge each direction along phi and theta.
+    e = 1e-3
+    def at(dp, dt):
+        Pn, Tn = P + dp, T + dt
+        d = np.stack([np.sin(Pn) * np.sin(Tn), np.cos(Pn), np.sin(Pn) * np.cos(Tn)], -1).reshape(-1, 3)
+        return surface(d)[0]
+    dphi = at(e, 0) - at(-e, 0)
+    dtheta = at(0, e) - at(0, -e)
+    n = np.cross(dtheta, dphi)
+    length = np.linalg.norm(n, axis=1)
+    # At the poles the theta tangent vanishes: point straight out from the center instead.
+    center = pts.mean(0)
+    fallback = pts - center
+    bad = length < 1e-9
+    n[bad] = fallback[bad]
+    n /= np.linalg.norm(n, axis=1, keepdims=True)
+    # Make every normal face outward.
+    flip = np.einsum("ij,ij->i", n, pts - center) < 0
+    n[flip] *= -1
+    row = slices + 1
+    tris = []
+    for s in range(stacks):
+        for k in range(slices):
+            a = s * row + k
+            b = a + row
+            if s != 0:
+                tris.append((a, b, a + 1))
+            if s != stacks - 1:
+                tris.append((a + 1, b, b + 1))
+    return pts, n, cols, np.array(tris)
+
+
+def rotation(axis, degrees):
+    a = math.radians(degrees)
+    x, y, z = np.array(axis) / np.linalg.norm(axis)
+    c, s = math.cos(a), math.sin(a)
+    return np.array([[c + x * x * (1 - c), x * y * (1 - c) - z * s, x * z * (1 - c) + y * s],
+                     [y * x * (1 - c) + z * s, c + y * y * (1 - c), y * z * (1 - c) - x * s],
+                     [z * x * (1 - c) - y * s, z * y * (1 - c) + x * s, c + z * z * (1 - c)]])
+
+
+def add(slices, stacks, center, radius, color, rot=None, keep=None):
+    """A plain ellipsoid; `keep(dirs)` (bool) drops faces not wanted."""
+    center, radius = np.array(center, float), np.array(radius, float)
+    R = rotation(*rot) if rot else np.eye(3)
+    def surface(d):
+        return (d * radius) @ R.T + center, np.tile(color, (len(d), 1))
+    add_surface(slices, stacks, surface, keep)
+
+
+def add_surface(slices, stacks, surface, keep=None):
+    pts, n, cols, tris = grid(slices, stacks, surface)
+    if keep is not None:
+        phi = np.linspace(0, np.pi, stacks + 1)
+        theta = np.linspace(0, 2 * np.pi, slices + 1)
+        P, T = np.meshgrid(phi, theta, indexing="ij")
+        dirs = np.stack([np.sin(P) * np.sin(T), np.cos(P), np.sin(P) * np.cos(T)], -1).reshape(-1, 3)
+        k = keep(dirs)
+        tris = tris[k[tris].any(1)]
+    parts.append((pts, n, cols, tris))
+
+
+def tube(points, r, color, sides=6):
+    """A thin tube along a polyline, capped by its last rings shrinking to points."""
+    points = np.array(points, float)
+    pts, nrm, tris = [], [], []
+    count = len(points)
+    for i, p in enumerate(points):
+        t = points[min(i + 1, count - 1)] - points[max(i - 1, 0)]
+        t /= np.linalg.norm(t)
+        u = np.cross(t, [0, 0, 1.0])
+        if np.linalg.norm(u) < 1e-6:
+            u = np.cross(t, [0, 1.0, 0])
+        u /= np.linalg.norm(u)
+        v = np.cross(t, u)
+        rr = r * (0.6 if i in (0, count - 1) else 1.0)
+        for s in range(sides):
+            a = 2 * math.pi * s / sides
+            n = math.cos(a) * u + math.sin(a) * v
+            pts.append(p + rr * n)
+            nrm.append(n)
+    for i in range(count - 1):
+        for s in range(sides):
+            a = i * sides + s
+            b = i * sides + (s + 1) % sides
+            tris += [(a, a + sides, b), (b, a + sides, b + sides)]
+    parts.append((np.array(pts), np.array(nrm), np.tile(color, (len(pts), 1)), np.array(tris)))
+
+
+def on_ellipsoid(center, radius, x, y, lift):
+    """The point on the front of an ellipsoid at (x, y), raised `lift` off it."""
+    cx, cy, cz = center
+    rx, ry, rz = radius
+    u = ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2
+    z = cz + rz * math.sqrt(max(0.0, 1 - u))
+    return np.array([x, y, z + lift])
+
+
+# ---- The llama --------------------------------------------------------------
+
+def puffs(center, radius, count, r, color, skip=lambda d: False, sink=0.86, core_res=(14, 9), res=(10, 6), seed_rot=0.0):
+    """Wool: a core ellipsoid covered by round puffs, each a sphere sunk into it.
+    Where a puff meets its neighbours or the core, it darkens, as a crease would."""
+    center, radius = np.array(center, float), np.array(radius, float)
+    dirs = [d for d in fibonacci(count) @ rotation((0, 1, 0), seed_rot).T if not skip(d)]
+    centers = [center + d * radius * sink for d in dirs]
+    sizes = [r * (0.92 + 0.16 * ((i * 7919) % 13) / 12) for i in range(len(centers))]
+    add(core_res[0], core_res[1], center, radius * 0.97, color * 0.88)
+    for i, (c, size) in enumerate(zip(centers, sizes)):
+        pts, n, cols, tris = grid(res[0], res[1], lambda d, c=c, size=size: (c + d * size, np.tile(color, (len(d), 1))))
+        gap = np.full(len(pts), 1e9)
+        for j, (cj, sj) in enumerate(zip(centers, sizes)):
+            if j != i and np.linalg.norm(cj - c) < size + sj:
+                gap = np.minimum(gap, np.linalg.norm(pts - cj, axis=1) - sj)
+        # The core: distance outside the ellipsoid, roughly.
+        q = (pts - center) / (radius * 0.97)
+        gap = np.minimum(gap, (np.linalg.norm(q, axis=1) - 1) * radius.min())
+        crease = np.clip(gap / (0.6 * size), 0, 1)
+        bright = 0.97 + 0.06 * ((i * 104729) % 7) / 6
+        cols = cols * (bright * (0.85 + 0.15 * crease ** 0.7))[:, None]
+        parts.append((pts, n, cols, tris))
+
+
+# Legs, short and stubby, with hooves.
+for x in (-0.24, 0.24):
+    for z in (-0.20, 0.22):
+        add(10, 5, (x, 0.24, z), (0.12, 0.22, 0.12), SKIN)
+        add(10, 6, (x, 0.07, z + 0.005), (0.13, 0.07, 0.13), HOOF, keep=lambda d: d[:, 1] < 0.3)
+
+# Body: a fluffy cloud of puffs (none underneath, where nobody looks).
+BODY_C, BODY_R = (0, 0.70, 0), (0.50, 0.42, 0.48)
+puffs(BODY_C, BODY_R, 30, 0.19, WOOL, skip=lambda d: d[1] < -0.75 or d[1] > 0.8, seed_rot=15)
+# A puff of a tail.
+add(10, 6, (0, 0.88, -0.58), (0.12, 0.12, 0.11), WOOL)
+
+# Head: big, puffs all round but for the face.
+HEAD_C, HEAD_R = (0, 1.45, 0.02), (0.40, 0.38, 0.36)
+FACE_DIR = np.array([0, -0.2, 1.0]) / np.linalg.norm([0, -0.2, 1.0])
+puffs(HEAD_C, HEAD_R, 26, 0.17, WOOL, skip=lambda d: d @ FACE_DIR > 0.62 or d[1] < -0.7, seed_rot=35)
+
+FACE_C, FACE_R = (0, 1.37, 0.17), (0.32, 0.31, 0.30)
+add(20, 12, FACE_C, FACE_R, SKIN)
+# A fringe of curls over the brow.
+for x, y, z, r in ((-0.15, 1.66, 0.36, 0.10), (0.0, 1.69, 0.38, 0.11), (0.15, 1.66, 0.36, 0.10)):
+    add(10, 7, (x, y, z), (r, r * 0.9, r * 0.85), WOOL)
+
+# Muzzle.
+MUZ_C, MUZ_R = (0, 1.24, 0.42), (0.17, 0.12, 0.11)
+add(16, 10, MUZ_C, MUZ_R, SKIN * 1.01)
+
+# Eyes: big, dark and glossy, set on the face.
+for side in (-1, 1):
+    x = side * 0.14
+    p = on_ellipsoid(FACE_C, FACE_R, x, 1.41, -0.035)
+    add(12, 8, p, (0.064, 0.082, 0.045), EYE, rot=((0, 1, 0), side * 22))
+    s = on_ellipsoid(FACE_C, FACE_R, x - 0.022, 1.445, 0.004)
+    add(6, 4, s, (0.017, 0.02, 0.01), SHINE, rot=((0, 1, 0), side * 22))
+    b = on_ellipsoid(FACE_C, FACE_R, side * 0.23, 1.27, -0.02)
+    add(8, 5, b, (0.05, 0.028, 0.02), BLUSH, rot=((0, 1, 0), side * 40))
+
+# Nose and smile, drawn on the muzzle as thin lines: a Y, then a little w.
+def muzzle(x, y):
+    return on_ellipsoid(MUZ_C, MUZ_R, x, y, 0.004)
+
+
+tube([muzzle(-0.045, 1.27), muzzle(-0.02, 1.258), muzzle(0, 1.255), muzzle(0.02, 1.258), muzzle(0.045, 1.27)], 0.009, LINE)
+tube([muzzle(0, 1.255), muzzle(0, 1.235), muzzle(0, 1.215)], 0.008, LINE)
+smile = [muzzle(x, 1.205 - 0.022 * abs(math.sin(2.6 * x / 0.08))) for x in np.linspace(-0.08, 0.08, 13)]
+tube(smile, 0.008, LINE)
+
+# Ears: long, tilted out, with a warm inside.
+for side in (-1, 1):
+    rot = ((0, 0, 1), -side * 22)
+    add(12, 8, (side * 0.27, 1.90, 0.0), (0.09, 0.21, 0.07), SKIN, rot=rot)
+    R = rotation(*rot)
+    inner = np.array([side * 0.27, 1.90, 0.0]) + R @ np.array([0, -0.01, 0.045])
+    add(8, 6, inner, (0.05, 0.15, 0.03), INNER_EAR, rot=rot)
+
+
+# ---- Writing the .glb ---------------------------------------------------------
+
+def merged():
+    pos, nrm, col, idx = [], [], [], []
+    base = 0
+    for p, n, c, t in parts:
+        pos.append(p)
+        nrm.append(n)
+        col.append(c)
+        idx.append(t + base)
+        base += len(p)
+    return (np.concatenate(pos).astype(np.float32), np.concatenate(nrm).astype(np.float32),
+            np.clip(np.concatenate(col), 0, 1).astype(np.float32), np.concatenate(idx).astype(np.uint32).reshape(-1))
+
+
+def write_glb(path):
+    pos, nrm, col, idx = merged()
+    col4 = np.concatenate([col, np.ones((len(col), 1), np.float32)], 1)
+    blobs = [pos.tobytes(), nrm.tobytes(), col4.tobytes(), idx.tobytes()]
+    views, offset, binary = [], 0, b""
+    for blob, target in zip(blobs, (34962, 34962, 34962, 34963)):
+        views.append({"buffer": 0, "byteOffset": offset, "byteLength": len(blob), "target": target})
+        binary += blob
+        offset += len(blob)
+    gltf = {
+        "asset": {"version": "2.0", "generator": "gibson make-llama-model"},
+        "scene": 0,
+        "scenes": [{"nodes": [0]}],
+        "nodes": [{"mesh": 0, "name": "llama"}],
+        "meshes": [{"name": "llama", "primitives": [{"attributes": {"POSITION": 0, "NORMAL": 1, "COLOR_0": 2}, "indices": 3}]}],
+        "accessors": [
+            {"bufferView": 0, "componentType": 5126, "count": len(pos), "type": "VEC3",
+             "min": pos.min(0).tolist(), "max": pos.max(0).tolist()},
+            {"bufferView": 1, "componentType": 5126, "count": len(nrm), "type": "VEC3"},
+            {"bufferView": 2, "componentType": 5126, "count": len(col4), "type": "VEC4"},
+            {"bufferView": 3, "componentType": 5125, "count": len(idx), "type": "SCALAR"},
+        ],
+        "bufferViews": views,
+        "buffers": [{"byteLength": len(binary)}],
+    }
+    text = json.dumps(gltf, separators=(",", ":")).encode()
+    text += b" " * (-len(text) % 4)
+    binary += b"\0" * (-len(binary) % 4)
+    out = struct.pack("<III", 0x46546C67, 2, 12 + 8 + len(text) + 8 + len(binary))
+    out += struct.pack("<II", len(text), 0x4E4F534A) + text
+    out += struct.pack("<II", len(binary), 0x004E4942) + binary
+    with open(path, "wb") as f:
+        f.write(out)
+    print(f"{path}: {len(pos)} vertices, {len(idx) // 3} triangles")
+
+
+if __name__ == "__main__":
+    write_glb(sys.argv[1] if len(sys.argv) > 1 else "llama.glb")

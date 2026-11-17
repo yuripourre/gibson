@@ -21,10 +21,13 @@ namespace Gibson
         std::vector<std::string> binaries;
         // A picture: absolute, or relative to the data folders.
         std::string icon;
+        // A 3D model (.glb, .gltf, .obj, .stl) stood in the picture's place,
+        // which stays the fallback when it cannot be read. Found like `icon`.
+        std::string model;
     };
 
     // The manifest `text`: lines of key=value (id, label, ports, binaries,
-    // icon; lists comma separated), # for comments. Needs an id and a port.
+    // icon, model; lists comma separated), # for comments. Needs an id and a port.
     std::optional<ServiceSpec> ParseServiceSpec(const std::string& text);
 
     class ServiceCatalog
@@ -51,7 +54,7 @@ namespace Gibson
     std::string ServiceIconId(const ServiceSpec& spec);
 
     // Every *.ini in the folders, in order (later override earlier). Relative
-    // icons are resolved against the data folders once, here.
+    // icons and models are resolved against the data folders once, here.
     ServiceCatalog LoadServiceCatalog(const std::vector<std::string>& folders, const HostFiles& files);
 
     // The service folders: system data dirs, then beside the program, then user data, then user config.

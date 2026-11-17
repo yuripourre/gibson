@@ -1,6 +1,7 @@
 #include "Obelisk.h"
 
 #include "Format.h"
+#include "ServiceModel.h"
 #include "Station.h"
 #include "Theme.h"
 
@@ -43,6 +44,13 @@ namespace Gibson
         constexpr float ServiceIconSize = 0.4f;
         constexpr float ServiceIconLift = 0.05f;
         constexpr float ServiceIconDimAlpha = 0.45f;
+        // A service's model stands this tall on a ledge across the plate's top,
+        // no wider than the plate, so neighbours do not touch.
+        constexpr float ServiceModelHeight = 0.5f;
+        constexpr float LedgeHeight = 0.025f;
+        constexpr float LedgeDepth = 0.3f;
+        // Installed but not running: greyed.
+        constexpr float ServiceModelDim = 0.5f;
 
         // From the middle of the row outward, so a few ports stay together.
         size_t RowPlace(size_t slot)
@@ -135,7 +143,19 @@ namespace Gibson
         out.blocks.push_back(Block(px, plateY, pz, PlateWidth, PlateHeight, PlateDepth, signals.stone));
         out.labels.push_back({number, px, pz + PlateDepth / 2 + NumberGap, NumberHeight, !listening ? text.muted : open ? text.warn : text.ok, 1, true,
             plateY + PlateHeight / 2 + NumberRaise});
-        const float top = plateY + PlateHeight;
+        float top = plateY + PlateHeight;
+        const std::shared_ptr<const ModelMesh> model = service != nullptr ? ServiceModel(service->model) : nullptr;
+        if (model)
+        {
+            const float scale = std::min(ServiceModelHeight / model->size.y, PlateWidth / std::max({model->size.x, model->size.z, 1e-3f}));
+            const float dim = listening ? 1.0f : ServiceModelDim;
+            out.blocks.push_back(Block(px, top, pz, PlateWidth, LedgeHeight, LedgeDepth, signals.stone));
+            const float stand = top + LedgeHeight;
+            AddModelInstance(out, model, {{px, stand, pz}, scale, {dim, dim, dim}, 0});
+            const float half = scale * std::max(model->size.x, model->size.z) * 0.4f;
+            out.shadows.push_back({{px, pz}, {half, half}, half, 0.35f, 0.2f, stand});
+            top = stand + scale * model->size.y;
+        }
         std::string title = owner.empty() ? "Port " + number : owner + " · Port " + number;
         if (service != nullptr)
         {
@@ -143,7 +163,7 @@ namespace Gibson
         }
         const char* detail = !listening ? "Installed, but not running" : open ? "Listening on the network: other machines can reach it" : "Listening on this machine only";
         out.boxes.push_back({{px - PlateWidth / 2, 0, pz - PlateDepth}, {px + PlateWidth / 2, top, pz + PlateDepth}, {title, detail, {px, top, pz}}});
-        if (service != nullptr && !service->icon.empty())
+        if (service != nullptr && !model && !service->icon.empty())
         {
             // A black mark on a clear ground: drawn in the text color, so it
             // shows on the dark floor and on the light one.

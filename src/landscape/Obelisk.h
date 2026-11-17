@@ -48,7 +48,8 @@ namespace Gibson
     // One such plate for `port` at (px, pz) on a pad of height `padHeight`,
     // shared by this machine's row and the islands': green when listening on
     // this machine only, amber when exposed, stone and dim when `flags` has
-    // only PortInstalled. `owner` (a computer's name) leads the hover card.
+    // only PortInstalled. A known service stands its model on a ledge over the
+    // plate, or shows its picture there. `owner` (a computer's name) leads the hover card.
     void BuildPortPlate(float px, float pz, float padHeight, int port, uint8_t flags, const ServiceSpec* service, bool dark, const std::string& owner,
         LandGeometry& out);
 }

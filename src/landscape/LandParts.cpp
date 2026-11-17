@@ -25,6 +25,19 @@ namespace Gibson
         return {{x, y, z}, {sx, std::max(0.001f, sy), sz}, {color.x, color.y, color.z}};
     }
 
+    void AddModelInstance(LandGeometry& out, const std::shared_ptr<const ModelMesh>& mesh, const ModelInstance& instance)
+    {
+        for (ModelDrawBatch& batch : out.models)
+        {
+            if (batch.mesh == mesh)
+            {
+                batch.instances.push_back(instance);
+                return;
+            }
+        }
+        out.models.push_back({mesh, {instance}});
+    }
+
     FlowInstance Flow(float x0, float z0, float x1, float z1, float width, FlowKind kind, float speed, float phase, Vec3 color, float alpha)
     {
         return {{x0, z0, x1, z1}, {width, static_cast<float>(kind), speed, phase}, {color.x, color.y, color.z, alpha}};

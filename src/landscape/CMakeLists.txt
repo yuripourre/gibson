@@ -13,6 +13,7 @@ gibson_package(landscape
         OpenWindows.cpp
         RedrawTracker.cpp
         River.cpp
+        ServiceModel.cpp
         Sky.cpp
         Station.cpp
         Wall.cpp
@@ -38,6 +39,7 @@ gibson_package(landscape
         parts/WallPart.cpp
         parts/WorkersBuilder.cpp
     DEPENDS
+        gibson_meshes
         gibson_render
         gibson_system
         gibson_util)

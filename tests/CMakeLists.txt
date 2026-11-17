@@ -98,6 +98,8 @@ gibson_tests(landscape
     landscape/StationLayoutTest.cpp
     landscape/WorkersRenderTest.cpp
     landscape/WorkersTest.cpp)
+# The models Gibson ships, checked as they are.
+target_compile_definitions(gibson_landscape_tests PRIVATE GIBSON_DATA_DIR="${PROJECT_SOURCE_DIR}/data")
 gibson_tests(ui
     ui/ActionRegistryTest.cpp
     ui/AppIconsTest.cpp

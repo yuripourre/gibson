@@ -64,7 +64,7 @@ install-files: build
 	@# Jobs from paired computers (gen-dispatch's run worker); GENERATE=off leaves gibson.conf alone.
 	@if [ "$(GENERATE)" != off ]; then python3 $(PREFIX)/share/gibson/setup-generate $(BIN_DIR)/gen-dispatch; fi
 	install -m 644 extension/metadata.json extension/extension.js $(EXT_DIR)/
-	install -m 644 data/icons/ollama.svg $(PREFIX)/share/gibson/icons/ollama.svg
+	install -m 644 data/icons/ollama.svg data/icons/ollama.glb $(PREFIX)/share/gibson/icons/
 	install -m 644 data/services/*.ini $(PREFIX)/share/gibson/services/
 	install -m 755 data/update/apply-update.sh $(PREFIX)/share/gibson/update/apply-update.sh
 	printf '%s\n' '$(CURDIR)' > $(PREFIX)/share/gibson/source

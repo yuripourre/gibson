@@ -88,6 +88,10 @@ namespace Gibson
             {
                 spec.icon = value;
             }
+            else if (key == "model")
+            {
+                spec.model = value;
+            }
             else if (key == "binaries")
             {
                 spec.binaries = Split(value);
@@ -189,9 +193,12 @@ namespace Gibson
                 {
                     continue;
                 }
-                if (!spec->icon.empty() && spec->icon[0] != '/')
+                for (std::string* file : {&spec->icon, &spec->model})
                 {
-                    spec->icon = ShareDataFile(spec->icon.c_str());
+                    if (!file->empty() && (*file)[0] != '/')
+                    {
+                        *file = ShareDataFile(file->c_str());
+                    }
                 }
                 catalog.Add(std::move(*spec));
             }
