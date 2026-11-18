@@ -621,6 +621,24 @@ namespace Gibson
         EXPECT_EQ(out.icons[0].file, "/x/ollama.svg");
     }
 
+    TEST(LocalPorts, ShippedDnsAndPrinterWearTheirIcons)
+    {
+        const ServiceCatalog catalog = LoadServiceCatalog({GIBSON_DATA_DIR "/services"}, HostFiles());
+        const ServiceSpec* dns = catalog.ForPort(53);
+        const ServiceSpec* printer = catalog.ForPort(631);
+        ASSERT_NE(dns, nullptr);
+        ASSERT_NE(printer, nullptr);
+        EXPECT_EQ(dns->label, "DNS");
+        EXPECT_EQ(printer->label, "Printer");
+        LandGeometry out;
+        BuildSockets(District{}, {"53", "22", "631"}, {}, true, out, &catalog);
+        ASSERT_EQ(out.icons.size(), 2u);
+        EXPECT_NE(out.icons[0].file.find("dns.svg"), std::string::npos);
+        EXPECT_NE(out.icons[1].file.find("printer.svg"), std::string::npos);
+        EXPECT_TRUE(out.icons[0].silhouette);
+        EXPECT_TRUE(out.icons[1].silhouette);
+    }
+
     TEST(LocalPorts, TheShippedLlamaLoadsWhole)
     {
         const std::shared_ptr<const ModelMesh> llama = ServiceModel(GIBSON_DATA_DIR "/icons/ollama.glb");
