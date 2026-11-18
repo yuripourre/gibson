@@ -5,6 +5,7 @@
 
 namespace Gibson
 {
+#ifndef _WIN32
     void MemoryProbe::Read(SystemSample& sample)
     {
         const MemInfo memory = ParseMeminfo(m_files.Read("/proc/meminfo"));
@@ -14,4 +15,5 @@ namespace Gibson
         sample.swapFree = memory.swapFree;
         sample.oomKills = ValueOf(m_files.Read("/proc/vmstat"), "oom_kill");
     }
+#endif
 }

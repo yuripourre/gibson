@@ -105,6 +105,37 @@ while true; do
 done
 """
 
+if os.name == "nt":
+    # gen-dispatch runs this as PowerShell. The installer is still apply-update.sh, so bash has to be on PATH.
+    LAUNCH_SCRIPT = r"""
+$ErrorActionPreference = 'Stop'
+$data = if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA 'gibson\update' } else { Join-Path $env:USERPROFILE '.local\share\gibson\update' }
+$log = Join-Path $data 'update.log'
+$conf = if ($env:APPDATA) { Join-Path $env:APPDATA 'gibson\gibson.conf' } else { Join-Path $env:USERPROFILE '.config\gibson\gibson.conf' }
+if ((Test-Path $conf) -and (Select-String -Path $conf -Pattern '^\s*updates\s*=\s*off(\s|#|$)' -Quiet)) {
+    Write-Error 'gibson-update: updates=off on this computer, so it was not updated'
+    exit 70
+}
+New-Item -ItemType Directory -Force -Path $data | Out-Null
+$archive = Join-Path $data "worker-$env:GU_ID.tar.gz"
+Copy-Item 'inputs/gibson-src.tar.gz' $archive -Force
+$installer = Join-Path $data 'apply-update.sh'
+if (-not (Test-Path $installer)) {
+    $installer = Join-Path $data "apply-update-$env:GU_ID.sh"
+    & tar -xzf $archive -O ./data/update/apply-update.sh | Set-Content -Path $installer -Encoding ascii
+}
+Start-Process -WindowStyle Hidden -FilePath bash -ArgumentList @($installer, $archive, (Join-Path $data 'src'), $env:GU_SENDER)
+Write-Error 'gibson-update: started'
+if ($env:GU_FOLLOW -eq '0') { exit 0 }
+"""
+    POLL_SCRIPT = r"""
+$data = if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA 'gibson\update' } else { Join-Path $env:USERPROFILE '.local\share\gibson\update' }
+$log = Join-Path $data 'update.log'
+New-Item -ItemType Directory -Force -Path out | Out-Null
+if (Test-Path $log) { Get-Content $log | Set-Content out/log.txt }
+Set-Content out/state 'stopped'
+"""
+
 # Copies this update's part of the log into out/, and whether its installer still runs.
 POLL_SCRIPT = r"""
 log=${XDG_DATA_HOME:-$HOME/.local/share}/gibson/update/update.log
@@ -162,6 +193,12 @@ def pack(source: Path, archive: Path) -> str | None:
 
 def write_job(folder: Path, name: str, script: str, env: dict[str, str]) -> tuple[Path, Path]:
     """The spec and the script it runs (sent as an input, so the command gen-dispatch logs stays one line)."""
+    if os.name == "nt":
+        spec = folder / f"{name}.json"
+        spec.write_text(json.dumps({"version": 1, "worker": "run", "run": {"script": script}, "env": env}))
+        body = folder / f"{name}.ps1"
+        body.write_text(script)
+        return spec, body
     body = folder / f"{name}.sh"
     body.write_text(script)
     spec = folder / f"{name}.json"

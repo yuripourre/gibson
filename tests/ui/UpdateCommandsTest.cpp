@@ -34,11 +34,17 @@ namespace Gibson
     TEST(UpdateCommands, TheInstallerOutlivesGibsonInASystemdUnitOrASessionOfItsOwn)
     {
         const std::vector<std::string> unit = ApplyCommand("/s/apply.sh", "/a.tar.gz", "/src", "ana", "gibson-update-1", true);
+#ifndef _WIN32
         EXPECT_EQ(unit.front(), "systemd-run");
         EXPECT_EQ(unit[unit.size() - 3], "/a.tar.gz");
         EXPECT_NE(std::find(unit.begin(), unit.end(), "--unit=gibson-update-1"), unit.end());
         const std::vector<std::string> session = ApplyCommand("/s/apply.sh", "/a.tar.gz", "/src", "ana", "gibson-update-1", false);
         EXPECT_EQ(session.front(), "setsid");
         EXPECT_EQ(session.back(), "ana");
+#else
+        EXPECT_EQ(unit.front(), "powershell.exe");
+        EXPECT_NE(unit.back().find("ana"), std::string::npos);
+        (void)ApplyCommand("/s/apply.sh", "/a.tar.gz", "/src", "ana", "gibson-update-1", false);
+#endif
     }
 }

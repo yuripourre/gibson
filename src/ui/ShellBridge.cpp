@@ -18,6 +18,14 @@ namespace Gibson
 
         void CallShell(const char* method, GVariant* parameters, Reply reply)
         {
+#ifdef _WIN32
+            if (parameters)
+            {
+                g_variant_unref(g_variant_ref_sink(parameters));
+            }
+            reply(nullptr, "no shell");
+            return;
+#else
             g_autoptr(GDBusConnection) bus = g_bus_get_sync(G_BUS_TYPE_SESSION, nullptr, nullptr);
             if (bus == nullptr)
             {
@@ -37,6 +45,7 @@ namespace Gibson
                     (*reply)(ret, error ? error->message : nullptr);
                 },
                 new Reply{std::move(reply)});
+#endif
         }
     }
 
@@ -122,6 +131,10 @@ namespace Gibson
 
     void WindowWatch::Start(std::function<void()> changed)
     {
+#ifdef _WIN32
+        (void)changed;
+        return;
+#endif
         m_changed = std::move(changed);
         m_bus = g_bus_get_sync(G_BUS_TYPE_SESSION, nullptr, nullptr);
         if (m_bus == nullptr)
@@ -184,6 +197,10 @@ namespace Gibson
 
     void NotificationWatch::Start(std::function<void(uint32_t, const std::string&)> chosen)
     {
+#ifdef _WIN32
+        (void)chosen;
+        return;
+#endif
         m_chosen = std::move(chosen);
         m_bus = g_bus_get_sync(G_BUS_TYPE_SESSION, nullptr, nullptr);
         if (m_bus == nullptr)

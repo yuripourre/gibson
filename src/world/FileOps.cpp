@@ -2,7 +2,12 @@
 
 #include "Untrusted.h"
 
+#ifndef _WIN32
 #include <gio/gdesktopappinfo.h>
+#else
+#include <windows.h>
+#include <shellapi.h>
+#endif
 
 #include <array>
 
@@ -43,6 +48,7 @@ namespace Gibson
             done(ok ? "" : (error ? error->message : "No text editor to show it in"));
             return;
         }
+#ifndef _WIN32
         if (path && g_str_has_suffix(path, ".desktop"))
         {
             if (g_autoptr(GDesktopAppInfo) app = g_desktop_app_info_new_from_filename(path))
@@ -53,6 +59,7 @@ namespace Gibson
                 return;
             }
         }
+#endif
 
         g_app_info_launch_default_for_uri_async(uri.c_str(), context, nullptr,
             [](GObject*, GAsyncResult* result, gpointer data) {
@@ -107,6 +114,18 @@ namespace Gibson
 
     void FileOps::ShowInFileManager(const std::string& uri, bool openFolder, Done done)
     {
+#ifdef _WIN32
+        g_autofree char* path = g_filename_from_uri(uri.c_str(), nullptr, nullptr);
+        if (path == nullptr)
+        {
+            done("bad path");
+            return;
+        }
+        const std::string arguments = openFolder ? std::string("\"") + path + "\"" : std::string("/select,\"") + path + "\"";
+        const HINSTANCE opened = ShellExecuteA(nullptr, "open", "explorer.exe", arguments.c_str(), nullptr, SW_SHOWNORMAL);
+        done(reinterpret_cast<intptr_t>(opened) > 32 ? "" : "Cannot show it in the file manager");
+        return;
+#else
         g_autoptr(GDBusConnection) bus = g_bus_get_sync(G_BUS_TYPE_SESSION, nullptr, nullptr);
         if (bus == nullptr)
         {
@@ -123,5 +142,6 @@ namespace Gibson
                 Pending::Finish(data, error);
             },
             Pending::Make(std::move(done)));
+#endif
     }
 }

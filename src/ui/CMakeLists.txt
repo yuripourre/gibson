@@ -1,3 +1,12 @@
+# PipeWire window pictures are Mutter's. Windows draws the world without them.
+if(WIN32)
+    set(GIBSON_UI_STREAMS win/WindowStreams.cpp)
+    set(GIBSON_UI_PIPEWIRE)
+else()
+    set(GIBSON_UI_STREAMS WindowStreams.cpp)
+    set(GIBSON_UI_PIPEWIRE PkgConfig::PIPEWIRE)
+endif()
+
 gibson_package(ui
     SOURCES
         actions/ActionGroup.cpp
@@ -59,7 +68,7 @@ gibson_package(ui
         Walking.cpp
         Window.cpp
         WindowPreviews.cpp
-        WindowStreams.cpp
+        ${GIBSON_UI_STREAMS}
         WorldActions.cpp
     DEPENDS
         gibson_attach
@@ -68,4 +77,4 @@ gibson_package(ui
         gibson_share
         gibson_world
         PkgConfig::GTK
-        PkgConfig::PIPEWIRE)
+        ${GIBSON_UI_PIPEWIRE})

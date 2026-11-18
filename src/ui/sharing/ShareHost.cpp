@@ -3,8 +3,13 @@
 #include "ShareFiles.h"
 
 #include <fcntl.h>
-#include <sys/file.h>
 #include <unistd.h>
+#ifdef _WIN32
+#include "WinPort.h"
+#include <io.h>
+#else
+#include <sys/file.h>
+#endif
 
 #include <iostream>
 
@@ -32,7 +37,19 @@ namespace Gibson
             g_mkdir_with_parents(dataFolder.c_str(), PrivateFolderMode);
             g_autofree char* path = g_build_filename(dataFolder.c_str(), LockFile, nullptr);
             const int fd = open(path, O_RDWR | O_CREAT | O_CLOEXEC, PrivateFileMode);
-            if (fd >= 0 && flock(fd, LOCK_EX | LOCK_NB) != 0)
+            if (fd < 0)
+            {
+                return -1;
+            }
+#ifdef _WIN32
+            OVERLAPPED overlapped{};
+            const HANDLE handle = reinterpret_cast<HANDLE>(_get_osfhandle(fd));
+            const bool locked = handle != INVALID_HANDLE_VALUE &&
+                LockFileEx(handle, LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &overlapped);
+            if (!locked)
+#else
+            if (flock(fd, LOCK_EX | LOCK_NB) != 0)
+#endif
             {
                 close(fd);
                 return -1;

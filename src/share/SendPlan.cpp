@@ -5,6 +5,9 @@
 
 #include <dirent.h>
 #include <sys/stat.h>
+#ifdef _WIN32
+#include "WinPort.h"
+#endif
 
 #include <glib.h>
 

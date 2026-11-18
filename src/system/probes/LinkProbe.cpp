@@ -25,6 +25,51 @@ namespace Gibson
         return !name.empty();
     }
 
+    bool IsVirtualAdapter(std::string_view name)
+    {
+        std::string lower(name);
+        for (char& c : lower)
+        {
+            if (c >= 'A' && c <= 'Z')
+            {
+                c = static_cast<char>(c - 'A' + 'a');
+            }
+        }
+        for (std::string_view part : {"vethernet", "hyper-v", "vmware", "virtualbox", "wsl", "docker", "loopback pseudo", "teredo", "isatap"})
+        {
+            if (lower.find(part) != std::string::npos)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    bool IsTunnelName(std::string_view name)
+    {
+        std::string lower(name);
+        for (char& c : lower)
+        {
+            if (c >= 'A' && c <= 'Z')
+            {
+                c = static_cast<char>(c - 'A' + 'a');
+            }
+        }
+        for (std::string_view prefix : {"tun", "wg", "tap", "ppp", "tailscale", "wintun", "wireguard", "vpn"})
+        {
+            if (lower.size() >= prefix.size() && lower.compare(0, prefix.size(), prefix) == 0)
+            {
+                return true;
+            }
+            if (prefix.size() > 3 && lower.find(prefix) != std::string::npos)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+#ifndef _WIN32
     void LinkProbe::Read(SystemSample& sample)
     {
         for (const std::string& name : m_files.List(Net))
@@ -42,4 +87,5 @@ namespace Gibson
         }
         std::sort(sample.links.begin(), sample.links.end(), [](const auto& a, const auto& b) { return a.name < b.name; });
     }
+#endif
 }

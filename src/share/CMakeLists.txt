@@ -1,3 +1,11 @@
+if(WIN32)
+    set(GIBSON_SHARE_FS win/ShareFs.cpp)
+    set(GIBSON_SHARE_WIN win/Net.cpp win/LocalPipe.cpp)
+else()
+    set(GIBSON_SHARE_FS ShareFs.cpp)
+    set(GIBSON_SHARE_WIN)
+endif()
+
 gibson_package(share
     SOURCES
         BuiltinProtocol.cpp
@@ -32,8 +40,9 @@ gibson_package(share
         SendQueues.cpp
         ShareClient.cpp
         ShareFolderWatch.cpp
-        ShareFs.cpp
+        ${GIBSON_SHARE_FS}
         ShareService.cpp
+        ${GIBSON_SHARE_WIN}
         SleepWatch.cpp
         StatsExchange.cpp
         UpdateInbox.cpp

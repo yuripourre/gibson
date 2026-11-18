@@ -1,6 +1,8 @@
 #include "AppIcons.h"
 
+#ifndef _WIN32
 #include <gio/gdesktopappinfo.h>
+#endif
 
 namespace Gibson
 {
@@ -41,9 +43,15 @@ namespace Gibson
 
     std::string DesktopIconFile(const std::string& desktopId, GdkDisplay* display)
     {
+#ifdef _WIN32
+        (void)desktopId;
+        (void)display;
+        return {};
+#else
         g_autoptr(GDesktopAppInfo) info = g_desktop_app_info_new((desktopId + ".desktop").c_str());
         GIcon* icon = info ? g_app_info_get_icon(G_APP_INFO(info)) : nullptr;
         return icon ? IconFile(gtk_icon_theme_get_for_display(display), icon) : "";
+#endif
     }
 
     std::string ChooseAppIcon(const std::string& id, const std::string& file, const std::string& fallback,

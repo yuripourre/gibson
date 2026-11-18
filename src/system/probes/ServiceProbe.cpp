@@ -197,6 +197,7 @@ namespace Gibson
         }
     }
 
+#ifndef _WIN32
     void ServiceProbe::Read(SystemSample& sample)
     {
         if (m_bus == nullptr)
@@ -225,4 +226,5 @@ namespace Gibson
         m_last = MergeServices(files.value_or(std::vector<UnitFileRecord>{}), units.value_or(std::vector<LoadedUnitRecord>{}));
         sample.services = m_last;
     }
+#endif
 }

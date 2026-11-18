@@ -2,7 +2,9 @@
 
 #include "Untrusted.h"
 
+#ifndef _WIN32
 #include <gio/gdesktopappinfo.h>
+#endif
 
 #include <cstring>
 
@@ -94,8 +96,13 @@ namespace Gibson
         {
             return;
         }
+#ifdef _WIN32
+        (void)entry;
+        return;
+#else
         g_autoptr(GDesktopAppInfo) app = g_desktop_app_info_new_from_filename(path);
         StoreIconOnEntry(entry, app ? g_app_info_get_icon(G_APP_INFO(app)) : nullptr);
+#endif
     }
 
     std::string CommandProgramBasename(std::string_view command)

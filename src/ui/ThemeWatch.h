@@ -24,5 +24,7 @@ namespace Gibson
 
         GSettings* m_settings{};
         std::function<void(bool)> m_changed;
+        guint m_watch{};
+        bool m_dark{true};
     };
 }

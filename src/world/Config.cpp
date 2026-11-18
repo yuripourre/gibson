@@ -29,6 +29,13 @@ namespace Gibson
         // The first terminal found that runs `-- argv` in a new window.
         std::string DefaultTerminal()
         {
+#ifdef _WIN32
+            if (g_find_program_in_path("wt.exe") != nullptr || g_find_program_in_path("wt") != nullptr)
+            {
+                return "wt.exe -w 0 new-tab --";
+            }
+            return "powershell.exe";
+#else
             for (const char* candidate : {"ptyxis", "gnome-terminal", "kgx", "konsole"})
             {
                 if (g_autofree char* path = g_find_program_in_path(candidate))
@@ -37,6 +44,7 @@ namespace Gibson
                 }
             }
             return "xterm -e";
+#endif
         }
     }
 

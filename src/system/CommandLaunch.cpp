@@ -34,20 +34,44 @@ namespace Gibson
 
     std::string ChooseShell(const char* shell)
     {
+#ifdef _WIN32
+        (void)shell;
+        return "powershell.exe";
+#else
         g_autofree char* base = shell ? g_path_get_basename(shell) : nullptr;
         if (base && (g_str_equal(base, "bash") || g_str_equal(base, "zsh")))
         {
             return shell;
         }
         return "/bin/bash";
+#endif
     }
 
     std::string CommandScript(const std::string& directory, const std::string& command, const std::string& exitPath,
         const std::string& name)
     {
+#ifdef _WIN32
+        auto quote = [](const std::string& text) {
+            std::string out;
+            for (const char c : text)
+            {
+                out += c == '\'' ? "''" : std::string(1, c);
+            }
+            return "'" + out + "'";
+        };
+        const std::string pidPath = exitPath.size() > 5 && exitPath.ends_with(".exit") ? exitPath.substr(0, exitPath.size() - 5) + ".pid" : exitPath + ".pid";
+        return "Set-Location -LiteralPath " + quote(directory) + "\n" +
+            "Set-Content -LiteralPath " + quote(pidPath) + " -Value $PID\n" +
+            "$code = 0\n" +
+            "try { & ([scriptblock]::Create(" + quote(command) + ")); if ($LASTEXITCODE -ne $null) { $code = $LASTEXITCODE } } catch { $code = 1; Write-Error $_ }\n" +
+            "Set-Content -LiteralPath " + quote(exitPath) + " -Value \"$code`n\" -NoNewline\n" +
+            "Write-Host \"`n[" + name + " exited with $code. Press Enter to close.]\"\n" +
+            "Read-Host | Out-Null\n";
+#else
         // Keep the window open after the command ends, so its output can be read.
         return "cd " + Quote(directory) + " 2>/dev/null; " + command + "\n" + "status=$?; echo $status > " + Quote(exitPath) + "; " +
             "printf '\\n\\033[2m[%s exited with %d. Press Enter to close.]\\033[0m' " + Quote(name) + " $status; read -r _";
+#endif
     }
 
     std::optional<std::vector<std::string>> LaunchArgv(const std::string& terminal, const std::string& unit, const std::string& shell,
@@ -62,11 +86,20 @@ namespace Gibson
             return std::nullopt;
         }
         std::vector<std::string> argv(prefix, prefix + argc);
+#ifdef _WIN32
+        (void)unit;
+        (void)shell;
+        argv.push_back("powershell.exe");
+        argv.push_back("-NoProfile");
+        argv.push_back("-Command");
+        argv.push_back(script);
+#else
         for (const std::string& arg : {std::string("systemd-run"), std::string("--user"), std::string("--scope"), std::string("--quiet"),
                  std::string("--collect"), "--unit=" + unit, std::string("--"), shell, std::string("-ic"), script})
         {
             argv.push_back(arg);
         }
+#endif
         return argv;
     }
 

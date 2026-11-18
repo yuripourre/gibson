@@ -1,9 +1,14 @@
 #include "Net.h"
 
+#ifdef _WIN32
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#else
 #include <arpa/inet.h>
 #include <ifaddrs.h>
 #include <net/if.h>
 #include <netinet/in.h>
+#endif
 
 #include <cstring>
 
@@ -11,13 +16,14 @@ namespace Gibson
 {
     namespace
     {
+#ifndef _WIN32
         constexpr uint32_t LoopbackBroadcast = 0x7fffffff;
-
         bool IsVpn(const char* name)
         {
             return std::strncmp(name, "tun", 3) == 0 || std::strncmp(name, "wg", 2) == 0 || std::strncmp(name, "tap", 3) == 0 ||
                    std::strncmp(name, "ppp", 3) == 0 || std::strncmp(name, "tailscale", 9) == 0;
         }
+#endif
     }
 
     bool OnLink(uint32_t address, const std::vector<Iface>& ifaces)
@@ -44,6 +50,7 @@ namespace Gibson
         return false;
     }
 
+#ifndef _WIN32
     std::vector<Iface> LocalInterfaces(bool includeLoopback)
     {
         std::vector<Iface> result;
@@ -73,6 +80,7 @@ namespace Gibson
         freeifaddrs(list);
         return result;
     }
+#endif
 
     uint32_t ParseIpv4(const std::string& text)
     {

@@ -1,11 +1,9 @@
 #include "UpdateCommands.h"
 
 #include "DataPaths.h"
+#include "ExePath.h"
 
 #include <glib.h>
-
-#include <limits.h>
-#include <unistd.h>
 
 namespace Gibson
 {
@@ -46,14 +44,12 @@ namespace Gibson
                 }
             }
         }
-        char exe[PATH_MAX];
-        const ssize_t length = readlink("/proc/self/exe", exe, sizeof(exe) - 1);
-        if (length <= 0)
+        const std::string exe = ExecutablePath();
+        if (exe.empty())
         {
             return {};
         }
-        exe[length] = '\0';
-        g_autofree char* binFolder = g_path_get_dirname(exe);
+        g_autofree char* binFolder = g_path_get_dirname(exe.c_str());
         g_autofree char* above = g_build_filename(binFolder, "..", nullptr);
         g_autofree char* canonical = g_canonicalize_filename(above, nullptr);
         return IsSourceTree(canonical) ? std::string(canonical) : std::string();
@@ -67,6 +63,14 @@ namespace Gibson
     std::vector<std::string> ApplyCommand(const std::string& script, const std::string& archive, const std::string& sourceFolder,
         const std::string& sender, const std::string& unit, bool haveSystemdRun)
     {
+#ifdef _WIN32
+        // Start-Process returns at once, so the installer outlives this Gibson the way setsid does.
+        (void)haveSystemdRun;
+        (void)unit;
+        const std::string body = "Start-Process -WindowStyle Hidden -FilePath bash -ArgumentList @('" + script + "','" + archive + "','" +
+                                 sourceFolder + "','" + sender + "')";
+        return {"powershell.exe", "-NoProfile", "-Command", body};
+#else
         std::vector<std::string> command;
         if (haveSystemdRun)
         {
@@ -78,5 +82,6 @@ namespace Gibson
         }
         command.insert(command.end(), {"bash", script, archive, sourceFolder, sender});
         return command;
+#endif
     }
 }

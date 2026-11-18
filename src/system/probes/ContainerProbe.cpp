@@ -3,7 +3,9 @@
 #include "Text.h"
 
 #include <gio/gio.h>
+#ifndef _WIN32
 #include <gio/gunixsocketaddress.h>
+#endif
 
 namespace Gibson
 {
@@ -12,6 +14,7 @@ namespace Gibson
         constexpr size_t ShortId = 12;
     }
 
+#ifndef _WIN32
     std::string AskDockerSocket()
     {
         g_autoptr(GSocketClient) client = g_socket_client_new();
@@ -40,6 +43,7 @@ namespace Gibson
         const size_t body = response.find("\r\n\r\n");
         return body == std::string::npos ? std::string{} : response.substr(body + 4);
     }
+#endif
 
     ContainerProbe::ContainerProbe(const HostFiles& files, std::string manager, AskDocker askDocker)
         : m_files{files}
@@ -127,6 +131,7 @@ namespace Gibson
         std::erase_if(m_asked, [&](const std::string& id) { return !running.count(id); });
     }
 
+#ifndef _WIN32
     void ContainerProbe::Read(SystemSample& sample)
     {
         std::vector<SystemSample::Container> containers;
@@ -148,4 +153,5 @@ namespace Gibson
         }
         sample.containers = std::move(containers);
     }
+#endif
 }

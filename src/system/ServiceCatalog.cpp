@@ -1,11 +1,9 @@
 #include "ServiceCatalog.h"
 
 #include "DataPaths.h"
+#include "ExePath.h"
 
 #include <glib.h>
-
-#include <limits.h>
-#include <unistd.h>
 
 #include <algorithm>
 #include <cstdlib>
@@ -219,12 +217,10 @@ namespace Gibson
         }
         folders.assign(system.rbegin(), system.rend());
         // Beside the program: an install under a prefix, or the source tree itself.
-        char exe[PATH_MAX];
-        const ssize_t length = readlink("/proc/self/exe", exe, sizeof(exe) - 1);
-        if (length > 0)
+        const std::string exe = ExecutablePath();
+        if (!exe.empty())
         {
-            exe[length] = '\0';
-            g_autofree char* binDir = g_path_get_dirname(exe);
+            g_autofree char* binDir = g_path_get_dirname(exe.c_str());
             // Least preferred first. ../data is the source tree when the program
             // lives in build/; ../share is an install beside the program.
             for (const char* relative : {"../../data/services", "../data/services", "../share/gibson/services"})

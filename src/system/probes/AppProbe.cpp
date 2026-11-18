@@ -78,6 +78,7 @@ namespace Gibson
         }
     }
 
+#ifndef _WIN32
     void AppProbe::Read(SystemSample& sample)
     {
         for (const char* slice : {"app.slice/", "session.slice/"})
@@ -115,4 +116,5 @@ namespace Gibson
             }
         }
     }
+#endif
 }

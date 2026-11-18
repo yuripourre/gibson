@@ -4,9 +4,13 @@
 #include "Wire.h"
 
 #include <fcntl.h>
+#ifdef _WIN32
+#include "WinPort.h"
+#else
 #include <ftw.h>
 #include <sys/statvfs.h>
 #include <unistd.h>
+#endif
 
 #include <glib.h>
 #include <glib/gstdio.h>

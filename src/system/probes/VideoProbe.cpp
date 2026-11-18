@@ -84,6 +84,7 @@ namespace Gibson
         }
     }
 
+#ifndef _WIN32
     void VideoProbe::Read(SystemSample& sample)
     {
         sample.vramTotal = 0;
@@ -110,4 +111,5 @@ namespace Gibson
         sample.vramUsed = best.used;
         sample.vramName = best.name;
     }
+#endif
 }

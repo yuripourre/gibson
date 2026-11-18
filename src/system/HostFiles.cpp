@@ -4,10 +4,14 @@
 
 #include <glib.h>
 
+#ifdef _WIN32
+#include "WinPort.h"
+#else
 #include <sys/statvfs.h>
 
 #include <climits>
 #include <cstdlib>
+#endif
 
 namespace Gibson
 {
@@ -47,8 +51,13 @@ namespace Gibson
 
     std::string HostFiles::Resolve(const std::string& path) const
     {
+#ifdef _WIN32
+        g_autofree char* resolved = g_canonicalize_filename(path.c_str(), nullptr);
+        return resolved ? std::string(resolved) : path;
+#else
         char resolved[PATH_MAX];
         return realpath(path.c_str(), resolved) ? std::string(resolved) : path;
+#endif
     }
 
     bool HostFiles::Exists(const std::string& path) const

@@ -1,8 +1,13 @@
 #include "Channel.h"
 
+#ifdef _WIN32
+#include <winsock2.h>
+#include <mstcpip.h>
+#else
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <sys/socket.h>
+#endif
 
 #include <cstring>
 
@@ -86,10 +91,19 @@ namespace Gibson
     {
         g_socket_set_keepalive(socket, TRUE);
         const int fd = g_socket_get_fd(socket);
+#ifdef _WIN32
+        tcp_keepalive keepalive{};
+        keepalive.onoff = 1;
+        keepalive.keepalivetime = static_cast<u_long>(KeepIdleSeconds * 1000);
+        keepalive.keepaliveinterval = static_cast<u_long>(KeepIntervalSeconds * 1000);
+        DWORD returned = 0;
+        WSAIoctl(static_cast<SOCKET>(fd), SIO_KEEPALIVE_VALS, &keepalive, sizeof(keepalive), nullptr, 0, &returned, nullptr, nullptr);
+#else
         const int idle = KeepIdleSeconds, interval = KeepIntervalSeconds, count = KeepCount;
         setsockopt(fd, IPPROTO_TCP, TCP_KEEPIDLE, &idle, sizeof(idle));
         setsockopt(fd, IPPROTO_TCP, TCP_KEEPINTVL, &interval, sizeof(interval));
         setsockopt(fd, IPPROTO_TCP, TCP_KEEPCNT, &count, sizeof(count));
+#endif
     }
 
     void Channel::Close()
@@ -99,7 +113,11 @@ namespace Gibson
             return;
         }
         // Shutting the socket wakes a read blocked in another thread.
+#ifdef _WIN32
+        shutdown(g_socket_get_fd(g_socket_connection_get_socket(m_base)), SD_BOTH);
+#else
         shutdown(g_socket_get_fd(g_socket_connection_get_socket(m_base)), SHUT_RDWR);
+#endif
     }
 
     bool Channel::ReadExactly(char* buffer, size_t length)

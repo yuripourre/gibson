@@ -27,11 +27,14 @@ namespace Gibson
     private:
         void TakeLock();
         void OnPrepare(bool starting);
+        friend void DeliverSleep(SleepWatch* self, bool starting);
 
         std::function<void(bool)> m_changed;
         GDBusConnection* m_system{};
         GCancellable* m_cancel{};
         guint m_subscription{};
         int m_lock{-1};
+        // PowerRegisterSuspendResumeNotification handle on Windows.
+        void* m_power{};
     };
 }

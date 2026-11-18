@@ -1,13 +1,14 @@
 #include "RemoteSessions.h"
 
+#include "ExePath.h"
 #include "LocalApi.h"
 
 #include <glib/gstdio.h>
-#include <poll.h>
-#include <sys/socket.h>
-#include <sys/stat.h>
-#include <sys/un.h>
+#ifndef _WIN32
 #include <unistd.h>
+#else
+#include <windows.h>
+#endif
 
 #include <algorithm>
 #include <iostream>
@@ -16,7 +17,11 @@ namespace Gibson
 {
     namespace
     {
+#ifdef _WIN32
+        constexpr const char* AttachProgram = "gibson-attach.exe";
+#else
         constexpr const char* AttachProgram = "gibson-attach";
+#endif
         constexpr const char* SocketFolder = "gibson";
         constexpr mode_t PrivateFolderMode = 0700;
         constexpr int PollMs = 200;
@@ -29,16 +34,21 @@ namespace Gibson
         {
             g_autofree char* folder = g_build_filename(g_get_user_runtime_dir(), SocketFolder, nullptr);
             g_mkdir_with_parents(folder, PrivateFolderMode);
-            return std::string(folder) + "/remote-" + std::to_string(getpid()) + "-" + std::to_string(counter) + ".sock";
+#ifdef _WIN32
+            const unsigned pid = GetCurrentProcessId();
+#else
+            const unsigned pid = static_cast<unsigned>(getpid());
+#endif
+            return std::string(folder) + "/remote-" + std::to_string(pid) + "-" + std::to_string(counter) + ".sock";
         }
     }
 
     std::string AttachProgramPath()
     {
-        g_autofree char* self = g_file_read_link("/proc/self/exe", nullptr);
-        if (self)
+        const std::string self = ExecutablePath();
+        if (!self.empty())
         {
-            g_autofree char* folder = g_path_get_dirname(self);
+            g_autofree char* folder = g_path_get_dirname(self.c_str());
             g_autofree char* beside = g_build_filename(folder, AttachProgram, nullptr);
             if (g_file_test(beside, G_FILE_TEST_IS_EXECUTABLE))
             {
@@ -52,7 +62,11 @@ namespace Gibson
     {
         g_autofree char* quotedProgram = g_shell_quote(program.c_str());
         g_autofree char* quotedSocket = g_shell_quote(socketPath.c_str());
+#ifdef _WIN32
+        return std::string("& ") + quotedProgram + " " + quotedSocket;
+#else
         return std::string("exec ") + quotedProgram + " " + quotedSocket;
+#endif
     }
 
     struct RemoteSessions::Session
@@ -162,8 +176,8 @@ namespace Gibson
         if (!error.empty())
         {
             session->stream->Close();
-            close(session->listener);
-            unlink(session->socketPath.c_str());
+            CloseLocal(session->listener);
+            UnlinkLocal(session->socketPath);
             failed(error);
             return;
         }
@@ -181,22 +195,21 @@ namespace Gibson
         int fd = -1;
         for (int waited = 0; waited < AttachTimeoutMs && !session.stop && fd < 0; waited += PollMs)
         {
-            pollfd wait{session.listener, POLLIN, 0};
-            if (poll(&wait, 1, PollMs) > 0)
+            if (WaitLocal(session.listener, PollMs) > 0)
             {
-                const int accepted = accept4(session.listener, nullptr, nullptr, SOCK_CLOEXEC);
+                const int accepted = AcceptLocal(session.listener);
                 if (accepted >= 0 && FromThisUser(accepted))
                 {
                     fd = accepted;
                 }
-                else if (accepted >= 0)
+                else if (accepted >= 0 && accepted != session.listener)
                 {
-                    close(accepted);
+                    CloseLocal(accepted);
                 }
             }
         }
-        close(session.listener);
-        unlink(session.socketPath.c_str());
+        CloseLocal(session.listener);
+        UnlinkLocal(session.socketPath);
         if (fd < 0)
         {
             // The terminal never came (closed, or never started): end the command there.
@@ -229,7 +242,7 @@ namespace Gibson
                 SendAllFd(fd, EncodeAttachFrame(AttachFailure, std::string(Lost)));
             }
             done = true;
-            shutdown(fd, SHUT_RDWR);
+            ShutdownLocal(fd);
         });
 
         AttachDecoder decoder;
@@ -237,12 +250,11 @@ namespace Gibson
         bool terminalGone = false;
         while (!done && !session.stop && !terminalGone)
         {
-            pollfd wait{fd, POLLIN, 0};
-            if (poll(&wait, 1, PollMs) <= 0)
+            if (WaitLocal(fd, PollMs) <= 0)
             {
                 continue;
             }
-            const ssize_t got = read(fd, buffer, sizeof(buffer));
+            const int got = ReadLocal(fd, buffer, sizeof(buffer));
             if (got <= 0)
             {
                 terminalGone = true;
@@ -277,6 +289,6 @@ namespace Gibson
         done = true;
         stream.Close();
         output.join();
-        close(fd);
+        CloseLocal(fd);
     }
 }

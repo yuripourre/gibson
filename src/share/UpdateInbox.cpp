@@ -4,6 +4,9 @@
 
 #include <fcntl.h>
 #include <unistd.h>
+#ifdef _WIN32
+#include "WinPort.h"
+#endif
 
 namespace Gibson
 {
@@ -81,7 +84,11 @@ namespace Gibson
         }
         const int fd = m_fd;
         m_fd = -1;
+#ifdef _WIN32
+        const bool synced = g_fsync(fd) == 0;
+#else
         const bool synced = fsync(fd) == 0;
+#endif
         close(fd);
         if (!synced || rename(m_partial.c_str(), m_finished.c_str()) != 0)
         {

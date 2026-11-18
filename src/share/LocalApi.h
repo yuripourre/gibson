@@ -59,9 +59,17 @@ namespace Gibson
     // when missing), listening; -1 when it cannot be made.
     int ListenPrivate(const std::string& path);
     int ConnectLocal(const std::string& path);
-    // The other end of a unix socket runs as this user.
+    // The other end runs as this user (peer credentials, or the pipe's client).
     bool FromThisUser(int fd);
     bool SendAllFd(int fd, std::string_view bytes);
+    // >0 when `fd` can be read, 0 on timeout, <0 on error.
+    int WaitLocal(int fd, int timeoutMs);
+    int AcceptLocal(int listener);
+    // Bytes, 0 at end of file, <0 when it would block or failed.
+    int ReadLocal(int fd, char* buffer, size_t length);
+    void CloseLocal(int fd);
+    void ShutdownLocal(int fd);
+    void UnlinkLocal(const std::string& path);
 
     // Serves the socket on a thread of its own.
     class LocalApi

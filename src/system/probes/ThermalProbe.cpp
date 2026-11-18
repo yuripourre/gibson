@@ -36,6 +36,7 @@ namespace Gibson
         return {};
     }
 
+#ifndef _WIN32
     void ThermalProbe::Read(SystemSample& sample)
     {
         if (!m_sensor)
@@ -45,4 +46,5 @@ namespace Gibson
         sample.packageTemp = m_sensor->empty() ? 0 : static_cast<double>(ToNumber(m_files.Read(*m_sensor))) / 1000;
         sample.throttles = ToNumber(m_files.Read(Throttles));
     }
+#endif
 }

@@ -4,5 +4,8 @@ gibson_package(util
         Text.cpp
         Uris.cpp
         DataPaths.cpp
+        ExePath.cpp
+        WinPort.cpp
     DEPENDS
-        PkgConfig::GLIB)
+        PkgConfig::GLIB
+        $<$<BOOL:${WIN32}>:gibson_win>)

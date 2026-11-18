@@ -121,6 +121,7 @@ namespace Gibson
         }
     }
 
+#ifndef _WIN32
     void SocketOwnerProbe::Read(SystemSample& sample)
     {
         std::set<uint64_t> live;
@@ -187,4 +188,5 @@ namespace Gibson
             }
         }
     }
+#endif
 }

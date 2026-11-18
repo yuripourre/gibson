@@ -6,7 +6,11 @@
 
 #include "App.h"
 
+#ifdef _WIN32
+#include <windows.h>
+#else
 #include <glib-unix.h>
+#endif
 #include <gtk/gtk.h>
 
 #include <csignal>
@@ -22,6 +26,7 @@ namespace
 
     std::unique_ptr<Gibson::App> g_app;
     Gibson::Options g_options;
+    GtkApplication* g_application = nullptr;
 
     void OnActivate(GtkApplication* application, gpointer)
     {
@@ -142,12 +147,25 @@ int main(int argc, char** argv)
 
     GtkApplication* application = gtk_application_new(
         g_options.windowed ? WindowedAppId : DesktopAppId, G_APPLICATION_DEFAULT_FLAGS);
+    g_application = application;
     g_signal_connect(application, "startup", G_CALLBACK(OnStartup), nullptr);
     g_signal_connect(application, "activate", G_CALLBACK(OnActivate), nullptr);
     g_signal_connect(application, "shutdown", G_CALLBACK(OnShutdown), nullptr);
 
+#ifdef _WIN32
+    SetConsoleCtrlHandler(
+        [](DWORD) -> BOOL {
+            if (g_application != nullptr)
+            {
+                g_idle_add(OnTerminate, g_application);
+            }
+            return TRUE;
+        },
+        TRUE);
+#else
     g_unix_signal_add(SIGTERM, OnTerminate, application);
     g_unix_signal_add(SIGINT, OnTerminate, application);
+#endif
 
     const int status = g_application_run(G_APPLICATION(application), static_cast<int>(remaining.size()), remaining.data());
     g_object_unref(application);

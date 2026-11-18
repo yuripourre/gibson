@@ -9,6 +9,7 @@ namespace Gibson
         constexpr size_t MaxSockets = 512;
     }
 
+#ifndef _WIN32
     void NetworkProbe::Read(SystemSample& sample)
     {
         for (const auto& [name, counters] : ParseNetDevices(m_files.Read("/proc/net/dev")))
@@ -36,4 +37,5 @@ namespace Gibson
         sample.listening.assign(table.listening.begin(), table.listening.end());
         sample.exposed.assign(table.exposed.begin(), table.exposed.end());
     }
+#endif
 }

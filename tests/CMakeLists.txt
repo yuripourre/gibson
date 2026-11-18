@@ -17,7 +17,8 @@ gibson_tests(util
     util/FormatTest.cpp
     util/MathTest.cpp
     util/TextTest.cpp
-    util/UrisTest.cpp)
+    util/UrisTest.cpp
+    util/ExePathTest.cpp)
 gibson_tests(model
     model/FormatRegistryTest.cpp
     model/ShapeTest.cpp
@@ -41,36 +42,44 @@ gibson_tests(system
     system/ProbesTest.cpp
     system/ServiceCatalogTest.cpp
     system/ServicesTest.cpp
-    system/VideoParsersTest.cpp)
-gibson_tests(world
+    system/VideoParsersTest.cpp
+    system/PlatformTest.cpp)
+set(GIBSON_WORLD_TESTS
     world/ConfigTest.cpp
-    world/EntryReaderTest.cpp
     world/ThumbnailsTest.cpp
     world/FileSystemTest.cpp
     world/NavigationTest.cpp
     world/ObjectKindsTest.cpp
-    world/UntrustedTest.cpp
+    world/ReceivedPathTest.cpp
     world/WorldEntriesTest.cpp
     world/WorldPlacementTest.cpp
-    world/WorldTest.cpp
-    USES gibson_formats)
+    world/WorldTest.cpp)
+if(NOT WIN32)
+    list(APPEND GIBSON_WORLD_TESTS world/EntryReaderTest.cpp world/UntrustedTest.cpp)
+endif()
+gibson_tests(world ${GIBSON_WORLD_TESTS} USES gibson_formats)
 gibson_tests(attach
     attach/AttachWireTest.cpp)
-gibson_tests(share
-    share/GenerationTest.cpp
+set(GIBSON_SHARE_TESTS
     share/GenSlotsTest.cpp
-    share/LocalApiTest.cpp
     share/WireTest.cpp
     share/NamesTest.cpp
     share/PeerTableTest.cpp
+    share/PlatformTest.cpp
     share/PluginTest.cpp
     share/PromptThrottleTest.cpp
     share/ProtocolTest.cpp
     share/RemoteExecTest.cpp
-    share/ServiceTest.cpp
-    share/ShareFsTest.cpp
     share/UpdateInboxTest.cpp
     share/TlsTest.cpp)
+if(NOT WIN32)
+    list(APPEND GIBSON_SHARE_TESTS
+        share/GenerationTest.cpp
+        share/LocalApiTest.cpp
+        share/ServiceTest.cpp
+        share/ShareFsTest.cpp)
+endif()
+gibson_tests(share ${GIBSON_SHARE_TESTS})
 gibson_tests(gen
     gen/GenCliTest.cpp)
 # scripts/gen-dispatch, setup-generate, gibson-run and gibson-update (jobs from paired computers) are Python.

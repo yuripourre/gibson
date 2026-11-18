@@ -5,12 +5,18 @@
 #include "Names.h"
 #include "ShareClock.h"
 
+#ifndef _WIN32
 #include <fcntl.h>
 #include <poll.h>
 #include <signal.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#else
+#include "WinPort.h"
+#include <windows.h>
+#include <algorithm>
+#endif
 
 #include <glib.h>
 #include <glib/gstdio.h>
@@ -51,6 +57,16 @@ namespace Gibson
         constexpr const char* Cancelled = "Cancelled.";
         constexpr const char* StoppedHere = "Stopped by that computer's user.";
 
+        enum class Ending
+        {
+            Exited,
+            Stopped,
+            TimedOut,
+            // A callback said no more (its output was too much, or it could not be passed on).
+            Refused,
+        };
+
+#ifndef _WIN32
         // The worker, in a session of its own so the whole group can be stopped.
         class Worker
         {
@@ -190,15 +206,6 @@ namespace Gibson
             int m_status{};
         };
 
-        enum class Ending
-        {
-            Exited,
-            Stopped,
-            TimedOut,
-            // A callback said no more (its output was too much, or it could not be passed on).
-            Refused,
-        };
-
         // Reads from the worker into `out` and `err` until it ends, `stop` is
         // set or `seconds` pass; then it is stopped (unless it ended by itself).
         Ending Drive(Worker& worker, int seconds, const std::function<bool()>& stop, const std::function<bool(std::string_view)>& out,
@@ -267,6 +274,189 @@ namespace Gibson
                 }
             }
         }
+
+#else
+        class Worker
+        {
+        public:
+            ~Worker() { Stop(); }
+
+            bool Start(const std::vector<std::string>& args, const std::string& cwd, bool wantOut)
+            {
+                SECURITY_ATTRIBUTES inherit{};
+                inherit.nLength = sizeof(inherit);
+                inherit.bInheritHandle = TRUE;
+                HANDLE outWrite = nullptr;
+                HANDLE errWrite = nullptr;
+                if (wantOut && !CreatePipe(&m_out, &outWrite, &inherit, 0))
+                {
+                    return false;
+                }
+                if (!CreatePipe(&m_err, &errWrite, &inherit, 0))
+                {
+                    return false;
+                }
+                const HANDLE nul = CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, &inherit, OPEN_EXISTING, 0, nullptr);
+                STARTUPINFOW startup{};
+                startup.cb = sizeof(startup);
+                startup.dwFlags = STARTF_USESTDHANDLES;
+                startup.hStdInput = nul;
+                startup.hStdOutput = wantOut ? outWrite : nul;
+                startup.hStdError = errWrite;
+                std::wstring command = CommandLine(args);
+                const std::wstring directory = Widen(cwd);
+                PROCESS_INFORMATION process{};
+                const BOOL started = CreateProcessW(nullptr, command.data(), nullptr, nullptr, TRUE, CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW, nullptr,
+                    directory.c_str(), &startup, &process);
+                if (nul != INVALID_HANDLE_VALUE)
+                {
+                    CloseHandle(nul);
+                }
+                if (outWrite != nullptr)
+                {
+                    CloseHandle(outWrite);
+                }
+                if (errWrite != nullptr)
+                {
+                    CloseHandle(errWrite);
+                }
+                if (!started)
+                {
+                    return false;
+                }
+                m_process = process.hProcess;
+                m_pid = process.dwProcessId;
+                CloseHandle(process.hThread);
+                return true;
+            }
+
+            int Out() const { return m_out != nullptr ? 1 : -1; }
+            int Err() const { return m_err != nullptr ? 1 : -1; }
+
+            int Pull(bool err, char* buffer, size_t length)
+            {
+                HANDLE handle = err ? m_err : m_out;
+                if (handle == nullptr)
+                {
+                    return 0;
+                }
+                DWORD available = 0;
+                if (!PeekNamedPipe(handle, nullptr, 0, nullptr, &available, nullptr))
+                {
+                    return 0;
+                }
+                if (available == 0)
+                {
+                    return -1;
+                }
+                DWORD got = 0;
+                if (!ReadFile(handle, buffer, static_cast<DWORD>(std::min(length, static_cast<size_t>(available))), &got, nullptr) || got == 0)
+                {
+                    return 0;
+                }
+                return static_cast<int>(got);
+            }
+
+            bool Reap(int& status)
+            {
+                if (m_pid == 0 || m_reaped)
+                {
+                    status = m_status;
+                    return true;
+                }
+                if (WaitForSingleObject(m_process, 0) != WAIT_OBJECT_0)
+                {
+                    return false;
+                }
+                DWORD code = static_cast<DWORD>(ExecFailedStatus);
+                GetExitCodeProcess(m_process, &code);
+                m_reaped = true;
+                m_status = static_cast<int>(code);
+                status = m_status;
+                return true;
+            }
+
+            void Stop()
+            {
+                int status = 0;
+                if (Reap(status) || m_pid == 0)
+                {
+                    return;
+                }
+                KillProcessTree(m_pid);
+                if (m_process != nullptr)
+                {
+                    WaitForSingleObject(m_process, StopGraceMs);
+                    CloseHandle(m_process);
+                    m_process = nullptr;
+                }
+                m_reaped = true;
+                m_status = SignalExitBase + 9;
+            }
+
+        private:
+            HANDLE m_out{nullptr};
+            HANDLE m_err{nullptr};
+            HANDLE m_process{nullptr};
+            DWORD m_pid{};
+            bool m_reaped{};
+            int m_status{};
+        };
+
+        Ending Drive(Worker& worker, int seconds, const std::function<bool()>& stop, const std::function<bool(std::string_view)>& out,
+            const std::function<bool(std::string_view)>& err, int& status)
+        {
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(seconds);
+            std::vector<char> buffer(ReadBytes);
+            bool outOpen = worker.Out() >= 0;
+            bool errOpen = worker.Err() >= 0;
+            auto take = [&](bool isErr, bool& open, const std::function<bool(std::string_view)>& sink) {
+                while (open)
+                {
+                    const int got = worker.Pull(isErr, buffer.data(), buffer.size());
+                    if (got > 0)
+                    {
+                        if (!sink(std::string_view(buffer.data(), static_cast<size_t>(got))))
+                        {
+                            return false;
+                        }
+                        continue;
+                    }
+                    if (got < 0)
+                    {
+                        break;
+                    }
+                    open = false;
+                }
+                return true;
+            };
+            while (true)
+            {
+                if (stop())
+                {
+                    worker.Stop();
+                    return Ending::Stopped;
+                }
+                if (std::chrono::steady_clock::now() >= deadline)
+                {
+                    worker.Stop();
+                    return Ending::TimedOut;
+                }
+                Sleep(PollMs);
+                if (!take(false, outOpen, out) || !take(true, errOpen, err))
+                {
+                    worker.Stop();
+                    return Ending::Refused;
+                }
+                if (worker.Reap(status))
+                {
+                    take(false, outOpen, out);
+                    take(true, errOpen, err);
+                    return Ending::Exited;
+                }
+            }
+        }
+#endif
 
         std::string Shell()
         {

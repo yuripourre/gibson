@@ -118,6 +118,10 @@ class Setup:
 
 def shell_argv(command: str, *args: str) -> list[str]:
     """`command` through sh (so `~`, variables and quoting work as in gibson.conf), with `args` passed safely."""
+    if os.name == "nt":
+        powershell = shutil.which("powershell.exe") or "powershell.exe"
+        tail = " ".join("'" + a.replace("'", "''") + "'" for a in args)
+        return [powershell, "-NoProfile", "-Command", f"& {{ {command} }} {tail}".strip()]
     return ["/bin/sh", "-c", f'{command} "$@"', "gen-dispatch", *args]
 
 
@@ -171,6 +175,18 @@ def gpus(drm: Path = Path("/sys/class/drm")) -> list[dict]:
             except (OSError, subprocess.TimeoutExpired):
                 pass
         rows.append({"name": name, "vendor": "amd", "backend": "rocm", "memoryMiB": total, "usedMiB": used})
+    if os.name == "nt" and not rows:
+        try:
+            done = subprocess.run(
+                ["powershell.exe", "-NoProfile", "-Command",
+                 "(Get-CimInstance Win32_VideoController | Select-Object -First 1 -ExpandProperty Name)"],
+                capture_output=True, text=True, timeout=10,
+            )
+            name = done.stdout.strip()
+            if done.returncode == 0 and name:
+                rows.append({"name": name, "vendor": "windows", "backend": "d3d", "memoryMiB": 0, "usedMiB": 0})
+        except (OSError, subprocess.TimeoutExpired):
+            pass
     return rows
 
 
@@ -268,7 +284,10 @@ def run_command(spec: dict, folder: Path) -> tuple[list[str], dict[str, str]]:
     elif not isinstance(script, str) or not script.strip():
         raise JobError('"run.script" must be a non-empty string')
     else:
-        argv = ["bash", "-lc", script]
+        if os.name == "nt":
+            argv = [shutil.which("powershell.exe") or "powershell.exe", "-NoProfile", "-Command", script]
+        else:
+            argv = ["bash", "-lc", script]
     env = dict(os.environ)
     env.update({"GIBSON_JOB": str(folder), "GIBSON_INPUTS": str(folder / "inputs"), "GIBSON_OUT": str(folder / "out")})
     extra = spec.get("env", {})
@@ -300,7 +319,8 @@ def run_builtin(spec: dict, folder: Path) -> int:
         return 2
     # One line, so a script does not fill the job's last log lines (GENSTATUS keeps 20).
     script = spec["run"].get("script")
-    what = f"a bash script ({len(script.splitlines())} lines)" if script is not None else " ".join(argv)
+    kind = "a PowerShell script" if os.name == "nt" else "a bash script"
+    what = f"{kind} ({len(script.splitlines())} lines)" if script is not None else " ".join(argv)
     print(f"gen-dispatch: run {flat(what)[:200]}", file=sys.stderr)
     sys.stderr.flush()
     try:

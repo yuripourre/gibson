@@ -252,6 +252,16 @@ make deps-check
 make build
 ```
 
+Windows, with [MSYS2](https://www.msys2.org/) UCRT64 (GTK 4's Windows toolchain):
+
+```sh
+pacman -S mingw-w64-ucrt-x86_64-gtk4 mingw-w64-ucrt-x86_64-libepoxy mingw-w64-ucrt-x86_64-pango mingw-w64-ucrt-x86_64-gdk-pixbuf2 mingw-w64-ucrt-x86_64-openssl mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-gtest
+make deps-check
+make build
+```
+
+Run it with `gibson --windowed`. There is no desktop-wallpaper mode and no live window pictures: the GNOME Shell extension and Mutter's screen cast stay on Linux. Allow UDP `47615` and inbound TCP in Windows Defender Firewall, or other Gibsons show this one as firewalled. A `run.script` job runs in PowerShell here and in bash on Linux. `make remote-update` is still the Linux deploy script, and `make test-asan` stays on Linux.
+
 ## Run
 
 ```sh

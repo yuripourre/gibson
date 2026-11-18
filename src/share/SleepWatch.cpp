@@ -1,10 +1,58 @@
 #include "SleepWatch.h"
 
+#ifndef _WIN32
 #include <gio/gunixfdlist.h>
 #include <unistd.h>
+#else
+#include <windows.h>
+#include <powrprof.h>
+
+#include <utility>
+
+// MinGW's headers name the window and service forms of this registration, not the callback form.
+#ifndef DEVICE_NOTIFY_CALLBACK
+#define DEVICE_NOTIFY_CALLBACK 2
+typedef ULONG(CALLBACK* DeviceNotifyRoutine)(PVOID context, ULONG type, PVOID setting);
+struct DeviceNotifyParameters
+{
+    DeviceNotifyRoutine Callback;
+    PVOID Context;
+};
+#else
+using DeviceNotifyParameters = DEVICE_NOTIFY_SUBSCRIBE_PARAMETERS;
+#endif
+#endif
 
 namespace Gibson
 {
+    void DeliverSleep(SleepWatch* self, bool starting)
+    {
+        self->OnPrepare(starting);
+    }
+
+#ifdef _WIN32
+    namespace
+    {
+        ULONG CALLBACK OnPower(PVOID context, ULONG type, PVOID)
+        {
+            if (type != PBT_APMSUSPEND && type != PBT_APMRESUMESUSPEND)
+            {
+                return ERROR_SUCCESS;
+            }
+            const bool starting = type == PBT_APMSUSPEND;
+            g_idle_add(
+                [](gpointer data) -> gboolean {
+                    auto* pending = static_cast<std::pair<SleepWatch*, bool>*>(data);
+                    DeliverSleep(pending->first, pending->second);
+                    delete pending;
+                    return G_SOURCE_REMOVE;
+                },
+                new std::pair<SleepWatch*, bool>(static_cast<SleepWatch*>(context), starting));
+            return ERROR_SUCCESS;
+        }
+    }
+#endif
+
     namespace
     {
         constexpr const char* LoginBus = "org.freedesktop.login1";
@@ -14,6 +62,14 @@ namespace Gibson
 
     SleepWatch::~SleepWatch()
     {
+#ifdef _WIN32
+        if (m_power != nullptr)
+        {
+            PowerUnregisterSuspendResumeNotification(m_power);
+            m_power = nullptr;
+        }
+        return;
+#else
         if (m_cancel != nullptr)
         {
             g_cancellable_cancel(m_cancel);
@@ -31,10 +87,18 @@ namespace Gibson
         {
             close(m_lock);
         }
+#endif
     }
 
     void SleepWatch::Start()
     {
+#ifdef _WIN32
+        DeviceNotifyParameters parameters{};
+        parameters.Callback = OnPower;
+        parameters.Context = this;
+        PowerRegisterSuspendResumeNotification(DEVICE_NOTIFY_CALLBACK, &parameters, &m_power);
+        return;
+#else
         g_autoptr(GError) error = nullptr;
         m_system = g_bus_get_sync(G_BUS_TYPE_SYSTEM, nullptr, &error);
         if (m_system == nullptr)
@@ -51,8 +115,10 @@ namespace Gibson
             },
             this, nullptr);
         TakeLock();
+#endif
     }
 
+#ifndef _WIN32
     void SleepWatch::TakeLock()
     {
         if (m_system == nullptr || m_lock >= 0)
@@ -86,21 +152,26 @@ namespace Gibson
             },
             this);
     }
+#endif
 
     void SleepWatch::OnPrepare(bool starting)
     {
         if (starting)
         {
             m_changed(true);
+#ifndef _WIN32
             if (m_lock >= 0)
             {
                 // Letting go lets the machine sleep.
                 close(m_lock);
                 m_lock = -1;
             }
+#endif
             return;
         }
+#ifndef _WIN32
         TakeLock();
+#endif
         m_changed(false);
     }
 }

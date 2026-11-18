@@ -1,3 +1,8 @@
+set(GIBSON_SYSTEM_WIN)
+if(WIN32)
+    set(GIBSON_SYSTEM_WIN win/Probes.cpp)
+endif()
+
 gibson_package(system
     SOURCES
         Advance.cpp
@@ -26,6 +31,7 @@ gibson_package(system
         probes/ServiceProbe.cpp
         probes/ThermalProbe.cpp
         probes/VideoProbe.cpp
+        ${GIBSON_SYSTEM_WIN}
     DEPENDS
         gibson_util
         PkgConfig::GLIB)

@@ -6,11 +6,13 @@
 #include <glib.h>
 #include <glib/gstdio.h>
 
+#ifndef _WIN32
 #include <poll.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/un.h>
 #include <unistd.h>
+#endif
 
 #include <cerrno>
 #include <cstdio>
@@ -24,9 +26,11 @@ namespace Gibson
         constexpr const char* SocketFolder = "gibson";
         constexpr const char* SocketName = "api.sock";
         constexpr const char* PeersRequest = "PEERS";
+#ifndef _WIN32
         constexpr mode_t PrivateSocketMode = 0600;
         constexpr mode_t PrivateFolderMode = 0700;
         constexpr int ListenBacklog = 4;
+#endif
         constexpr int PollMs = 200;
         // A client gets this long to say what it wants, and to take the answer.
         constexpr int RequestTimeoutMs = 2000;
@@ -38,6 +42,7 @@ namespace Gibson
         constexpr unsigned MaxLatinControl = 0x20;
         constexpr int HexBase = 16;
 
+#ifndef _WIN32
         bool MakeAddress(const std::string& path, sockaddr_un& address)
         {
             address = {};
@@ -49,6 +54,7 @@ namespace Gibson
             std::copy(path.begin(), path.end(), address.sun_path);
             return true;
         }
+#endif
 
         class FlatJson
         {
@@ -359,6 +365,7 @@ namespace Gibson
         return path;
     }
 
+#ifndef _WIN32
     int ListenPrivate(const std::string& path)
     {
         sockaddr_un address{};
@@ -429,6 +436,41 @@ namespace Gibson
         return true;
     }
 
+    int WaitLocal(int fd, int timeoutMs)
+    {
+        pollfd wait{fd, POLLIN, 0};
+        return poll(&wait, 1, timeoutMs);
+    }
+
+    int AcceptLocal(int listener)
+    {
+        return accept4(listener, nullptr, nullptr, SOCK_CLOEXEC);
+    }
+
+    int ReadLocal(int fd, char* buffer, size_t length)
+    {
+        return static_cast<int>(read(fd, buffer, length));
+    }
+
+    void CloseLocal(int fd)
+    {
+        if (fd >= 0)
+        {
+            close(fd);
+        }
+    }
+
+    void ShutdownLocal(int fd)
+    {
+        shutdown(fd, SHUT_RDWR);
+    }
+
+    void UnlinkLocal(const std::string& path)
+    {
+        unlink(path.c_str());
+    }
+#endif
+
     bool LocalApi::Start(const std::string& path, PeersSource peers)
     {
         Stop();
@@ -453,9 +495,9 @@ namespace Gibson
         }
         if (m_listener >= 0)
         {
-            close(m_listener);
+            CloseLocal(m_listener);
             m_listener = -1;
-            unlink(m_path.c_str());
+            UnlinkLocal(m_path);
         }
     }
 
@@ -463,12 +505,11 @@ namespace Gibson
     {
         while (!m_stop)
         {
-            pollfd wait{m_listener, POLLIN, 0};
-            if (poll(&wait, 1, PollMs) <= 0)
+            if (WaitLocal(m_listener, PollMs) <= 0)
             {
                 continue;
             }
-            const int fd = accept4(m_listener, nullptr, nullptr, SOCK_CLOEXEC);
+            const int fd = AcceptLocal(m_listener);
             if (fd < 0)
             {
                 continue;
@@ -478,7 +519,10 @@ namespace Gibson
             {
                 Answer(fd);
             }
-            close(fd);
+            if (fd != m_listener)
+            {
+                CloseLocal(fd);
+            }
         }
     }
 
@@ -489,12 +533,11 @@ namespace Gibson
         for (int waited = 0; waited < RequestTimeoutMs && request.find('\n') == std::string::npos && request.size() <= MaxRequestBytes;
              waited += PollMs)
         {
-            pollfd wait{fd, POLLIN, 0};
-            if (poll(&wait, 1, PollMs) <= 0)
+            if (WaitLocal(fd, PollMs) <= 0)
             {
                 continue;
             }
-            const ssize_t got = read(fd, buffer, sizeof(buffer));
+            const int got = ReadLocal(fd, buffer, sizeof(buffer));
             if (got <= 0)
             {
                 return;
@@ -511,8 +554,10 @@ namespace Gibson
         if (answer)
         {
             // A client that stops reading does not hold the socket up for long.
+#ifndef _WIN32
             timeval timeout{AnswerTimeoutMs / 1000, 0};
             setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout));
+#endif
             SendAllFd(fd, *answer);
         }
     }
@@ -533,12 +578,11 @@ namespace Gibson
             char buffer[ReadBytes];
             while (!ended && answer.size() <= MaxAnswerBytes)
             {
-                pollfd wait{fd, POLLIN, 0};
-                if (poll(&wait, 1, AnswerTimeoutMs) <= 0)
+                if (WaitLocal(fd, AnswerTimeoutMs) <= 0)
                 {
                     break;
                 }
-                const ssize_t got = read(fd, buffer, sizeof(buffer));
+                const int got = ReadLocal(fd, buffer, sizeof(buffer));
                 if (got <= 0)
                 {
                     break;
@@ -548,7 +592,7 @@ namespace Gibson
                 ended = answer == "\n" || (answer.size() >= 2 && answer.compare(answer.size() - 2, 2, "\n\n") == 0);
             }
         }
-        close(fd);
+        CloseLocal(fd);
         if (!ended)
         {
             error = "Gibson did not answer on " + path + ".";

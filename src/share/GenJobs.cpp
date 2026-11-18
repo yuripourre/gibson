@@ -4,10 +4,15 @@
 #include "ShareClock.h"
 
 #include <fcntl.h>
-#include <signal.h>
 #include <sys/stat.h>
+#ifdef _WIN32
+#include "WinPort.h"
+#include <windows.h>
+#else
+#include <signal.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#endif
 
 #include <glib.h>
 #include <glib/gstdio.h>
@@ -89,14 +94,53 @@ namespace Gibson
 
         const std::string& BootId()
         {
+#ifdef _WIN32
+            static const std::string boot = [] {
+                FILETIME now{};
+                GetSystemTimeAsFileTime(&now);
+                ULARGE_INTEGER value{};
+                value.LowPart = now.dwLowDateTime;
+                value.HighPart = now.dwHighDateTime;
+                const unsigned long long ticks = value.QuadPart - static_cast<unsigned long long>(GetTickCount64()) * 10000ull;
+                return std::to_string(ticks);
+            }();
+#else
             static const std::string boot = ReadSmall("/proc/sys/kernel/random/boot_id").value_or("");
+#endif
             return boot;
         }
 
         std::optional<ProcStat> StatOf(int pid)
         {
+#ifdef _WIN32
+            const HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, static_cast<DWORD>(pid));
+            if (process == nullptr)
+            {
+                return std::nullopt;
+            }
+            DWORD code = 0;
+            GetExitCodeProcess(process, &code);
+            FILETIME created{};
+            FILETIME exited{};
+            FILETIME kernel{};
+            FILETIME user{};
+            const BOOL times = GetProcessTimes(process, &created, &exited, &kernel, &user);
+            CloseHandle(process);
+            if (!times)
+            {
+                return std::nullopt;
+            }
+            ULARGE_INTEGER start{};
+            start.LowPart = created.dwLowDateTime;
+            start.HighPart = created.dwHighDateTime;
+            ProcStat stat;
+            stat.state = code == STILL_ACTIVE ? 'R' : 'Z';
+            stat.start = start.QuadPart;
+            return stat;
+#else
             const std::optional<std::string> text = ReadSmall("/proc/" + std::to_string(pid) + "/stat");
             return text ? ParseProcStat(*text) : std::nullopt;
+#endif
         }
 
         // The supervisor's pid: as recorded, or as it wrote it itself (Gibson
@@ -124,11 +168,15 @@ namespace Gibson
             {
                 return stat->start == job.pidStart;
             }
+#ifdef _WIN32
+            return true;
+#else
             char where[PATH_MAX];
             const std::string link = "/proc/" + std::to_string(pid) + "/cwd";
             const ssize_t length = readlink(link.c_str(), where, sizeof(where) - 1);
             g_autofree char* canonical = realpath(folder.c_str(), nullptr);
             return length > 0 && canonical != nullptr && std::string(where, static_cast<size_t>(length)) == canonical;
+#endif
         }
 
         GenJobTrace TraceOf(const std::string& folder)
@@ -158,6 +206,43 @@ namespace Gibson
         // go away and it runs on. Its pid, or -1.
         pid_t SpawnDetached(const std::vector<std::string>& args, const std::string& cwd)
         {
+#ifdef _WIN32
+            if (args.empty())
+            {
+                return -1;
+            }
+            std::wstring command = CommandLine(args);
+            SECURITY_ATTRIBUTES inherit{};
+            inherit.nLength = sizeof(inherit);
+            inherit.bInheritHandle = TRUE;
+            const HANDLE nul = CreateFileW(L"NUL", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, &inherit, OPEN_EXISTING, 0, nullptr);
+            STARTUPINFOW startup{};
+            startup.cb = sizeof(startup);
+            startup.dwFlags = STARTF_USESTDHANDLES;
+            startup.hStdInput = nul;
+            startup.hStdOutput = nul;
+            startup.hStdError = nul;
+            const std::wstring directory = Widen(cwd);
+            PROCESS_INFORMATION process{};
+            const DWORD flags = CREATE_NEW_PROCESS_GROUP | DETACHED_PROCESS | CREATE_BREAKAWAY_FROM_JOB | CREATE_NO_WINDOW;
+            BOOL started = CreateProcessW(nullptr, command.data(), nullptr, nullptr, TRUE, flags, nullptr, directory.c_str(), &startup, &process);
+            if (!started)
+            {
+                started = CreateProcessW(nullptr, command.data(), nullptr, nullptr, TRUE, flags & ~CREATE_BREAKAWAY_FROM_JOB, nullptr, directory.c_str(), &startup, &process);
+            }
+            if (nul != INVALID_HANDLE_VALUE)
+            {
+                CloseHandle(nul);
+            }
+            if (!started)
+            {
+                return -1;
+            }
+            const pid_t pid = static_cast<pid_t>(process.dwProcessId);
+            CloseHandle(process.hThread);
+            CloseHandle(process.hProcess);
+            return pid;
+#else
             // Everything the children need is made before the fork: only
             // async-signal-safe calls may run between fork and exec.
             std::vector<char*> argv;
@@ -229,6 +314,7 @@ namespace Gibson
             }
             close(report[0]);
             return pid;
+#endif
         }
 
         // What a job an older Gibson took in is taken to need: it said nothing,
@@ -633,13 +719,20 @@ namespace Gibson
                 const auto now = std::chrono::steady_clock::now();
                 if (!entry.signalled)
                 {
+#ifdef _WIN32
+                    KillProcessTree(static_cast<unsigned long>(group));
+                    entry.killed = true;
+#else
                     kill(-group, SIGTERM);
+#endif
                     entry.signalled = true;
                     entry.killAt = now + std::chrono::milliseconds(StopGraceMs);
                 }
                 else if (now >= entry.killAt)
                 {
+#ifndef _WIN32
                     kill(-group, SIGKILL);
+#endif
                     entry.killed = true;
                 }
             }

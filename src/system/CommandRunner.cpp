@@ -5,11 +5,19 @@
 
 #include <glib/gstdio.h>
 
+#include <algorithm>
 #include <cstdlib>
 #include <iostream>
 #include <string_view>
 #include <tuple>
+#ifndef _WIN32
 #include <unistd.h>
+#else
+#include <windows.h>
+#include <psapi.h>
+#include <tlhelp32.h>
+#include "WinPort.h"
+#endif
 #include <vector>
 
 namespace Gibson
@@ -22,7 +30,9 @@ namespace Gibson
 
     CommandRunner::CommandRunner(std::string terminal)
         : m_terminal{std::move(terminal)}
+#ifndef _WIN32
         , m_cgroupBase{CgroupBase(ReadText("/proc/self/cgroup"), getuid())}
+#endif
     {
         g_autofree char* dir = g_build_filename(g_get_user_runtime_dir(), "gibson", nullptr);
         m_exitDir = dir;
@@ -184,6 +194,90 @@ namespace Gibson
                 Notify(id);
                 continue;
             }
+#ifdef _WIN32
+            const std::string pidPath = m_exitDir + "/" + state.unit + ".pid";
+            const std::string pidText = ReadText(pidPath);
+            const DWORD root = static_cast<DWORD>(ToNumber(pidText));
+            if (root == 0)
+            {
+                if (state.status == CommandState::Status::Running || now - state.startedAt > StartTimeoutUs)
+                {
+                    state.status = CommandState::Status::Closed;
+                    state.endedAt = now;
+                    state.processes = 0;
+                    state.sockets.clear();
+                    Notify(id);
+                }
+                continue;
+            }
+            const auto before = std::tuple{state.status, static_cast<int>(state.memoryBytes / 1e6), static_cast<int>(state.cpuPercent),
+                state.processes, state.sockets.size()};
+            state.status = CommandState::Status::Running;
+            state.memoryBytes = 0;
+            state.processes = 0;
+            state.sockets.clear();
+            uint64_t cpu = 0;
+            const HANDLE listing = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+            if (listing != INVALID_HANDLE_VALUE)
+            {
+                std::vector<DWORD> tree{root};
+                PROCESSENTRY32W entry{};
+                entry.dwSize = sizeof(entry);
+                bool grew = true;
+                while (grew)
+                {
+                    grew = false;
+                    for (BOOL more = Process32FirstW(listing, &entry); more; more = Process32NextW(listing, &entry))
+                    {
+                        if (std::find(tree.begin(), tree.end(), entry.th32ProcessID) != tree.end())
+                        {
+                            continue;
+                        }
+                        if (std::find(tree.begin(), tree.end(), entry.th32ParentProcessID) != tree.end())
+                        {
+                            tree.push_back(entry.th32ProcessID);
+                            grew = true;
+                        }
+                    }
+                }
+                CloseHandle(listing);
+                for (const DWORD pid : tree)
+                {
+                    const HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ, FALSE, pid);
+                    if (process == nullptr)
+                    {
+                        continue;
+                    }
+                    PROCESS_MEMORY_COUNTERS_EX memory{};
+                    memory.cb = sizeof(memory);
+                    if (GetProcessMemoryInfo(process, reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&memory), sizeof(memory)))
+                    {
+                        state.memoryBytes += static_cast<double>(memory.WorkingSetSize);
+                    }
+                    FILETIME created{};
+                    FILETIME exited{};
+                    FILETIME kernel{};
+                    FILETIME user{};
+                    if (GetProcessTimes(process, &created, &exited, &kernel, &user))
+                    {
+                        ULARGE_INTEGER kernelTicks{};
+                        ULARGE_INTEGER userTicks{};
+                        kernelTicks.LowPart = kernel.dwLowDateTime;
+                        kernelTicks.HighPart = kernel.dwHighDateTime;
+                        userTicks.LowPart = user.dwLowDateTime;
+                        userTicks.HighPart = user.dwHighDateTime;
+                        constexpr unsigned HundredNsPerUsec = 10;
+                        cpu += (kernelTicks.QuadPart + userTicks.QuadPart) / HundredNsPerUsec;
+                    }
+                    CloseHandle(process);
+                    state.processes += 1;
+                    state.sockets.insert(pid);
+                }
+            }
+            auto [last, lastTime] = m_cpu.count(state.unit) ? m_cpu[state.unit] : std::pair<uint64_t, gint64>{cpu, now};
+            state.cpuPercent = CpuPercent(cpu, last, now, lastTime);
+            m_cpu[state.unit] = {cpu, now};
+#else
             const std::string cgroup = m_cgroupBase + state.unit + ".scope/";
             if (!g_file_test(cgroup.c_str(), G_FILE_TEST_IS_DIR))
             {
@@ -232,6 +326,7 @@ namespace Gibson
                 }
                 g_dir_close(fds);
             }
+#endif
 
             const auto after = std::tuple{state.status, static_cast<int>(state.memoryBytes / 1e6), static_cast<int>(state.cpuPercent),
                 state.processes, state.sockets.size()};

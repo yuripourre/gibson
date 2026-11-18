@@ -7,6 +7,9 @@
 
 #include <fcntl.h>
 #include <unistd.h>
+#ifdef _WIN32
+#include "WinPort.h"
+#endif
 
 #include <atomic>
 #include <iostream>

@@ -1,9 +1,8 @@
 #include "DataPaths.h"
 
-#include <glib.h>
+#include "ExePath.h"
 
-#include <limits.h>
-#include <unistd.h>
+#include <glib.h>
 
 namespace Gibson
 {
@@ -38,14 +37,12 @@ namespace Gibson
         {
             return found;
         }
-        char exe[PATH_MAX];
-        const ssize_t length = readlink("/proc/self/exe", exe, sizeof(exe) - 1);
-        if (length <= 0)
+        const std::string exe = ExecutablePath();
+        if (exe.empty())
         {
             return {};
         }
-        exe[length] = '\0';
-        g_autofree char* binDir = g_path_get_dirname(exe);
+        g_autofree char* binDir = g_path_get_dirname(exe.c_str());
         // Installed beside the program, the source tree when the program is
         // build/<name>, or one directory deeper than that.
         for (const char* root : {"../share/gibson", "../data", "../../data"})

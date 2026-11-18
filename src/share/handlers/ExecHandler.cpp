@@ -2,6 +2,7 @@
 
 #include "CommandLaunch.h"
 
+#ifndef _WIN32
 #include <fcntl.h>
 #include <poll.h>
 #include <pty.h>
@@ -9,6 +10,11 @@
 #include <sys/ioctl.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#else
+#include "WinPort.h"
+#include <windows.h>
+#include <algorithm>
+#endif
 
 #include <glib.h>
 
@@ -37,6 +43,7 @@ namespace Gibson
         constexpr const char* BadRequest = "bad request";
         constexpr const char* CannotStart = "Cannot start the command there.";
 
+#ifndef _WIN32
         // A command running in a pty of its own, in a session of its own.
         class Pty
         {
@@ -227,6 +234,224 @@ namespace Gibson
             }
             return !peerGone;
         }
+#else
+        class Pty
+        {
+        public:
+            ~Pty()
+            {
+                if (m_console != nullptr)
+                {
+                    ClosePseudoConsole(m_console);
+                }
+                for (HANDLE handle : {m_input, m_output})
+                {
+                    if (handle != nullptr && handle != INVALID_HANDLE_VALUE)
+                    {
+                        CloseHandle(handle);
+                    }
+                }
+                if (m_process != nullptr)
+                {
+                    CloseHandle(m_process);
+                }
+            }
+
+            bool Start(const std::vector<std::string>& args, const TerminalSize& size)
+            {
+                if (args.empty())
+                {
+                    return false;
+                }
+                SECURITY_ATTRIBUTES inherit{};
+                inherit.nLength = sizeof(inherit);
+                inherit.bInheritHandle = TRUE;
+                HANDLE inputRead = nullptr;
+                HANDLE outputWrite = nullptr;
+                if (!CreatePipe(&inputRead, &m_input, &inherit, 0) || !CreatePipe(&m_output, &outputWrite, &inherit, 0))
+                {
+                    return false;
+                }
+                COORD window{};
+                window.X = static_cast<SHORT>(std::max(size.cols, 1));
+                window.Y = static_cast<SHORT>(std::max(size.rows, 1));
+                if (FAILED(CreatePseudoConsole(window, inputRead, outputWrite, 0, &m_console)))
+                {
+                    CloseHandle(inputRead);
+                    CloseHandle(outputWrite);
+                    return false;
+                }
+                CloseHandle(inputRead);
+                CloseHandle(outputWrite);
+                STARTUPINFOEXW startup{};
+                startup.StartupInfo.cb = sizeof(startup);
+                SIZE_T bytes = 0;
+                InitializeProcThreadAttributeList(nullptr, 1, 0, &bytes);
+                startup.lpAttributeList = static_cast<PPROC_THREAD_ATTRIBUTE_LIST>(HeapAlloc(GetProcessHeap(), 0, bytes));
+                if (startup.lpAttributeList == nullptr || !InitializeProcThreadAttributeList(startup.lpAttributeList, 1, 0, &bytes) ||
+                    !UpdateProcThreadAttribute(startup.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE, m_console, sizeof(m_console), nullptr, nullptr))
+                {
+                    return false;
+                }
+                std::wstring command = CommandLine(args);
+                PROCESS_INFORMATION process{};
+                const BOOL started = CreateProcessW(nullptr, command.data(), nullptr, nullptr, FALSE, EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT,
+                    nullptr, nullptr, &startup.StartupInfo, &process);
+                DeleteProcThreadAttributeList(startup.lpAttributeList);
+                HeapFree(GetProcessHeap(), 0, startup.lpAttributeList);
+                if (!started)
+                {
+                    return false;
+                }
+                m_process = process.hProcess;
+                m_pid = process.dwProcessId;
+                CloseHandle(process.hThread);
+                return true;
+            }
+
+            void Resize(const TerminalSize& size) const
+            {
+                COORD window{};
+                window.X = static_cast<SHORT>(std::max(size.cols, 1));
+                window.Y = static_cast<SHORT>(std::max(size.rows, 1));
+                if (m_console != nullptr)
+                {
+                    ResizePseudoConsole(m_console, window);
+                }
+            }
+
+            bool Feed(const std::string& data, const std::atomic<bool>& stop) const
+            {
+                size_t done = 0;
+                while (done < data.size() && !stop)
+                {
+                    DWORD wrote = 0;
+                    if (!WriteFile(m_input, data.data() + done, static_cast<DWORD>(data.size() - done), &wrote, nullptr) || wrote == 0)
+                    {
+                        return false;
+                    }
+                    done += wrote;
+                }
+                return done == data.size();
+            }
+
+            bool Reap(int& status)
+            {
+                if (m_reaped)
+                {
+                    status = m_status;
+                    return true;
+                }
+                if (m_process == nullptr || WaitForSingleObject(m_process, 0) != WAIT_OBJECT_0)
+                {
+                    return false;
+                }
+                DWORD code = static_cast<DWORD>(ExecFailedStatus);
+                GetExitCodeProcess(m_process, &code);
+                m_reaped = true;
+                m_status = static_cast<int>(code);
+                status = m_status;
+                return true;
+            }
+
+            void Stop(const std::string&, bool)
+            {
+                int status = 0;
+                if (Reap(status) || m_pid == 0)
+                {
+                    return;
+                }
+                KillProcessTree(m_pid);
+                if (m_process != nullptr)
+                {
+                    WaitForSingleObject(m_process, ExitGraceMs);
+                }
+                m_reaped = true;
+            }
+
+            bool Pending() const
+            {
+                DWORD available = 0;
+                return m_output != nullptr && PeekNamedPipe(m_output, nullptr, 0, nullptr, &available, nullptr) && available > 0;
+            }
+
+            int Read(char* buffer, size_t length) const
+            {
+                DWORD available = 0;
+                if (m_output == nullptr || !PeekNamedPipe(m_output, nullptr, 0, nullptr, &available, nullptr))
+                {
+                    return 0;
+                }
+                if (available == 0)
+                {
+                    return -1;
+                }
+                DWORD got = 0;
+                if (!ReadFile(m_output, buffer, static_cast<DWORD>(std::min(length, static_cast<size_t>(available))), &got, nullptr))
+                {
+                    return 0;
+                }
+                return static_cast<int>(got);
+            }
+
+        private:
+            HANDLE m_input{nullptr};
+            HANDLE m_output{nullptr};
+            HANDLE m_process{nullptr};
+            HPCON m_console{nullptr};
+            DWORD m_pid{};
+            mutable bool m_reaped{};
+            mutable int m_status{};
+        };
+
+        bool Pump(Pty& pty, Channel& channel, const std::atomic<bool>& peerGone, int& status)
+        {
+            std::vector<char> buffer(MaxExecChunkBytes);
+            bool ended = false;
+            while (!peerGone && !ended)
+            {
+                if (!pty.Pending())
+                {
+                    if (pty.Reap(status))
+                    {
+                        char rest[4096];
+                        int got = 0;
+                        while ((got = pty.Read(rest, sizeof(rest))) > 0)
+                        {
+                            ExecOutput out;
+                            out.kind = ExecOutput::Kind::Data;
+                            out.data.assign(rest, static_cast<size_t>(got));
+                            WriteExecOutput(channel, out);
+                        }
+                        ended = true;
+                    }
+                    else
+                    {
+                        Sleep(PollMs);
+                    }
+                    continue;
+                }
+                const int got = pty.Read(buffer.data(), buffer.size());
+                if (got > 0)
+                {
+                    ExecOutput out;
+                    out.kind = ExecOutput::Kind::Data;
+                    out.data.assign(buffer.data(), static_cast<size_t>(got));
+                    if (!WriteExecOutput(channel, out) && channel.Closed())
+                    {
+                        return false;
+                    }
+                    continue;
+                }
+                ended = got == 0;
+            }
+            for (int waited = 0; waited <= ExitGraceMs && !pty.Reap(status); waited += ExitPollMs)
+            {
+                Sleep(ExitPollMs);
+            }
+            return !peerGone && ended;
+        }
+#endif
 
         // Reads what the other computer types into `pty`.
         void ReadInput(Pty& pty, Channel& channel, std::atomic<bool>& gone)
@@ -293,10 +518,19 @@ namespace Gibson
         RunningCount counted(m_running);
 
         const std::string shell = ChooseShell(g_getenv("SHELL"));
+#ifdef _WIN32
+        const std::string unit = "gibson-remote-" + std::to_string(GetCurrentProcessId()) + "-" + std::to_string(++g_unitCounter);
+#else
         const std::string unit = "gibson-remote-" + std::to_string(getpid()) + "-" + std::to_string(++g_unitCounter);
+#endif
         const std::string script = RemoteScript(parsed->cwd, parsed->command, shell, g_get_home_dir());
         Pty pty;
+#ifdef _WIN32
+        const std::vector<std::string> argv = {shell, "-NoLogo", parsed->command.empty() ? "-NoExit" : "-NoProfile", "-Command", script};
+        if (!pty.Start(argv, {parsed->cols, parsed->rows}))
+#else
         if (!pty.Start(RemoteArgv(shell, script, unit, settings.useScope), {parsed->cols, parsed->rows}))
+#endif
         {
             channel.WriteFrame({"ERR", CannotStart});
             return BulkNext::Continue;

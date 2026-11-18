@@ -18,13 +18,27 @@ if(GIBSON_SANITIZE)
 endif()
 
 find_package(PkgConfig REQUIRED)
-pkg_check_modules(GLIB REQUIRED IMPORTED_TARGET glib-2.0 gio-2.0 gio-unix-2.0)
+if(WIN32)
+    # gio-unix and PipeWire are the GNOME session. Windows uses Gio, and no live window pictures.
+    pkg_check_modules(GLIB REQUIRED IMPORTED_TARGET glib-2.0 gio-2.0)
+else()
+    pkg_check_modules(GLIB REQUIRED IMPORTED_TARGET glib-2.0 gio-2.0 gio-unix-2.0)
+endif()
 pkg_check_modules(GRAPHICS REQUIRED IMPORTED_TARGET epoxy pangocairo gdk-pixbuf-2.0)
 pkg_check_modules(GTK REQUIRED IMPORTED_TARGET gtk4)
 # Making this machine's certificate (the TLS itself is Gio's, through glib-networking).
 pkg_check_modules(CRYPTO REQUIRED IMPORTED_TARGET libcrypto)
-# Live images of the open windows (Mutter sends them through PipeWire).
-pkg_check_modules(PIPEWIRE REQUIRED IMPORTED_TARGET libpipewire-0.3)
+if(NOT WIN32)
+    # Live images of the open windows (Mutter sends them through PipeWire).
+    pkg_check_modules(PIPEWIRE REQUIRED IMPORTED_TARGET libpipewire-0.3)
+endif()
+
+# Winsock, adapters, disks, services and the process APIs the Windows backend calls.
+if(WIN32)
+    add_library(gibson_win INTERFACE)
+    target_compile_definitions(gibson_win INTERFACE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00)
+    target_link_libraries(gibson_win INTERFACE ws2_32 iphlpapi pdh dxgi ole32 oleaut32 wbemuuid advapi32 shell32 powrprof psapi user32)
+endif()
 
 # A package is a static library seeing only its own headers and those of the
 # packages it names, so reaching into another package fails to compile:

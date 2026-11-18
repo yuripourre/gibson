@@ -6,9 +6,14 @@
 #include "RemoteExec.h"
 
 #include <fcntl.h>
-#include <ftw.h>
 #include <sys/stat.h>
+#ifdef _WIN32
+#include "WinPort.h"
+#include "ExePath.h"
+#else
+#include <ftw.h>
 #include <unistd.h>
+#endif
 
 #include <glib.h>
 
@@ -348,12 +353,20 @@ namespace Gibson
         {
             line = "export" + exports + "\n" + line;
         }
+#ifdef _WIN32
+        return line + "\n";
+#else
         return "{ " + line + "\n} 1>&3 2>&4 3>&- 4>&-\n";
+#endif
     }
 
     std::vector<std::string> GenWorkerArgv(const std::string& shell, const std::string& script)
     {
+#ifdef _WIN32
+        return {shell, "-NoProfile", "-Command", script};
+#else
         return {shell, "-lic", script};
+#endif
     }
 
     void LineSplitter::Feed(std::string_view bytes, const std::function<void(std::string)>& line)
@@ -1893,7 +1906,14 @@ namespace Gibson
 
     std::vector<std::string> GenSupervisorArgv(int timeoutSeconds, const std::string& shell, const std::string& workerScript)
     {
+#ifdef _WIN32
+        const std::string self = ExecutablePath();
+        g_autofree char* folder = self.empty() ? nullptr : g_path_get_dirname(self.c_str());
+        g_autofree char* program = g_build_filename(folder ? folder : ".", "gibson-gen.exe", nullptr);
+        return {program, "supervise", std::to_string(std::max(1, timeoutSeconds)), shell, workerScript};
+#else
         return {"/bin/sh", "-c", GenSupervisorScript(), "gibson-job", std::to_string(std::max(1, timeoutSeconds)), shell, workerScript};
+#endif
     }
 
     bool AskGenJobs(Channel& channel, GenStatusReply& reply, std::string& error)

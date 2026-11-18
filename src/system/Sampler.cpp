@@ -14,7 +14,9 @@
 #include "probes/ThermalProbe.h"
 #include "probes/VideoProbe.h"
 
+#ifndef _WIN32
 #include <unistd.h>
+#endif
 
 namespace Gibson
 {
@@ -31,8 +33,13 @@ namespace Gibson
 
     std::string UserManagerCgroup(const HostFiles& files)
     {
+#ifdef _WIN32
+        (void)files;
+        return {};
+#else
         const std::string apps = CgroupBase(files.Read("/proc/self/cgroup"), getuid());
         return apps.substr(0, apps.size() - std::string_view("app.slice/").size());
+#endif
     }
 
     std::vector<std::unique_ptr<Probe>> MakeHostProbes(const HostFiles& files)

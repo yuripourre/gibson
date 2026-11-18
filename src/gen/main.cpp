@@ -12,15 +12,28 @@
 
 #include <glib.h>
 
+#ifndef _WIN32
 #include <pthread.h>
 #include <signal.h>
-
 #include <unistd.h>
+#else
+#include <windows.h>
+#endif
 
 #include <atomic>
 #include <cstdio>
+#include <cstring>
 #include <memory>
 #include <thread>
+
+#ifdef _WIN32
+std::atomic<bool> g_consoleStop{false};
+BOOL WINAPI OnConsoleStop(DWORD)
+{
+    g_consoleStop = true;
+    return TRUE;
+}
+#endif
 
 namespace
 {
@@ -230,21 +243,44 @@ namespace
         return 0;
     }
 
+#ifndef _WIN32
     int Attach(const GenCommandLine& line, const sigset_t& signals)
+#else
+    int Attach(const GenCommandLine& line)
+#endif
     {
         // Ctrl+C only stops following: the job goes on there, and says where to pick up again.
         std::atomic<uint64_t> next{line.from};
+        std::atomic<bool> stopWatcher{false};
         std::thread watcher([&] {
+#ifdef _WIN32
+            while (!stopWatcher)
+            {
+                if (!g_consoleStop.exchange(false))
+                {
+                    Sleep(50);
+                    continue;
+                }
+#else
             int signal = 0;
             if (sigwait(&signals, &signal) == 0 && signal != SIGUSR1)
             {
+#endif
                 std::fprintf(stderr, "gibson-gen: stopped following; it goes on there (gibson-gen attach --peer %s %s --from %llu)\n",
                     line.peer.c_str(), line.id.c_str(), static_cast<unsigned long long>(next.load()));
                 _exit(130);
+#ifndef _WIN32
             }
+#else
+            }
+#endif
         });
         auto finish = [&](int status) {
+#ifdef _WIN32
+            stopWatcher = true;
+#else
             pthread_kill(watcher.native_handle(), SIGUSR1);
+#endif
             watcher.join();
             return status;
         };
@@ -338,17 +374,32 @@ namespace
         return 0;
     }
 
+#ifndef _WIN32
     int Run(const GenCommandLine& line, const sigset_t& signals)
+#else
+    int Run(const GenCommandLine& line)
+#endif
     {
         // Ctrl+C asks the other computer to stop and waits for its answer; a second
         // one gives up. Before there is a job, it just ends.
         std::atomic<GenJob*> current{nullptr};
         std::atomic<Channel*> connection{nullptr};
+        std::atomic<bool> stopWatcher{false};
         std::thread watcher([&] {
             int cancels = 0;
+#ifdef _WIN32
+            while (!stopWatcher)
+            {
+                if (!g_consoleStop.exchange(false))
+                {
+                    Sleep(50);
+                    continue;
+                }
+#else
             int signal = 0;
             while (sigwait(&signals, &signal) == 0 && signal != SIGUSR1)
             {
+#endif
                 GenJob* job = current;
                 if (job == nullptr)
                 {
@@ -363,11 +414,19 @@ namespace
                 {
                     connection.load()->Close();
                 }
+#ifndef _WIN32
             }
+#else
+            }
+#endif
         });
         auto finish = [&](int status) {
             current = nullptr;
+#ifdef _WIN32
+            stopWatcher = true;
+#else
             pthread_kill(watcher.native_handle(), SIGUSR1);
+#endif
             watcher.join();
             return status;
         };
@@ -418,9 +477,20 @@ namespace
     }
 }
 
+#ifdef _WIN32
+int SuperviseMain(int argc, char** argv);
+#endif
+
 int main(int argc, char** argv)
 {
+#ifdef _WIN32
+    if (argc >= 5 && std::strcmp(argv[1], "supervise") == 0)
+    {
+        return SuperviseMain(argc, argv);
+    }
+#else
     signal(SIGPIPE, SIG_IGN);
+#endif
     std::string error;
     const std::optional<GenCommandLine> line = ParseGenCommandLine(std::vector<std::string>(argv + 1, argv + argc), error);
     if (!line)
@@ -428,6 +498,7 @@ int main(int argc, char** argv)
         std::fprintf(stderr, "gibson-gen: %s\n%s", error.c_str(), GenUsage().c_str());
         return GenUsageStatus;
     }
+#ifndef _WIN32
     // A job hears Ctrl+C on a thread of its own: blocked everywhere else from
     // before any thread exists. Elsewhere it simply ends the program.
     sigset_t signals;
@@ -439,6 +510,12 @@ int main(int argc, char** argv)
     {
         pthread_sigmask(SIG_BLOCK, &signals, nullptr);
     }
+#else
+    if (line->verb == GenCommandLine::Verb::Run || line->verb == GenCommandLine::Verb::Attach)
+    {
+        SetConsoleCtrlHandler(OnConsoleStop, TRUE);
+    }
+#endif
     switch (line->verb)
     {
     case GenCommandLine::Verb::Peers:
@@ -448,13 +525,21 @@ int main(int argc, char** argv)
     case GenCommandLine::Verb::Status:
         return Status(*line);
     case GenCommandLine::Verb::Run:
+#ifndef _WIN32
         return Run(*line, signals);
+#else
+        return Run(*line);
+#endif
     case GenCommandLine::Verb::Start:
         return Start(*line);
     case GenCommandLine::Verb::Jobs:
         return Jobs(*line);
     case GenCommandLine::Verb::Attach:
+#ifndef _WIN32
         return Attach(*line, signals);
+#else
+        return Attach(*line);
+#endif
     case GenCommandLine::Verb::Fetch:
         return Fetch(*line);
     case GenCommandLine::Verb::Cancel:

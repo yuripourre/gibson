@@ -6,6 +6,7 @@
 
 namespace Gibson
 {
+#ifndef _WIN32
     void DiskProbe::Read(SystemSample& sample)
     {
         std::set<std::string> devices;
@@ -27,4 +28,5 @@ namespace Gibson
         }
         sample.sectors = ParseDiskstats(m_files.Read("/proc/diskstats"));
     }
+#endif
 }
