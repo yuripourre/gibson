@@ -2,3 +2,5 @@
 
 /build/
 /build-asan/
+/build-deploy/
+/dist/
