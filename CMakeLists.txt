@@ -33,11 +33,13 @@ if(NOT WIN32)
     pkg_check_modules(PIPEWIRE REQUIRED IMPORTED_TARGET libpipewire-0.3)
 endif()
 
-# Winsock, adapters, disks, services and the process APIs the Windows backend calls.
+# Winsock, adapters, disks, services and the process APIs the Windows backend calls,
+# and the window manager's (DWM, GDI, subclassing, sessions) for being the desktop.
 if(WIN32)
     add_library(gibson_win INTERFACE)
     target_compile_definitions(gibson_win INTERFACE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00)
-    target_link_libraries(gibson_win INTERFACE ws2_32 iphlpapi pdh dxgi ole32 oleaut32 wbemuuid advapi32 shell32 powrprof psapi user32)
+    target_link_libraries(gibson_win INTERFACE ws2_32 iphlpapi pdh dxgi ole32 oleaut32 wbemuuid advapi32 shell32 powrprof psapi user32
+        dwmapi gdi32 comctl32 wtsapi32 uuid)
 endif()
 
 # A package is a static library seeing only its own headers and those of the
@@ -47,6 +49,7 @@ endif()
 #
 # Packages, lowest first (each uses only those before it):
 #   util       math, text, formatting, uris
+#   desktop    being the desktop on Windows: the launcher's restarts, the window's place
 #   model      entries, shapes, the theme and the format interfaces: no I/O
 #   meshes     3D model import: STL, OBJ, glTF; fit, simplify and cache
 #   formats    the built-in file formats: how each is matched, modelled, shown
@@ -73,6 +76,7 @@ function(gibson_package name)
 endfunction()
 
 add_subdirectory(src/util)
+add_subdirectory(src/desktop)
 add_subdirectory(src/model)
 add_subdirectory(src/meshes)
 add_subdirectory(src/formats)
@@ -88,6 +92,18 @@ add_subdirectory(src/ui)
 add_executable(gibson src/ui/main.cpp)
 target_compile_options(gibson PRIVATE -Wall -Wextra)
 target_link_libraries(gibson PRIVATE gibson_ui)
+
+# Windows: starts Gibson as the desktop at login (the Run key) and again when
+# it exits, as the GNOME extension does. A GUI program with no console, linked
+# statically: at login the MSYS2 DLLs are not on PATH yet.
+if(WIN32)
+    add_executable(gibson-desktop WIN32 src/desktop/win/main.cpp)
+    target_compile_options(gibson-desktop PRIVATE -Wall -Wextra)
+    target_include_directories(gibson-desktop PRIVATE src/util)
+    target_compile_definitions(gibson-desktop PRIVATE UNICODE _UNICODE)
+    target_link_options(gibson-desktop PRIVATE -static -municode)
+    target_link_libraries(gibson-desktop PRIVATE gibson_desktop)
+endif()
 
 option(GIBSON_TESTS "Build the unit tests (needs GoogleTest)" ON)
 if(GIBSON_TESTS)

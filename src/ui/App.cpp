@@ -14,6 +14,10 @@
 #include "Navigator.h"
 #include "WorldActions.h"
 
+#ifdef _WIN32
+#include "win/DesktopWindow.h"
+#endif
+
 #include <cstdio>
 #include <iostream>
 
@@ -103,6 +107,13 @@ namespace Gibson
 
         m_app.window = std::make_unique<Window>(application, m_app.options.windowed, std::move(callbacks));
         m_app.window->SetDark(m_app.dark);
+#ifdef _WIN32
+        // What the GNOME extension's set-paused does on Linux.
+        if (WinDesktop* desktop = m_app.window->Desktop())
+        {
+            desktop->StartCoverWatch([this](bool paused) { SetPaused(paused); });
+        }
+#endif
 
         // Menu actions ("scene.open", ...): each feature registers its own.
         m_files->Register(m_actions);

@@ -1,5 +1,10 @@
 #include "ShellBridge.h"
 
+#ifdef _WIN32
+#include "win/TrayNotifier.h"
+#include "win/WinShell.h"
+#endif
+
 #include <iostream>
 #include <memory>
 #include <string>
@@ -16,9 +21,23 @@ namespace Gibson
         // `error` is null on success, `reply` null on failure.
         using Reply = std::function<void(GVariant* reply, const char* error)>;
 
+#ifdef _WIN32
+        // Answers on the main loop, as the D-Bus calls do.
+        void Later(std::function<void()> work)
+        {
+            g_idle_add_full(G_PRIORITY_DEFAULT_IDLE,
+                [](gpointer data) -> gboolean {
+                    (*static_cast<std::function<void()>*>(data))();
+                    return G_SOURCE_REMOVE;
+                },
+                new std::function<void()>{std::move(work)}, [](gpointer data) { delete static_cast<std::function<void()>*>(data); });
+        }
+#endif
+
         void CallShell(const char* method, GVariant* parameters, Reply reply)
         {
 #ifdef _WIN32
+            (void)method;
             if (parameters)
             {
                 g_variant_unref(g_variant_ref_sink(parameters));
@@ -51,6 +70,10 @@ namespace Gibson
 
     void ShowDesktop()
     {
+#ifdef _WIN32
+        WinShell::ShowDesktop();
+        return;
+#endif
         CallShell("ShowDesktop", nullptr, [](GVariant*, const char* error) {
             if (error)
             {
@@ -81,6 +104,10 @@ namespace Gibson
 
     void ListWindows(std::function<void(std::optional<std::vector<OpenWindow>>)> done)
     {
+#ifdef _WIN32
+        Later([done = std::move(done)]() { done(WinShell::OpenWindows()); });
+        return;
+#endif
         CallShell("ListWindows", nullptr, [done = std::move(done)](GVariant* reply, const char* error) {
             if (error)
             {
@@ -98,6 +125,10 @@ namespace Gibson
         {
             return;
         }
+#ifdef _WIN32
+        WinShell::FocusWindow(id);
+        return;
+#endif
         CallShell("FocusWindow", g_variant_new("(t)", static_cast<guint64>(id)), [id](GVariant*, const char* error) {
             if (error)
             {
@@ -112,6 +143,10 @@ namespace Gibson
         {
             return;
         }
+#ifdef _WIN32
+        WinShell::FocusApp(desktopId);
+        return;
+#endif
         CallShell("FocusApp", g_variant_new("(s)", desktopId.c_str()), [desktopId](GVariant*, const char* error) {
             if (error)
             {
@@ -122,6 +157,12 @@ namespace Gibson
 
     WindowWatch::~WindowWatch()
     {
+#ifdef _WIN32
+        if (m_watch != 0)
+        {
+            WinShell::StopWatching(m_watch);
+        }
+#endif
         if (m_bus && m_subscription)
         {
             g_dbus_connection_signal_unsubscribe(m_bus, m_subscription);
@@ -132,7 +173,7 @@ namespace Gibson
     void WindowWatch::Start(std::function<void()> changed)
     {
 #ifdef _WIN32
-        (void)changed;
+        m_watch = WinShell::WatchWindows(std::move(changed));
         return;
 #endif
         m_changed = std::move(changed);
@@ -152,6 +193,16 @@ namespace Gibson
     void Notify(const std::string& title, const std::string& body, const std::vector<std::string>& actions,
         std::function<void(bool, uint32_t)> done)
     {
+#ifdef _WIN32
+        // A balloon says it happened; one with buttons is answered in Gibson's
+        // own window, which a false `shown` opens.
+        static uint32_t next = 1;
+        TrayNotifier* tray = TrayNotifier::Current();
+        const bool shown = tray != nullptr && tray->Show(title, body) && actions.empty();
+        const uint32_t id = shown ? next++ : 0;
+        Later([done = std::move(done), shown, id]() { done(shown, id); });
+        return;
+#endif
         GVariantBuilder list;
         g_variant_builder_init(&list, G_VARIANT_TYPE("as"));
         for (const std::string& item : actions)
@@ -172,6 +223,17 @@ namespace Gibson
 
     void UpdateNotification(uint32_t id, const std::string& title, const std::string& body, std::function<void(bool)> done)
     {
+#ifdef _WIN32
+        // A balloon cannot change; the outcome comes as a new one.
+        (void)id;
+        (void)title;
+        (void)body;
+        if (done)
+        {
+            Later([done = std::move(done)]() { done(false); });
+        }
+        return;
+#endif
         CallShell("UpdateNotification", g_variant_new("(uss)", static_cast<guint32>(id), title.c_str(), body.c_str()),
             [done = std::move(done)](GVariant* reply, const char* error) {
                 gboolean updated = FALSE;

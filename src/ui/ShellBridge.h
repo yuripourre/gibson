@@ -2,7 +2,8 @@
 
 // What only GNOME Shell may do for a Wayland client, asked of the Gibson
 // extension over D-Bus (extension/extension.js): clearing the desktop, and
-// seeing and focusing the windows that are open.
+// seeing and focusing the windows that are open. On Windows, Gibson does
+// these itself (src/ui/win/WinShell, TrayNotifier).
 
 #include "OpenWindows.h"
 
@@ -75,5 +76,9 @@ namespace Gibson
         GDBusConnection* m_bus{};
         guint m_subscription{};
         std::function<void()> m_changed;
+#ifdef _WIN32
+        // Windows has no shell to ask: WinShell watches the windows itself.
+        int m_watch{};
+#endif
     };
 }

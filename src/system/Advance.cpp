@@ -124,7 +124,7 @@ namespace Gibson
             RunningApp& app = apps[name];
             if (app.desktopId.empty())
             {
-                app.desktopId = AppDesktopId(unit.name);
+                app.desktopId = unit.desktopId.empty() ? AppDesktopId(unit.name) : unit.desktopId;
             }
             if (app.iconFile.empty())
             {

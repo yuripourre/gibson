@@ -37,6 +37,10 @@ namespace Gibson
     ThemeWatch::ThemeWatch(std::function<void(bool)> changed)
         : m_changed{std::move(changed)}
     {
+        // On Windows the choice is Windows' own (Settings > Personalization >
+        // Colors), even where GNOME's schema is installed with GTK: GSettings
+        // there keeps its own value, which nothing in Windows changes.
+#ifndef _WIN32
         GSettingsSchemaSource* source = g_settings_schema_source_get_default();
         if (source != nullptr)
         {
@@ -49,8 +53,7 @@ namespace Gibson
                 }
             }
         }
-#ifdef _WIN32
-        if (m_settings == nullptr)
+#else
         {
             m_dark = WindowsAppsDark();
             m_watch = g_timeout_add_seconds(ThemePollSeconds, [](gpointer data) -> gboolean {

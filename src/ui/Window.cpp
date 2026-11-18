@@ -1,5 +1,9 @@
 #include "Window.h"
 
+#ifdef _WIN32
+#include "win/DesktopWindow.h"
+#endif
+
 #include <algorithm>
 #include <iostream>
 
@@ -56,6 +60,26 @@ namespace Gibson
         {
             // The GNOME extension turns this window into the desktop and places it.
             gtk_window_set_decorated(window, FALSE);
+#ifdef _WIN32
+            // No extension on Windows: Gibson places itself (win/DesktopWindow),
+            // and holds the window at that size whatever GTK asks for.
+            m_desktop = std::make_unique<WinDesktop>();
+            g_signal_connect(m_window, "realize", G_CALLBACK(+[](GtkWidget* widget, gpointer data) {
+                auto* self = Self(data);
+                self->m_desktop->Attach(GTK_WINDOW(widget));
+                GdkSurface* surface = gtk_native_get_surface(GTK_NATIVE(widget));
+                g_signal_connect_after(surface, "compute-size", G_CALLBACK(+[](GdkToplevel* toplevel, GdkToplevelSize* size, gpointer data) {
+                    int width = 0;
+                    int height = 0;
+                    if (Self(data)->m_desktop->LogicalSize(GDK_SURFACE(toplevel), width, height))
+                    {
+                        gdk_toplevel_size_set_size(size, width, height);
+                    }
+                }), data);
+            }), this);
+            // Alt+F4 does not close the desktop.
+            g_signal_connect(m_window, "close-request", G_CALLBACK(+[](GtkWindow*, gpointer) -> gboolean { return TRUE; }), nullptr);
+#else
             // GTK caps a Wayland window at the compositor's suggested bounds (the
             // work area, which excludes the top bar); the desktop must cover the
             // whole monitor, so override the size GTK computes.
@@ -74,6 +98,7 @@ namespace Gibson
                     }
                 }), nullptr);
             }), nullptr);
+#endif
         }
 
         GtkCssProvider* css = gtk_css_provider_new();
@@ -131,6 +156,12 @@ namespace Gibson
             if (self->m_pixelWidth > 0 && self->m_pixelHeight > 0)
             {
                 self->m_callbacks.render(self->m_pixelWidth, self->m_pixelHeight);
+#ifdef _WIN32
+                if (self->m_desktop)
+                {
+                    self->m_desktop->FirstFrame();
+                }
+#endif
             }
             return TRUE;
         }), this);

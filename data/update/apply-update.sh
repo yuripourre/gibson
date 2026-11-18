@@ -9,6 +9,10 @@
 # that differ are copied into <source-dir> (which keeps its build/ folder, so
 # only what changed is compiled). The previous binary is kept as gibson.prev.
 # Everything is logged in ~/.local/share/gibson/update/update.log.
+#
+# On Windows (MSYS2's bash) the same, with gibson.exe kept as gibson.prev.exe,
+# the log in %LOCALAPPDATA%\gibson\update (where Gibson's GLib keeps its data),
+# and gibson-desktop restarting Gibson (make reload).
 
 set -Eeuo pipefail
 
@@ -21,9 +25,21 @@ archive=${1:?archive}
 source_dir=${2:?source folder}
 sender=${3:-another computer}
 
-work_dir=${XDG_DATA_HOME:-$HOME/.local/share}/gibson/update
+windows=0
+case $(uname -s) in
+    MINGW* | MSYS* | CYGWIN*) windows=1 ;;
+esac
+
+if [[ $windows == 1 ]]; then
+    work_dir=${XDG_DATA_HOME:-$(cygpath -u "$LOCALAPPDATA")}/gibson/update
+    binary=$HOME/.local/bin/gibson.exe
+    kept=$HOME/.local/bin/gibson$KEPT_SUFFIX.exe
+else
+    work_dir=${XDG_DATA_HOME:-$HOME/.local/share}/gibson/update
+    binary=$HOME/.local/bin/gibson
+    kept=$binary$KEPT_SUFFIX
+fi
 log=$work_dir/$LOG_NAME
-binary=$HOME/.local/bin/gibson
 installed_extension=$HOME/.local/share/gnome-shell/extensions/$EXTENSION_UUID
 
 mkdir -p "$work_dir"
@@ -31,6 +47,10 @@ exec >>"$log" 2>&1
 echo "== $(date) update from $sender"
 
 notify() {
+    if [[ $windows == 1 ]]; then
+        "$HOME/.local/bin/gibson-desktop.exe" --notify "$1" "${2:-}" &
+        return 0
+    fi
     if command -v notify-send >/dev/null; then
         notify-send --app-name=Gibson "$1" "${2:-}" || true
     fi
@@ -43,7 +63,13 @@ fail() {
 }
 
 stage=$(mktemp -d "$work_dir/stage.XXXXXX")
-trap 'rm -rf "$stage"' EXIT
+if [[ $windows == 1 ]]; then
+    # How gibson-update sees that this is running there (no pgrep on Windows).
+    echo "$$" >"$work_dir/apply-update.pid"
+    trap 'rm -rf "$stage" "$work_dir/apply-update.pid"' EXIT
+else
+    trap 'rm -rf "$stage"' EXIT
+fi
 trap 'fail "The update stopped unexpectedly."' ERR
 
 mv -f "$archive" "$stage/update.tar.gz"
@@ -71,18 +97,21 @@ done < <(find "$stage/tree" -type f -print0)
 echo "$copied files changed"
 
 extension_changed=0
-for name in "${EXTENSION_FILES[@]}"; do
-    if ! cmp -s "$source_dir/extension/$name" "$installed_extension/$name" 2>/dev/null; then
-        extension_changed=1
-    fi
-done
+# Windows has no GNOME extension; gibson-desktop restarts Gibson there.
+if [[ $windows == 0 ]]; then
+    for name in "${EXTENSION_FILES[@]}"; do
+        if ! cmp -s "$source_dir/extension/$name" "$installed_extension/$name" 2>/dev/null; then
+            extension_changed=1
+        fi
+    done
+fi
 
 cd "$source_dir"
 make deps-check || fail "Some build tools are missing here (see the log)."
 make build || fail "The new version did not build."
 
 if [[ -f $binary ]]; then
-    cp -p "$binary" "$binary$KEPT_SUFFIX"
+    cp -p "$binary" "$kept"
 fi
 make reload
 

@@ -42,9 +42,10 @@ namespace Gibson
         EXPECT_EQ(session.front(), "setsid");
         EXPECT_EQ(session.back(), "ana");
 #else
-        EXPECT_EQ(unit.front(), "powershell.exe");
-        EXPECT_NE(unit.back().find("ana"), std::string::npos);
-        (void)ApplyCommand("/s/apply.sh", "/a.tar.gz", "/src", "ana", "gibson-update-1", false);
+        // Each argument as it is: a quote in a computer's name stays a quote.
+        const std::vector<std::string> quoted = ApplyCommand("/s/apply.sh", "/a.tar.gz", "/src", "ana's pc", "gibson-update-1", false);
+        EXPECT_EQ(quoted, (std::vector<std::string>{"bash", "/s/apply.sh", "/a.tar.gz", "/src", "ana's pc"}));
+        EXPECT_EQ(unit.front(), "bash");
 #endif
     }
 }

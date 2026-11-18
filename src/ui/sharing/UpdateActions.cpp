@@ -7,10 +7,43 @@
 
 #include <glib/gstdio.h>
 
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
+#include <cstring>
 #include <memory>
 
 namespace Gibson
 {
+#ifdef _WIN32
+    namespace
+    {
+        // The first bash.exe on PATH outside the Windows folder.
+        std::string BashOnPath()
+        {
+            wchar_t windows[MAX_PATH];
+            const UINT length = GetWindowsDirectoryW(windows, MAX_PATH);
+            g_autofree char* windowsDir = length > 0 ? g_utf16_to_utf8(reinterpret_cast<const gunichar2*>(windows), length, nullptr, nullptr, nullptr) : nullptr;
+            const char* path = g_getenv("PATH");
+            g_auto(GStrv) folders = g_strsplit(path ? path : "", G_SEARCHPATH_SEPARATOR_S, -1);
+            for (char** folder = folders; *folder != nullptr; ++folder)
+            {
+                if (**folder == '\0' || (windowsDir && g_ascii_strncasecmp(*folder, windowsDir, strlen(windowsDir)) == 0))
+                {
+                    continue;
+                }
+                g_autofree char* bash = g_build_filename(*folder, "bash.exe", nullptr);
+                if (g_file_test(bash, G_FILE_TEST_IS_REGULAR))
+                {
+                    return bash;
+                }
+            }
+            return {};
+        }
+    }
+
+#endif
     namespace
     {
         constexpr const char* AppFolder = "gibson";
@@ -170,6 +203,13 @@ namespace Gibson
         const std::string unit = "gibson-update-" + std::to_string(g_get_real_time() / G_USEC_PER_SEC);
         const bool haveSystemdRun = g_find_program_in_path("systemd-run") != nullptr;
         std::vector<std::string> command = ApplyCommand(script, archive, source, sender, unit, haveSystemdRun);
+#ifdef _WIN32
+        // MSYS's bash by its full path: a search would look in System32, where WSL's is, before PATH.
+        if (const std::string bash = BashOnPath(); !bash.empty())
+        {
+            command.front() = bash;
+        }
+#endif
         std::vector<char*> raw;
         for (std::string& part : command)
         {
@@ -183,7 +223,18 @@ namespace Gibson
             m_notifier.Note("Cannot update Gibson", error ? error->message : "Could not start the installer.", {}, nullptr);
             return;
         }
-        m_notifier.Note("Updating Gibson", "Building the version from " + sender + ". Gibson restarts when it is done.", {}, nullptr);
+#ifdef _WIN32
+        // gibson-desktop restarts it; a Gibson started by hand has nobody to.
+        const HANDLE desktop = OpenMutexW(SYNCHRONIZE, FALSE, L"Local\\io.github.yuripourre.Gibson.Desktop");
+        const char* after = desktop != nullptr ? "Gibson restarts when it is done." : "Start Gibson again when it is done.";
+        if (desktop != nullptr)
+        {
+            CloseHandle(desktop);
+        }
+#else
+        const char* after = "Gibson restarts when it is done.";
+#endif
+        m_notifier.Note("Updating Gibson", "Building the version from " + sender + ". " + after, {}, nullptr);
     }
 
     void UpdateActions::Register(ActionRegistry& actions)

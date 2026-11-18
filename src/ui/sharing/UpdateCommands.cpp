@@ -64,12 +64,12 @@ namespace Gibson
         const std::string& sender, const std::string& unit, bool haveSystemdRun)
     {
 #ifdef _WIN32
-        // Start-Process returns at once, so the installer outlives this Gibson the way setsid does.
+        // MSYS's bash, each argument passed as it is (no shell parses them).
+        // It outlives this Gibson: gibson-desktop keeps only Gibson itself in
+        // its job, so the installer is left running when Gibson restarts.
         (void)haveSystemdRun;
         (void)unit;
-        const std::string body = "Start-Process -WindowStyle Hidden -FilePath bash -ArgumentList @('" + script + "','" + archive + "','" +
-                                 sourceFolder + "','" + sender + "')";
-        return {"powershell.exe", "-NoProfile", "-Command", body};
+        return {"bash", script, archive, sourceFolder, sender};
 #else
         std::vector<std::string> command;
         if (haveSystemdRun)

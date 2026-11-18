@@ -1,6 +1,6 @@
 set(GIBSON_SYSTEM_WIN)
 if(WIN32)
-    set(GIBSON_SYSTEM_WIN win/Probes.cpp)
+    set(GIBSON_SYSTEM_WIN win/Probes.cpp win/TopWindows.cpp)
 endif()
 
 gibson_package(system
@@ -17,6 +17,7 @@ gibson_package(system
         ServiceCatalog.cpp
         ProcessParsers.cpp
         VideoParsers.cpp
+        WindowRules.cpp
         Sampler.cpp
         SystemMonitor.cpp
         probes/AppProbe.cpp

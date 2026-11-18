@@ -18,7 +18,11 @@ gibson_tests(util
     util/MathTest.cpp
     util/TextTest.cpp
     util/UrisTest.cpp
-    util/ExePathTest.cpp)
+    util/ExePathTest.cpp
+    util/WinQuoteTest.cpp)
+gibson_tests(desktop
+    desktop/BackoffTest.cpp
+    desktop/LauncherConfigTest.cpp)
 gibson_tests(model
     model/FormatRegistryTest.cpp
     model/ShapeTest.cpp
@@ -43,6 +47,7 @@ gibson_tests(system
     system/ServiceCatalogTest.cpp
     system/ServicesTest.cpp
     system/VideoParsersTest.cpp
+    system/WindowRulesTest.cpp
     system/PlatformTest.cpp)
 set(GIBSON_WORLD_TESTS
     world/ConfigTest.cpp
@@ -91,6 +96,7 @@ if(Python3_Interpreter_FOUND)
 endif()
 gibson_tests(render
     render/CameraPartsTest.cpp
+    render/CaptureScheduleTest.cpp
     render/CameraTest.cpp
     render/CullingTest.cpp
     render/GeometryTest.cpp

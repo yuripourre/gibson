@@ -1,7 +1,14 @@
-# PipeWire window pictures are Mutter's. Windows draws the world without them.
+# PipeWire window pictures are Mutter's, and the GNOME extension makes the
+# window the desktop. On Windows Gibson does both itself (win/).
 if(WIN32)
-    set(GIBSON_UI_STREAMS win/WindowStreams.cpp)
-    set(GIBSON_UI_PIPEWIRE)
+    set(GIBSON_UI_STREAMS
+        win/CoverWatch.cpp
+        win/DesktopWindow.cpp
+        win/TrayNotifier.cpp
+        win/WindowStreams.cpp
+        win/WinEvents.cpp
+        win/WinShell.cpp)
+    set(GIBSON_UI_PIPEWIRE gibson_desktop)
 else()
     set(GIBSON_UI_STREAMS WindowStreams.cpp)
     set(GIBSON_UI_PIPEWIRE PkgConfig::PIPEWIRE)

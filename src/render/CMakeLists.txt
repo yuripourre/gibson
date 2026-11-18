@@ -33,6 +33,7 @@ gibson_package(render
         scene/ScenePicker.cpp
         scene/Shadows.cpp
         scene/ThumbQuads.cpp
+        $<$<BOOL:${WIN32}>:win/ShellIcon.cpp>
     DEPENDS
         gibson_model
         gibson_util

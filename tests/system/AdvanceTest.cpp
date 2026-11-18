@@ -2,6 +2,8 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+
 namespace Gibson
 {
     TEST(Advance, CopiesDedicatedVramFromTheLaterSample)
@@ -77,6 +79,25 @@ namespace Gibson
         // New since the last sample: no rate yet.
         EXPECT_EQ(s.apps[1].name, "pipewire");
         EXPECT_FLOAT_EQ(s.apps[1].cpu, 0);
+    }
+
+    TEST(Advance, TakesTheAppIdTheProbeGives)
+    {
+        SystemSample before, after;
+        after.time = 1'000'000;
+        SystemSample::Unit firefox{"firefox", 0, 100, 1};
+        firefox.desktopId = "firefox";
+        firefox.iconFile = "C:\\Program Files\\Mozilla Firefox\\firefox.exe";
+        after.units = {firefox, {"app-gnome-org.gnome.Nautilus-7.scope", 0, 10, 1}};
+        const SystemSnapshot s = Advance(before, after);
+        ASSERT_EQ(s.apps.size(), 2u);
+        const auto named = [&](const std::string& name) {
+            return *std::find_if(s.apps.begin(), s.apps.end(), [&](const RunningApp& app) { return app.name == name; });
+        };
+        EXPECT_EQ(named("firefox").desktopId, "firefox");
+        EXPECT_EQ(named("firefox").iconFile, "C:\\Program Files\\Mozilla Firefox\\firefox.exe");
+        // Without one it still comes from the unit's name.
+        EXPECT_EQ(named("Nautilus").desktopId, "org.gnome.Nautilus");
     }
 
     TEST(Advance, ReadsTroubleSinceTheLastSample)

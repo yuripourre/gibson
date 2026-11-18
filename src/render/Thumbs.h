@@ -37,6 +37,10 @@ namespace Gibson
 
     constexpr int MaxThumbnails = 64;
 
+    // A program or a shortcut (.exe, .lnk), whose picture is its icon: on
+    // Windows LoadThumbnails asks the shell for it.
+    bool IsShellIconPath(const std::string& path);
+
     // How many windows can show a live picture at once.
     constexpr int MaxPreviews = 8;
     // The longest side of a window's picture, in pixels.

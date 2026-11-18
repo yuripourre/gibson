@@ -1,9 +1,14 @@
 #include "Thumbs.h"
 
+#ifdef _WIN32
+#include "win/ShellIcon.h"
+#endif
+
 #include <gdk-pixbuf/gdk-pixbuf.h>
 #include <gio/gio.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cstring>
 
 namespace Gibson
@@ -27,7 +32,13 @@ namespace Gibson
             int slot = 0;
             for (int i = 0; i < count; ++i)
             {
+#ifdef _WIN32
+                g_autoptr(GdkPixbuf) loaded = IsShellIconPath(requests[i].path)
+                    ? ShellIconPixbuf(requests[i].path, TileSize)
+                    : gdk_pixbuf_new_from_file_at_scale(requests[i].path.c_str(), TileSize, TileSize, TRUE, nullptr);
+#else
                 g_autoptr(GdkPixbuf) loaded = gdk_pixbuf_new_from_file_at_scale(requests[i].path.c_str(), TileSize, TileSize, TRUE, nullptr);
+#endif
                 if (loaded == nullptr)
                 {
                     continue;
@@ -108,6 +119,18 @@ namespace Gibson
             }
         }
         return image;
+    }
+
+    bool IsShellIconPath(const std::string& path)
+    {
+        const size_t dot = path.find_last_of('.');
+        if (dot == std::string::npos || path.find_first_of("\\/", dot) != std::string::npos)
+        {
+            return false;
+        }
+        std::string extension = path.substr(dot + 1);
+        std::transform(extension.begin(), extension.end(), extension.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        return extension == "exe" || extension == "lnk";
     }
 
     void LoadThumbnails(std::vector<ThumbRequest> requests, std::function<void(std::shared_ptr<ThumbImage>)> done)

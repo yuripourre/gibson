@@ -43,11 +43,15 @@ FAKE_SYSTEMD_RUN = textwrap.dedent(
 FAKE_INSTALLER = textwrap.dedent(
     """\
     #!/bin/bash
-    log=$XDG_DATA_HOME/gibson/update/update.log
+    data=${XDG_DATA_HOME:-$LOCALAPPDATA}
+    log=$data/gibson/update/update.log
+    # As the real one does on Windows, where there is no pgrep to find it.
+    echo "$$" > "$data/gibson/update/apply-update.pid"
+    trap 'rm -f "$data/gibson/update/apply-update.pid"' EXIT
     exec >>"$log" 2>&1
     echo "== $(date) update from $3"
-    mv -f "$1" "$XDG_DATA_HOME/got.tar.gz"
-    echo "$2" > "$XDG_DATA_HOME/got-source"
+    mv -f "$1" "$data/got.tar.gz"
+    echo "$2" > "$data/got-source"
     sleep 0.5
     echo "[1/2] Building CXX object a.o"
     echo "[2/2] Linking CXX executable gibson"
@@ -55,6 +59,19 @@ FAKE_INSTALLER = textwrap.dedent(
     sleep 0.5
     echo "extension changed: log out and back in once to finish"
     echo done
+    """
+)
+
+# A Windows computer, as MSYS2's bash sees it: what the scripts ask of uname, cygpath and gibson-desktop.
+FAKE_UNAME = "#!/bin/sh\necho MINGW64_NT-10.0-22631\n"
+FAKE_CYGPATH = "#!/bin/sh\nshift\necho \"$1\"\n"
+FAKE_GIBSON_DESKTOP = textwrap.dedent(
+    """\
+    #!/bin/sh
+    [ "$1" = --detach ] || exit 2
+    shift
+    echo "$@" >> "$LOCALAPPDATA/detached"
+    setsid "$@" </dev/null >/dev/null 2>&1 &
     """
 )
 
@@ -145,6 +162,63 @@ class GibsonUpdateTest(unittest.TestCase):
         self.assertEqual(done.returncode, 70, done.stderr)
         self.assertIn("updates=off", done.stderr)
         self.assertFalse((self.data / "got.tar.gz").exists())
+
+    def windows_target(self):
+        """This computer as a Windows one: no XDG folders (GLib keeps both in %LOCALAPPDATA%), no systemd-run."""
+        windows = self.root / "windows-bin"
+        windows.mkdir()
+        for name, text in (("uname", FAKE_UNAME), ("cygpath", FAKE_CYGPATH), ("gibson-desktop", FAKE_GIBSON_DESKTOP)):
+            (windows / name).write_text(text)
+            (windows / name).chmod(0o755)
+        (self.root / "bin" / "systemd-run").unlink()
+        self.env = {k: v for k, v in self.env.items() if k not in ("XDG_DATA_HOME", "XDG_CONFIG_HOME")}
+        self.env.update(PATH=f"{windows}:{self.env['PATH']}", LOCALAPPDATA=str(self.data))
+
+    def test_a_windows_computer_runs_the_same_bash_through_gibson_desktop(self):
+        self.windows_target()
+        done = self.update()
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("[2/2] Linking CXX executable gibson", done.stdout)
+        self.assertIn("running the new Gibson", done.stderr)
+        # Detached by gibson-desktop, with bash named by its full path.
+        detached = (self.data / "detached").read_text()
+        self.assertRegex(detached, r"^/\S*bash \S*apply-update\.sh ")
+        self.assertEqual((self.data / "got-source").read_text().strip(), str(self.data / "gibson" / "update" / "src"))
+        self.assertFalse((self.data / "gibson" / "update" / "apply-update.pid").exists())
+
+    def test_a_windows_computer_reads_updates_off_from_local_app_data(self):
+        self.windows_target()
+        (self.data / "gibson" / "gibson.conf").write_text("[gibson]\nupdates=off\n")
+        done = self.update()
+        self.assertEqual(done.returncode, 70, done.stderr)
+        self.assertIn("updates=off", done.stderr)
+
+    def test_a_windows_computer_refuses_a_second_update_while_one_runs(self):
+        self.windows_target()
+        busy = subprocess.Popen(["sleep", "30"])
+        try:
+            (self.data / "gibson" / "update" / "apply-update.pid").write_text(f"{busy.pid}\n")
+            done = self.update()
+            self.assertEqual(done.returncode, 70, done.stderr)
+            self.assertIn("already running", done.stderr)
+        finally:
+            busy.kill()
+            busy.wait()
+
+    def test_the_job_is_bash_whatever_sends_it(self):
+        import importlib.machinery
+        import importlib.util
+        # Loaded without leaving a __pycache__ in scripts/.
+        sys.dont_write_bytecode = True
+        loader = importlib.machinery.SourceFileLoader("gibson_update", str(SCRIPTS / "gibson-update"))
+        spec = importlib.util.spec_from_loader("gibson_update", loader)
+        module = importlib.util.module_from_spec(spec)
+        loader.exec_module(module)
+        job, body = module.write_job(self.root, "launch", module.LAUNCH_SCRIPT, {})
+        self.assertIn('"script": "bash inputs/launch.sh"', job.read_text())
+        self.assertEqual(body.suffix, ".sh")
+        self.assertIn("gibson-desktop --detach", module.LAUNCH_SCRIPT)
+        self.assertIn("installer_running", module.POLL_SCRIPT)
 
     def test_bad_arguments(self):
         run = lambda *a: subprocess.run([sys.executable, str(SCRIPTS / "gibson-update"), *a],  # noqa: E731

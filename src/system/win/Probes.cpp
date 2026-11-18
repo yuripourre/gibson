@@ -21,6 +21,8 @@
 #include <winioctl.h>
 
 #include "WinPort.h"
+#include "WindowRules.h"
+#include "win/TopWindows.h"
 
 #include <dxgi.h>
 #include <iphlpapi.h>
@@ -419,22 +421,18 @@ namespace Gibson
 
     void AppProbe::Read(SystemSample& sample)
     {
+        // An app is a program with a window Alt-Tab would show (on any virtual
+        // desktop), named the way the open windows name theirs.
         std::map<DWORD, std::string> windows;
-        EnumWindows(
-            [](HWND window, LPARAM param) -> BOOL {
-                if (!IsWindowVisible(window) || GetWindow(window, GW_OWNER) != nullptr)
-                {
-                    return TRUE;
-                }
-                DWORD pid = 0;
-                GetWindowThreadProcessId(window, &pid);
-                if (pid != 0)
-                {
-                    (*reinterpret_cast<std::map<DWORD, std::string>*>(param))[pid];
-                }
-                return TRUE;
-            },
-            reinterpret_cast<LPARAM>(&windows));
+        for (const TopWindow& window : ReadTopWindows())
+        {
+            WindowFacts facts = window.facts;
+            facts.cloaked = false;
+            if (window.pid != 0 && ListedLikeAltTab(facts))
+            {
+                windows[window.pid];
+            }
+        }
         std::map<std::string, SystemSample::Unit> grouped;
         for (auto& [pid, name] : windows)
         {
@@ -450,7 +448,8 @@ namespace Gibson
                 CloseHandle(process);
                 continue;
             }
-            name = BaseName(std::wstring(path, pathLength));
+            const std::string program = Narrow(std::wstring(path, pathLength));
+            name = AppIdFromExePath(program);
             PROCESS_MEMORY_COUNTERS_EX memory{};
             memory.cb = sizeof(memory);
             FILETIME created{};
@@ -460,12 +459,18 @@ namespace Gibson
             const bool haveMemory = GetProcessMemoryInfo(process, reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&memory), sizeof(memory)) != FALSE;
             const bool haveCpu = GetProcessTimes(process, &created, &exited, &kernel, &user) != FALSE;
             CloseHandle(process);
-            if (name.empty() || name == "gibson" || !haveMemory)
+            if (name.empty() || name == "gibson" || name == "gibson-desktop" || !haveMemory)
             {
                 continue;
             }
             SystemSample::Unit& unit = grouped[name];
             unit.name = name;
+            unit.desktopId = name;
+            // The program's own icon (render/win/ShellIcon reads it).
+            if (unit.iconFile.empty())
+            {
+                unit.iconFile = program;
+            }
             unit.memory += static_cast<double>(memory.WorkingSetSize);
             if (haveCpu)
             {

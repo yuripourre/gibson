@@ -57,8 +57,12 @@ namespace Gibson
             // The command in the foreground of a terminal slice, when every
             // one of its sessions is running that same command.
             std::string foreground{};
-            // A picture found beside the process (an AppImage's .DirIcon).
+            // A picture found beside the process (an AppImage's .DirIcon, or
+            // on Windows the program itself, whose icon is read from it).
             std::string iconFile{};
+            // The app's id when the probe knows it (Windows: its program's
+            // name); on Linux it comes from the unit's name instead.
+            std::string desktopId{};
         };
         std::vector<Unit> units;
         struct Container

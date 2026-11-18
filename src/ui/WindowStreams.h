@@ -8,6 +8,10 @@
 // main thread, newest only. Mutter sends a frame only when the window changed,
 // at most MaxFramesPerSecond, so a still window costs nothing. It also ends the
 // sessions of a client that exits, so a crash leaves nothing running.
+//
+// On Windows (win/WindowStreams.cpp) one worker thread takes each wanted
+// window's picture itself (PrintWindow), quickly while it changes and less and
+// less often while it does not, and hands over only pictures that changed.
 
 #include "Thumbs.h"
 
@@ -22,9 +26,11 @@
 #include <set>
 #include <vector>
 
+#ifndef _WIN32
 struct pw_context;
 struct pw_core;
 struct pw_thread_loop;
+#endif
 
 namespace Gibson
 {
@@ -63,14 +69,19 @@ namespace Gibson
 
         FrameHandler m_frame;
         EndedHandler m_ended;
-        GDBusConnection* m_bus{};
         std::map<uint64_t, std::shared_ptr<Stream>> m_streams;
         // Ended by themselves, and still wanted.
         std::set<uint64_t> m_gone;
 
+#ifdef _WIN32
+        struct Capture;
+        std::unique_ptr<Capture> m_capture;
+#else
+        GDBusConnection* m_bus{};
         pw_thread_loop* m_loop{};
         pw_context* m_context{};
         pw_core* m_core{};
+#endif
 
         // Between PipeWire's thread and the main one.
         std::mutex m_mutex;

@@ -60,6 +60,14 @@ GNOME Shell extension
   wallpaper until its first frame (no flash at login), and minimizes the
   workspace's windows when gibson asks (org.gnome.Shell, /io/github/yuripourre/Gibson/Shell)
 
+gibson-desktop (Windows, in place of the extension; src/desktop)
+  starts gibson.exe at login (the Run key) with no console, logs its output to
+  %LOCALAPPDATA%\gibson\gibson.log, restarts it if it exits (the same backoff), and
+  covers the wallpaper until its first frame; gibson places its own window over the
+  desktop icons and under every app on the primary monitor (src/ui/win/DesktopWindow),
+  pauses while a maximized/fullscreen window or the lock screen covers it (CoverWatch),
+  and lists, focuses and minimizes the open windows itself (WinShell)
+
 gibson (C++20, GTK 4, one process)
   GtkGLArea ── instanced OpenGL: sky, floor, contact shadows, floor glows, blocks, flowing strips, thumbnails, text
   Gio        ── listing and lookups (worker thread), watching, open, trash, rename, new folder
@@ -85,6 +93,7 @@ layering fails to compile. Lowest first:
 | Package | Uses | |
 |---|---|---|
 | `src/util` | | text, uri and number formatting helpers, vector math |
+| `src/desktop` | | being the desktop on Windows: `gibson-desktop` (launch, restart with `RestartBackoff`, the cover; `LauncherConfig` for the PATH it gives Gibson) and `Placement`, where the window goes (no GLib, so it starts at login on its own) |
 | `src/model` | util | what is shown, as plain data: entries, the parts of a 3D model, the theme, and the file format interfaces with their `FormatRegistry` |
 | `src/meshes` | model, util | 3D model import: STL, OBJ and glTF; fit, simplify and cache |
 | `src/formats` | model | the built-in file formats, each a matcher, a 3D model and a view (`builtin/`, from the pieces in `models/` and `views/`) |
@@ -255,12 +264,30 @@ make build
 Windows, with [MSYS2](https://www.msys2.org/) UCRT64 (GTK 4's Windows toolchain):
 
 ```sh
-pacman -S mingw-w64-ucrt-x86_64-gtk4 mingw-w64-ucrt-x86_64-libepoxy mingw-w64-ucrt-x86_64-pango mingw-w64-ucrt-x86_64-gdk-pixbuf2 mingw-w64-ucrt-x86_64-openssl mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-gtest
+pacman -S mingw-w64-ucrt-x86_64-gtk4 mingw-w64-ucrt-x86_64-libepoxy mingw-w64-ucrt-x86_64-pango mingw-w64-ucrt-x86_64-gdk-pixbuf2 mingw-w64-ucrt-x86_64-openssl mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-gtest make
 make deps-check
 make build
 ```
 
-Run it with `gibson --windowed`. There is no desktop-wallpaper mode and no live window pictures: the GNOME Shell extension and Mutter's screen cast stay on Linux. Allow UDP `47615` and inbound TCP in Windows Defender Firewall, or other Gibsons show this one as firewalled. A `run.script` job runs in PowerShell here and in bash on Linux. `make remote-update` is still the Linux deploy script, and `make test-asan` stays on Linux.
+`make install` makes Gibson the desktop, as the GNOME extension does on Linux:
+`gibson-desktop.exe` starts it at every login (the `Gibson` value under
+`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`) and again if it exits,
+with no console; its output is in `%LOCALAPPDATA%\gibson\gibson.log`. It covers
+the desktop icons on the primary monitor (the work area, so the taskbar stays),
+stays under every app and on every virtual desktop, has no taskbar button or
+Alt-Tab entry, and survives Show Desktop (Win+D) and Explorer restarting. It
+pauses while a window is maximized or fullscreen on the primary monitor in front
+of it, and while the session is locked. App buildings wear the program's icon
+and focus its window when clicked; clicking the bare floor minimizes this
+virtual desktop's windows. Live window pictures are taken by Gibson itself
+(PrintWindow), 5 a second while a window changes and less often while it does
+not; elevated windows have none. Notifications are balloons from the
+notification area; ones with buttons are answered in Gibson's window. `make
+reload` restarts it on a new build, `make uninstall` stops it and removes it
+from login. `make dev` (`gibson --windowed`) still runs it in a normal window.
+There is no Task View counterpart of the overview's live clone.
+
+Allow UDP `47615` and inbound TCP in Windows Defender Firewall, or other Gibsons show this one as firewalled. A `run.script` job runs in PowerShell here and in bash on Linux. `make remote-update` is still the Linux deploy script, and `make test-asan` stays on Linux.
 
 ## Run
 
@@ -269,7 +296,7 @@ make test                             # unit tests (GoogleTest: sudo dnf install
 make test-asan                        # the same with AddressSanitizer and UBSan, in build-asan/ (low priority, half the cores)
 make dev                              # in a normal window
 make dev ARGS=--root=$HOME/Downloads  # another folder
-make install                          # binaries (gibson, gibson-attach, gibson-gen) + GNOME extension
+make install                          # binaries (gibson, gibson-attach, gibson-gen) + GNOME extension (Windows: gibson-desktop)
 make reload                           # install, and restart the desktop on the new build
 ```
 
@@ -448,7 +475,10 @@ else needs setting up: each one appears as a smaller station pad in front of the
   computer asks its user ("Update" or "Decline"), then builds it, keeps the
   old binary as `gibson.prev`, installs the new one and restarts on it, all in
   the background and logged in `~/.local/share/gibson/update/update.log`. It
-  needs the build tools there (the Fedora `dnf` line above).
+  needs the build tools there (the Fedora `dnf` line above). On Windows it
+  needs MSYS2's (the `pacman` line), keeps `gibson.prev.exe`, logs in
+  `%LOCALAPPDATA%\gibson\update\update.log`, and `gibson-desktop` restarts
+  Gibson on the new build.
   Set `updates=auto` on a computer nobody sits at to skip the question, or
   `updates=off` to refuse. Like `remote-commands`, `auto` lets any paired
   computer run code (the build) as you. A changed GNOME extension still needs

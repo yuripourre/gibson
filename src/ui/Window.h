@@ -3,11 +3,16 @@
 #include <gtk/gtk.h>
 
 #include <functional>
+#include <memory>
 #include <string>
 #include <vector>
 
 namespace Gibson
 {
+#ifdef _WIN32
+    class WinDesktop;
+#endif
+
     // The toplevel: a GtkGLArea for the scene with a native hover card laid
     // over it. Input arrives in logical (widget) coordinates.
     class Window
@@ -60,6 +65,11 @@ namespace Gibson
         void HideCard();
         void SetDark(bool dark);
 
+#ifdef _WIN32
+        // Being the Windows desktop (no GNOME extension does it); null when windowed.
+        WinDesktop* Desktop() const { return m_desktop.get(); }
+#endif
+
     private:
         GtkWidget* m_window{};
         GtkWidget* m_overlay{};
@@ -71,5 +81,8 @@ namespace Gibson
         int m_pixelWidth{}, m_pixelHeight{};
         double m_dragX{}, m_dragY{};
         int m_dragButton{};
+#ifdef _WIN32
+        std::unique_ptr<WinDesktop> m_desktop;
+#endif
     };
 }

@@ -1,6 +1,7 @@
 // Gibson: a 3D file manager that lives on the desktop.
 //
-//   gibson                 run as the desktop (the GNOME extension launches and pins it)
+//   gibson                 run as the desktop (the GNOME extension launches and pins it;
+//                          on Windows gibson-desktop launches it, and it pins itself)
 //   gibson --windowed      run in a normal window (development)
 //   gibson --root=PATH     show PATH instead of the configured folder
 
@@ -15,6 +16,7 @@
 
 #include <csignal>
 #include <cstring>
+#include <iostream>
 #include <memory>
 #include <vector>
 
@@ -153,6 +155,30 @@ int main(int argc, char** argv)
     g_signal_connect(application, "shutdown", G_CALLBACK(OnShutdown), nullptr);
 
 #ifdef _WIN32
+    if (!g_options.windowed)
+    {
+        // One desktop per session. The handle lives as long as the process.
+        CreateMutexW(nullptr, FALSE, L"Local\\io.github.yuripourre.Gibson");
+        if (GetLastError() == ERROR_ALREADY_EXISTS)
+        {
+            std::cerr << "Gibson is already the desktop" << std::endl;
+            return 0;
+        }
+        // gibson-desktop asks it to quit this way: it has no console to send Ctrl+C to.
+        HANDLE quit = CreateEventW(nullptr, FALSE, FALSE, L"Local\\io.github.yuripourre.Gibson.Quit");
+        HANDLE wait = nullptr;
+        if (quit != nullptr)
+        {
+            RegisterWaitForSingleObject(&wait, quit,
+                [](PVOID, BOOLEAN) {
+                    if (g_application != nullptr)
+                    {
+                        g_idle_add(OnTerminate, g_application);
+                    }
+                },
+                nullptr, INFINITE, WT_EXECUTEONLYONCE);
+        }
+    }
     SetConsoleCtrlHandler(
         [](DWORD) -> BOOL {
             if (g_application != nullptr)
