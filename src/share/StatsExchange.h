@@ -40,11 +40,13 @@ namespace Gibson
         // Our numbers as a STATS frame, for a computer that just subscribed.
         std::optional<Fields> SharedFrame() const;
 
-        // The generation job running here (or none), sent to watchers as GENJOB
-        // frames: at once when one starts or ends, at most every
-        // MinStatsIntervalSeconds while it reports progress.
-        void SetGenJob(const PeerGenJob& job);
-        // The running job as a GENJOB frame, for a computer that just subscribed.
+        // The generation jobs running here (or none): the one that has run
+        // longest, and those beside it. Sent to watchers as GENJOB frames: at
+        // once when one starts or ends, at most every MinStatsIntervalSeconds
+        // while they report progress. Each one's `elapsed` is as of now.
+        void SetGenJob(const PeerGenJob& job, const std::vector<PeerGenJob>& others = {});
+        // The running jobs as a GENJOB frame, for a computer that just subscribed
+        // (idle, too, once the limit is set, so it knows how many could run).
         std::optional<Fields> SharedGenFrame() const;
 
         // This computer's generation workers, sent to watchers (WORKERS) when
@@ -66,9 +68,10 @@ namespace Gibson
         bool m_lastWatched{};
         mutable std::mutex m_mutex;
         PeerStats m_shared;
-        // The job (its elapsed counted from m_genStarted), under m_mutex.
+        // The jobs (their elapsed as of m_genSetAt), under m_mutex.
         PeerGenJob m_gen;
-        double m_genStarted{};
+        std::vector<PeerGenJob> m_genOthers;
+        double m_genSetAt{};
         double m_lastGenPush{};
         guint m_genTimer{};
         // Under m_mutex.

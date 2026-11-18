@@ -47,12 +47,13 @@ namespace Gibson
         callbacks.askPairing = [this](const PairPrompt& prompt, std::function<void(bool)> answer) { m_notifier.AskToPair(prompt, std::move(answer)); };
         callbacks.received = [this](const std::string& sender, int count, const std::string& folder) { m_notifier.OnReceived(sender, count, folder); };
         callbacks.remoteRun = [this](const std::string& sender, const std::string& name) { m_notifier.OnRemoteRun(sender, name); };
-        callbacks.generating = [this](const std::string& sender, const std::string& label) { m_notifier.OnGenerating(sender, label); };
-        callbacks.genProgress = [this](const std::string& sender, const std::string& label, float progress, const std::string& message) {
-            m_notifier.OnGenProgress(sender, label, progress, message);
+        callbacks.generating = [this](const std::string& job, const std::string& sender, const std::string& label) {
+            m_notifier.OnGenerating(job, sender, label);
         };
-        callbacks.genEnded = [this](const std::string& sender, const std::string& label, const std::string& outcome) {
-            m_notifier.OnGenEnded(sender, label, outcome);
+        callbacks.genProgress = [this](const std::string& job, const std::string& sender, const std::string& label, float progress,
+                                    const std::string& message) { m_notifier.OnGenProgress(job, sender, label, progress, message); };
+        callbacks.genEnded = [this](const std::string& job, const std::string& sender, const std::string& label, const std::string& outcome) {
+            m_notifier.OnGenEnded(job, sender, label, outcome);
         };
         callbacks.updateReceived = [this](const std::string& sender, const std::string& archive, bool needsApproval) {
             m_updates.OnReceived(sender, archive, needsApproval);

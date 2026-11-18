@@ -91,71 +91,79 @@ namespace Gibson
         }
     }
 
-    TEST(Workers, EachComputerHasItsOwnOrderOfHatColors)
+    TEST(Workers, AFiguresColorsAreItsWorkerTypes)
     {
         const auto same = [](Vec3 a, Vec3 b) { return a.x == b.x && a.y == b.y && a.z == b.z; };
-        // The same computer and place, the same hat, every time.
-        EXPECT_TRUE(same(WorkerHatColor("Hunyuan", 2), WorkerHatColor("Hunyuan", 2)));
-        // The workers on one computer all differ, as far as the colors go.
-        constexpr size_t Colors = 8;
-        for (size_t i = 0; i < Colors; ++i)
+        // The default worker: yellow, with a green plus.
+        const WorkerColors standard = WorkerColorsOf("run");
+        EXPECT_TRUE(same(standard.hat, Hex(0xffd84a)));
+        EXPECT_TRUE(same(standard.cross, Hex(0x1e9e4a)));
+        // Any other: the same by its name, every time, never the default's yellow or a green.
+        const std::vector<std::string> names{"tm", "moddern", "comfy", "blender", "ardy", "kimodo", "w0", "w1", "w2", "w3"};
+        std::vector<Vec3> hats;
+        for (const std::string& name : names)
         {
-            for (size_t j = i + 1; j < Colors; ++j)
+            const WorkerColors colors = WorkerColorsOf(name);
+            EXPECT_TRUE(same(colors.hat, WorkerColorsOf(name).hat)) << name;
+            EXPECT_FALSE(same(colors.hat, standard.hat)) << name;
+            EXPECT_FALSE(colors.hat.y > colors.hat.x && colors.hat.y > colors.hat.z) << name << " is green";
+            // A dark plus, which reads on all of them.
+            EXPECT_LT(colors.cross.x + colors.cross.y + colors.cross.z, 1.0f) << name;
+            if (std::none_of(hats.begin(), hats.end(), [&](Vec3 hat) { return same(hat, colors.hat); }))
             {
-                EXPECT_FALSE(same(WorkerHatColor("Hunyuan", i), WorkerHatColor("Hunyuan", j))) << i << " " << j;
+                hats.push_back(colors.hat);
             }
         }
-        // Then the order repeats.
-        EXPECT_TRUE(same(WorkerHatColor("Hunyuan", 0), WorkerHatColor("Hunyuan", Colors)));
-        // Other computers go through them in other orders.
-        size_t differing = 0;
-        for (const char* name : {"chubby", "fedora", "laptop", "tower", "pi"})
-        {
-            for (size_t i = 0; i < 3; ++i)
-            {
-                if (!same(WorkerHatColor("Hunyuan", i), WorkerHatColor(name, i)))
-                {
-                    ++differing;
-                    break;
-                }
-            }
-        }
-        EXPECT_GE(differing, 4u);
+        // Worker types differ from one another, as far as the colors go.
+        EXPECT_GE(hats.size(), 4u);
     }
 
-    TEST(Workers, EachWorkerStandsOnItsComputersIslandAndAnswersToHover)
+    TEST(Workers, AnUnconfiguredComputerShowsOneFreeSlotInTheDefaultColor)
     {
         PeerView peer = Peer("b", "Hunyuan", PeerState::Online);
         peer.workers = {{"tm", true, "", "image,video"}, {"moddern", false, "model missing", ""}, {"run", true, "", "run"}};
         const LandGeometry out = Build({peer});
-        EXPECT_EQ(Figures(out), 3u);
-        // Nobody at work: hats with their plus, no bodies.
-        EXPECT_EQ(Count(out, WorkerFigure().mark), 3u);
+        // It says no limit (one job at a time) and runs nothing: one idle figure, its hat on the floor.
+        EXPECT_EQ(Figures(out), 1u);
+        EXPECT_EQ(Count(out, WorkerFigure().mark), 1u);
         EXPECT_EQ(Count(out, WorkerFigure().body), 0u);
-        EXPECT_TRUE(HasLabel(out, "tm"));
-        EXPECT_FALSE(HasLabel(out, "run"));
-        const LandBox* tm = BoxFor(out, "gibson-worker://b/tm");
-        ASSERT_TRUE(tm);
-        EXPECT_EQ(tm->pick.title, "Hunyuan · tm");
-        EXPECT_EQ(tm->pick.detail, "Ready\nMakes: image,video\nRight-click for more");
-        const LandBox* moddern = BoxFor(out, "gibson-worker://b/moddern");
-        ASSERT_TRUE(moddern);
-        EXPECT_EQ(moddern->pick.detail.rfind("Not ready: model missing", 0), 0u) << moddern->pick.detail;
+        EXPECT_FALSE(HasLabel(out, "tm"));
+        const ModelDrawBatch& hats = Batch(out, WorkerFigure().hat);
+        EXPECT_FLOAT_EQ(hats.instances[0].tint[0], WorkerColorsOf("run").hat.x);
+        EXPECT_FLOAT_EQ(hats.instances[0].tint[2], WorkerColorsOf("run").hat.z);
+        const ModelDrawBatch& marks = Batch(out, WorkerFigure().mark);
+        EXPECT_FLOAT_EQ(marks.instances[0].tint[1], WorkerColorsOf("run").cross.y);
+        const LandBox* slot = BoxFor(out, "gibson-worker://b/run/free1");
+        ASSERT_TRUE(slot);
+        EXPECT_EQ(slot->pick.title, "Hunyuan · free slot");
+        EXPECT_EQ(slot->pick.detail, "Ready for a job\nWorkers: tm, moddern (not ready), run\nRight-click for more");
         // On the island's pad, in front of its pieces.
         const Vec3 island = IslandCenter(Context().district, 0, PeersPart::MaxDoors);
-        EXPECT_GT(tm->min.z, island.z);
-        EXPECT_LT(tm->max.z, IslandFrontEdge(island));
-        EXPECT_FLOAT_EQ(tm->min.y, IslandScale().padHeight);
-        // Nothing moves while every worker is idle.
+        EXPECT_GT(slot->min.z, island.z);
+        EXPECT_LT(slot->max.z, IslandFrontEdge(island));
+        EXPECT_FLOAT_EQ(slot->min.y, IslandScale().padHeight);
+        // Nothing moves while it is idle.
         PeersPart part;
         part.Set({peer});
         EXPECT_FALSE(part.ChangesOverTime(Context(), 0));
+
+        // The default worker not ready: the free slot is greyed.
+        peer.workers[2].ready = false;
+        peer.workers[2].reason = "run = off";
+        const LandGeometry off = Build({peer});
+        EXPECT_NE(Batch(off, WorkerFigure().hat).instances[0].tint[0], WorkerColorsOf("run").hat.x);
+        EXPECT_EQ(BoxFor(off, "gibson-worker://b/run/free1")->pick.detail.rfind("Not ready: run = off", 0), 0u);
+        // No default worker listed: the first stands for the slot, in the default color still.
+        peer.workers = {{"tm", true, "", ""}};
+        const LandGeometry lone = Build({peer});
+        ASSERT_TRUE(BoxFor(lone, "gibson-worker://b/tm/free1"));
+        EXPECT_FLOAT_EQ(Batch(lone, WorkerFigure().hat).instances[0].tint[0], WorkerColorsOf("tm").hat.x);
     }
 
-    TEST(Workers, TheWorkerWithTheJobShowsItsProgressAndMoves)
+    TEST(Workers, TheJobShowsItsProgressAndMoves)
     {
         PeerView peer = Peer("b", "Hunyuan", PeerState::Online);
-        peer.workers = {{"tm", true, "", ""}, {"run", true, "", ""}};
+        peer.workers = {{"tm", true, "", "image"}, {"run", true, "", ""}};
         const LandGeometry idle = Build({peer});
         peer.gen.running = true;
         peer.gen.label = "lifter-v3";
@@ -163,37 +171,115 @@ namespace Gibson
         peer.gen.elapsed = 600;
         peer.gen.worker = "run";
         const LandGeometry busy = Build({peer});
+        // One at a time: the job's figure, and no free slot beside it.
+        EXPECT_EQ(Figures(busy), 1u);
+        EXPECT_EQ(Count(busy, WorkerFigure().body), 1u);
+        EXPECT_EQ(Count(busy, WorkerFigure().boots), 1u);
         EXPECT_TRUE(HasLabel(busy, "42%"));
         // The empty bar and the part done (plus the door's own bar).
         EXPECT_EQ(busy.blocks.size(), idle.blocks.size() + 3);
-        const LandBox* run = BoxFor(busy, "gibson-worker://b/run");
-        ASSERT_TRUE(run);
-        EXPECT_EQ(run->pick.title, "lifter-v3");
-        EXPECT_EQ(run->pick.detail.rfind("Working 42% on lifter-v3 · running 10m, about 13m left", 0), 0u) << run->pick.detail;
-        EXPECT_EQ(BoxFor(busy, "gibson-worker://b/tm")->pick.title, "Hunyuan · tm");
-        EXPECT_EQ(BoxFor(busy, "gibson-worker://b/tm")->pick.detail.rfind("Waiting: Hunyuan runs one job at a time", 0), 0u);
-        // With detached jobs in line behind it.
-        peer.gen.queued = 3;
-        EXPECT_EQ(BoxFor(Build({peer}), "gibson-worker://b/run")->pick.title, "lifter-v3");
-        EXPECT_EQ(BoxFor(Build({peer}), "gibson-worker://b/run")->pick.detail.rfind("Working 42% on lifter-v3 · running 10m, about 13m left · 3 more waiting", 0), 0u);
-        peer.gen.queued = 0;
-        // Only the worker at work stands there whole; the other is its hat, lying on the pad.
-        EXPECT_EQ(Count(busy, WorkerFigure().body), 1u);
-        EXPECT_EQ(Count(busy, WorkerFigure().boots), 1u);
-        const ModelDrawBatch& hats = Batch(busy, WorkerFigure().hat);
-        ASSERT_EQ(hats.instances.size(), 2u);
-        EXPECT_LT(hats.instances[0].position[1], IslandScale().padHeight);
-        EXPECT_GE(hats.instances[1].position[1], IslandScale().padHeight);
-        EXPECT_GT(BoxFor(busy, "gibson-worker://b/run")->max.y, BoxFor(busy, "gibson-worker://b/tm")->max.y);
+        const LandBox* job = BoxFor(busy, "gibson-worker://b/run/job1");
+        ASSERT_TRUE(job);
+        EXPECT_EQ(job->pick.title, "lifter-v3");
+        EXPECT_EQ(job->pick.detail.rfind("Working 42% on lifter-v3 · running 10m, about 13m left", 0), 0u) << job->pick.detail;
+        EXPECT_FALSE(BoxFor(busy, "gibson-worker://b/run/free1"));
+        // In the default worker's yellow, standing.
+        EXPECT_FLOAT_EQ(Batch(busy, WorkerFigure().hat).instances[0].tint[0], WorkerColorsOf("run").hat.x);
+        EXPECT_GE(Batch(busy, WorkerFigure().hat).instances[0].position[1], IslandScale().padHeight);
         PeersPart part;
         part.Set({peer});
         EXPECT_TRUE(part.ChangesOverTime(Context(), 0));
         EXPECT_EQ(part.MotionAt(Context(), 0), Motion::Heartbeat);
 
-        // An older Gibson does not say which worker: the first one has it.
+        // Jobs waiting and no room: its hover card says so.
+        peer.gen.queued = 3;
+        EXPECT_EQ(BoxFor(Build({peer}), "gibson-worker://b/run/job1")->pick.detail.rfind(
+                      "Working 42% on lifter-v3 · running 10m, about 13m left · 3 more waiting\nWaiting: Hunyuan runs one job at a time", 0),
+            0u);
+        peer.gen.queued = 0;
+
+        // Another worker's job: its color and its name under it.
+        peer.gen.worker = "tm";
+        const LandGeometry tm = Build({peer});
+        ASSERT_TRUE(BoxFor(tm, "gibson-worker://b/tm/job1"));
+        EXPECT_FLOAT_EQ(Batch(tm, WorkerFigure().hat).instances[0].tint[0], WorkerColorsOf("tm").hat.x);
+        EXPECT_TRUE(HasLabel(tm, "tm"));
+        EXPECT_NE(BoxFor(tm, "gibson-worker://b/tm/job1")->pick.detail.find("\nMakes: image"), std::string::npos);
+        // An older Gibson does not say which worker: the first listed has it.
         peer.gen.worker.clear();
-        EXPECT_TRUE(WorkerBusy(peer, 0));
-        EXPECT_FALSE(WorkerBusy(peer, 1));
+        ASSERT_EQ(PadFigures(peer).size(), 1u);
+        EXPECT_EQ(PadFigures(peer)[0].worker, "tm");
+    }
+
+    TEST(Workers, EachJobRunningSideBySideHasAFigureOfItsOwnAndFreeSlotsShow)
+    {
+        PeerView peer = Peer("b", "Hunyuan", PeerState::Online);
+        peer.workers = {{"tm", true, "", ""}, {"run", true, "", ""}};
+        peer.gen.running = true;
+        peer.gen.label = "lifter";
+        peer.gen.progress = 0.42f;
+        peer.gen.elapsed = 600;
+        peer.gen.worker = "run";
+        peer.gen.limit = 3;
+        PeerGenJob render;
+        render.running = true;
+        render.label = "render";
+        render.elapsed = 60;
+        render.worker = "tm";
+        PeerGenJob bake;
+        bake.running = true;
+        bake.label = "bake";
+        bake.progress = 0.1f;
+        bake.elapsed = 30;
+        bake.worker = "run";
+        peer.otherGen = {render, bake};
+        const LandGeometry out = Build({peer});
+        // Three jobs, three of three slots: three figures at work, none free.
+        EXPECT_EQ(Figures(out), 3u);
+        EXPECT_EQ(Count(out, WorkerFigure().body), 3u);
+        EXPECT_EQ(FreeJobSlots(peer), 0);
+        // Each its own bar, percentage, title and hover card; nothing counted together.
+        EXPECT_TRUE(HasLabel(out, "42%"));
+        EXPECT_TRUE(HasLabel(out, "10%"));
+        EXPECT_EQ(std::count_if(out.labels.begin(), out.labels.end(), [](const LandLabel& l) { return l.text.find("×") != std::string::npos; }), 0);
+        EXPECT_EQ(BoxFor(out, "gibson-worker://b/run/job1")->pick.title, "lifter");
+        EXPECT_EQ(BoxFor(out, "gibson-worker://b/tm/job2")->pick.title, "render");
+        EXPECT_EQ(BoxFor(out, "gibson-worker://b/tm/job2")->pick.detail.rfind("Working on render · running 1m", 0), 0u);
+        const LandBox* third = BoxFor(out, "gibson-worker://b/run/job3");
+        ASSERT_TRUE(third);
+        EXPECT_EQ(third->pick.title, "bake");
+        EXPECT_EQ(third->pick.detail.rfind("Working 10% on bake · running 30s", 0), 0u) << third->pick.detail;
+        // Colors by type: the two `run` jobs yellow, the `tm` one its own.
+        const ModelDrawBatch& hats = Batch(out, WorkerFigure().hat);
+        ASSERT_EQ(hats.instances.size(), 3u);
+        EXPECT_FLOAT_EQ(hats.instances[0].tint[0], WorkerColorsOf("run").hat.x);
+        EXPECT_FLOAT_EQ(hats.instances[1].tint[0], WorkerColorsOf("tm").hat.x);
+        EXPECT_FLOAT_EQ(hats.instances[2].tint[0], WorkerColorsOf("run").hat.x);
+        // A figure's menu is its own job's.
+        const auto figure = FindPadFigure(peer, "gibson-worker://b/tm/job2");
+        ASSERT_TRUE(figure);
+        ASSERT_TRUE(figure->job);
+        EXPECT_EQ(figure->job->label, "render");
+        EXPECT_FALSE(FindPadFigure(peer, "gibson-worker://b/tm/job9"));
+
+        // Room for two more: two free slots, in the default color, after the jobs.
+        peer.gen.limit = 5;
+        const LandGeometry roomy = Build({peer});
+        const std::vector<PadFigure> figures = PadFigures(peer);
+        ASSERT_EQ(figures.size(), 5u);
+        EXPECT_EQ(figures[3].uri, "gibson-worker://b/run/free1");
+        EXPECT_EQ(figures[4].uri, "gibson-worker://b/run/free2");
+        EXPECT_FALSE(figures[3].job);
+        // Four stand; the fifth is counted.
+        EXPECT_EQ(Figures(roomy), MaxWorkerFigures);
+        EXPECT_TRUE(HasLabel(roomy, "+1"));
+        const LandBox* free = BoxFor(roomy, "gibson-worker://b/run/free1");
+        ASSERT_TRUE(free);
+        EXPECT_EQ(free->pick.detail.rfind("Ready for a job", 0), 0u);
+        EXPECT_FLOAT_EQ(Batch(roomy, WorkerFigure().hat).instances[3].tint[0], WorkerColorsOf("run").hat.x);
+        // Jobs waiting for what they need while slots are free.
+        peer.gen.queued = 2;
+        EXPECT_EQ(BoxFor(Build({peer}), "gibson-worker://b/run/free1")->pick.detail.rfind("Ready for a job · 2 waiting for what they need", 0), 0u);
     }
 
     TEST(Workers, AComputerAwayShowsItsWorkersGrey)
@@ -205,7 +291,7 @@ namespace Gibson
         const LandGeometry out = Build({peer});
         const ModelDrawBatch& hats = Batch(out, WorkerFigure().hat);
         EXPECT_FLOAT_EQ(hats.instances[0].tint[0], signals.stone.x);
-        EXPECT_EQ(BoxFor(out, "gibson-worker://b/tm")->pick.detail.rfind("Asleep", 0), 0u);
+        EXPECT_EQ(BoxFor(out, "gibson-worker://b/tm/free1")->pick.detail.rfind("Asleep", 0), 0u);
     }
 
     TEST(Workers, OnlyAFewStandOnAPadAndTheRestAreCounted)
@@ -215,9 +301,22 @@ namespace Gibson
         {
             peer.workers.push_back({"w" + std::to_string(i), true, "", ""});
         }
+        // Workers alone are not figures: one free slot.
+        EXPECT_EQ(Figures(Build({peer})), 1u);
+        // Six slots free: four stand, two are counted.
+        peer.gen.limit = 6;
         const LandGeometry out = Build({peer});
         EXPECT_EQ(Figures(out), MaxWorkerFigures);
         EXPECT_TRUE(HasLabel(out, "+2"));
+        // Jobs and free slots are counted together.
+        peer.gen.running = true;
+        peer.gen.label = "a";
+        PeerGenJob other;
+        other.running = true;
+        other.label = "b";
+        peer.otherGen = {other, other};
+        EXPECT_EQ(PadFigures(peer).size(), 6u);
+        EXPECT_TRUE(HasLabel(Build({peer}), "+2"));
     }
 
     TEST(Workers, ThisComputersWorkersStandOnTheLeftOfItsPadWithTheirLog)
@@ -227,10 +326,12 @@ namespace Gibson
         self.gen.running = true;
         self.gen.label = "train";
         self.gen.worker = "run";
+        self.gen.key = "k3x9a0b2c4d1";
         self.gen.lines = {"epoch 3", "loss 0.12"};
         const LandGeometry out = Build({self});
         EXPECT_EQ(Figures(out), 1u);
-        const LandBox* run = BoxFor(out, "gibson-worker://a/run");
+        // Known by its job's key, so Stop the Job stops that one.
+        const LandBox* run = BoxFor(out, "gibson-worker://a/run/k3x9a0b2c4d1");
         ASSERT_TRUE(run);
         const District district = Context().district;
         const Vec3 center = LocalStationCenter(district);
@@ -247,6 +348,7 @@ namespace Gibson
     {
         PeerView peer = Peer("b", "Hunyuan", PeerState::Online);
         peer.workers = {{"tm", true, "", ""}, {"run", true, "", ""}};
+        peer.gen.limit = 2;
         PeersPart part;
         part.Set({peer});
         LandContext context = Context();
@@ -256,15 +358,17 @@ namespace Gibson
             part.Build(context, out);
             return out;
         };
+        const std::string first = "gibson-worker://b/run/free1";
+        const std::string second = "gibson-worker://b/run/free2";
         const float lying = Batch(build(0), WorkerFigure().hat).instances[0].position[1];
         EXPECT_EQ(Count(build(0), WorkerFigure().body), 0u);
 
-        part.SetHoveredWorker("gibson-worker://b/tm", 10);
+        part.SetHoveredWorker(first, 10);
         EXPECT_TRUE(part.ChangesOverTime(context, 10.1f));
         EXPECT_EQ(part.MotionAt(context, 10.1f), Motion::Smooth);
         // Popping up: past standing for a moment, then standing.
-        EXPECT_GT(part.Raised("gibson-worker://b/tm", 10.3f), 1.0f);
-        EXPECT_FLOAT_EQ(part.Raised("gibson-worker://b/tm", 11), 1.0f);
+        EXPECT_GT(part.Raised(first, 10.3f), 1.0f);
+        EXPECT_FLOAT_EQ(part.Raised(first, 11), 1.0f);
         const LandGeometry up = build(11);
         EXPECT_EQ(Count(up, WorkerFigure().body), 1u);
         const ModelDrawBatch& hats = Batch(up, WorkerFigure().hat);
@@ -273,10 +377,10 @@ namespace Gibson
         EXPECT_FALSE(part.ChangesOverTime(context, 11));
 
         // The pointer moves to the other: the first sinks back from where it was, the other rises.
-        part.SetHoveredWorker("gibson-worker://b/run", 12);
-        EXPECT_FLOAT_EQ(part.Raised("gibson-worker://b/tm", 12), 1.0f);
-        EXPECT_FLOAT_EQ(part.Raised("gibson-worker://b/tm", 13), 0.0f);
-        EXPECT_FLOAT_EQ(part.Raised("gibson-worker://b/run", 13), 1.0f);
+        part.SetHoveredWorker(second, 12);
+        EXPECT_FLOAT_EQ(part.Raised(first, 12), 1.0f);
+        EXPECT_FLOAT_EQ(part.Raised(first, 13), 0.0f);
+        EXPECT_FLOAT_EQ(part.Raised(second, 13), 1.0f);
         part.SetHoveredWorker("", 14);
         EXPECT_EQ(Count(build(15), WorkerFigure().body), 0u);
         EXPECT_EQ(part.MotionAt(context, 15), Motion::None);

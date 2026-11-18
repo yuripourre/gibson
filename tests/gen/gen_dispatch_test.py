@@ -179,6 +179,14 @@ class GenDispatchTest(unittest.TestCase):
             self.assertEqual(done.returncode, 2, spec)
             self.assertIn(why, result["error"])
 
+    def test_run_passes_gibsons_slots_on_and_needs_is_not_its_business(self):
+        folder = self.job({"worker": "run", "needs": ["gpu"], "run": {"argv": ["sh", "-c", 'echo "$GIBSON_NEEDS $GIBSON_SLOTS" > out/slots']}})
+        env = dict(os.environ, GEN_DISPATCH_CONFIG=str(self.config), GEN_DISPATCH_STATE=str(self.root / "state"))
+        env.update({"GIBSON_NEEDS": "cpu,gpu", "GIBSON_SLOTS": "cpu:1/2,gpu:0/1"})
+        done = subprocess.run([sys.executable, str(SCRIPT), "run", str(folder)], capture_output=True, text=True, env=env)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual((folder / "out" / "slots").read_text(), "cpu,gpu cpu:1/2,gpu:0/1\n")
+
     def test_run_can_be_turned_off(self):
         self.write_config("alpha", extra="")
         self.config.write_text(self.config.read_text() + "run = off\n")
@@ -211,6 +219,55 @@ class GpuProbeTest(unittest.TestCase):
             amd,
             [{"name": "Radeon PRO W7900", "vendor": "amd", "backend": "rocm", "memoryMiB": 32768, "usedMiB": 1024}],
         )
+
+
+class GpuSlotTest(unittest.TestCase):
+    """Two GPU jobs side by side (gpu = 2 in gibson.conf) each get a GPU of their own."""
+
+    @classmethod
+    def setUpClass(cls):
+        from importlib.machinery import SourceFileLoader
+
+        sys.dont_write_bytecode = True
+        cls.dispatch = SourceFileLoader("gen_dispatch", str(SCRIPT)).load_module()
+
+    def pinned(self, slots, found, **already):
+        env = {"GIBSON_SLOTS": slots, **already}
+        self.dispatch.pin_gpu(env, found)
+        return {k: v for k, v in env.items() if k in self.dispatch.DEVICE_VARIABLES}
+
+    def test_each_gpu_slot_sees_its_own_gpu(self):
+        two = [{"vendor": "nvidia"}, {"vendor": "nvidia"}]
+        self.assertEqual(self.pinned("cpu:0/2,gpu:0/2", two), {"CUDA_VISIBLE_DEVICES": "0"})
+        self.assertEqual(self.pinned("gpu:1/2", two), {"CUDA_VISIBLE_DEVICES": "1"})
+        # More slots than GPUs: round.
+        self.assertEqual(self.pinned("gpu:3/4", two), {"CUDA_VISIBLE_DEVICES": "1"})
+        self.assertEqual(self.pinned("gpu:1/2", [{"vendor": "amd"}, {"vendor": "amd"}]), {"HIP_VISIBLE_DEVICES": "1"})
+
+    def test_left_alone_unless_there_is_a_choice_to_make(self):
+        two = [{"vendor": "nvidia"}, {"vendor": "nvidia"}]
+        # gpu = 1 (one GPU job at a time may use them all), one GPU, no gpu slot, or a choice made already.
+        self.assertEqual(self.pinned("gpu:0/1", two), {})
+        self.assertEqual(self.pinned("gpu:1/2", [{"vendor": "nvidia"}]), {})
+        self.assertEqual(self.pinned("cpu:0/2", two), {})
+        self.assertEqual(self.pinned("gpu:0", two), {})
+        self.assertEqual(self.pinned("", two), {})
+        self.assertEqual(self.pinned("gpu:1/2", two, CUDA_VISIBLE_DEVICES="0"), {"CUDA_VISIBLE_DEVICES": "0"})
+
+    def test_a_job_that_chose_in_its_spec_keeps_its_choice(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            spec = {"run": {"argv": ["true"]}, "env": {"CUDA_VISIBLE_DEVICES": "0"}}
+            old = os.environ.get("GIBSON_SLOTS")
+            os.environ["GIBSON_SLOTS"] = "gpu:1/2"
+            try:
+                _, env = self.dispatch.run_command(spec, folder)
+            finally:
+                if old is None:
+                    del os.environ["GIBSON_SLOTS"]
+                else:
+                    os.environ["GIBSON_SLOTS"] = old
+        self.assertEqual(env["CUDA_VISIBLE_DEVICES"], "0")
 
 
 if __name__ == "__main__":

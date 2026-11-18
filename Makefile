@@ -62,6 +62,7 @@ install-files: build
 	install -m 755 scripts/gibson-update $(BIN_DIR)/gibson-update
 	install -m 755 scripts/setup-generate $(PREFIX)/share/gibson/setup-generate
 	@# Jobs from paired computers (gen-dispatch's run worker); GENERATE=off leaves gibson.conf alone.
+	@# It leaves gen-jobs and [gen-resources] (several jobs at once) to the owner: one job at a time until set.
 	@if [ "$(GENERATE)" != off ]; then python3 $(PREFIX)/share/gibson/setup-generate $(BIN_DIR)/gen-dispatch; fi
 	install -m 644 extension/metadata.json extension/extension.js $(EXT_DIR)/
 	install -m 644 data/icons/ollama.svg data/icons/ollama.glb $(PREFIX)/share/gibson/icons/

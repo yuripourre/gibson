@@ -79,6 +79,8 @@ namespace Gibson
         settings.generate = m_app.config.generate;
         settings.genCommand = m_app.config.genCommand;
         settings.genTimeoutSeconds = m_app.config.genTimeout;
+        settings.genLimits.jobs = m_app.config.genJobs;
+        settings.genLimits.resources = m_app.config.genResources;
         g_autofree char* genFolder = g_build_filename(g_get_user_cache_dir(), AppFolder, "gen", nullptr);
         settings.genFolder = genFolder;
         g_autofree char* genJobsFolder = g_build_filename(g_get_user_cache_dir(), AppFolder, "jobs", nullptr);

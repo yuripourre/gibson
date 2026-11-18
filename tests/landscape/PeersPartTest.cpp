@@ -1,6 +1,7 @@
 #include "Landscape.h"
 #include "parts/IslandBuilder.h"
 #include "parts/PeerSlots.h"
+#include "parts/PeerText.h"
 #include "parts/PeersPart.h"
 #include "Obelisk.h"
 #include "River.h"
@@ -423,6 +424,25 @@ namespace Gibson
         Boxes(line, lineOut);
         EXPECT_NE(lineOut.boxes[0].pick.detail.find("running 10m, about 30m left · 2 more waiting"), std::string::npos) << lineOut.boxes[0].pick.detail;
         peer.gen.queued = 0;
+
+        // Several jobs side by side: counted on the door, each on the hover card, the bar for them all.
+        PeerGenJob render;
+        render.running = true;
+        render.label = "render";
+        render.progress = 0.75f;
+        render.elapsed = 60;
+        peer.otherGen = {render};
+        PeersPart several;
+        several.Set({peer});
+        LandGeometry severalOut;
+        Boxes(several, severalOut);
+        EXPECT_NE(std::find_if(severalOut.labels.begin(), severalOut.labels.end(), [](const LandLabel& l) { return l.text == "Generating 2 jobs"; }),
+            severalOut.labels.end());
+        EXPECT_EQ(severalOut.blocks.size(), plainOut.blocks.size() + 1);
+        EXPECT_NE(severalOut.boxes[0].pick.detail.find("Generating 2 jobs\n  lifter-v3 25% · running 10m, about 30m left\n    step 15000/60000\n  render 75% · running 1m"),
+            std::string::npos) << severalOut.boxes[0].pick.detail;
+        EXPECT_FLOAT_EQ(GeneratingProgress(peer), 0.5f);
+        peer.otherGen.clear();
 
         // Files moving there take the bar and the label first; the hover card says both.
         peer.progress = 0.5f;

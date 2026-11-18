@@ -53,7 +53,9 @@ namespace Gibson
 
         Vec3 WorkerFocus(const LandGeometry& out)
         {
-            const LandBox* run = WorkerBox(out, MakeWorkerUri("a", "run"));
+            // This computer's first figure: its job, or else its free slot.
+            const LandBox* run = WorkerBox(out, MakeWorkerUri("a", "run", "job1"));
+            run = run ? run : WorkerBox(out, MakeWorkerUri("a", "run", "free1"));
             EXPECT_NE(run, nullptr);
             if (run == nullptr)
             {
@@ -87,9 +89,11 @@ namespace Gibson
         context.hasArea = true;
         const std::vector<PeerWorker> mine{{"tm", true, "", ""}, {"run", true, "", ""}, {"moddern", false, "no model", ""}};
         PeerView self = Computer("a", "Me", true, mine);
+        // Two at a time: a job and a free slot, or two free slots.
+        self.gen.limit = 2;
         PeerView other = Computer("b", "Hunyuan", false, {{"tm", true, "", ""}, {"run", true, "", ""}});
         PeersPart part;
-        const std::vector<std::string> hovers{MakeWorkerUri("a", "run"), MakeWorkerUri("a", "tm"), "", MakeWorkerUri("a", "moddern"), ""};
+        const std::vector<std::string> hovers{MakeWorkerUri("a", "run", "free1"), MakeWorkerUri("a", "run", "free2"), "", MakeWorkerUri("a", "run", "free1"), ""};
 
         for (int frame = 0; frame < 60; ++frame)
         {

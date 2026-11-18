@@ -133,6 +133,23 @@ class GibsonRunTest(unittest.TestCase):
             spec = json.loads((root / "sent-spec.json").read_text())
             self.assertEqual(spec["run"], {"script": "python3 inputs/train.py"})
             self.assertEqual(spec["state"], "s1")
+            self.assertNotIn("needs", spec)
+
+    def test_needs_go_into_the_spec(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            env = self.fake_gen(root)
+            done = subprocess.run(
+                [sys.executable, str(SCRIPTS / "gibson-run"), "--peer", "x", "--detach", "--needs", "GPU", "--needs", "cpu,gpu",
+                 "--", "nvidia-smi"],
+                capture_output=True, text=True, env=env,
+            )
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertEqual(json.loads((root / "sent-spec.json").read_text())["needs"], ["cpu", "gpu"])
+            bad = subprocess.run([sys.executable, str(SCRIPTS / "gibson-run"), "--peer", "x", "--needs", "../gpu", "--", "true"],
+                                 capture_output=True, text=True, env=env)
+            self.assertEqual(bad.returncode, 64)
+            self.assertIn("resource names", bad.stderr)
 
     def test_attach_follows_then_fetches_and_fetch_only_fetches(self):
         with tempfile.TemporaryDirectory() as tmp:

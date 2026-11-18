@@ -29,6 +29,37 @@ namespace Gibson
             }
             return text;
         }
+
+        std::string Percent(float progress)
+        {
+            return std::to_string(static_cast<int>(progress * PercentScale)) + "%";
+        }
+
+        // One of several jobs: "lifter-v3 42% · running 10m, about 13m left", its message under it.
+        std::string JobLine(const PeerGenJob& job, const char* indent)
+        {
+            std::string text = std::string("\n") + indent + job.label + (job.progress >= 0 ? " " + Percent(job.progress) : std::string()) + " · " + RunningText(job);
+            if (!job.message.empty())
+            {
+                text += std::string("\n") + indent + "  " + job.message;
+            }
+            return text;
+        }
+    }
+
+    float GeneratingProgress(const PeerView& peer)
+    {
+        float sum = 0;
+        int counted = 0;
+        for (const PeerGenJob* job : RunningGenJobs(peer))
+        {
+            if (job->progress >= 0)
+            {
+                sum += std::clamp(job->progress, 0.0f, 1.0f);
+                ++counted;
+            }
+        }
+        return counted > 0 ? sum / static_cast<float>(counted) : -1.0f;
     }
 
     std::string SendingText(const PeerView& peer)
@@ -46,6 +77,10 @@ namespace Gibson
         if (!peer.gen.running)
         {
             return {};
+        }
+        if (!peer.otherGen.empty())
+        {
+            return "Generating " + std::to_string(peer.otherGen.size() + 1) + " jobs";
         }
         std::string text = "Generating";
         if (peer.gen.progress >= 0)
@@ -118,12 +153,20 @@ namespace Gibson
                 text += "\n" + disk.name + " " + FormatSize(disk.used) + " of " + FormatSize(disk.total);
             }
         }
-        if (peer.gen.running)
+        if (peer.gen.running && peer.otherGen.empty())
         {
             text += "\n" + GeneratingText(peer) + " · " + peer.gen.label + " · " + RunningText(peer.gen) + WaitingText(peer.gen);
             if (!peer.gen.message.empty())
             {
                 text += "\n" + peer.gen.message;
+            }
+        }
+        else if (peer.gen.running)
+        {
+            text += "\n" + GeneratingText(peer) + WaitingText(peer.gen);
+            for (const PeerGenJob* job : RunningGenJobs(peer))
+            {
+                text += JobLine(*job, "  ");
             }
         }
         if (Reachable(peer))
@@ -151,9 +194,14 @@ namespace Gibson
         return text;
     }
 
-    std::string WorkerDetail(const PeerView& peer, const PeerWorker& worker, bool busy, double now)
+    std::string WorkerDetail(const PeerView& peer, const PeerWorker* worker, const PeerGenJob* job, double now)
     {
         std::string text;
+        const size_t running = RunningGenJobs(peer).size();
+        const int limit = std::max(1, peer.gen.limit);
+        // Jobs wait and there is no room for them now.
+        const std::string full =
+            "Waiting: " + peer.name + " runs " + (limit == 1 ? std::string("one job") : std::to_string(limit) + " jobs") + " at a time";
         if (!Reachable(peer))
         {
             text = PeerStateText(peer);
@@ -162,34 +210,51 @@ namespace Gibson
                 text += " · last seen " + Ago(now - peer.lastSeen);
             }
         }
-        else if (busy)
+        else if (job != nullptr)
         {
             text = "Working";
-            if (peer.gen.progress >= 0)
+            if (job->progress >= 0)
             {
-                text += " " + std::to_string(static_cast<int>(peer.gen.progress * PercentScale)) + "%";
+                text += " " + Percent(job->progress);
             }
-            text += " on " + peer.gen.label + " · " + RunningText(peer.gen) + WaitingText(peer.gen);
-            if (!peer.gen.message.empty())
+            text += " on " + job->label + " · " + RunningText(*job) + WaitingText(peer.gen);
+            if (!job->message.empty())
             {
-                text += "\n" + peer.gen.message;
+                text += "\n" + job->message;
             }
-            for (const std::string& line : peer.gen.lines)
+            for (const std::string& line : job->lines)
             {
                 text += "\n  " + line;
             }
+            if (peer.gen.queued > 0 && running >= static_cast<size_t>(limit))
+            {
+                text += "\n" + full;
+            }
         }
-        else if (worker.ready)
+        else if (worker == nullptr || worker->ready)
         {
-            text = peer.gen.running ? "Waiting: " + peer.name + " runs one job at a time" : "Ready";
+            // A free slot: any job may land here.
+            text = "Ready for a job";
+            if (peer.gen.queued > 0)
+            {
+                text += " · " + std::to_string(peer.gen.queued) + " waiting for what they need";
+            }
         }
         else
         {
-            text = "Not ready" + (worker.reason.empty() ? std::string() : ": " + worker.reason);
+            text = "Not ready" + (worker->reason.empty() ? std::string() : ": " + worker->reason);
         }
-        if (!worker.kinds.empty())
+        if (job != nullptr && worker != nullptr && !worker->kinds.empty())
         {
-            text += "\nMakes: " + worker.kinds;
+            text += "\nMakes: " + worker->kinds;
+        }
+        else if (job == nullptr && !peer.workers.empty())
+        {
+            text += "\nWorkers:";
+            for (const PeerWorker& each : peer.workers)
+            {
+                text += " " + each.name + (each.ready ? "" : " (not ready)") + (&each == &peer.workers.back() ? "" : ",");
+            }
         }
         return text + "\nRight-click for more";
     }

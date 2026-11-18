@@ -58,6 +58,7 @@ gibson_tests(attach
     attach/AttachWireTest.cpp)
 gibson_tests(share
     share/GenerationTest.cpp
+    share/GenSlotsTest.cpp
     share/LocalApiTest.cpp
     share/WireTest.cpp
     share/NamesTest.cpp

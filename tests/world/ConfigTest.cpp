@@ -147,4 +147,20 @@ namespace Gibson
         EXPECT_EQ(Config::Parse("[gibson]\ngen-timeout=soon\n", Defaults(), "/h").genTimeout, 3600);
         EXPECT_EQ(Config::Parse("[gibson]\ngen-timeout=-5\n", Defaults(), "/h").genTimeout, 3600);
     }
+
+    TEST(Config, OneJobAtATimeUntilTheOwnerSetsLimits)
+    {
+        const Config none = Config::Parse("", Defaults(), "/h");
+        EXPECT_EQ(none.genJobs, 1);
+        EXPECT_TRUE(none.genResources.empty());
+
+        const Config set = Config::Parse("[gibson]\ngen-jobs=3\n[gen-resources]\ngpu = 1\nCPU=2\nnpu=0\n", Defaults(), "/h");
+        EXPECT_EQ(set.genJobs, 3);
+        EXPECT_EQ(set.genResources, (std::map<std::string, int>{{"cpu", 2}, {"gpu", 1}, {"npu", 0}}));
+        // Odd values are left out; gen-jobs stays at least 1 and at most 64.
+        const Config odd = Config::Parse("[gibson]\ngen-jobs=0\n[gen-resources]\ngpu=many\nbad/name=1\nram=-1\nvram-24g=2\n", Defaults(), "/h");
+        EXPECT_EQ(odd.genJobs, 1);
+        EXPECT_EQ(odd.genResources, (std::map<std::string, int>{{"vram-24g", 2}}));
+        EXPECT_EQ(Config::Parse("[gibson]\ngen-jobs=500\n", Defaults(), "/h").genJobs, 64);
+    }
 }

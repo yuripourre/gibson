@@ -11,6 +11,15 @@ stays false), keeping the rest of the file, comments included:
     gen-timeout=21600                six hours, for training jobs
 
 The first change keeps the old file as gibson.conf.bak. Gibson reads the file when it starts: restart it after.
+
+It does not set `gen-jobs` or [gen-resources]: the computer runs one job at a time until its owner says how many
+may run at once and what each resource allows (README, "Several jobs at once"), for example
+
+    [gibson]
+    gen-jobs=3
+    [gen-resources]
+    gpu=1
+    cpu=2
 """
 
 from __future__ import annotations
@@ -77,6 +86,7 @@ def main(argv: list[str]) -> int:
     conf.write_text(updated)
     print(f"{conf}: {', '.join(changed)}")
     print("Paired computers can now run jobs here (gibson-run, gibson-gen). Restart Gibson to apply: make reload")
+    print("One job at a time; to run several at once set gen-jobs and [gen-resources] in gibson.conf (README).")
     return 0
 
 

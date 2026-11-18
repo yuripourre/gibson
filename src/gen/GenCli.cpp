@@ -112,7 +112,7 @@ namespace Gibson
                 continue;
             }
             const bool takesValue = (option == "--peer" && !peers) ||
-                                    ((run || start) && (option == "--spec" || option == "--input" || option == "--label")) ||
+                                    ((run || start) && (option == "--spec" || option == "--input" || option == "--label" || option == "--needs")) ||
                                     ((run || fetch) && option == "--out") || (verb == Verb::Attach && option == "--from");
             if (!takesValue)
             {
@@ -136,6 +136,22 @@ namespace Gibson
             else if (option == "--input")
             {
                 line.inputs.push_back(value);
+            }
+            else if (option == "--needs")
+            {
+                // One name each time, or several with commas.
+                const std::optional<std::vector<std::string>> needs = ParseGenNeeds(value);
+                if (!needs || needs->empty())
+                {
+                    error = "--needs takes resource names (1-32 of a-z, 0-9, dot, dash, underscore), such as gpu or cpu";
+                    return std::nullopt;
+                }
+                line.needs = MergeGenNeeds(line.needs, *needs);
+                if (line.needs.size() > MaxGenNeeds)
+                {
+                    error = "a job may need " + std::to_string(MaxGenNeeds) + " resources at most";
+                    return std::nullopt;
+                }
             }
             else if (option == "--out")
             {
@@ -190,8 +206,8 @@ namespace Gibson
         return "usage: gibson-gen peers [--json]\n"
                "       gibson-gen caps --peer <name>\n"
                "       gibson-gen status --peer <name> [--json]\n"
-               "       gibson-gen run --peer <name> --spec spec.json [--input file]... --out <dir> [--label text]\n"
-               "       gibson-gen start --peer <name> --spec spec.json [--input file]... [--label text]\n"
+               "       gibson-gen run --peer <name> --spec spec.json [--input file]... --out <dir> [--label text] [--needs resource]...\n"
+               "       gibson-gen start --peer <name> --spec spec.json [--input file]... [--label text] [--needs resource]...\n"
                "       gibson-gen jobs --peer <name> [--json]\n"
                "       gibson-gen attach --peer <name> <id> [--from N]\n"
                "       gibson-gen fetch --peer <name> <id> --out <dir> [--keep]\n"
@@ -201,7 +217,12 @@ namespace Gibson
                "Runs asset generation jobs on a paired computer that has generate=true and a gen-command in its\n"
                "gibson.conf. <name> is a computer's name or the start of its fingerprint. `run` exits with the\n"
                "worker's exit code, or 70 when the job could not run; Ctrl+C cancels the job there. `status`\n"
-               "says what that computer's job is doing (its worker's PROGRESS lines), from any paired computer.\n"
+               "says what that computer's jobs are doing (their workers' PROGRESS lines), from any paired computer.\n"
+               "\n"
+               "A computer may run several jobs at once (gen-jobs and [gen-resources] in its gibson.conf). --needs\n"
+               "says what a job takes there, one slot of each (repeatable: --needs gpu --needs cpu; also the spec's\n"
+               "\"needs\"); a job that names nothing needs cpu. `caps` and `status --json` show the limits and what\n"
+               "is free now under \"slots\". An older Gibson there runs one job at a time and ignores --needs.\n"
                "\n"
                "`start` sends a detached job and prints its id: it runs there even when this computer goes away\n"
                "or that computer's Gibson restarts, waits its turn behind other jobs, and its files stay there\n"

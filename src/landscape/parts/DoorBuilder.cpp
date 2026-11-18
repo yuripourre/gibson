@@ -57,10 +57,10 @@ namespace Gibson
             out.blocks.push_back(Block(x, panelY, z + FrameDepth / 2, PanelWidth * std::clamp(peer.progress, 0.0f, 1.0f), BarHeight,
                 BarDepth, signals.trace));
         }
-        else if (peer.gen.running && peer.gen.progress >= 0)
+        else if (peer.gen.running && GeneratingProgress(peer) >= 0)
         {
-            // The job running there, while no files are moving (they take the bar first).
-            out.blocks.push_back(Block(x, panelY, z + FrameDepth / 2, PanelWidth * std::clamp(peer.gen.progress, 0.0f, 1.0f), BarHeight,
+            // The jobs running there (together), while no files are moving (they take the bar first).
+            out.blocks.push_back(Block(x, panelY, z + FrameDepth / 2, PanelWidth * std::clamp(GeneratingProgress(peer), 0.0f, 1.0f), BarHeight,
                 BarDepth, signals.ok));
         }
         // One small block per drop waiting behind the one moving.
@@ -83,7 +83,9 @@ namespace Gibson
         }
         else if (peer.gen.running)
         {
-            out.labels.push_back({GeneratingText(peer) + " · " + ShortLabel(peer.gen.label), x, labelZ + StateLabelGap, NameLabelHeight, signals.ok, 1});
+            // A lone job's label; several are counted.
+            const std::string what = peer.otherGen.empty() ? " · " + ShortLabel(peer.gen.label) : std::string();
+            out.labels.push_back({GeneratingText(peer) + what, x, labelZ + StateLabelGap, NameLabelHeight, signals.ok, 1});
         }
         else if (!state.empty() && !(peer.state == PeerState::Online))
         {

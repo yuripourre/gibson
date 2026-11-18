@@ -3,8 +3,9 @@
 // A generation worker as a small figure on a computer's pad: at work, a round
 // dark body with a pale face plate and two big eyes, stubby boots, and a hard
 // hat with a brim, a stripe and a plus on its front; otherwise only its hat,
-// lying on the floor. Meshes made once in code: the body and the plus (drawn
-// as they are), and the hat and the boots (tinted by the worker's color).
+// lying on the floor. Meshes made once in code: the body (drawn as it is),
+// the hat and the boots (tinted by the worker's color) and the plus (tinted
+// by its cross color).
 
 #include "LandParts.h"
 #include "ModelMesh.h"
@@ -25,10 +26,19 @@ namespace Gibson
     // Built on first use; about one unit tall, standing on y=0, facing +z.
     const WorkerFigureMeshes& WorkerFigure();
 
-    // The hat color of the `index`th worker on `computer`: each computer goes
-    // through the colors in an order of its own, so its workers differ from
-    // one another and the order is the same every time.
-    Vec3 WorkerHatColor(const std::string& computer, size_t index);
+    // gen-dispatch's built-in worker: the one any job may land on.
+    inline constexpr const char* DefaultWorkerName = "run";
+
+    // A worker type's colors: its hat (and boots), and the plus on the hat.
+    struct WorkerColors
+    {
+        Vec3 hat;
+        Vec3 cross;
+    };
+    // The default worker's figures are yellow with a green plus; every other
+    // worker's take one of a few other hues (never yellow or green), picked
+    // by its name, the same everywhere and every time, with a dark plus.
+    WorkerColors WorkerColorsOf(const std::string& worker);
 
     enum class WorkerPose
     {
@@ -48,8 +58,8 @@ namespace Gibson
     // `raised` (0..1, a little past 1 while it pops up) lifts a worker that is
     // not at work out from under its hat, as when it is hovered: 0 leaves the
     // hat on the floor, 1 shows it standing.
-    void AddWorkerFigure(LandGeometry& out, float x, float y, float z, float height, Vec3 hat, WorkerPose pose, float now, const Signals& signals,
-        float raised = 0);
+    void AddWorkerFigure(LandGeometry& out, float x, float y, float z, float height, const WorkerColors& colors, WorkerPose pose, float now,
+        const Signals& signals, float raised = 0);
 
     // How far a busy figure bobs, as a fraction of its height.
     inline constexpr float WorkerBob = 0.06f;

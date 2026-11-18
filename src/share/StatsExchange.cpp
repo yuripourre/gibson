@@ -72,18 +72,28 @@ namespace Gibson
         PushStats();
     }
 
-    void StatsExchange::SetGenJob(const PeerGenJob& job)
+    namespace
+    {
+        // What makes watchers hear at once rather than at the next tick: a job starting, ending or changing hands.
+        bool Shape(const PeerGenJob& a, const PeerGenJob& b)
+        {
+            return a.running == b.running && a.label == b.label && a.worker == b.worker && a.queued == b.queued && a.limit == b.limit;
+        }
+    }
+
+    void StatsExchange::SetGenJob(const PeerGenJob& job, const std::vector<PeerGenJob>& others)
     {
         bool changedState = false;
         {
             std::lock_guard lock(m_mutex);
-            changedState = job.running != m_gen.running || job.label != m_gen.label || job.worker != m_gen.worker || job.queued != m_gen.queued;
-            if (job.running && changedState)
+            changedState = !Shape(job, m_gen) || others.size() != m_genOthers.size();
+            for (size_t i = 0; !changedState && i < others.size(); ++i)
             {
-                // A detached job Gibson found running when it started has been at it a while.
-                m_genStarted = Now() - std::max(0.0, job.elapsed);
+                changedState = !Shape(others[i], m_genOthers[i]);
             }
             m_gen = job;
+            m_genOthers = job.running ? others : std::vector<PeerGenJob>{};
+            m_genSetAt = Now();
         }
         PushGenJob(changedState);
     }
@@ -91,9 +101,15 @@ namespace Gibson
     Fields StatsExchange::GenFrame() const
     {
         std::lock_guard lock(m_mutex);
+        const double since = std::max(0.0, Now() - m_genSetAt);
         PeerGenJob job = m_gen;
-        job.elapsed = job.running ? std::max(0.0, Now() - m_genStarted) : 0;
-        return EncodeGenJob(job);
+        job.elapsed = job.running ? std::max(0.0, job.elapsed) + since : 0;
+        std::vector<PeerGenJob> others = m_genOthers;
+        for (PeerGenJob& other : others)
+        {
+            other.elapsed = std::max(0.0, other.elapsed) + since;
+        }
+        return EncodeGenJob(job, others);
     }
 
     void StatsExchange::SetWorkers(const std::vector<PeerWorker>& workers)
@@ -123,7 +139,8 @@ namespace Gibson
     {
         {
             std::lock_guard lock(m_mutex);
-            if (!m_gen.running)
+            // Idle, it still says how many jobs it may run (so its free slots show), once that is known.
+            if (!m_gen.running && m_gen.limit <= 0)
             {
                 return std::nullopt;
             }

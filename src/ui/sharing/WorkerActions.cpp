@@ -27,7 +27,9 @@ namespace Gibson
         {
             return;
         }
-        if (!service->StopLocalJob())
+        // The one job this figure has; a uri with no figure names the worker, and all it has.
+        const bool stopped = ref->figure.empty() ? service->StopLocalJob(ref->worker) : service->StopLocalJobByKey(ref->figure);
+        if (!stopped)
         {
             m_notifier.Note("Nothing to stop", "No job is running here now.", {}, nullptr);
         }

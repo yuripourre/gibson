@@ -6,12 +6,21 @@
 //
 //   request   GENCAPS                                   reply OK <caps-json-hex>, or ERR <why>
 //   request   GENSTATUS                                 reply OK <status-json-hex> <summary-text-hex>, or ERR <why>
-//   request   GEN <label-hex> <spec-json-hex> <inputs>  reply OK, or ERR <why>
+//   request   GEN <label-hex> <spec-json-hex> <inputs> [<needs>]  reply OK, or ERR <why>
 //   to them   FILE <name-hex> <size> + raw bytes (each input), CANCEL
 //   to us     LOG <line-hex>, then FILE <name-hex> <size> + raw bytes (each file in out/),
 //             and DONE <exit-code>; or FAIL <why-hex> instead
 //
 // Text is hex because a frame's fields have no newlines.
+//
+// A computer may run several jobs at once (gen-jobs, [gen-resources]; see
+// GenSlots.h for what a job needs and who goes first). <needs> is what the job
+// needs, "gpu,cpu" (GenSlots: ParseGenNeeds), sent only when it names some;
+// the server adds the spec's own "needs". An older Gibson knows only the
+// four-field GEN and GENSTART and answers the five-field ones with ERR
+// unknown request: the asking end then sends them again without <needs>
+// (that computer runs one job at a time anyway). GENCAPS's caps get the
+// computer's "slots" (GenSlotsJson) added to the worker's JSON object.
 //
 // A worker reports progress with stderr lines `PROGRESS <0..1> <message>`. They
 // travel as LOG lines like any other, and the computer running the job also
@@ -19,6 +28,11 @@
 // the GENJOB control frame its watchers get:
 //
 //   control   GENJOB <running 0|1> <label-hex> <permille, -1: none> <message-hex> <elapsed-seconds> [<worker-hex>] [<queued>]
+//             [<jobs-limit> <more> then <label-hex> <permille> <message-hex> <elapsed-seconds> <worker-hex> for each]
+//
+// The first job is the one that has run longest; the jobs it runs beside it
+// follow as <more> groups of five, with how many it runs at once. An older
+// Gibson reads the first job only, and sends no more than eight fields.
 //
 // Its workers (`<gen-command> workers`, one `name TAB ready TAB reason TAB kinds`
 // line each) go to watchers too; the worker that has a job says so first with a
@@ -28,13 +42,13 @@
 //
 // Detached jobs (GenJobs) are the same jobs, but each lives in a folder of its
 // own that outlasts the connection and this Gibson (an update, a crash): the
-// caller may go away and come back for the result. While a job runs here
-// (attached or detached) new detached jobs wait in line, first come first
-// served; an attached GEN is still refused while anything runs or waits. A
+// caller may go away and come back for the result. When there is no room for
+// it here (see GenSlots.h) a new detached job waits in line; an attached GEN
+// is refused with "Busy with another job." when it would have to wait. A
 // finished job's files and log stay until they are fetched with remove=1 or
 // removed. Any paired computer may list, follow, fetch, cancel or remove any job.
 //
-//   request   GENSTART <label-hex> <spec-json-hex> <inputs>  reply OK <id>, or ERR <why>
+//   request   GENSTART <label-hex> <spec-json-hex> <inputs> [<needs>]  reply OK <id>, or ERR <why>
 //   to them   FILE <name-hex> <size> + raw bytes (each input), or CANCEL
 //   to us     STARTED <id>, or QUEUED <id> <position> (1: next); or FAIL <why-hex>
 //   request   GENJOBS                                        reply OK <jobs-json-hex> <summary-text-hex>
@@ -57,6 +71,7 @@
 // Fields past the ones listed are ignored, so later versions can add some.
 
 #include "Channel.h"
+#include "GenSlots.h"
 #include "Peer.h"
 #include "Wire.h"
 
@@ -97,6 +112,8 @@ namespace Gibson
         std::string spec;
         // How many FILE frames follow the OK.
         int inputs{};
+        // What it needs (GenSlots.h), as the asking end names it; empty: nothing named.
+        std::vector<std::string> needs{};
     };
 
     // A name in a job folder: one plain file name (see ValidFileName: no slash,
@@ -112,6 +129,10 @@ namespace Gibson
 
     Fields EncodeGenCapsReply(const std::string& caps);
     std::optional<std::string> ParseGenCapsReply(const Fields& reply);
+    // The worker's caps with "slots" added, when they are a JSON object; as they are otherwise.
+    std::string GenCapsWithSlots(const std::string& caps, const std::string& slotsJson);
+    // Whether `reply` is an older Gibson's answer to a request it does not know.
+    bool IsUnknownRequest(const Fields& reply);
 
     // A frame of the stream after the OK, from either side.
     struct GenFrame
@@ -140,7 +161,9 @@ namespace Gibson
     // The script the worker runs as, in the user's shell: `command verb arg`,
     // with what it writes on fd 3 and 4 as its stdout and stderr, so whatever
     // the shell's own startup files print is not mistaken for the worker's.
-    std::string GenWorkerScript(const std::string& command, const std::string& verb, const std::string& argument);
+    // `environment` is exported first (after the startup files, so it wins).
+    std::string GenWorkerScript(const std::string& command, const std::string& verb, const std::string& argument,
+        const std::vector<std::pair<std::string, std::string>>& environment = {});
     // The argv that runs `script` in `shell` as a login shell with the rc files read.
     std::vector<std::string> GenWorkerArgv(const std::string& shell, const std::string& script);
 
@@ -192,6 +215,8 @@ namespace Gibson
         std::string error;
         // Names of the files written into the out folder.
         std::vector<std::string> files;
+        // The request named needs and that computer's Gibson is older: it went without them.
+        bool needsDropped{};
     };
 
     // Where a detached job stands.
@@ -246,6 +271,10 @@ namespace Gibson
         int pid{};
         uint64_t pidStart{};
         std::string boot;
+        // What it needs (never empty for a job this version took in; empty: one
+        // from an older Gibson, which said nothing), and the slots it holds while it runs.
+        std::vector<std::string> needs;
+        GenSlotMap slots;
 
         bool operator==(const GenJobRecord&) const = default;
     };
@@ -266,7 +295,8 @@ namespace Gibson
     // "for", "peer", "state", "position" (null unless queued), "sent" (seconds
     // ago), "ran" (seconds it has run, null before it starts), "ended" (seconds
     // ago, null), "progress" (null: none), "message", "exitCode" (null), "outcome",
-    // "worker"}]}, in line order then oldest first.
+    // "worker", "needs" (["cpu"]), "slots" ({"cpu":0} while it runs)}]}, the
+    // running ones first, then the line in order, then the rest oldest first.
     std::string GenJobsJson(const std::vector<GenJobListing>& jobs, bool attached, double now);
     // The same for people, one line each: "<id>  queued  #1 · fire wall for laptop · sent 2m ago".
     std::string GenJobsText(const std::vector<GenJobListing>& jobs, bool attached, double now);
@@ -353,6 +383,8 @@ namespace Gibson
         // 0: started; otherwise its place in line.
         int position{};
         std::string error;
+        // The request named needs and that computer's Gibson is older: it went without them.
+        bool needsDropped{};
     };
 
     // The asking end of one job on a connected channel. Run() (or Start,
@@ -386,6 +418,9 @@ namespace Gibson
         void Cancel();
 
     private:
+        // Writes `fields` (with <needs> when `request` names some) and reads the
+        // reply; an older Gibson's "unknown request" is asked again without them.
+        bool Ask(const char* verb, const GenRequest& request, Fields& reply, bool& needsDropped);
         bool SendInputs(const std::vector<std::string>& inputs, std::string& error);
         // LOG, FILE (into `outFolder`) and the closing DONE or FAIL.
         void Receive(const std::string& outFolder, const std::function<void(const std::string&)>& log, GenOutcome& outcome);
@@ -435,6 +470,8 @@ namespace Gibson
         std::string worker;
         // A detached job's id; empty for an attached one.
         std::string id;
+        // What it needs (GenSlots.h).
+        std::vector<std::string> needs;
         double startedAt{};
         // From the latest PROGRESS line; negative while there has been none.
         float progress{-1};
@@ -449,13 +486,14 @@ namespace Gibson
         int queued{};
     };
 
-    // The running job's state, shared by the GEN handler (which feeds it from
-    // the worker's thread) and GENSTATUS (any connection's thread).
+    // One running job's state, shared by the GEN handler or GenJobs (which feed
+    // it from the worker's thread) and GENSTATUS (any connection's thread).
     class GenJobState
     {
     public:
         // `id`: a detached job's; `startedAt` may be in the past (a job that ran on while Gibson was away).
-        void Start(const std::string& peer, const std::string& label, double startedAt, const std::string& id = {});
+        void Start(const std::string& peer, const std::string& label, double startedAt, const std::string& id = {},
+            const std::vector<std::string>& needs = {});
         // One log line; the progress when it was a PROGRESS line. A WORKER line
         // only records the worker (see Worker()) and is not kept as a line.
         std::optional<GenProgress> Line(std::string_view line);
@@ -473,13 +511,63 @@ namespace Gibson
         std::deque<std::string> m_lines;
     };
 
-    // GENSTATUS's JSON: {"running", "label", "for" (the asking computer's name),
-    // "job" (a detached job's id), "elapsed", "progress" (null: none), "message",
-    // "remaining" (seconds, null until there is progress), "lines", "queued"
-    // (detached jobs waiting, when any), "last": {"label", "outcome", "ago"}}.
-    std::string GenStatusJson(const GenJobSnapshot& job, const std::string& peerName, double now);
+    // Every job running here, attached and detached, each with its own state;
+    // and the last one that ended. Thread-safe.
+    class GenBoard
+    {
+    public:
+        // A job starts, known by `key` (a detached job's id, or NewAttachedKey()): its state, started.
+        std::shared_ptr<GenJobState> Begin(const std::string& key, const std::string& peer, const std::string& label, double startedAt,
+            const std::string& id = {}, const std::vector<std::string>& needs = {});
+        std::shared_ptr<GenJobState> Find(const std::string& key) const;
+        // It ended: it is the last job now (if it had begun) and off the board.
+        void End(const std::string& key, const std::string& outcome, double now);
+        // The running jobs, the one that has run longest first, each with its key.
+        std::vector<std::pair<std::string, GenJobSnapshot>> Running() const;
+        // The last job that ended (its last* fields), and nothing running.
+        GenJobSnapshot Last() const;
+        // This computer's user asks to stop running jobs: those `which` picks
+        // (null: all). How many were asked.
+        int RequestStop(const std::function<bool(const GenJobSnapshot&)>& which = {});
+        // A key of its own for an attached job.
+        std::string NewAttachedKey();
+
+    private:
+        mutable std::mutex m_mutex;
+        // In the order they began.
+        std::vector<std::pair<std::string, std::shared_ptr<GenJobState>>> m_jobs;
+        GenJobSnapshot m_last;
+        uint64_t m_attached{};
+    };
+
+    // What GENSTATUS tells: the jobs running (oldest first, each with its
+    // asking computer's name), the last one that ended, the line and the slots.
+    struct GenStatusView
+    {
+        std::vector<GenJobSnapshot> running;
+        std::vector<std::string> names;
+        GenJobSnapshot last;
+        int queued{};
+        // GenSlotsJson and GenSlotsText; empty: left out.
+        std::string slotsJson;
+        std::string slotsText;
+        // Jobs it may run at once: past one, the text says how many run.
+        int limit{1};
+    };
+    // GENSTATUS's JSON: {"running", then the job that has run longest: "label",
+    // "for" (the asking computer's name), "job" (a detached job's id),
+    // "elapsed", "progress" (null: none), "message", "remaining" (seconds, null
+    // until there is progress), "lines"; "jobs": every running job in that
+    // shape plus "worker" and "needs" (when any runs), "queued" (detached jobs
+    // waiting, when any), "slots" (GenSlotsJson), "last": {"label", "outcome", "ago"}}.
+    // The fields of the first job stay where older callers read them.
+    std::string GenStatusJson(const GenStatusView& status, double now);
     // The same for people: "lifter-v3 for laptop: 42% · step 25000/60000 ·
-    // running 12m, about 16m left", the last log lines, or "Idle (last: ...)".
+    // running 12m, about 16m left" and the last log lines, for each running
+    // job (after a line of how many run, when it may run several), or "Idle (last: ...)".
+    std::string GenStatusText(const GenStatusView& status, double now);
+    // The same for one job (or none, with its last* fields).
+    std::string GenStatusJson(const GenJobSnapshot& job, const std::string& peerName, double now);
     std::string GenStatusText(const GenJobSnapshot& job, const std::string& peerName, double now);
     struct GenStatusReply
     {
@@ -499,8 +587,19 @@ namespace Gibson
     std::string GenReplyError(const Fields& reply);
 
     // The GENJOB control frame (see the top), and back; nullopt for a bad one.
-    Fields EncodeGenJob(const PeerGenJob& job);
-    std::optional<PeerGenJob> ParseGenJob(const Fields& frame);
+    // `job` is the first (or only) running job, with the computer's queue and
+    // limit; `others` the jobs it runs beside it (at most MaxGenJobsAtOnce in all).
+    Fields EncodeGenJob(const PeerGenJob& job, const std::vector<PeerGenJob>& others = {});
+    std::optional<PeerGenJob> ParseGenJob(const Fields& frame, std::vector<PeerGenJob>* others = nullptr);
+
+    // One job, as the callbacks below name it: its key (as on the GenBoard),
+    // the asking computer's fingerprint and the job's label.
+    struct GenJobRef
+    {
+        std::string key;
+        std::string peer;
+        std::string label;
+    };
 
     // What runs jobs on this computer, and what to tell the user about them.
     struct GenSettings
@@ -512,16 +611,19 @@ namespace Gibson
         int timeoutSeconds{DefaultGenTimeoutSeconds};
         // Where job folders are made (~/.cache/gibson/gen).
         std::string folder;
-        // A job started and ended (worker threads): who, its label, and how it went.
-        std::function<void(const std::string& peer, const std::string& label)> started;
-        std::function<void(const std::string& peer, const std::string& label, const std::string& outcome)> ended;
+        // What may run at once (gen-jobs, [gen-resources]).
+        GenLimits limits{};
+        // A job started (when: a detached job found running may have started
+        // before this Gibson) and ended (worker threads), and how it went.
+        std::function<void(const GenJobRef& job, double startedAt)> started{};
+        std::function<void(const GenJobRef& job, const std::string& outcome)> ended{};
         // The worker printed a PROGRESS line (a worker thread).
-        std::function<void(const std::string& peer, const std::string& label, const GenProgress& progress)> progressed;
+        std::function<void(const GenJobRef& job, const GenProgress& progress)> progressed{};
         // The worker that has the job said its name (a worker thread).
-        std::function<void(const std::string& peer, const std::string& label, const std::string& worker)> workerNamed;
+        std::function<void(const GenJobRef& job, const std::string& worker)> workerNamed{};
         // How many detached jobs wait their turn, each time it changes (any thread).
-        std::function<void(int queued)> queueChanged;
-        // The running job (attached or detached), for GENSTATUS.
-        std::shared_ptr<GenJobState> job{std::make_shared<GenJobState>()};
+        std::function<void(int queued)> queueChanged{};
+        // The running jobs (attached and detached), for GENSTATUS.
+        std::shared_ptr<GenBoard> board{std::make_shared<GenBoard>()};
     };
 }

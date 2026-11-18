@@ -189,14 +189,17 @@ in its constructor) and test it as in `tests/share/PluginTest.cpp` and
 (`GEN` and `GENCAPS`, in `handlers/GenHandler.cpp`, with the frames as pure
 functions in `Generation.h`) sit behind two gates, `generate` and then a
 `gen-command` being set, and stream a child process's output and files both
-ways. `GENSTATUS` (behind `generate` alone) reports the running job, which
-`GenJobState` keeps from the worker's `PROGRESS` lines, and the control
-link's `GENJOB` frames carry it to watching computers. Detached jobs
-(`GENSTART`, `GENJOBS`, `GENATTACH`, `GENFETCH`, `GENCANCEL`, `GENREMOVE`, in
-`handlers/GenJobHandlers.cpp`) live in `GenJobs`: their folders, the line, the
-supervisor that outlives Gibson, and picking them up again when it starts.
-The same `GenJobState` and callbacks serve both, so a detached job looks like
-any other to `GENSTATUS`, the figures and the notification. Only the core of the protocol (hello, pairing,
+ways. `GENSTATUS` (behind `generate` alone) reports the running jobs, each
+with a `GenJobState` on the `GenBoard` kept from its worker's `PROGRESS`
+lines, and the control link's `GENJOB` frames carry them to watching
+computers. Detached jobs (`GENSTART`, `GENJOBS`, `GENATTACH`, `GENFETCH`,
+`GENCANCEL`, `GENREMOVE`, in `handlers/GenJobHandlers.cpp`) live in `GenJobs`:
+their folders, the line, the supervisor that outlives Gibson, and picking
+them up again when it starts. `GenJobs` also holds the slots every running
+job takes, attached or detached; what may run side by side and who starts
+next are pure functions in `GenSlots.h`. The same board and callbacks serve
+both, so a detached job looks like any other to `GENSTATUS`, the figures and
+the notification. Only the core of the protocol (hello, pairing,
 files, the control link) is in `MakeBuiltinProtocol`.
 
 ### A service on the islands
@@ -284,8 +287,8 @@ running here with sharing on: it is how `gibson-gen` finds the others.
 ```sh
 gibson-gen peers [--json]                 # paired computers: name, fingerprint, online, address and port
 gibson-gen caps --peer studio             # what the worker there can make, as JSON
-gibson-gen status --peer studio [--json]  # what its job is doing: progress, time left, last lines
-gibson-gen run --peer studio --spec spec.json --input key.png --out out/ [--label fire-wall-clip]
+gibson-gen status --peer studio [--json]  # what its jobs are doing: progress, time left, last lines
+gibson-gen run --peer studio --spec spec.json --input key.png --out out/ [--label fire-wall-clip] [--needs gpu]
 ```
 
 `--peer` is a computer's name or the start of its fingerprint. `run` prints the
@@ -299,7 +302,7 @@ restarting (an update, a crash), and its files wait there until you come for
 them.
 
 ```sh
-gibson-gen start --peer studio --spec spec.json [--input key.png]... [--label text]  # prints the job's id
+gibson-gen start --peer studio --spec spec.json [--input key.png]... [--label text] [--needs gpu]...  # prints the job's id
 gibson-gen jobs --peer studio [--json]                     # its detached jobs: waiting, running, ended
 gibson-gen attach --peer studio <id> [--from N]            # its log from line N, live until it ends
 gibson-gen fetch --peer studio <id> --out out/ [--keep]    # its files; removes it there unless --keep
@@ -307,15 +310,20 @@ gibson-gen cancel --peer studio <id>                       # out of the line, or
 gibson-gen remove --peer studio <id>                       # an ended job and its files, gone
 ```
 
-While that computer runs a job, detached jobs wait in line and start in the
-order they came; `start` says where it went ("queued, 2nd in line"). An
-attached `run` is refused with "Busy with another job." while anything runs
-or waits, as before. `attach` and `fetch` exit with the job's exit code (70
+When that computer has no room for it (see Several jobs at once under Other
+computers), a detached job waits in line; `start` says where it went
+("queued, 2nd in line"). An attached `run` never waits: it is refused with
+"Busy with another job." when it would have to. `--needs gpu` (repeatable:
+`--needs gpu --needs cpu`) says what the job takes there; a job that names
+nothing needs `cpu`. `caps` and `status --json` show that computer's limits
+and what is free now under `"slots"`, to pick a computer by. `attach` and `fetch` exit with the job's exit code (70
 when it failed or was cancelled, with why); Ctrl+C in `attach` only stops
 following, and it tells the `--from` to pick up at. Nothing is swept by age:
 a job stays until it is fetched or removed (at most 100 are kept). Any paired
 computer may list, follow, fetch, cancel or remove any job there. An older
-Gibson there answers "does not know detached jobs yet (update it first)".
+Gibson there answers "does not know detached jobs yet (update it first)". One
+from before several jobs could run side by side takes jobs as before, one at
+a time, and leaves out `--needs` (`gibson-gen` says so).
 
 ### Updating another computer from a terminal
 
@@ -440,8 +448,8 @@ else needs setting up: each one appears as a smaller station pad in front of the
   Then paired computers can send it jobs with `gibson-gen` (see Run): each one
   gets a folder of its own under `~/.cache/gibson/gen/` (removed when it ends,
   however it ends), runs `<gen-command> run <folder>` in your login shell for
-  at most `gen-timeout` seconds, one job at a time, and the files it writes
-  come back. A notification says what is being made, and for whom. Like
+  at most `gen-timeout` seconds, one job at a time unless you let it run more
+  (`gen-jobs`, below), and the files it writes come back. A notification says what is being made, and for whom. Like
   `remote-commands`, this runs a program as you on their behalf: turn it on
   only on a machine whose paired computers you trust.
   **Detached jobs** (`gibson-gen start`, `gibson-run --detach`) are kept in
@@ -460,7 +468,9 @@ else needs setting up: each one appears as a smaller station pad in front of the
   **Run code there.** `make install` turns this on: it sets `generate=true`,
   `gen-command=<bin>/gen-dispatch` and `gen-timeout=21600` in `gibson.conf`
   when they are not set yet, and leaves values you set alone. `make install
-  GENERATE=off` skips it. Restart Gibson afterwards (`make reload`).
+  GENERATE=off` skips it. It does not set `gen-jobs` or `[gen-resources]`: a
+  computer runs one job at a time until you do (below). Restart Gibson
+  afterwards (`make reload`).
   `gen-dispatch` has a built-in `run` worker that runs the code a job carries,
   in the job's folder. Only paired computers can send jobs: Gibson refuses
   every other caller, and the link is pinned to the paired fingerprint. Send
@@ -469,7 +479,7 @@ else needs setting up: each one appears as a smaller station pad in front of the
   ```sh
   gibson-run --peer Hunyuan -- nvidia-smi
   gibson-run --peer Hunyuan -c 'python3 inputs/train.py > out/log.txt' --input train.py --state lifter
-  gibson-run --peer Hunyuan --detach -c 'python3 inputs/train.py' --input train.py --state lifter   # prints its id
+  gibson-run --peer Hunyuan --detach -c 'python3 inputs/train.py' --input train.py --state lifter --needs gpu   # prints its id
   gibson-run --peer Hunyuan --attach <id> --out results/   # follow it, then get its files
   gibson-run --peer Hunyuan --fetch <id> --out results/    # only the files, once it ended
   ```
@@ -501,45 +511,107 @@ else needs setting up: each one appears as a smaller station pad in front of the
 
   A job goes to the worker its `spec.json` names in `"worker"`. `caps` prints
   the default worker's caps with every worker's under `"workers"`; `run`'s
-  includes this computer's GPUs. Still one job at a time per computer;
-  detached jobs wait their turn.
+  includes this computer's GPUs.
+
+  **Several jobs at once.** By default a computer runs one job at a time
+  (attached and detached together) and the rest wait their turn. To keep it
+  busier, say in its `gibson.conf` how many may run at once and how many
+  slots each resource has (names are yours to choose):
+
+  ```ini
+  [gibson]
+  gen-jobs=3        # jobs at once, in all
+
+  [gen-resources]
+  gpu=1             # one GPU job at a time
+  cpu=2             # two CPU-heavy jobs at a time
+  ```
+
+  A job takes one slot of each resource it names (`gibson-gen run|start
+  --needs gpu`, `gibson-run --needs gpu`, or `"needs": "gpu"` /
+  `["gpu", "cpu"]` in its `spec.json`; they add up). A job that names nothing
+  needs `cpu`; one that names something needs only that, so a GPU training
+  that also loads the cores says `--needs gpu --needs cpu`. A resource not
+  listed is bounded only by `gen-jobs`; `0` refuses the jobs that need it.
+  With the lines above, a GPU training and two CPU jobs run side by side, and
+  a second GPU job waits for the GPU while CPU jobs go on.
+  Who starts: the line is walked in the order jobs came, and each one starts
+  when `gen-jobs` has room and every resource it needs has a slot free that no
+  job ahead of it in line is waiting for. So a job that fits goes past one
+  that does not (a CPU job past a GPU job waiting for the GPU), but never by
+  taking what that one waits for: each waiting job claims one slot of
+  everything it needs. The one passed is not starved: what it waits for is
+  held only by jobs already running, and when one of those ends it frees a
+  `gen-jobs` slot too, which the oldest waiting job is offered first. The
+  price is that a claimed slot can stay empty while its job waits for
+  something else (a GPU+CPU job waiting for the GPU keeps one CPU slot back).
+  The worker learns its slots from `GIBSON_NEEDS=cpu,gpu` and
+  `GIBSON_SLOTS=cpu:0/2,gpu:1/2` (slot/limit) in its environment;
+  `gen-dispatch`'s `run` worker gives a job in gpu slot N the Nth GPU
+  (`CUDA_VISIBLE_DEVICES`, `HIP_VISIBLE_DEVICES`) when `gpu` is above 1 and
+  the computer has several, unless the job chose one itself. Two jobs that
+  name the same `--state` may now run at once.
+  `caps` and `status --json` show the limits and what a job sent now could
+  take under `"slots"`; `jobs` says what each job needs. A job that was
+  already waiting or running when Gibson was updated to this version said
+  nothing about what it needs: it is taken to need every resource with a
+  limit, so it runs alone as before (put `"needs": "gpu"` in its
+  `~/.cache/gibson/jobs/<id>/job.json` and restart Gibson to change that).
+  A computer with an older Gibson runs one job at a time and ignores what jobs
+  need, and the newer ones see it that way.
 
   **Progress.** A worker reports progress with stderr lines
   `PROGRESS <0..1> <message>`, for example `PROGRESS 0.42 step 25000/60000`.
   The computer running the job keeps the latest one and its last 20 log lines:
 
   - `gibson-gen status --peer Hunyuan` shows them from any paired computer:
-    `lifter for laptop: 42% · step 25000/60000 · running 12m, about 16m left`.
-    `--json` gives the same for scripts.
+    `lifter for laptop: 42% · step 25000/60000 · running 12m, about 16m left`,
+    one such line per job when it runs several (after "Running 2 of 3 jobs ·
+    gpu 1 of 1 · cpu 1 of 2"). `--json` gives the same for scripts: the job
+    that has run longest at the top as before, every one under `"jobs"`.
   - The notification "Generating X for Y" updates in place with the
-    percentage, and says how the job ended. This needs the extension from this
-    version: log in again once after installing.
+    percentage, and says how the job ended; each job running has its own.
+    This needs the extension from this version: log in again once after
+    installing.
   - Paired computers whose window shows this one see "Generating 42% · X" on
-    its door, a bar for the progress, and the message and time left on hover
-    (with "2 more waiting" when detached jobs wait behind it).
-    Older Gibsons ignore that frame.
+    its door ("Generating 2 jobs" when it runs several), a bar for the
+    progress (of them all), and the message and time left on hover (with "2
+    more waiting" when detached jobs wait behind it), for each job.
+    Older Gibsons ignore that frame, and show only the first of several jobs.
   - A detached job does all of this like an attached one, also when Gibson
     picks it up again after a restart.
 
-  **Worker figures.** Each worker has a hard hat with a plus on its front:
-  on a paired computer's island (toward the front left), and in front of
-  your own pad for this computer's. Its hat color comes from its name.
+  **Worker figures.** A computer's jobs stand as little workers in hard
+  hats with a plus on the front: on a paired computer's island (toward the
+  front left), and in front of your own pad for this computer's. There is
+  one figure per running job, then one per free job slot (`gen-jobs` less
+  the jobs running; one for a computer that sets no limit, or runs an older
+  Gibson), so you can see both how busy it is and how much room is left. At
+  most four stand; "+2" counts the rest.
 
-  - **Busy:** the whole worker stands under its hat and bobs, with a bar and
-    "42%" over its head.
-  - **Idle:** only its hat, lying on the floor. Point at a hat and its
+  - **Colors are worker types.** The default worker (`gen-dispatch`'s built-in
+    `run`) is yellow with a green plus. Every other worker has a hue of its
+    own (cyan, magenta, orange, blue, pink or violet, picked by its name, the
+    same on every computer) with a dark plus, and its name under the figure.
+    Free slots are yellow, since any job may land there.
+  - **A job:** the worker stands and bobs, with its own bar and "42%" over
+    its head; its title is the job's label.
+  - **A free slot:** only its hat, lying on the floor. Point at a hat and its
     worker pops up from under it; it goes back when the pointer leaves.
-  - **Not ready:** the hat is greyed out (its `caps` failed). Hover to see
-    why.
-  - **Computer away:** the hat is grey like the rest of that island.
+  - **Not ready:** a free slot's hat is greyed out when the default worker's
+    `caps` failed. Hover to see why.
+  - **Computer away:** the hats are grey like the rest of that island.
 
-  Hovering shows what it makes and the job it has, with the time left. On
-  your own figures it also shows the job's last log lines. Right-click a
-  figure for its menu:
+  Hovering a job's figure shows its progress and time left, what its worker
+  makes, and, on your own, the job's last log lines; when jobs wait and no
+  slot is free it says "Waiting: Hunyuan runs one job at a time". A free
+  slot says whether it is ready (and how many jobs wait for what they need)
+  and lists the workers. Right-click a figure for its menu:
 
-  - **Stop the Job** on your own figure. The asking computer is told
-    "Stopped by that computer's user." (a detached job is cancelled with that
-    reason, its files kept).
+  - **Stop the Job** on your own job's figure: that job only, not the ones
+    running beside it. The asking computer is told "Stopped by that
+    computer's user." (a detached job is cancelled with that reason, its
+    files kept).
   - **Show the Job's Log** on another computer's figure (`gibson-gen status`,
     refreshed in a terminal).
   - **Update Gibson Through This Worker** on another computer's `run` figure
@@ -550,9 +622,10 @@ else needs setting up: each one appears as a smaller station pad in front of the
   every 10 minutes when a computer starts watching. Each worker is one line,
   tab-separated: name, `1` or `0` for ready, why not, and kinds. `gen-dispatch`
   answers that from every worker's `caps`, and starts each job with a
-  `WORKER <name>` stderr line so the right figure gets busy. A gen-command
-  without `workers` stands as one figure named after its program. Older
-  Gibsons send no list, so they show no figures.
+  `WORKER <name>` stderr line so its figure takes that worker's color (until
+  it says, the first worker listed stands for it). A gen-command without
+  `workers` counts as one worker named after its program. Older Gibsons send
+  no list, so they show no figures.
 - **Right-click a door** for Pair and Open, Forget This Computer or Never Allow
   This Computer.
 
@@ -614,6 +687,11 @@ updates=ask                      # a paired computer sends a new Gibson: ask, au
 generate=false                   # let paired computers run jobs here (runs gen-command as you); make install sets it to true
 gen-command=                     # the worker those jobs run (make install: gen-dispatch); through your login shell
 gen-timeout=3600                 # seconds before a job is stopped
+gen-jobs=1                       # jobs at once, attached and detached together (see Several jobs at once)
+
+[gen-resources]                  # slots per resource a job may need (--needs); none listed: only gen-jobs bounds them
+gpu=1
+cpu=2                            # a job that names nothing needs cpu; 0 refuses the jobs that need it
 ```
 
 `world.ini` is plain text, one `[object N]` group per object (type, name,

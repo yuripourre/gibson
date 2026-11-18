@@ -5,8 +5,8 @@
 //   gibson-gen peers [--json]
 //   gibson-gen caps --peer <name>
 //   gibson-gen status --peer <name> [--json]
-//   gibson-gen run --peer <name> --spec spec.json [--input file]... --out <dir> [--label text]
-//   gibson-gen start --peer <name> --spec spec.json [--input file]... [--label text]
+//   gibson-gen run --peer <name> --spec spec.json [--input file]... --out <dir> [--label text] [--needs resource]...
+//   gibson-gen start --peer <name> --spec spec.json [--input file]... [--label text] [--needs resource]...
 //   gibson-gen jobs --peer <name> [--json]
 //   gibson-gen attach --peer <name> <id> [--from N]
 //   gibson-gen fetch --peer <name> <id> --out <dir> [--keep]
@@ -54,6 +54,8 @@ namespace Gibson
         std::string out;
         // Empty: the spec file's name without .json.
         std::string label;
+        // run, start: what the job needs there (GenSlots.h), sorted, each once; empty: what its spec says, else cpu.
+        std::vector<std::string> needs;
         // A detached job (attach, fetch, cancel, remove).
         std::string id;
         // attach: the first log line to show (0: from the start).

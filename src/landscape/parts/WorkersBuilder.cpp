@@ -21,39 +21,74 @@ namespace Gibson
         constexpr float PercentLift = 1.45f;
         constexpr float PickHalf = 0.45f;
         constexpr float BarGlow = 0.6f;
-        // gen-dispatch's built-in worker: the word is not a name worth painting on the pad.
-        constexpr const char* DefaultWorkerName = "run";
+
+        const PeerWorker* WorkerNamed(const PeerView& peer, const std::string& name)
+        {
+            const auto found = std::find_if(peer.workers.begin(), peer.workers.end(), [&](const PeerWorker& w) { return w.name == name; });
+            return found == peer.workers.end() ? nullptr : &*found;
+        }
+
+        // What a free slot stands for: the default worker when listed, else the first.
+        const PeerWorker& SlotWorker(const PeerView& peer)
+        {
+            const PeerWorker* standard = WorkerNamed(peer, DefaultWorkerName);
+            return standard ? *standard : peer.workers.front();
+        }
     }
 
-    bool WorkerBusy(const PeerView& peer, size_t index)
+    int FreeJobSlots(const PeerView& peer)
     {
-        if (!peer.gen.running || index >= peer.workers.size())
+        // An older Gibson does not say: one at a time.
+        const int limit = std::max(1, peer.gen.limit);
+        return std::max(0, limit - static_cast<int>(RunningGenJobs(peer).size()));
+    }
+
+    std::vector<PadFigure> PadFigures(const PeerView& peer)
+    {
+        std::vector<PadFigure> figures;
+        if (peer.workers.empty())
         {
-            return false;
+            return figures;
         }
-        if (peer.gen.worker.empty())
+        int other = 0;
+        for (const PeerGenJob* job : RunningGenJobs(peer))
         {
-            return index == 0;
+            PadFigure figure;
+            figure.job = job;
+            figure.worker = job->worker.empty() ? peer.workers.front().name : job->worker;
+            // This computer's own job by its key, so its menu stops that one; another's by its place.
+            const std::string name = peer.self && !job->key.empty() ? job->key : "job" + std::to_string(++other);
+            figure.uri = MakeWorkerUri(peer.fingerprint, figure.worker, name);
+            figures.push_back(std::move(figure));
         }
-        return peer.workers[index].name == peer.gen.worker;
+        const std::string slot = SlotWorker(peer).name;
+        for (int i = 1; i <= FreeJobSlots(peer); ++i)
+        {
+            figures.push_back({nullptr, slot, MakeWorkerUri(peer.fingerprint, slot, "free" + std::to_string(i))});
+        }
+        return figures;
+    }
+
+    std::optional<PadFigure> FindPadFigure(const PeerView& peer, const std::string& uri)
+    {
+        for (PadFigure& figure : PadFigures(peer))
+        {
+            if (figure.uri == uri)
+            {
+                return figure;
+            }
+        }
+        return std::nullopt;
     }
 
     bool AnyWorkerBusy(const PeerView& peer)
     {
-        const size_t shown = std::min(peer.workers.size(), MaxWorkerFigures);
-        for (size_t i = 0; i < shown; ++i)
-        {
-            if (WorkerBusy(peer, i))
-            {
-                return true;
-            }
-        }
-        return false;
+        return peer.gen.running && !peer.workers.empty();
     }
 
-    std::string MakeWorkerUri(const std::string& fingerprint, const std::string& worker)
+    std::string MakeWorkerUri(const std::string& fingerprint, const std::string& worker, const std::string& figure)
     {
-        return WorkerScheme + fingerprint + "/" + worker;
+        return WorkerScheme + fingerprint + "/" + worker + (figure.empty() ? std::string() : "/" + figure);
     }
 
     void BuildWorkers(const PeerView& peer, const WorkerRow& row, bool lit, float now, double wallNow, bool dark, LandGeometry& out,
@@ -61,25 +96,29 @@ namespace Gibson
     {
         const Palette& palette = PaletteFor(dark);
         const Signals& signals = SignalsFor(dark);
-        const size_t shown = std::min(peer.workers.size(), MaxWorkerFigures);
+        const std::vector<PadFigure> figures = PadFigures(peer);
+        const size_t shown = std::min(figures.size(), MaxWorkerFigures);
         const float h = row.height;
         for (size_t i = 0; i < shown; ++i)
         {
-            const PeerWorker& worker = peer.workers[i];
+            const PadFigure& figure = figures[i];
+            const PeerGenJob* job = figure.job;
+            const PeerWorker* worker = WorkerNamed(peer, figure.worker);
+            const bool ready = worker == nullptr || worker->ready;
             const float x = row.x + static_cast<float>(i) * row.step;
-            const bool busy = lit && WorkerBusy(peer, i);
-            const WorkerPose pose = !lit ? WorkerPose::Away : busy ? WorkerPose::Busy : worker.ready ? WorkerPose::Idle : WorkerPose::NotReady;
-            const std::string uri = MakeWorkerUri(peer.fingerprint, worker.name);
-            AddWorkerFigure(out, x, row.baseY, row.z, h, WorkerHatColor(peer.name, i), pose, now, signals, raised ? raised(uri) : 0);
-            if (worker.name != DefaultWorkerName)
+            const bool busy = lit && job != nullptr;
+            const WorkerPose pose = !lit ? WorkerPose::Away : busy ? WorkerPose::Busy : ready ? WorkerPose::Idle : WorkerPose::NotReady;
+            AddWorkerFigure(out, x, row.baseY, row.z, h, WorkerColorsOf(figure.worker), pose, now, signals, raised ? raised(figure.uri) : 0);
+            // A job's worker, when it is not the default one (a free slot is anyone's).
+            if (job != nullptr && figure.worker != DefaultWorkerName)
             {
-                out.labels.push_back(PadLabel(worker.name, x, row.z + h * LabelGap, h * LabelHeight, lit ? palette.subtext : signals.stone * 1.6f));
+                out.labels.push_back(PadLabel(figure.worker, x, row.z + h * LabelGap, h * LabelHeight, lit ? palette.subtext : signals.stone * 1.6f));
             }
-            if (busy && peer.gen.progress >= 0)
+            if (busy && job->progress >= 0)
             {
                 const float y = row.baseY + h * BarLift;
                 const float width = h * BarWidth;
-                const float done = width * std::clamp(peer.gen.progress, 0.0f, 1.0f);
+                const float done = width * std::clamp(job->progress, 0.0f, 1.0f);
                 out.blocks.push_back(Block(x, y, row.z, width, h * BarHeight, h * BarDepth, signals.stone));
                 if (done > 0)
                 {
@@ -87,21 +126,23 @@ namespace Gibson
                     out.blocks.push_back(Lit(Block(x - width / 2 + done / 2, y, row.z + h * BarDepth * 0.1f, done, h * BarHeight * 1.05f, h * BarDepth * 1.1f, signals.ok),
                         BarGlow));
                 }
-                LandLabel percent{std::to_string(static_cast<int>(peer.gen.progress * PercentScale)) + "%", x, row.z, h * LabelHeight, signals.ok, 1};
+                LandLabel percent{std::to_string(static_cast<int>(job->progress * PercentScale)) + "%", x, row.z, h * LabelHeight, signals.ok, 1};
                 percent.upright = true;
                 percent.y = row.baseY + h * PercentLift;
                 out.labels.push_back(percent);
             }
             const float top = row.baseY + h * WorkerFigureTop(pose);
-            // The job's name while this worker has it; the computer and worker otherwise.
-            const std::string title = busy && !peer.gen.label.empty() ? peer.gen.label : peer.name + " · " + worker.name;
+            // The job's label while it runs; the computer and what the figure is otherwise.
+            const std::string title = job != nullptr && !job->label.empty() ? job->label
+                                      : job != nullptr                     ? peer.name + " · " + figure.worker
+                                                                           : peer.name + " · free slot";
             out.boxes.push_back({{x - h * PickHalf, row.baseY, row.z - h * PickHalf}, {x + h * PickHalf, top, row.z + h * PickHalf},
-                {title, WorkerDetail(peer, worker, busy, wallNow), {x, top, row.z}, 0, uri}});
+                {title, WorkerDetail(peer, worker, job, wallNow), {x, top, row.z}, 0, figure.uri}});
         }
-        if (peer.workers.size() > shown)
+        if (figures.size() > shown)
         {
             const float x = row.x + static_cast<float>(shown) * row.step;
-            out.labels.push_back(PadLabel("+" + std::to_string(peer.workers.size() - shown), x, row.z, h * LabelHeight, palette.subtext));
+            out.labels.push_back(PadLabel("+" + std::to_string(figures.size() - shown), x, row.z, h * LabelHeight, palette.subtext));
         }
     }
 }

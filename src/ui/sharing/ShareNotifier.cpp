@@ -116,38 +116,50 @@ namespace Gibson
         Note("“" + computer + "” is running a command here", what, {}, nullptr);
     }
 
-    void ShareNotifier::OnGenerating(const std::string& sender, const std::string& label)
+    void ShareNotifier::OnGenerating(const std::string& job, const std::string& sender, const std::string& label)
     {
         const std::string computer = SanitizeText(sender, MaxPeerNameBytes);
         const std::string title = "Generating " + SanitizeText(label, MaxNameBytes) + " for " + computer;
-        m_gen = GenNote{title};
-        Note(title, GenBody, {}, nullptr, [this, title](uint32_t id) {
-            if (m_gen.title == title)
+        const uint64_t serial = ++m_genSerial;
+        m_gen[job] = GenNote{title, 0, 0, -1, serial};
+        Note(title, GenBody, {}, nullptr, [this, job, serial](uint32_t id) {
+            const auto found = m_gen.find(job);
+            if (found != m_gen.end() && found->second.serial == serial)
             {
-                m_gen.id = id;
+                found->second.id = id;
             }
         });
     }
 
-    void ShareNotifier::OnGenProgress(const std::string&, const std::string&, float progress, const std::string& message)
+    void ShareNotifier::OnGenProgress(const std::string& job, const std::string&, const std::string&, float progress, const std::string& message)
     {
-        const int percent = static_cast<int>(progress * 100);
-        const int64_t now = g_get_monotonic_time();
-        if (m_gen.id == 0 || (now - m_gen.updatedAt < GenUpdateMicros && std::abs(percent - m_gen.percent) < GenUpdateStep))
+        const auto found = m_gen.find(job);
+        if (found == m_gen.end())
         {
             return;
         }
-        m_gen.updatedAt = now;
-        m_gen.percent = percent;
-        UpdateNotification(m_gen.id, m_gen.title + " · " + std::to_string(percent) + "%", message.empty() ? std::string(GenBody) : message, nullptr);
+        GenNote& note = found->second;
+        const int percent = static_cast<int>(progress * 100);
+        const int64_t now = g_get_monotonic_time();
+        if (note.id == 0 || (now - note.updatedAt < GenUpdateMicros && std::abs(percent - note.percent) < GenUpdateStep))
+        {
+            return;
+        }
+        note.updatedAt = now;
+        note.percent = percent;
+        UpdateNotification(note.id, note.title + " · " + std::to_string(percent) + "%", message.empty() ? std::string(GenBody) : message, nullptr);
     }
 
-    void ShareNotifier::OnGenEnded(const std::string& sender, const std::string& label, const std::string& outcome)
+    void ShareNotifier::OnGenEnded(const std::string& job, const std::string& sender, const std::string& label, const std::string& outcome)
     {
         const std::string what = SanitizeText(label, MaxNameBytes) + " for " + SanitizeText(sender, MaxPeerNameBytes);
         const std::string title = outcome == "exit 0" ? "Finished " + what : what + " stopped";
-        const uint32_t id = m_gen.id;
-        m_gen = GenNote{};
+        const auto found = m_gen.find(job);
+        const uint32_t id = found != m_gen.end() ? found->second.id : 0;
+        if (found != m_gen.end())
+        {
+            m_gen.erase(found);
+        }
         if (id == 0)
         {
             return;

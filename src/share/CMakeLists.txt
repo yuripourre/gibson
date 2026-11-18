@@ -13,6 +13,7 @@ gibson_package(share
         Discovery.cpp
         FetchCache.cpp
         GenJobs.cpp
+        GenSlots.cpp
         Generation.cpp
         GuardedPeerBook.cpp
         Identity.cpp

@@ -1,10 +1,12 @@
 #pragma once
 
-// GENCAPS, GEN and GENSTATUS: what the worker here can make, a job run by it
-// for a paired computer (in a job folder of its own that is gone afterwards),
-// and what that job is doing (GenJobState, fed by the worker's PROGRESS lines).
+// GENCAPS, GEN and GENSTATUS: what the worker here can make (and the slots
+// free), a job run by it for a paired computer (in a job folder of its own
+// that is gone afterwards), and what the jobs here are doing (each one's
+// GenJobState on the GenBoard, fed by its worker's PROGRESS lines).
 
 #include "BulkRouter.h"
+#include "Generation.h"
 
 #include <atomic>
 #include <functional>
@@ -39,11 +41,24 @@ namespace Gibson
         BulkNext Handle(BulkSession& session, const Fields& request) override;
     };
 
+    // GEN with four fields, or five (<needs>): one handler each, as the router matches the count.
     class GenHandler : public BulkHandler
     {
     public:
+        explicit GenHandler(size_t fields = 4)
+            : m_fields{fields}
+        {
+        }
         std::string_view Verb() const override { return "GEN"; }
-        size_t FieldCount() const override { return 4; }
+        size_t FieldCount() const override { return m_fields; }
         BulkNext Handle(BulkSession& session, const Fields& request) override;
+
+    private:
+        size_t m_fields;
     };
+
+    // What a job asks for in the end: the request's <needs> and its spec's
+    // "needs" together, or the default; nullopt and what to answer when they
+    // are bad, or this computer can never run them.
+    std::optional<std::vector<std::string>> GenJobNeeds(const GenRequest& request, const GenLimits& limits, std::string& error);
 }

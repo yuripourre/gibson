@@ -1,17 +1,24 @@
 #pragma once
 
-// A computer's generation workers as figures in a row on its pad (see
-// WorkerFigure): busy with the job (standing and bobbing, a progress bar over
-// its head), or else only its hat on the floor: idle, greyed when not ready,
-// grey while the computer is away.
+// A computer's generation jobs as figures in a row on its pad (see
+// WorkerFigure): one busy figure per running job (standing and bobbing, its
+// own progress bar and percentage over its head, its label as title, its own
+// hover card and menu), then one idle figure per free job slot (gen-jobs less
+// the jobs running; one for a computer that says no limit): only its hat on
+// the floor, greyed when the default worker is not ready, grey while the
+// computer is away. A figure's colors are its worker type's
+// (WorkerColorsOf): a free slot takes the default worker's, since any job
+// may land there. A computer that lists no workers has no figures.
 // Each answers to hover with what it does and to right-click with its menu
-// (gibson-worker://<fingerprint>/<worker>).
+// (gibson-worker://<fingerprint>/<worker>/<figure>).
 
 #include "LandParts.h"
 #include "Peer.h"
 
 #include <functional>
+#include <optional>
 #include <string>
+#include <vector>
 
 namespace Gibson
 {
@@ -29,13 +36,31 @@ namespace Gibson
         float baseY{};
     };
 
-    // Whether the worker at `index` has the running job: the one it names, or
-    // the first when the computer does not say (an older Gibson).
-    bool WorkerBusy(const PeerView& peer, size_t index);
+    // One figure on a pad: a running job, or a free job slot.
+    struct PadFigure
+    {
+        // The job it has (pointing into the PeerView); null for a free slot.
+        const PeerGenJob* job{};
+        // The worker type it stands for: the job's (the first listed when the
+        // job has not said, as an older Gibson's do not); for a free slot the
+        // default worker when listed, else the first.
+        std::string worker;
+        std::string uri;
+    };
+
+    // Every figure of `peer`: its running jobs, oldest first, then its free
+    // slots. None when it lists no workers (generation off, or an older Gibson).
+    std::vector<PadFigure> PadFigures(const PeerView& peer);
+    // The figure `uri` names, if `peer` has it now.
+    std::optional<PadFigure> FindPadFigure(const PeerView& peer, const std::string& uri);
+    // How many jobs it could take now beside those running.
+    int FreeJobSlots(const PeerView& peer);
     // Whether any figure of `peer` moves.
     bool AnyWorkerBusy(const PeerView& peer);
 
-    std::string MakeWorkerUri(const std::string& fingerprint, const std::string& worker);
+    // `figure` tells a computer's figures apart: a job's key on this computer,
+    // "job1", "job2"... on others, "free1"... for free slots.
+    std::string MakeWorkerUri(const std::string& fingerprint, const std::string& worker, const std::string& figure = {});
 
     // `raised` says how far each figure (by its uri) is lifted out of its hat (see AddWorkerFigure).
     void BuildWorkers(const PeerView& peer, const WorkerRow& row, bool lit, float now, double wallNow, bool dark, LandGeometry& out,

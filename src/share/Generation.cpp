@@ -30,6 +30,8 @@ namespace Gibson
         constexpr int DecimalBase = 10;
         constexpr size_t MaxNumberChars = 20;
         constexpr size_t RequestFields = 4;
+        // With <needs>.
+        constexpr size_t RequestFieldsWithNeeds = 5;
         constexpr int FileMode = 0600;
         // Open folders nftw may hold while it walks a job folder.
         constexpr int WalkFolders = 16;
@@ -142,15 +144,32 @@ namespace Gibson
     {
         Fields EncodeRequestAs(const char* verb, const GenRequest& request)
         {
-            return {verb, HexEncode(SanitizeText(request.label, MaxGenLabelBytes)), HexEncode(request.spec), std::to_string(request.inputs)};
+            Fields fields{verb, HexEncode(SanitizeText(request.label, MaxGenLabelBytes)), HexEncode(request.spec), std::to_string(request.inputs)};
+            // Only when it names some, so a request without is one an older Gibson knows.
+            if (const std::string needs = JoinGenNeeds(request.needs); !needs.empty())
+            {
+                fields.push_back(needs);
+            }
+            return fields;
         }
 
         std::optional<GenRequest> ParseRequestAs(const char* verb, const Fields& fields, std::string& error)
         {
             error = "bad request";
-            if (fields.size() != RequestFields || fields[0] != verb)
+            if ((fields.size() != RequestFields && fields.size() != RequestFieldsWithNeeds) || fields[0] != verb)
             {
                 return std::nullopt;
+            }
+            std::vector<std::string> needs;
+            if (fields.size() == RequestFieldsWithNeeds)
+            {
+                const std::optional<std::vector<std::string>> named = ParseGenNeeds(fields[4]);
+                if (!named || named->empty())
+                {
+                    error = "The job's needs are not resource names.";
+                    return std::nullopt;
+                }
+                needs = *named;
             }
             const std::optional<std::string> label = HexDecode(fields[1]);
             const std::optional<std::string> spec = HexDecode(fields[2]);
@@ -174,6 +193,7 @@ namespace Gibson
             request.label = SanitizeText(*label, MaxGenLabelBytes);
             request.spec = *spec;
             request.inputs = static_cast<int>(*inputs);
+            request.needs = std::move(needs);
             return request;
         }
     }
@@ -202,6 +222,29 @@ namespace Gibson
     Fields EncodeGenCapsReply(const std::string& caps)
     {
         return {"OK", HexEncode(caps)};
+    }
+
+    std::string GenCapsWithSlots(const std::string& caps, const std::string& slotsJson)
+    {
+        const size_t open = caps.find_first_not_of(" \t\r\n");
+        const size_t close = caps.find_last_not_of(" \t\r\n");
+        if (slotsJson.empty() || open == std::string::npos || caps[open] != '{' || caps[close] != '}')
+        {
+            return caps;
+        }
+        const bool empty = caps.find_first_not_of(" \t\r\n", open + 1) == close;
+        std::string out = caps.substr(0, close);
+        while (!out.empty() && g_ascii_isspace(out.back()))
+        {
+            out.pop_back();
+        }
+        out += std::string(empty ? "" : ",") + "\"slots\":" + slotsJson + "}";
+        return out.size() > MaxGenCapsBytes ? caps : out;
+    }
+
+    bool IsUnknownRequest(const Fields& reply)
+    {
+        return reply.size() >= 2 && reply[0] == "ERR" && reply[1] == "unknown request";
     }
 
     std::optional<std::string> ParseGenCapsReply(const Fields& reply)
@@ -288,12 +331,22 @@ namespace Gibson
         return std::nullopt;
     }
 
-    std::string GenWorkerScript(const std::string& command, const std::string& verb, const std::string& argument)
+    std::string GenWorkerScript(const std::string& command, const std::string& verb, const std::string& argument,
+        const std::vector<std::pair<std::string, std::string>>& environment)
     {
         std::string line = command + " " + verb;
         if (!argument.empty())
         {
             line += " " + Quote(argument);
+        }
+        std::string exports;
+        for (const auto& [name, value] : environment)
+        {
+            exports += " " + name + "=" + Quote(value);
+        }
+        if (!exports.empty())
+        {
+            line = "export" + exports + "\n" + line;
         }
         return "{ " + line + "\n} 1>&3 2>&4 3>&- 4>&-\n";
     }
@@ -516,7 +569,7 @@ namespace Gibson
         GenRequest sent = request;
         sent.inputs = static_cast<int>(inputs.size());
         Fields reply;
-        if (!m_channel.WriteFrame(EncodeGenRequest(sent)) || !m_channel.ReadFrame(reply) || reply.empty() || reply[0] != "OK")
+        if (!Ask("GEN", sent, reply, outcome.needsDropped) || reply.empty() || reply[0] != "OK")
         {
             outcome.error = reply.size() > 1 ? SanitizeText(reply[1], MaxGenReasonBytes) : Lost;
             return outcome;
@@ -540,7 +593,7 @@ namespace Gibson
         GenRequest sent = request;
         sent.inputs = static_cast<int>(inputs.size());
         Fields reply;
-        if (!m_channel.WriteFrame(EncodeGenStartRequest(sent)) || !m_channel.ReadFrame(reply) || reply.size() != 2 || reply[0] != "OK")
+        if (!Ask("GENSTART", sent, reply, outcome.needsDropped) || reply.size() != 2 || reply[0] != "OK")
         {
             outcome.error = GenReplyError(reply);
             return outcome;
@@ -566,6 +619,24 @@ namespace Gibson
         const std::optional<GenFrame> failed = ParseGenFrame(last);
         outcome.error = failed && failed->kind == GenFrame::Kind::Fail ? failed->text : NotUnderstood;
         return outcome;
+    }
+
+    bool GenJob::Ask(const char* verb, const GenRequest& request, Fields& reply, bool& needsDropped)
+    {
+        if (!m_channel.WriteFrame(EncodeRequestAs(verb, request)) || !m_channel.ReadFrame(reply))
+        {
+            return false;
+        }
+        if (request.needs.empty() || !IsUnknownRequest(reply))
+        {
+            return true;
+        }
+        // An older Gibson: it runs one job at a time, whatever the job needs.
+        GenRequest plain = request;
+        plain.needs.clear();
+        needsDropped = true;
+        reply.clear();
+        return m_channel.WriteFrame(EncodeRequestAs(verb, plain)) && m_channel.ReadFrame(reply);
     }
 
     GenOutcome GenJob::Attach(const std::string& id, uint64_t from, const std::function<void(const GenAttachReply&)>& opened,
@@ -881,7 +952,8 @@ namespace Gibson
         return workers;
     }
 
-    void GenJobState::Start(const std::string& peer, const std::string& label, double startedAt, const std::string& id)
+    void GenJobState::Start(const std::string& peer, const std::string& label, double startedAt, const std::string& id,
+        const std::vector<std::string>& needs)
     {
         std::lock_guard lock(m_mutex);
         m_stop = false;
@@ -890,6 +962,7 @@ namespace Gibson
         m_job.label = label;
         m_job.worker.clear();
         m_job.id = id;
+        m_job.needs = needs;
         m_job.startedAt = startedAt;
         m_job.progress = -1;
         m_job.message.clear();
@@ -951,6 +1024,95 @@ namespace Gibson
         return job;
     }
 
+    std::shared_ptr<GenJobState> GenBoard::Begin(const std::string& key, const std::string& peer, const std::string& label, double startedAt,
+        const std::string& id, const std::vector<std::string>& needs)
+    {
+        auto state = std::make_shared<GenJobState>();
+        state->Start(peer, label, startedAt, id, needs);
+        std::lock_guard lock(m_mutex);
+        const auto found = std::find_if(m_jobs.begin(), m_jobs.end(), [&](const auto& job) { return job.first == key; });
+        if (found != m_jobs.end())
+        {
+            found->second = state;
+        }
+        else
+        {
+            m_jobs.emplace_back(key, state);
+        }
+        return state;
+    }
+
+    std::shared_ptr<GenJobState> GenBoard::Find(const std::string& key) const
+    {
+        std::lock_guard lock(m_mutex);
+        const auto found = std::find_if(m_jobs.begin(), m_jobs.end(), [&](const auto& job) { return job.first == key; });
+        return found != m_jobs.end() ? found->second : nullptr;
+    }
+
+    void GenBoard::End(const std::string& key, const std::string& outcome, double now)
+    {
+        std::lock_guard lock(m_mutex);
+        const auto found = std::find_if(m_jobs.begin(), m_jobs.end(), [&](const auto& job) { return job.first == key; });
+        if (found == m_jobs.end())
+        {
+            return;
+        }
+        found->second->End(outcome, now);
+        const GenJobSnapshot ended = found->second->Snapshot();
+        m_last.lastLabel = ended.lastLabel;
+        m_last.lastOutcome = ended.lastOutcome;
+        m_last.lastEndedAt = ended.lastEndedAt;
+        m_jobs.erase(found);
+    }
+
+    std::vector<std::pair<std::string, GenJobSnapshot>> GenBoard::Running() const
+    {
+        std::vector<std::pair<std::string, GenJobSnapshot>> running;
+        {
+            std::lock_guard lock(m_mutex);
+            for (const auto& [key, state] : m_jobs)
+            {
+                running.emplace_back(key, state->Snapshot());
+            }
+        }
+        // A detached job found running when Gibson started began before the ones started since.
+        std::stable_sort(running.begin(), running.end(), [](const auto& a, const auto& b) { return a.second.startedAt < b.second.startedAt; });
+        return running;
+    }
+
+    GenJobSnapshot GenBoard::Last() const
+    {
+        std::lock_guard lock(m_mutex);
+        return m_last;
+    }
+
+    int GenBoard::RequestStop(const std::function<bool(const GenJobSnapshot&)>& which)
+    {
+        std::vector<std::shared_ptr<GenJobState>> jobs;
+        {
+            std::lock_guard lock(m_mutex);
+            for (const auto& [key, state] : m_jobs)
+            {
+                jobs.push_back(state);
+            }
+        }
+        int asked = 0;
+        for (const std::shared_ptr<GenJobState>& job : jobs)
+        {
+            if ((!which || which(job->Snapshot())) && job->RequestStop())
+            {
+                ++asked;
+            }
+        }
+        return asked;
+    }
+
+    std::string GenBoard::NewAttachedKey()
+    {
+        std::lock_guard lock(m_mutex);
+        return "attached-" + std::to_string(++m_attached);
+    }
+
     namespace
     {
         std::string JsonNumber(double value)
@@ -971,13 +1133,13 @@ namespace Gibson
         }
     }
 
-    std::string GenStatusJson(const GenJobSnapshot& job, const std::string& peerName, double now)
+    namespace
     {
-        std::string out = "{\"running\":" + std::string(job.running ? "true" : "false");
-        if (job.running)
+        // One running job's fields, as GENSTATUS gives the first at the top and each in "jobs".
+        std::string StatusFields(const GenJobSnapshot& job, const std::string& peerName, double now)
         {
             const double elapsed = std::max(0.0, now - job.startedAt);
-            out += ",\"label\":" + JsonString(job.label) + ",\"for\":" + JsonString(peerName);
+            std::string out = "\"label\":" + JsonString(job.label) + ",\"for\":" + JsonString(peerName);
             if (!job.id.empty())
             {
                 out += ",\"job\":" + JsonString(job.id);
@@ -993,16 +1155,93 @@ namespace Gibson
             {
                 out += (i ? "," : "") + JsonString(job.lines[i]);
             }
-            out += "]";
+            return out + "]";
         }
-        if (job.queued > 0)
+
+        // "lifter for laptop: 42% · step 25000/60000 · running 12m, about 16m left", and its last lines.
+        std::string StatusLine(const GenJobSnapshot& job, const std::string& peerName, double now, int queued)
         {
-            out += ",\"queued\":" + std::to_string(job.queued);
+            const double elapsed = std::max(0.0, now - job.startedAt);
+            std::string text = job.label + (peerName.empty() ? std::string() : " for " + peerName) + ":";
+            if (job.progress >= 0)
+            {
+                text += " " + std::to_string(static_cast<int>(job.progress * 100)) + "%";
+            }
+            if (!job.message.empty())
+            {
+                text += (job.progress >= 0 ? " · " : " ") + job.message;
+            }
+            text += (job.progress >= 0 || !job.message.empty() ? " · " : " ") + std::string("running ") + FormatDuration(elapsed);
+            if (job.progress > 0 && job.progress < 1)
+            {
+                text += ", about " + FormatDuration(elapsed * (1 - job.progress) / job.progress) + " left";
+            }
+            if (queued > 0)
+            {
+                text += " · " + std::to_string(queued) + " queued";
+            }
+            for (const std::string& line : job.lines)
+            {
+                text += "\n  " + line;
+            }
+            return text;
         }
-        if (!job.lastLabel.empty())
+
+        std::string NameAt(const GenStatusView& status, size_t i)
         {
-            out += ",\"last\":{\"label\":" + JsonString(job.lastLabel) + ",\"outcome\":" + JsonString(job.lastOutcome) +
-                ",\"ago\":" + JsonNumber(std::max(0.0, now - job.lastEndedAt)) + "}";
+            return i < status.names.size() ? status.names[i] : std::string();
+        }
+
+        GenStatusView OneJob(const GenJobSnapshot& job, const std::string& peerName)
+        {
+            GenStatusView view;
+            if (job.running)
+            {
+                view.running = {job};
+                view.names = {peerName};
+            }
+            view.last = job;
+            view.queued = job.queued;
+            return view;
+        }
+    }
+
+    std::string GenStatusJson(const GenStatusView& status, double now)
+    {
+        const bool running = !status.running.empty();
+        std::string out = "{\"running\":" + std::string(running ? "true" : "false");
+        if (running)
+        {
+            out += "," + StatusFields(status.running.front(), NameAt(status, 0), now);
+            // Every one, for callers that know several may run (and with what each needs).
+            if (status.running.size() > 1 || !status.slotsJson.empty())
+            {
+                out += ",\"jobs\":[";
+                for (size_t i = 0; i < status.running.size(); ++i)
+                {
+                    const GenJobSnapshot& job = status.running[i];
+                    out += (i ? ",{" : "{") + StatusFields(job, NameAt(status, i), now) + ",\"worker\":" + JsonString(job.worker) + ",\"needs\":[";
+                    for (size_t n = 0; n < job.needs.size(); ++n)
+                    {
+                        out += (n ? "," : "") + JsonString(job.needs[n]);
+                    }
+                    out += "]}";
+                }
+                out += "]";
+            }
+        }
+        if (status.queued > 0)
+        {
+            out += ",\"queued\":" + std::to_string(status.queued);
+        }
+        if (!status.slotsJson.empty())
+        {
+            out += ",\"slots\":" + status.slotsJson;
+        }
+        if (!status.last.lastLabel.empty())
+        {
+            out += ",\"last\":{\"label\":" + JsonString(status.last.lastLabel) + ",\"outcome\":" + JsonString(status.last.lastOutcome) +
+                ",\"ago\":" + JsonNumber(std::max(0.0, now - status.last.lastEndedAt)) + "}";
         }
         return out + "}";
     }
@@ -1024,44 +1263,43 @@ namespace Gibson
         }
     }
 
-    std::string GenStatusText(const GenJobSnapshot& job, const std::string& peerName, double now)
+    std::string GenStatusText(const GenStatusView& status, double now)
     {
-        std::string text;
-        if (job.running)
+        const GenJobSnapshot& last = status.last;
+        if (status.running.empty())
         {
-            const double elapsed = std::max(0.0, now - job.startedAt);
-            text = job.label + (peerName.empty() ? std::string() : " for " + peerName) + ":";
-            if (job.progress >= 0)
+            std::string text = status.queued > 0 ? "Idle, " + std::to_string(status.queued) + " queued" : "Idle";
+            if (!last.lastLabel.empty())
             {
-                text += " " + std::to_string(static_cast<int>(job.progress * 100)) + "%";
+                text += " (last: " + last.lastLabel + ", " + last.lastOutcome + ", " + FormatDuration(std::max(0.0, now - last.lastEndedAt)) + " ago)";
             }
-            if (!job.message.empty())
-            {
-                text += (job.progress >= 0 ? " · " : " ") + job.message;
-            }
-            text += (job.progress >= 0 || !job.message.empty() ? " · " : " ") + std::string("running ") + FormatDuration(elapsed);
-            if (job.progress > 0 && job.progress < 1)
-            {
-                text += ", about " + FormatDuration(elapsed * (1 - job.progress) / job.progress) + " left";
-            }
-            if (job.queued > 0)
-            {
-                text += " · " + std::to_string(job.queued) + " queued";
-            }
-            for (const std::string& line : job.lines)
-            {
-                text += "\n  " + line;
-            }
+            return text;
         }
-        else
+        // One job on a computer that runs one at a time reads as it always has.
+        if (status.limit <= 1 && status.running.size() == 1)
         {
-            text = job.queued > 0 ? "Idle, " + std::to_string(job.queued) + " queued" : "Idle";
-            if (!job.lastLabel.empty())
-            {
-                text += " (last: " + job.lastLabel + ", " + job.lastOutcome + ", " + FormatDuration(std::max(0.0, now - job.lastEndedAt)) + " ago)";
-            }
+            return StatusLine(status.running.front(), NameAt(status, 0), now, status.queued);
+        }
+        std::string text = "Running " + (status.slotsText.empty() ? std::to_string(status.running.size()) + " jobs" : status.slotsText);
+        if (status.queued > 0)
+        {
+            text += " · " + std::to_string(status.queued) + " queued";
+        }
+        for (size_t i = 0; i < status.running.size(); ++i)
+        {
+            text += "\n" + StatusLine(status.running[i], NameAt(status, i), now, 0);
         }
         return text;
+    }
+
+    std::string GenStatusJson(const GenJobSnapshot& job, const std::string& peerName, double now)
+    {
+        return GenStatusJson(OneJob(job, peerName), now);
+    }
+
+    std::string GenStatusText(const GenJobSnapshot& job, const std::string& peerName, double now)
+    {
+        return GenStatusText(OneJob(job, peerName), now);
     }
 
     Fields EncodeGenStatusReply(const GenStatusReply& reply)
@@ -1084,52 +1322,130 @@ namespace Gibson
         return GenStatusReply{std::move(*json), SanitizeLines(*text)};
     }
 
-    Fields EncodeGenJob(const PeerGenJob& job)
+    namespace
     {
-        const int permille = job.progress < 0 ? -1 : static_cast<int>(std::lround(std::clamp(job.progress, 0.0f, 1.0f) * 1000));
-        return {"GENJOB", job.running ? "1" : "0", HexEncode(job.label.substr(0, MaxGenLabelBytes)), std::to_string(permille),
-            HexEncode(job.message.substr(0, MaxGenStatusLineBytes)), std::to_string(static_cast<long long>(std::max(0.0, job.elapsed))),
-            HexEncode(job.worker.substr(0, MaxGenWorkerNameBytes)), std::to_string(std::max(0, job.queued))};
+        constexpr size_t GenJobFirstFields = 8;
+        constexpr size_t GenJobMoreFields = 5;
+
+        int Permille(float progress)
+        {
+            return progress < 0 ? -1 : static_cast<int>(std::lround(std::clamp(progress, 0.0f, 1.0f) * 1000));
+        }
+
+        std::string WholeSeconds(double elapsed)
+        {
+            return std::to_string(static_cast<long long>(std::max(0.0, elapsed)));
+        }
+
+        template <typename Value>
+        bool WholeField(const std::string& text, Value& value)
+        {
+            const auto [end, ec] = std::from_chars(text.data(), text.data() + text.size(), value);
+            return ec == std::errc{} && end == text.data() + text.size();
+        }
+
+        // A job's label, permille, message and elapsed seconds from `frame` at `at`; false for a bad one.
+        bool ReadGenJob(const Fields& frame, size_t at, PeerGenJob& job)
+        {
+            const std::optional<std::string> label = HexDecode(frame[at]);
+            const std::optional<std::string> message = HexDecode(frame[at + 2]);
+            int permille = 0;
+            long long elapsed = 0;
+            if (!label || !message || !WholeField(frame[at + 1], permille) || permille < -1 || permille > 1000 || !WholeField(frame[at + 3], elapsed) ||
+                elapsed < 0)
+            {
+                return false;
+            }
+            job.label = SanitizeText(*label, MaxGenLabelBytes);
+            job.progress = permille < 0 ? -1.0f : static_cast<float>(permille) / 1000.0f;
+            job.message = SanitizeText(*message, MaxGenStatusLineBytes);
+            job.elapsed = static_cast<double>(elapsed);
+            return true;
+        }
+
+        std::string WorkerField(const std::string& field)
+        {
+            const std::optional<std::string> worker = HexDecode(field);
+            return worker && ValidGenWorkerName(*worker) ? *worker : std::string();
+        }
     }
 
-    std::optional<PeerGenJob> ParseGenJob(const Fields& frame)
+    Fields EncodeGenJob(const PeerGenJob& job, const std::vector<PeerGenJob>& others)
     {
+        Fields frame{"GENJOB", job.running ? "1" : "0", HexEncode(job.label.substr(0, MaxGenLabelBytes)), std::to_string(Permille(job.progress)),
+            HexEncode(job.message.substr(0, MaxGenStatusLineBytes)), WholeSeconds(job.elapsed), HexEncode(job.worker.substr(0, MaxGenWorkerNameBytes)),
+            std::to_string(std::max(0, job.queued))};
+        const size_t more = job.running ? std::min(others.size(), static_cast<size_t>(MaxGenJobsAtOnce - 1)) : 0;
+        frame.push_back(std::to_string(std::clamp(job.limit, 0, MaxGenJobsAtOnce)));
+        frame.push_back(std::to_string(more));
+        for (size_t i = 0; i < more; ++i)
+        {
+            const PeerGenJob& other = others[i];
+            frame.push_back(HexEncode(other.label.substr(0, MaxGenLabelBytes)));
+            frame.push_back(std::to_string(Permille(other.progress)));
+            frame.push_back(HexEncode(other.message.substr(0, MaxGenStatusLineBytes)));
+            frame.push_back(WholeSeconds(other.elapsed));
+            frame.push_back(HexEncode(other.worker.substr(0, MaxGenWorkerNameBytes)));
+        }
+        return frame;
+    }
+
+    std::optional<PeerGenJob> ParseGenJob(const Fields& frame, std::vector<PeerGenJob>* others)
+    {
+        if (others)
+        {
+            others->clear();
+        }
         // Older Gibsons send six fields, without the worker.
         if (frame.size() < 6 || frame[0] != "GENJOB" || (frame[1] != "0" && frame[1] != "1"))
         {
             return std::nullopt;
         }
-        const std::optional<std::string> label = HexDecode(frame[2]);
-        const std::optional<std::string> message = HexDecode(frame[4]);
-        int permille = 0;
-        long long elapsed = 0;
-        const auto number = [](const std::string& text, auto& value) {
-            const auto [end, ec] = std::from_chars(text.data(), text.data() + text.size(), value);
-            return ec == std::errc{} && end == text.data() + text.size();
-        };
-        if (!label || !message || !number(frame[3], permille) || permille < -1 || permille > 1000 || !number(frame[5], elapsed) || elapsed < 0)
+        PeerGenJob job;
+        if (!ReadGenJob(frame, 2, job))
         {
             return std::nullopt;
         }
-        PeerGenJob job;
         job.running = frame[1] == "1";
-        job.label = SanitizeText(*label, MaxGenLabelBytes);
-        job.progress = permille < 0 ? -1.0f : static_cast<float>(permille) / 1000.0f;
-        job.message = SanitizeText(*message, MaxGenStatusLineBytes);
-        job.elapsed = static_cast<double>(elapsed);
         if (frame.size() > 6)
         {
-            const std::optional<std::string> worker = HexDecode(frame[6]);
-            if (worker && ValidGenWorkerName(*worker))
-            {
-                job.worker = *worker;
-            }
+            job.worker = WorkerField(frame[6]);
         }
         // Older Gibsons have no queue to tell about.
         int queued = 0;
-        if (frame.size() > 7 && number(frame[7], queued) && queued >= 0)
+        if (frame.size() > 7 && WholeField(frame[7], queued) && queued >= 0)
         {
             job.queued = std::min(queued, MaxGenJobsKept);
+        }
+        // Nor a limit, nor jobs beside the first: one at a time.
+        int limit = 0;
+        if (frame.size() > 8 && WholeField(frame[8], limit) && limit >= 0)
+        {
+            job.limit = std::min(limit, MaxGenJobsAtOnce);
+        }
+        size_t more = 0;
+        if (job.running && frame.size() > 9 && WholeField(frame[9], more) && more < static_cast<size_t>(MaxGenJobsAtOnce) &&
+            frame.size() >= GenJobFirstFields + 2 + more * GenJobMoreFields)
+        {
+            std::vector<PeerGenJob> beside;
+            for (size_t i = 0; i < more; ++i)
+            {
+                const size_t at = GenJobFirstFields + 2 + i * GenJobMoreFields;
+                PeerGenJob other;
+                other.running = true;
+                if (!ReadGenJob(frame, at, other))
+                {
+                    // A bad one spoils the rest, not the first job.
+                    beside.clear();
+                    break;
+                }
+                other.worker = WorkerField(frame[at + 4]);
+                beside.push_back(std::move(other));
+            }
+            if (others)
+            {
+                *others = std::move(beside);
+            }
         }
         return job;
     }
@@ -1265,6 +1581,8 @@ namespace Gibson
         out += ",\n  \"pid\": " + std::to_string(job.pid);
         out += ",\n  \"pidStart\": " + std::to_string(job.pidStart);
         out += ",\n  \"boot\": " + JsonString(job.boot);
+        out += ",\n  \"needs\": " + JsonString(JoinGenNeeds(job.needs));
+        out += ",\n  \"slots\": " + JsonString(EncodeGenSlots(job.slots));
         return out + "\n}\n";
     }
 
@@ -1301,6 +1619,9 @@ namespace Gibson
         job.pid = pid > 1 && pid < std::numeric_limits<int>::max() ? static_cast<int>(pid) : 0;
         job.pidStart = static_cast<uint64_t>(std::max(0.0, JsonNumberOf(*object, "pidStart").value_or(0)));
         job.boot = JsonText(*object, "boot").substr(0, MaxBootIdChars);
+        // Not there: a job from an older Gibson (GenJobs decides what it needs).
+        job.needs = ParseGenNeeds(JsonText(*object, "needs")).value_or(std::vector<std::string>{});
+        job.slots = ParseGenSlots(JsonText(*object, "slots")).value_or(GenSlotMap{});
         return job;
     }
 
@@ -1320,7 +1641,20 @@ namespace Gibson
             out += ",\"progress\":" + NullOr(job.progress >= 0, JsonNumber(job.progress));
             out += ",\"message\":" + JsonString(job.message);
             out += ",\"exitCode\":" + NullOr(job.exitCode >= 0, std::to_string(job.exitCode));
-            out += ",\"outcome\":" + JsonString(job.outcome) + ",\"worker\":" + JsonString(job.worker) + "}";
+            out += ",\"outcome\":" + JsonString(job.outcome) + ",\"worker\":" + JsonString(job.worker);
+            out += ",\"needs\":[";
+            for (size_t n = 0; n < job.needs.size(); ++n)
+            {
+                out += (n ? "," : "") + JsonString(job.needs[n]);
+            }
+            out += "],\"slots\":{";
+            bool first = true;
+            for (const auto& [resource, slot] : job.slots)
+            {
+                out += (first ? "" : ",") + JsonString(resource) + ":" + std::to_string(slot);
+                first = false;
+            }
+            out += "}}";
         }
         return out + "]}";
     }
@@ -1344,6 +1678,11 @@ namespace Gibson
                 text += "#" + std::to_string(listing.position) + " · ";
             }
             text += job.label + (listing.peerName.empty() ? std::string() : " for " + listing.peerName);
+            // What it needs, when it is not what a job needs by default.
+            if (!job.needs.empty() && job.needs != std::vector<std::string>{DefaultGenResource} && !GenJobEnded(job.phase))
+            {
+                text += " · needs " + JoinGenNeeds(job.needs);
+            }
             if (job.phase == GenJobPhase::Queued)
             {
                 text += " · sent " + FormatDuration(std::max(0.0, now - job.sentAt)) + " ago";

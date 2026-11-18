@@ -24,6 +24,11 @@ namespace Gibson
     //   generate=false             paired computers may run generation jobs here (full access as you)
     //   gen-command=tm worker      the worker those jobs run: `<gen-command> caps`, `<gen-command> run <job>`
     //   gen-timeout=3600           seconds before a job is stopped
+    //   gen-jobs=1                 jobs at once, attached and detached together
+    //
+    //   [gen-resources]            slots per resource a job may need (`--needs gpu`); a job
+    //   gpu=1                      that names none needs `cpu`; one not listed is bounded only
+    //   cpu=2                      by gen-jobs; 0 refuses the jobs that need it
     //
     //   [icons]
     //   claude=~/.local/share/gibson/icons/claude.svg   a picture for a command or an app
@@ -51,6 +56,10 @@ namespace Gibson
         bool generate{false};
         std::string genCommand;
         int genTimeout{3600};
+        // How many jobs run at once (at least 1), and the slots of each
+        // resource they may need ([gen-resources]; names folded to lower case).
+        int genJobs{1};
+        std::map<std::string, int> genResources;
         // A picture for a command name or a desktop id that has none of its own.
         std::map<std::string, std::string> icons;
 

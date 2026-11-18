@@ -1,3 +1,4 @@
+#include "ContextMenu.h"
 #include "Menus.h"
 
 #include "Entries.h"
@@ -144,6 +145,20 @@ namespace Gibson
         EXPECT_EQ(section[1].label, "Run on my__pc");
         EXPECT_EQ(section[1].action, "run-on-1");
         EXPECT_TRUE(RunOnSection({}).empty());
+    }
+
+    TEST(ContextMenu, OpensAtThePointerAndStaysOnScreen)
+    {
+        EXPECT_EQ(MenuOriginAt(100, 80, 40, 20, 800, 600), (MenuOrigin{100, 80}));
+        EXPECT_EQ(MenuOriginAt(0, 0, 30, 30, 800, 600), (MenuOrigin{0, 0}));
+        // Near the right edge the menu flips to the pointer's left, not the corner.
+        const MenuOrigin right = MenuOriginAt(780, 80, 50, 20, 800, 600);
+        EXPECT_EQ(right, (MenuOrigin{730, 80}));
+        // Near the bottom it flips above the pointer.
+        const MenuOrigin bottom = MenuOriginAt(120, 580, 40, 40, 800, 600);
+        EXPECT_EQ(bottom, (MenuOrigin{120, 540}));
+        // A menu bigger than the overlay is pinned to the origin.
+        EXPECT_EQ(MenuOriginAt(400, 300, 900, 700, 800, 600), (MenuOrigin{0, 0}));
     }
 
     TEST(RemoteMenus, ACommandOnAnotherComputerCanOnlyBeRun)

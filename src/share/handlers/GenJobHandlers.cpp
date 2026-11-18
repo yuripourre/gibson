@@ -2,6 +2,7 @@
 
 #include "GenJobs.h"
 #include "Generation.h"
+#include "handlers/GenHandler.h"
 #include "ShareClock.h"
 
 #include <fcntl.h>
@@ -82,12 +83,14 @@ namespace Gibson
         Channel& channel = session.channel;
         GenJobs& jobs = session.services.jobs;
         std::string error;
-        const std::optional<GenRequest> parsed = ParseGenStartRequest(request, error);
-        if (!parsed)
+        std::optional<GenRequest> parsed = ParseGenStartRequest(request, error);
+        const std::optional<std::vector<std::string>> needs = parsed ? GenJobNeeds(*parsed, jobs.Limits(), error) : std::nullopt;
+        if (!parsed || !needs)
         {
             channel.WriteFrame({"ERR", error});
             return BulkNext::Continue;
         }
+        parsed->needs = *needs;
         const std::optional<std::string> id = jobs.Create(session.peer, *parsed, error);
         if (!id)
         {

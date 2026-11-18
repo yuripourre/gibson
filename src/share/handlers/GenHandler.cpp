@@ -346,20 +346,22 @@ namespace Gibson
             stop = true;
         }
 
-        // Keeps the job slot taken for as long as an attached job runs; the line of detached ones goes on after.
+        // Keeps an attached job's slots taken for as long as it runs; the line of detached ones goes on after.
         class AttachedScope
         {
         public:
-            explicit AttachedScope(GenJobs& jobs)
+            AttachedScope(GenJobs& jobs, std::string key)
                 : m_jobs{jobs}
+                , m_key{std::move(key)}
             {
             }
-            ~AttachedScope() { m_jobs.EndAttached(); }
+            ~AttachedScope() { m_jobs.EndAttached(m_key); }
             AttachedScope(const AttachedScope&) = delete;
             AttachedScope& operator=(const AttachedScope&) = delete;
 
         private:
             GenJobs& m_jobs;
+            std::string m_key;
         };
     }
 
@@ -412,6 +414,27 @@ namespace Gibson
         return answer;
     }
 
+    std::optional<std::vector<std::string>> GenJobNeeds(const GenRequest& request, const GenLimits& limits, std::string& error)
+    {
+        const std::optional<std::vector<std::string>> inSpec = GenSpecNeeds(request.spec, error);
+        if (!inSpec)
+        {
+            return std::nullopt;
+        }
+        const std::vector<std::string> needs = GenNeedsOrDefault(MergeGenNeeds(request.needs, *inSpec));
+        if (needs.size() > MaxGenNeeds)
+        {
+            error = "A job may need " + std::to_string(MaxGenNeeds) + " resources at most.";
+            return std::nullopt;
+        }
+        error = GenNeedsRefusal(limits, needs);
+        if (!error.empty())
+        {
+            return std::nullopt;
+        }
+        return needs;
+    }
+
     BulkNext GenCapsHandler::Handle(BulkSession& session, const Fields&)
     {
         // Whether jobs are on, and a worker set up, is the plugin's gate (GenPlugin).
@@ -423,17 +446,31 @@ namespace Gibson
             const std::string reason = why == CannotStart ? why : "The generator on that computer could not say what it can do" + why + ".";
             return channel.WriteFrame({"ERR", reason}) ? BulkNext::Continue : BulkNext::End;
         }
-        return channel.WriteFrame(EncodeGenCapsReply(*caps)) ? BulkNext::Continue : BulkNext::End;
+        // With what is taken and free here now, so a caller can pick a computer.
+        const std::string answer = GenCapsWithSlots(*caps, session.services.jobs.SlotsJson());
+        return channel.WriteFrame(EncodeGenCapsReply(answer)) ? BulkNext::Continue : BulkNext::End;
     }
 
-    // What the job here is doing (or the last one did), for any paired computer.
+    // What the jobs here are doing (or the last one did), for any paired computer.
     BulkNext GenStatusHandler::Handle(BulkSession& session, const Fields&)
     {
-        GenJobSnapshot job = session.services.gen.job->Snapshot();
-        job.queued = session.services.jobs.Queued();
-        const std::string name = job.peer.empty() ? std::string() : session.services.book.NameOf(job.peer);
+        const GenSettings& settings = session.services.gen;
+        GenStatusView view;
+        for (auto& [key, job] : settings.board->Running())
+        {
+            view.names.push_back(job.peer.empty() ? std::string() : session.services.book.NameOf(job.peer));
+            view.running.push_back(std::move(job));
+        }
+        view.last = settings.board->Last();
+        view.queued = session.services.jobs.Queued();
+        view.slotsJson = session.services.jobs.SlotsJson();
+        view.limit = settings.limits.jobs;
+        if (view.limit > 1 || !settings.limits.resources.empty())
+        {
+            view.slotsText = session.services.jobs.SlotsText();
+        }
         const double now = Now();
-        session.channel.WriteFrame(EncodeGenStatusReply({GenStatusJson(job, name, now), GenStatusText(job, name, now)}));
+        session.channel.WriteFrame(EncodeGenStatusReply({GenStatusJson(view, now), GenStatusText(view, now)}));
         return BulkNext::Continue;
     }
 
@@ -449,13 +486,23 @@ namespace Gibson
             channel.WriteFrame({"ERR", error});
             return BulkNext::Continue;
         }
-        // One job at a time on this computer, attached or detached; detached ones waiting go first.
-        if (!session.services.jobs.BeginAttached())
+        const std::optional<std::vector<std::string>> needs = GenJobNeeds(*parsed, settings.limits, error);
+        if (!needs)
+        {
+            channel.WriteFrame({"ERR", error});
+            return BulkNext::Continue;
+        }
+        // Only when there is room for it now, with detached ones waiting first (an attached job does not wait).
+        GenSlotMap slots;
+        const std::optional<std::string> key = session.services.jobs.BeginAttached(*needs, slots);
+        if (!key)
         {
             channel.WriteFrame({"ERR", Busy});
             return BulkNext::Continue;
         }
-        AttachedScope busy(session.services.jobs);
+        AttachedScope busy(session.services.jobs, *key);
+        const GenJobRef ref{*key, session.peer, parsed->label};
+        std::shared_ptr<GenJobState> state;
         JobFolder job;
         if (!job.Make(settings.folder, parsed->spec))
         {
@@ -467,10 +514,10 @@ namespace Gibson
             return BulkNext::End;
         }
         auto ended = [&](const std::string& outcome) {
-            settings.job->End(outcome, Now());
+            settings.board->End(*key, outcome, Now());
             if (settings.ended)
             {
-                settings.ended(session.peer, parsed->label, outcome);
+                settings.ended(ref, outcome);
             }
         };
         std::string why;
@@ -488,16 +535,18 @@ namespace Gibson
         // for a long time, and the keepalive ends dead links.
         channel.SetIdleForever();
         Worker worker;
-        if (!worker.Start(GenWorkerArgv(Shell(), GenWorkerScript(settings.command, "run", job.Path())), job.Path(), false))
+        const std::string script = GenWorkerScript(settings.command, "run", job.Path(), GenSlotsEnvironment(settings.limits, slots));
+        if (!worker.Start(GenWorkerArgv(Shell(), script), job.Path(), false))
         {
             Fail(channel, CannotStart);
             ended(CannotStart);
             return BulkNext::End;
         }
-        settings.job->Start(session.peer, parsed->label, Now());
+        const double startedAt = Now();
+        state = settings.board->Begin(*key, session.peer, parsed->label, startedAt, {}, *needs);
         if (settings.started)
         {
-            settings.started(session.peer, parsed->label);
+            settings.started(ref, startedAt);
         }
 
         std::atomic<bool> cancel{false};
@@ -510,16 +559,16 @@ namespace Gibson
             if (const std::optional<std::string> named = ParseGenWorkerLine(line))
             {
                 // Which worker has it: for the figures, not the caller's log.
-                settings.job->Line(line);
+                state->Line(line);
                 if (settings.workerNamed)
                 {
-                    settings.workerNamed(session.peer, parsed->label, *named);
+                    settings.workerNamed(ref, *named);
                 }
                 return;
             }
-            if (const std::optional<GenProgress> progress = settings.job->Line(line); progress && settings.progressed)
+            if (const std::optional<GenProgress> progress = state->Line(line); progress && settings.progressed)
             {
-                settings.progressed(session.peer, parsed->label, *progress);
+                settings.progressed(ref, *progress);
             }
             GenFrame frame;
             frame.kind = GenFrame::Kind::Log;
@@ -531,7 +580,7 @@ namespace Gibson
         };
         int status = 0;
         const Ending ending = Drive(
-            worker, settings.timeoutSeconds, [&] { return stop || settings.job->StopRequested(); }, [](std::string_view) { return true; },
+            worker, settings.timeoutSeconds, [&] { return stop || state->StopRequested(); }, [](std::string_view) { return true; },
             [&](std::string_view bytes) {
                 lines.Feed(bytes, forward);
                 return !gone;
@@ -544,7 +593,7 @@ namespace Gibson
         {
             outcome = "connection lost";
         }
-        else if (ending == Ending::Stopped && !cancel && settings.job->StopRequested())
+        else if (ending == Ending::Stopped && !cancel && state->StopRequested())
         {
             outcome = StoppedHere;
             Fail(channel, StoppedHere);

@@ -21,6 +21,22 @@ namespace Gibson
 .gibson-card.light { background: rgba(255, 253, 249, 0.96); color: #33312d; }
 .gibson-card .title { font-weight: bold; }
 .gibson-card .detail { opacity: 0.7; font-size: smaller; }
+.gibson-menu { padding: 4px; }
+.gibson-menu button {
+  background: none;
+  box-shadow: none;
+  border: none;
+  padding: 4px 10px;
+  border-radius: 6px;
+  color: inherit;
+}
+.gibson-menu button:hover,
+.gibson-menu button:focus { background: alpha(currentColor, 0.12); }
+.gibson-menu separator {
+  background: alpha(currentColor, 0.22);
+  min-height: 1px;
+  margin: 4px 6px;
+}
 )";
 
         Window* Self(gpointer data)

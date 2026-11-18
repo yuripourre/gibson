@@ -1,5 +1,8 @@
 #include "ShareService.h"
 
+#include "Listener.h"
+#include "RemoteExec.h"
+
 #include "MainLoop.h"
 #include "TempDir.h"
 
@@ -48,6 +51,8 @@ namespace Gibson
             std::vector<std::string> remoteRuns;
             std::vector<std::string> updates;
             std::vector<std::string> generating;
+            // The key each of those jobs had while it ran.
+            std::vector<std::string> generatingJobs;
             std::vector<std::string> genProgress;
             std::vector<std::string> genEnded;
             // The other computer's job, each time its view changed while one ran.
@@ -79,15 +84,18 @@ namespace Gibson
                 {
                     tweak(settings, home);
                 }
-                callbacks.generating = [this](const std::string& sender, const std::string& label) { generating.push_back(sender + ":" + label); };
+                callbacks.generating = [this](const std::string& job, const std::string& sender, const std::string& label) {
+                    generating.push_back(sender + ":" + label);
+                    generatingJobs.push_back(job);
+                };
                 callbacks.updateReceived = [this](const std::string& sender, const std::string& archive, bool needsApproval) {
                     updates.push_back(sender + ":" + archive + ":" + (needsApproval ? "ask" : "auto"));
                 };
                 callbacks.remoteRun = [this](const std::string& sender, const std::string& name) { remoteRuns.push_back(sender + ":" + name); };
-                callbacks.genProgress = [this](const std::string& sender, const std::string& label, float progress, const std::string& message) {
+                callbacks.genProgress = [this](const std::string&, const std::string& sender, const std::string& label, float progress, const std::string& message) {
                     genProgress.push_back(sender + ":" + label + ":" + std::to_string(static_cast<int>(progress * 100)) + ":" + message);
                 };
-                callbacks.genEnded = [this](const std::string& sender, const std::string& label, const std::string& outcome) {
+                callbacks.genEnded = [this](const std::string&, const std::string& sender, const std::string& label, const std::string& outcome) {
                     genEnded.push_back(sender + ":" + label + ":" + outcome);
                 };
                 callbacks.peersChanged = [this](std::vector<PeerView> views) {
@@ -852,7 +860,8 @@ namespace Gibson
         // inputs/key.png to out/copy.png, writes out/result.json and says how
         // it goes on stderr. A spec with "fail" exits 3; with "wait" it keeps
         // touching <home>/alive until stopped; with "hold":"<name>" it adds the
-        // name to <home>/order and waits for <home>/release-<name> first.
+        // name to <home>/order, writes the slots Gibson gave it to
+        // <home>/slots-<name> and waits for <home>/release-<name> first.
         constexpr const char* FakeWorker = R"(#!/bin/sh
 case "$1" in
 caps) printf '{"worker":"fake","kinds":["image"]}\n'; exit 0 ;;
@@ -867,6 +876,7 @@ echo "PROGRESS 0.5 halfway" >&2
 hold=$(grep -o '"hold":"[a-z0-9]*' "$job/spec.json" | cut -d'"' -f4)
 if [ -n "$hold" ]; then
   echo "$hold" >> HOME/order
+  printf '%s %s\n' "$GIBSON_NEEDS" "$GIBSON_SLOTS" > HOME/slots-$hold
   echo "holding $hold" >&2
   while [ ! -e HOME/release-$hold ]; do sleep 0.1; done
 fi
@@ -894,6 +904,17 @@ exit 0
                 settings.generate = on;
                 settings.genCommand = withCommand ? home / "worker.sh" : "";
                 settings.genTimeoutSeconds = timeout;
+            };
+        }
+
+        // b runs the fake worker, so many jobs at once.
+        std::function<void(ShareSettings&, TestSupport::TempDir&)> Generator(int jobs, std::map<std::string, int> resources)
+        {
+            const auto base = Generator();
+            return [=](ShareSettings& settings, TestSupport::TempDir& home) {
+                base(settings, home);
+                settings.genLimits.jobs = jobs;
+                settings.genLimits.resources = resources;
             };
         }
 
@@ -977,7 +998,9 @@ exit 0
         // What the worker can make, as it said.
         Fields reply;
         ASSERT_TRUE(OnConnection(pair.a, pair.b, [&](Channel& channel) { channel.WriteFrame({"GENCAPS"}) && channel.ReadFrame(reply); }));
-        EXPECT_EQ(ParseGenCapsReply(reply), std::string("{\"worker\":\"fake\",\"kinds\":[\"image\"]}"));
+        // With what is free here, added to the worker's own object.
+        EXPECT_EQ(ParseGenCapsReply(reply), std::string("{\"worker\":\"fake\",\"kinds\":[\"image\"],\"slots\":{\"jobs\":{\"limit\":1,\"running\":0,"
+                                                        "\"free\":1},\"resources\":{},\"default\":\"cpu\",\"queued\":0}}"));
     }
 
     TEST(Service, AFailedJobStillSendsWhatItWroteThenItsExitCode)
@@ -1088,7 +1111,7 @@ exit 0
 
         const auto before = ParseGenStatusReply(idle);
         ASSERT_TRUE(before);
-        EXPECT_EQ(before->json, "{\"running\":false}");
+        EXPECT_EQ(before->json, "{\"running\":false,\"slots\":{\"jobs\":{\"limit\":1,\"running\":0,\"free\":1},\"resources\":{},\"default\":\"cpu\",\"queued\":0}}");
         EXPECT_EQ(before->text, "Idle");
         const auto status = ParseGenStatusReply(during);
         ASSERT_TRUE(status) << (during.empty() ? "" : during[0]);
@@ -1260,11 +1283,19 @@ exit 0
 
     namespace
     {
-        GenStartOutcome StartJob(Machine& from, Machine& to, const std::string& label, const std::string& spec, const std::vector<std::string>& inputs = {})
+        GenStartOutcome StartJob(Machine& from, Machine& to, const std::string& label, const std::string& spec, const std::vector<std::string>& inputs = {},
+            const std::vector<std::string>& needs = {})
         {
             GenStartOutcome outcome;
-            EXPECT_TRUE(OnConnection(from, to, [&](Channel& channel) { outcome = GenJob(channel).Start({label, spec, 0}, inputs); }));
+            EXPECT_TRUE(OnConnection(from, to, [&](Channel& channel) { outcome = GenJob(channel).Start({label, spec, 0, needs}, inputs); }));
             return outcome;
+        }
+
+        GenStatusReply Status(Machine& from, Machine& to)
+        {
+            Fields reply;
+            EXPECT_TRUE(OnConnection(from, to, [&](Channel& channel) { channel.WriteFrame({"GENSTATUS"}) && channel.ReadFrame(reply); }));
+            return ParseGenStatusReply(reply).value_or(GenStatusReply{});
         }
 
         GenStatusReply ListJobs(Machine& from, Machine& to)
@@ -1589,5 +1620,248 @@ exit 0
         ASSERT_TRUE(fetched.done) << fetched.error;
         EXPECT_EQ(fetched.exitCode, 0);
         EXPECT_NE(Contents(pair.a.home / "fast/result.json").find("\"main\""), std::string::npos);
+    }
+    // ---- Several jobs at once (gen-jobs, [gen-resources]) ----
+
+    TEST(Service, TwoCpuJobsRunTogetherAndAThirdWaitsForOneToEnd)
+    {
+        PairedPair pair(Generator(3, {{"cpu", 2}}));
+        ASSERT_TRUE(pair.Pair());
+        pair.a.service->SetWatching(true);
+        const GenStartOutcome one = StartJob(pair.a, pair.b, "one", "{\"hold\":\"one\"}");
+        const GenStartOutcome two = StartJob(pair.a, pair.b, "two", "{\"hold\":\"two\"}");
+        const GenStartOutcome three = StartJob(pair.a, pair.b, "three", "{\"hold\":\"three\"}");
+        ASSERT_TRUE(one.ok && two.ok && three.ok) << one.error << two.error << three.error;
+        // Naming nothing, each needs one of the two cpu slots: two start, the third waits.
+        EXPECT_EQ(one.position, 0);
+        EXPECT_EQ(two.position, 0);
+        EXPECT_EQ(three.position, 1);
+        ASSERT_TRUE(Holding(pair.b, "one"));
+        ASSERT_TRUE(Holding(pair.b, "two"));
+        // Each worker was told its own slot.
+        EXPECT_EQ(Contents(pair.b.home / "slots-one"), "cpu cpu:0/2\n");
+        EXPECT_EQ(Contents(pair.b.home / "slots-two"), "cpu cpu:1/2\n");
+
+        // Listed together; GENSTATUS has both, and the slots.
+        const GenStatusReply listed = ListJobs(pair.a, pair.b);
+        EXPECT_EQ(StateIn(listed.json, one.id), "running");
+        EXPECT_EQ(StateIn(listed.json, two.id), "running");
+        EXPECT_EQ(StateIn(listed.json, three.id), "queued");
+        ASSERT_TRUE(TestSupport::RunUntil([&] { return pair.b.service->Peers().size() > 0 && !pair.b.service->Peers()[0].otherGen.empty(); }, WaitMs));
+        const GenStatusReply status = Status(pair.a, pair.b);
+        EXPECT_NE(status.json.find("\"jobs\":[{\"label\":\"one\""), std::string::npos) << status.json;
+        EXPECT_NE(status.json.find("},{\"label\":\"two\""), std::string::npos) << status.json;
+        EXPECT_NE(status.json.find("\"slots\":{\"jobs\":{\"limit\":3,\"running\":2,\"free\":1},\"resources\":{\"cpu\":{\"limit\":2,\"used\":2,\"free\":0}}"),
+            std::string::npos) << status.json;
+        EXPECT_EQ(status.text.rfind("Running 2 of 3 jobs · cpu 2 of 2 · 1 queued\none for ", 0), 0u) << status.text;
+        EXPECT_NE(status.text.find("\ntwo for "), std::string::npos) << status.text;
+
+        // b's pad, a's view of b, and b's notifications: one each.
+        ASSERT_TRUE(TestSupport::RunUntil([&] { return !pair.b.peers.empty() && pair.b.peers[0].otherGen.size() == 1; }, WaitMs));
+        EXPECT_EQ(pair.b.peers[0].gen.label, "one");
+        EXPECT_EQ(pair.b.peers[0].otherGen[0].label, "two");
+        ASSERT_TRUE(TestSupport::RunUntil([&] { return pair.a.Other() && pair.a.Other()->otherGen.size() == 1 && pair.a.Other()->gen.queued == 1; }, WaitMs));
+        EXPECT_EQ(pair.a.Other()->gen.limit, 3);
+        EXPECT_EQ(pair.a.Other()->otherGen[0].label, "two");
+        ASSERT_TRUE(TestSupport::RunUntil([&] { return pair.b.generatingJobs.size() >= 2; }, WaitMs));
+        EXPECT_NE(pair.b.generatingJobs[0], pair.b.generatingJobs[1]);
+
+        // One ends: the third starts in the slot it freed, beside the other.
+        Release(pair.b, "one");
+        ASSERT_TRUE(Holding(pair.b, "three"));
+        ASSERT_TRUE(WaitForState(pair.a, pair.b, one.id, "done"));
+        EXPECT_EQ(Contents(pair.b.home / "slots-three"), "cpu cpu:0/2\n");
+        EXPECT_EQ(StateIn(ListJobs(pair.a, pair.b).json, two.id), "running");
+        EXPECT_EQ(StateIn(ListJobs(pair.a, pair.b).json, three.id), "running");
+
+        // A running one is cancelled; the one beside it runs on.
+        std::string error;
+        EXPECT_EQ(CancelJob(pair.a, pair.b, two.id, error), GenJobPhase::Cancelled) << error;
+        EXPECT_EQ(StateIn(ListJobs(pair.a, pair.b).json, three.id), "running");
+        Release(pair.b, "three");
+        ASSERT_TRUE(WaitForState(pair.a, pair.b, three.id, "done"));
+        // One and two started together (in either order), three after.
+        const std::string order = Contents(pair.b.home / "order");
+        EXPECT_TRUE(order == "one\ntwo\nthree\n" || order == "two\none\nthree\n") << order;
+        ASSERT_TRUE(TestSupport::RunUntil([&] { return pair.a.Other() && !pair.a.Other()->gen.running && pair.a.Other()->otherGen.empty(); }, WaitMs));
+    }
+
+    TEST(Service, AGpuJobRunsBesideCpuJobsAndAFittingJobPassesAWaitingOne)
+    {
+        // One GPU, two CPU slots, three jobs at once.
+        PairedPair pair(Generator(3, {{"gpu", 1}, {"cpu", 2}}));
+        ASSERT_TRUE(pair.Pair());
+        // A training on the GPU, its needs in its spec (as an older gibson-gen sends it: four fields).
+        const GenStartOutcome training = StartJob(pair.a, pair.b, "training", "{\"hold\":\"g1\",\"needs\":\"gpu\"}");
+        ASSERT_TRUE(training.ok) << training.error;
+        EXPECT_EQ(training.position, 0);
+        ASSERT_TRUE(Holding(pair.b, "g1"));
+        EXPECT_EQ(Contents(pair.b.home / "slots-g1"), "gpu gpu:0/1\n");
+        // A CPU job runs beside it.
+        const GenStartOutcome c1 = StartJob(pair.a, pair.b, "c1", "{\"hold\":\"c1\"}");
+        ASSERT_TRUE(c1.ok) << c1.error;
+        EXPECT_EQ(c1.position, 0);
+        ASSERT_TRUE(Holding(pair.b, "c1"));
+        // A second GPU job waits for the GPU; a CPU job sent after it starts ahead of it.
+        const GenStartOutcome g2 = StartJob(pair.a, pair.b, "g2", "{\"hold\":\"g2\"}", {}, {"gpu"});
+        const GenStartOutcome c2 = StartJob(pair.a, pair.b, "c2", "{\"hold\":\"c2\"}");
+        ASSERT_TRUE(g2.ok && c2.ok) << g2.error << c2.error;
+        EXPECT_FALSE(g2.needsDropped);
+        EXPECT_EQ(g2.position, 1);
+        EXPECT_EQ(c2.position, 0);
+        ASSERT_TRUE(Holding(pair.b, "c2"));
+        // Three run: the rest wait, in order.
+        const GenStartOutcome c3 = StartJob(pair.a, pair.b, "c3", "{\"hold\":\"c3\"}");
+        const GenStartOutcome g3 = StartJob(pair.a, pair.b, "g3", "{\"hold\":\"g3\"}", {}, {"gpu"});
+        EXPECT_EQ(c3.position, 2);
+        EXPECT_EQ(g3.position, 3);
+        const GenStatusReply listed = ListJobs(pair.a, pair.b);
+        EXPECT_NE(listed.text.find("#1 · g2 for "), std::string::npos) << listed.text;
+        EXPECT_NE(listed.text.find("needs gpu"), std::string::npos) << listed.text;
+        // An attached job has no room now; it is turned away, as ever.
+        EXPECT_EQ(RunJob(pair, "{}").outcome.error, "Busy with another job.");
+
+        // A waiting job is cancelled out of the line, with others running.
+        std::string error;
+        EXPECT_EQ(CancelJob(pair.a, pair.b, g3.id, error), GenJobPhase::Cancelled) << error;
+        EXPECT_EQ(StateIn(ListJobs(pair.a, pair.b).json, g3.id), "cancelled");
+
+        // A CPU job ends: the GPU job still waits for the GPU; the next CPU job takes the slot.
+        Release(pair.b, "c1");
+        ASSERT_TRUE(Holding(pair.b, "c3"));
+        EXPECT_EQ(StateIn(ListJobs(pair.a, pair.b).json, g2.id), "queued");
+        // The training ends: the job that was passed starts at once, not starved.
+        Release(pair.b, "g1");
+        ASSERT_TRUE(Holding(pair.b, "g2"));
+        EXPECT_EQ(Contents(pair.b.home / "slots-g2"), "gpu gpu:0/1\n");
+        EXPECT_EQ(Contents(pair.b.home / "order"), "g1\nc1\nc2\nc3\ng2\n");
+        for (const char* name : {"c2", "c3", "g2"})
+        {
+            Release(pair.b, name);
+        }
+        ASSERT_TRUE(WaitForState(pair.a, pair.b, g2.id, "done"));
+
+        // A job that needs what this computer does not offer is refused at once, with why.
+        PairedPair other(Generator(2, {{"gpu", 0}}));
+        ASSERT_TRUE(other.Pair());
+        const GenStartOutcome refused = StartJob(other.a, other.b, "gpu", "{}", {}, {"gpu"});
+        EXPECT_FALSE(refused.ok);
+        EXPECT_EQ(refused.error, "That computer runs no jobs that need gpu (gpu = 0 in its gibson.conf).");
+        Fields reply;
+        ASSERT_TRUE(OnConnection(other.a, other.b, [&](Channel& channel) { channel.WriteFrame({"GENCAPS"}) && channel.ReadFrame(reply); }));
+        const std::optional<std::string> caps = ParseGenCapsReply(reply);
+        ASSERT_TRUE(caps);
+        EXPECT_NE(caps->find("\"slots\":{\"jobs\":{\"limit\":2,\"running\":0,\"free\":2},\"resources\":{\"gpu\":{\"limit\":0,\"used\":0,\"free\":0}}"),
+            std::string::npos) << *caps;
+    }
+
+    TEST(Service, AnAttachedJobRunsBesideADetachedOneAndAFigureStopsOnlyItsJobs)
+    {
+        PairedPair pair(Generator(2, std::map<std::string, int>{}));
+        ASSERT_TRUE(pair.Pair());
+        const GenStartOutcome one = StartJob(pair.a, pair.b, "one", "{\"hold\":\"one\"}");
+        ASSERT_TRUE(one.ok) << one.error;
+        ASSERT_TRUE(Holding(pair.b, "one"));
+        // Room for one more: an attached job runs, and comes back.
+        const JobResult beside = RunJob(pair, "{}");
+        ASSERT_TRUE(beside.outcome.done) << beside.outcome.error;
+        EXPECT_EQ(beside.outcome.exitCode, 0);
+        EXPECT_EQ(StateIn(ListJobs(pair.a, pair.b).json, one.id), "running");
+
+        // Two detached jobs fill it: stopping a figure with none of them stops nothing.
+        const GenStartOutcome two = StartJob(pair.a, pair.b, "two", "{\"hold\":\"two\"}");
+        ASSERT_TRUE(two.ok && two.position == 0) << two.error;
+        ASSERT_TRUE(Holding(pair.b, "two"));
+        EXPECT_EQ(RunJob(pair, "{}").outcome.error, "Busy with another job.");
+        ASSERT_TRUE(TestSupport::RunUntil([&] {
+            const auto running = pair.b.service->Peers();
+            return !running.empty() && running[0].otherGen.size() == 1 && running[0].gen.worker == "fake" && running[0].otherGen[0].worker == "fake";
+        }, WaitMs));
+        EXPECT_FALSE(pair.b.service->StopLocalJob("slow"));
+        EXPECT_EQ(StateIn(ListJobs(pair.a, pair.b).json, two.id), "running");
+        // The fake worker's figure has both.
+        EXPECT_TRUE(pair.b.service->StopLocalJob("fake"));
+        ASSERT_TRUE(WaitForState(pair.a, pair.b, one.id, "cancelled"));
+        ASSERT_TRUE(WaitForState(pair.a, pair.b, two.id, "cancelled"));
+    }
+
+    TEST(Service, NeedsAreLeftOutForAnOlderGibsonWhichRunsOneJobAtATime)
+    {
+        // An older Gibson: GEN and GENSTART with four fields only, anything else unknown.
+        TestSupport::TempDir home;
+        Identity server, client;
+        ASSERT_TRUE(server.LoadOrCreate(home / "server"));
+        ASSERT_TRUE(client.LoadOrCreate(home / "client"));
+        std::mutex mutex;
+        std::vector<Fields> seen;
+        Listener listener;
+        const uint16_t port = listener.Start(server, [&](Channel& channel, const std::string&) {
+            Fields request;
+            while (channel.ReadFrame(request))
+            {
+                {
+                    std::lock_guard lock(mutex);
+                    seen.push_back(request);
+                }
+                if (request.size() != 4)
+                {
+                    channel.WriteFrame({"ERR", "unknown request"});
+                    continue;
+                }
+                if (request[0] == "GENSTART")
+                {
+                    channel.WriteFrame({"OK", "oldjob0001"});
+                    channel.WriteFrame({"STARTED", "oldjob0001"});
+                    continue;
+                }
+                channel.WriteFrame({"OK"});
+                channel.WriteFrame({"LOG", HexEncode("ran")});
+                channel.WriteFrame({"DONE", "0"});
+                return;
+            }
+        });
+        ASSERT_NE(port, 0);
+        GenStartOutcome started, plain;
+        GenOutcome ran;
+        std::vector<std::string> log;
+        std::atomic<bool> done{false};
+        std::thread caller([&] {
+            std::string error;
+            auto connect = [&] { return std::unique_ptr<Channel>(Channel::Connect("127.0.0.1", port, client, server.Fingerprint(), error)); };
+            if (auto channel = connect())
+            {
+                started = GenJob(*channel).Start({"train", "{}", 0, {"gpu"}}, {});
+                plain = GenJob(*channel).Start({"plain", "{}", 0}, {});
+            }
+            home.MakeFolder("out");
+            if (auto channel = connect())
+            {
+                ran = GenJob(*channel).Run({"render", "{}", 0, {"cpu", "gpu"}}, {}, home / "out", [&](const std::string& line) { log.push_back(line); });
+            }
+            done = true;
+        });
+        ASSERT_TRUE(TestSupport::RunUntil([&] { return done.load(); }, WaitMs));
+        caller.join();
+        listener.Stop();
+
+        // Asked again without them: it took the job, as one more in its line of one.
+        EXPECT_TRUE(started.ok) << started.error;
+        EXPECT_EQ(started.id, "oldjob0001");
+        EXPECT_TRUE(started.needsDropped);
+        EXPECT_TRUE(plain.ok) << plain.error;
+        EXPECT_FALSE(plain.needsDropped);
+        EXPECT_TRUE(ran.done) << ran.error;
+        EXPECT_TRUE(ran.needsDropped);
+        EXPECT_EQ(log, std::vector<std::string>{"ran"});
+        std::lock_guard lock(mutex);
+        ASSERT_EQ(seen.size(), 5u);
+        EXPECT_EQ(seen[0].size(), 5u);
+        EXPECT_EQ(seen[0][4], "gpu");
+        EXPECT_EQ(seen[1].size(), 4u);
+        // Naming nothing, it is asked once, as before.
+        EXPECT_EQ(seen[2][0], "GENSTART");
+        EXPECT_EQ(seen[2].size(), 4u);
+        EXPECT_EQ(seen[3], (Fields{"GEN", HexEncode("render"), HexEncode("{}"), "0", "cpu,gpu"}));
+        EXPECT_EQ(seen[4].size(), 4u);
     }
 }

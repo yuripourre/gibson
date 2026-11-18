@@ -354,7 +354,9 @@ namespace Gibson
         job.elapsed = 754.9;
         job.worker = "tm";
         job.queued = 2;
-        EXPECT_EQ(EncodeGenJob(job), (Fields{"GENJOB", "1", HexEncode("lifter-v3"), "422", HexEncode("step 25296/60000"), "754", HexEncode("tm"), "2"}));
+        // The first eight fields as older Gibsons read them; then the limit (0: not said) and no jobs beside it.
+        EXPECT_EQ(EncodeGenJob(job),
+            (Fields{"GENJOB", "1", HexEncode("lifter-v3"), "422", HexEncode("step 25296/60000"), "754", HexEncode("tm"), "2", "0", "0"}));
         const auto back = ParseGenJob(EncodeGenJob(job));
         ASSERT_TRUE(back);
         EXPECT_TRUE(back->running);

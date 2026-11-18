@@ -107,8 +107,15 @@ namespace Gibson
         std::string worker;
         // The last log lines, oldest first: only for this computer's own job.
         std::vector<std::string> lines;
+        // This computer's own job's key (a detached job's id, or attached-N),
+        // so its figure stops that one; never sent to other computers.
+        std::string key;
         // Detached jobs waiting their turn behind it.
         int queued{};
+        // How many jobs that computer runs at once (gen-jobs); 0: it does not
+        // say (an older Gibson: one at a time). Like `queued`, the computer's,
+        // kept on its first job.
+        int limit{};
         bool operator==(const PeerGenJob&) const = default;
     };
 
@@ -149,11 +156,29 @@ namespace Gibson
         std::vector<std::string> waiting;
         // What it shares to run on it; see PeerCommand.
         std::vector<PeerCommand> commands;
-        // The generation job running on it, if any.
+        // The generation job running on it, if any: the one that has run
+        // longest when it runs several, with the line and limit of the computer.
         PeerGenJob gen;
+        // The jobs it runs beside that one, oldest first (running, each).
+        std::vector<PeerGenJob> otherGen;
         // Its generation workers, in their order (empty: none, or an older Gibson).
         std::vector<PeerWorker> workers;
     };
+
+    // Every generation job running on it, the one that has run longest first.
+    inline std::vector<const PeerGenJob*> RunningGenJobs(const PeerView& peer)
+    {
+        std::vector<const PeerGenJob*> jobs;
+        if (peer.gen.running)
+        {
+            jobs.push_back(&peer.gen);
+            for (const PeerGenJob& other : peer.otherGen)
+            {
+                jobs.push_back(&other);
+            }
+        }
+        return jobs;
+    }
 
     // Whether the door is lit and can be entered.
     inline bool Reachable(const PeerView& peer)

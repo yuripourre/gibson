@@ -19,6 +19,14 @@ The built-in `run` worker runs the code the job carries, in the job folder:
   out/result.json, one is written listing out/'s files.
 - Off with `run = off` under [dispatch].
 
+Several jobs may run at once (gen-jobs and [gen-resources] in gibson.conf): Gibson starts one `run` per job, each
+in its own folder, with GIBSON_NEEDS (what the job needs, "cpu,gpu"; the spec's "needs" field is Gibson's) and
+GIBSON_SLOTS (the slot it holds of each, "cpu:0/2,gpu:1/2": slot/limit, no /limit when none is set) in its
+environment, which every worker inherits. The built-in `run` worker gives a job in gpu slot N the computer's GPU N
+(CUDA_VISIBLE_DEVICES for NVIDIA, HIP_VISIBLE_DEVICES for AMD, counting round when there are fewer GPUs than
+slots) when gpu is set above 1 and the computer has more than one GPU of a kind, unless the job or the environment
+sets one of those already. Two jobs naming the same `state` may run at once: share it with care.
+
 Other workers are listed in ~/.config/gibson/gen-workers.ini (optional):
 
     [workers]
@@ -38,7 +46,8 @@ that fails or is slow shows as `{"ready": false, "reason": "..."}` there.
 ready, and its kinds (comma-separated), in the order listed with `run` last. `run` starts with a `WORKER <name>`
 line on stderr, so Gibson knows which worker has the job.
 
-GEN_DISPATCH_CONFIG names another config file and GEN_DISPATCH_STATE another state folder (tests).
+GEN_DISPATCH_CONFIG names another config file, GEN_DISPATCH_STATE another state folder and GEN_DISPATCH_DRM another
+/sys/class/drm (tests).
 """
 
 from __future__ import annotations
@@ -61,6 +70,8 @@ CAPS_TIMEOUT_S = 45
 RUN = "run"
 STATE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$")
 ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+# What a job may already have chosen for itself.
+DEVICE_VARIABLES = ("CUDA_VISIBLE_DEVICES", "HIP_VISIBLE_DEVICES", "ROCR_VISIBLE_DEVICES")
 
 
 def config_path() -> Path:
@@ -108,6 +119,10 @@ class Setup:
 def shell_argv(command: str, *args: str) -> list[str]:
     """`command` through sh (so `~`, variables and quoting work as in gibson.conf), with `args` passed safely."""
     return ["/bin/sh", "-c", f'{command} "$@"', "gen-dispatch", *args]
+
+
+def drm_root() -> Path:
+    return Path(os.environ.get("GEN_DISPATCH_DRM") or "/sys/class/drm")
 
 
 def gpus(drm: Path = Path("/sys/class/drm")) -> list[dict]:
@@ -167,7 +182,7 @@ def run_caps() -> dict:
         "kinds": [RUN],
         "ready": True,
         "host": socket.gethostname(),
-        "gpus": gpus(),
+        "gpus": gpus(drm_root()),
         "tools": tools,
         "state": str(state_root()),
     }
@@ -215,6 +230,30 @@ class JobError(Exception):
     pass
 
 
+def gpu_slot(slots: str) -> tuple[int, int] | None:
+    """The gpu slot in GIBSON_SLOTS ("cpu:0/2,gpu:1/2"), with gpu's limit; None without one, or with no limit."""
+    for item in slots.split(","):
+        name, _, held = item.strip().partition(":")
+        slot, _, limit = held.partition("/")
+        if name == "gpu" and slot.isdigit() and limit.isdigit():
+            return int(slot), int(limit)
+    return None
+
+
+def pin_gpu(env: dict[str, str], found: list[dict] | None = None) -> None:
+    """With gpu set above 1 and several GPUs of a kind here, the job in gpu slot N sees GPU N only (round when there are
+    fewer GPUs than slots), unless the job or the environment has chosen already."""
+    slot = gpu_slot(env.get("GIBSON_SLOTS", ""))
+    if slot is None or slot[1] < 2 or any(name in env for name in DEVICE_VARIABLES):
+        return
+    found = gpus(drm_root()) if found is None else found
+    for vendor, variable in (("nvidia", "CUDA_VISIBLE_DEVICES"), ("amd", "HIP_VISIBLE_DEVICES")):
+        count = sum(1 for gpu in found if gpu.get("vendor") == vendor)
+        if count >= 2:
+            env[variable] = str(slot[0] % count)
+            return
+
+
 def run_command(spec: dict, folder: Path) -> tuple[list[str], dict[str, str]]:
     """The argv and environment the `run` worker starts for `spec`."""
     job = spec.get("run")
@@ -246,6 +285,7 @@ def run_command(spec: dict, folder: Path) -> tuple[list[str], dict[str, str]]:
         path = state_root() / state
         path.mkdir(parents=True, exist_ok=True)
         env["GIBSON_STATE"] = str(path)
+    pin_gpu(env)
     return argv, env
 
 

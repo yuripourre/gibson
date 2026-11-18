@@ -26,8 +26,8 @@ namespace Gibson
         constexpr Vec3 BrimShade{0.85f, 0.85f, 0.85f};
         constexpr Vec3 StripeShade{0.45f, 0.45f, 0.45f};
         constexpr Vec3 BootShade{0.72f, 0.72f, 0.72f};
-        // The plus on the hat's front is not tinted: the body's dark, on every hat color.
-        constexpr Vec3 MarkColor = BodyColor;
+        // The plus on the hat's front is white, tinted by the worker's cross color.
+        constexpr Vec3 MarkColor = ShineColor;
 
         // The hat: its dome sits on the brim at BrimY.
         constexpr float BrimY = 0.585f;
@@ -44,18 +44,22 @@ namespace Gibson
         constexpr float StripeLift = 1.008f;
         constexpr float PlusLift = 1.02f;
 
-        // Hat colors: saturated, so they read on the navy floor, and far enough
-        // apart to tell side by side.
-        constexpr std::array<Vec3, 8> HatColors{{
+        // The default worker: a builder's yellow with a green plus (dark enough to read on it).
+        constexpr Vec3 DefaultHat = Hex(0xffd84a);
+        constexpr Vec3 DefaultCross = Hex(0x1e9e4a);
+        // Every other worker: saturated, so they read on the navy floor by
+        // night and the pale board by day, far enough apart to tell side by
+        // side, and none of them yellow or green, the default worker's.
+        constexpr std::array<Vec3, 6> HatColors{{
             Hex(0x3fe6ff), // cyan
             Hex(0xff4fd8), // magenta
             Hex(0xff9a3c), // orange
-            Hex(0x3ee08a), // green
             Hex(0x4f7dff), // electric blue
-            Hex(0xffd84a), // yellow
             Hex(0xff6f8e), // pink
             Hex(0xa86bff), // violet
         }};
+        // Their plus: the body's dark, on every one of those.
+        constexpr Vec3 DarkCross = BodyColor;
 
         struct Ellipsoid
         {
@@ -196,27 +200,22 @@ namespace Gibson
         return meshes;
     }
 
-    Vec3 WorkerHatColor(const std::string& computer, size_t index)
+    WorkerColors WorkerColorsOf(const std::string& worker)
     {
-        // A Fisher-Yates shuffle of the hat colors, seeded by the computer's
-        // name (splitmix64): each computer has its own order, the same every time.
-        std::array<size_t, HatColors.size()> order{};
-        for (size_t i = 0; i < order.size(); ++i)
+        if (worker == DefaultWorkerName)
         {
-            order[i] = i;
+            return {DefaultHat, DefaultCross};
         }
-        uint64_t state = g_str_hash(computer.c_str());
-        const auto next = [&state] {
-            uint64_t z = (state += 0x9e3779b97f4a7c15ull);
-            z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ull;
-            z = (z ^ (z >> 27)) * 0x94d049bb133111ebull;
-            return z ^ (z >> 31);
-        };
-        for (size_t i = order.size() - 1; i > 0; --i)
+        // FNV-1a over the name, mixed (splitmix64's finish): the same name, the same hue, on every computer.
+        uint64_t hash = 0xcbf29ce484222325ull;
+        for (const char c : worker)
         {
-            std::swap(order[i], order[next() % (i + 1)]);
+            hash = (hash ^ static_cast<unsigned char>(c)) * 0x100000001b3ull;
         }
-        return HatColors[order[index % order.size()]];
+        hash = (hash ^ (hash >> 30)) * 0xbf58476d1ce4e5b9ull;
+        hash = (hash ^ (hash >> 27)) * 0x94d049bb133111ebull;
+        hash ^= hash >> 31;
+        return {HatColors[hash % HatColors.size()], DarkCross};
     }
 
     float WorkerFigureTop(WorkerPose pose)
@@ -226,16 +225,17 @@ namespace Gibson
         return (pose == WorkerPose::Busy ? DomeTop : DomeTop - (BrimY - BrimThickness)) / FigureSize.y;
     }
 
-    void AddWorkerFigure(LandGeometry& out, float x, float y, float z, float height, Vec3 hat, WorkerPose pose, float now, const Signals& signals,
-        float raised)
+    void AddWorkerFigure(LandGeometry& out, float x, float y, float z, float height, const WorkerColors& colors, WorkerPose pose, float now,
+        const Signals& signals, float raised)
     {
         constexpr float BobHertz = 1.4f;
         constexpr float NotReadyGrey = 0.7f;
         // Below this the body is hidden in the hat and under the floor: not drawn.
         constexpr float Hidden = 0.001f;
         const WorkerFigureMeshes& meshes = WorkerFigure();
+        Vec3 hat = colors.hat;
         Vec3 body{1, 1, 1};
-        Vec3 mark{1, 1, 1};
+        Vec3 mark = colors.cross;
         float lift = 0;
         switch (pose)
         {
@@ -249,12 +249,13 @@ namespace Gibson
         case WorkerPose::NotReady:
             hat = Mix(hat, signals.stone, NotReadyGrey);
             body = {0.75f, 0.75f, 0.75f};
-            mark = {0.8f, 0.8f, 0.8f};
+            mark = Mix(mark, signals.stone, NotReadyGrey);
             break;
         case WorkerPose::Away:
+            // Grey like the rest of the island: the plus as dark as on any hat.
             hat = signals.stone;
             body = signals.stone * 1.6f;
-            mark = signals.stone * 1.6f;
+            mark = {signals.stone.x * 1.6f * DarkCross.x, signals.stone.y * 1.6f * DarkCross.y, signals.stone.z * 1.6f * DarkCross.z};
             break;
         }
         // Lying, the hat rests on its brim; the body below it sinks into the hat and the floor.

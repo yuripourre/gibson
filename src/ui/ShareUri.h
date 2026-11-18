@@ -33,11 +33,15 @@ namespace Gibson
     std::optional<RunRef> ParseRunUri(const std::string& uri);
     std::string MakeRunUri(const std::string& fingerprint, const std::string& id);
 
-    // A computer's generation worker, as its figure is known: gibson-worker://<fingerprint>/<worker>.
+    // A figure on a computer's pad, as it is known:
+    // gibson-worker://<fingerprint>/<worker>[/<figure>], the figure telling one
+    // job (or free slot) from another (WorkersBuilder: MakeWorkerUri).
     struct WorkerRef
     {
         std::string fingerprint;
         std::string worker;
+        // 1-40 of [a-z0-9-]; empty when the uri names the worker alone.
+        std::string figure;
     };
     bool IsWorkerUri(const std::string& uri);
     std::optional<WorkerRef> ParseWorkerUri(const std::string& uri);

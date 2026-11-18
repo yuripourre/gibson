@@ -10,6 +10,7 @@
 #include "ShareUri.h"
 #include "Sharing.h"
 #include "parts/WorkersBuilder.h"
+#include "WorkerFigure.h"
 #include "ShellBridge.h"
 #include "WindowPreviews.h"
 #include "WorldActions.h"
@@ -46,7 +47,10 @@ namespace Gibson
 
     void PointerInput::OnClick(double x, double y)
     {
-        if (m_app.navigator->Busy() || m_drag.JustMoved())
+        // A click outside the menu only dismisses it, as a popup's autohide would.
+        const bool menu = ContextMenuOpen();
+        CloseContextMenu();
+        if (menu || m_app.navigator->Busy() || m_drag.JustMoved())
         {
             return;
         }
@@ -140,9 +144,13 @@ namespace Gibson
             {
                 return;
             }
-            const auto worker = std::find_if(peer->workers.begin(), peer->workers.end(), [&](const PeerWorker& w) { return w.name == ref->worker; });
-            const bool busy = worker != peer->workers.end() && WorkerBusy(*peer, static_cast<size_t>(worker - peer->workers.begin()));
-            menu = WorkerMenu({peer->self, Reachable(*peer), busy, ref->worker == "run"});
+            // A figure has one job (its menu is that job's) or is a free slot.
+            const std::optional<PadFigure> figure = FindPadFigure(*peer, door->uri);
+            if (!figure)
+            {
+                return;
+            }
+            menu = WorkerMenu({peer->self, Reachable(*peer), figure->job != nullptr, figure->worker == DefaultWorkerName});
             if (menu.empty())
             {
                 return;
@@ -221,6 +229,7 @@ namespace Gibson
 
     void PointerInput::OnDragBegin(int button, double x, double y)
     {
+        CloseContextMenu();
         // A drag that starts on an object moves it; one on the floor orbits.
         m_drag.Begin(button, x, y);
     }

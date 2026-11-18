@@ -168,10 +168,18 @@ namespace
         return std::to_string(n) + suffix;
     }
 
+    // An older Gibson there took the job without what it needs.
+    void SayNeedsDropped(const GenCommandLine& line)
+    {
+        std::fprintf(stderr, "gibson-gen: %s's Gibson is older and runs one job at a time: --needs %s was left out\n", line.peer.c_str(),
+            JoinGenNeeds(line.needs).c_str());
+    }
+
     int Start(const GenCommandLine& line)
     {
         GenRequest request;
         request.label = line.label.empty() ? DefaultGenLabel(line.spec) : line.label;
+        request.needs = line.needs;
         g_autofree char* spec = nullptr;
         gsize specSize = 0;
         if (!g_file_get_contents(line.spec.c_str(), &spec, &specSize, nullptr))
@@ -187,6 +195,10 @@ namespace
             return CannotRun(error);
         }
         const GenStartOutcome started = GenJob(*channel).Start(request, line.inputs);
+        if (started.needsDropped)
+        {
+            SayNeedsDropped(line);
+        }
         if (!started.ok)
         {
             return CannotRun(started.error);
@@ -362,6 +374,7 @@ namespace
 
         GenRequest request;
         request.label = line.label.empty() ? DefaultGenLabel(line.spec) : line.label;
+        request.needs = line.needs;
         g_autofree char* spec = nullptr;
         gsize specSize = 0;
         if (!g_file_get_contents(line.spec.c_str(), &spec, &specSize, nullptr))
@@ -393,6 +406,10 @@ namespace
             std::fputc('\n', stderr);
         });
         finish(0);
+        if (outcome.needsDropped)
+        {
+            SayNeedsDropped(line);
+        }
         if (!outcome.done)
         {
             return CannotRun(outcome.error);

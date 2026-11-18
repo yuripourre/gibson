@@ -39,22 +39,26 @@ namespace Gibson
         void OnReceived(const std::string& sender, int count, const std::string& folder);
         // A paired computer started a command here.
         void OnRemoteRun(const std::string& sender, const std::string& name);
-        // A paired computer started a generation job here; its progress and its
-        // end update that one notification.
-        void OnGenerating(const std::string& sender, const std::string& label);
-        void OnGenProgress(const std::string& sender, const std::string& label, float progress, const std::string& message);
-        void OnGenEnded(const std::string& sender, const std::string& label, const std::string& outcome);
+        // A paired computer started a generation job here (`job` tells it from
+        // the others running beside it); its progress and its end update that
+        // job's own notification.
+        void OnGenerating(const std::string& job, const std::string& sender, const std::string& label);
+        void OnGenProgress(const std::string& job, const std::string& sender, const std::string& label, float progress, const std::string& message);
+        void OnGenEnded(const std::string& job, const std::string& sender, const std::string& label, const std::string& outcome);
 
     private:
-        // The job's notification: its id once shown, and when it last changed.
+        // A job's notification: its id once shown, and when it last changed.
         struct GenNote
         {
             std::string title;
             uint32_t id{};
             int64_t updatedAt{};
             int percent{-1};
+            // A number of its own, so a notification shown late lands on its job.
+            uint64_t serial{};
         };
-        GenNote m_gen;
+        std::map<std::string, GenNote> m_gen;
+        uint64_t m_genSerial{};
         AppContext& m_app;
         ShareHost& m_host;
         NotificationWatch m_notifications;

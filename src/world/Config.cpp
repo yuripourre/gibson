@@ -5,10 +5,27 @@
 
 #include <glib.h>
 
+#include <algorithm>
+#include <iostream>
+
 namespace Gibson
 {
     namespace
     {
+        // As the sharing side takes them (GenSlots.h: MaxGenJobsAtOnce, MaxGenResources, ValidGenResource).
+        constexpr int MaxGenJobsSetting = 64;
+        constexpr size_t MaxGenResourcesSetting = 16;
+        constexpr size_t MaxResourceNameBytes = 32;
+
+        bool ValidResourceName(std::string_view name)
+        {
+            if (name.empty() || name.size() > MaxResourceNameBytes || !(g_ascii_islower(name.front()) || g_ascii_isdigit(name.front())))
+            {
+                return false;
+            }
+            return std::all_of(name.begin(), name.end(), [](char c) { return g_ascii_islower(c) || g_ascii_isdigit(c) || c == '.' || c == '_' || c == '-'; });
+        }
+
         // The first terminal found that runs `-- argv` in a new window.
         std::string DefaultTerminal()
         {
@@ -170,6 +187,27 @@ namespace Gibson
             config.genTimeout = genTimeout;
         }
         g_clear_error(&error);
+        const int genJobs = g_key_file_get_integer(file, "gibson", "gen-jobs", &error);
+        if (!error && genJobs > 0)
+        {
+            config.genJobs = std::min(genJobs, MaxGenJobsSetting);
+        }
+        g_clear_error(&error);
+        g_auto(GStrv) resourceKeys = g_key_file_get_keys(file, "gen-resources", nullptr, nullptr);
+        for (int i = 0; resourceKeys != nullptr && resourceKeys[i] != nullptr && config.genResources.size() < MaxGenResourcesSetting; ++i)
+        {
+            const int slots = g_key_file_get_integer(file, "gen-resources", resourceKeys[i], &error);
+            g_autofree char* name = g_ascii_strdown(resourceKeys[i], -1);
+            if (!error && slots >= 0 && ValidResourceName(name))
+            {
+                config.genResources[name] = std::min(slots, MaxGenJobsSetting);
+            }
+            else
+            {
+                std::cerr << "gibson.conf: [gen-resources] " << resourceKeys[i] << " is not a name with a whole number of slots; ignored" << std::endl;
+            }
+            g_clear_error(&error);
+        }
         if (g_autofree char* share = g_key_file_get_string(file, "gibson", "share", nullptr))
         {
             if (share[0] != '\0')

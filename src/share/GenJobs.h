@@ -1,10 +1,12 @@
 #pragma once
 
 // Detached generation jobs on this computer (see Generation.h for the verbs).
-// Each lives in a folder of its own under the jobs folder, runs one at a time
-// in the order they came, under a supervisor that is not Gibson's child (so an
-// update or a crash of Gibson leaves it running), and is kept until it is
-// fetched or removed:
+// Each lives in a folder of its own under the jobs folder, waits in line until
+// there is room for it beside the jobs running (GenSlots.h: gen-jobs, the
+// resources it needs, and who may pass whom), runs under a supervisor that is
+// not Gibson's child (so an update or a crash of Gibson leaves it running), and
+// is kept until it is fetched or removed. Attached jobs (GEN) take their slots
+// here too, for as long as they run:
 //
 //   <id>/job.json    the GenJobRecord (written whole, then renamed into place)
 //   <id>/spec.json, inputs/, out/   the worker's folder, as for GEN
@@ -14,13 +16,16 @@
 //   <id>/cancelled   why it was stopped; <id>/timed-out: gen-timeout stopped it
 //
 // When Gibson starts, Start() reads them back: a job whose supervisor still
-// runs is followed again, one whose supervisor is gone gets its ending from
-// what it left, and the line goes on in its order.
+// runs is followed again (with the slots it held), one whose supervisor is
+// gone gets its ending from what it left, and the line goes on in its order.
+// A job an older Gibson took in says nothing of what it needs: it is taken to
+// need every resource with a limit, so it runs alone as it would have there.
 //
 // Thread-safe: handlers call it from their connections' threads. A thread of
-// its own launches the next job, follows the running one's log (feeding the
-// GenJobState and the callbacks in GenSettings exactly as an attached job
-// does) and notices when it ends.
+// its own starts the jobs that fit, and each running job has a follower thread
+// that launches it, follows its log (feeding its GenJobState on the board and
+// the callbacks in GenSettings exactly as an attached job does) and notices
+// when it ends.
 
 #include "Generation.h"
 
@@ -49,10 +54,16 @@ namespace Gibson
         // Ends that thread. A running job goes on; the next Start() follows it again.
         void Stop();
 
-        // The one job slot, for an attached GEN: taken only when nothing runs
-        // and nothing waits (so the line keeps its order). EndAttached frees it.
-        bool BeginAttached();
-        void EndAttached();
+        // Slots for an attached GEN that needs `needs`: taken only when it would
+        // start now behind every waiting job (it does not wait). Its key (for
+        // the board) and the slots it holds, or nullopt. EndAttached frees them.
+        std::optional<std::string> BeginAttached(const std::vector<std::string>& needs, GenSlotMap& slots);
+        void EndAttached(const std::string& key);
+
+        const GenLimits& Limits() const { return m_settings.limits; }
+        // What is taken and free now, for GENCAPS and GENSTATUS (GenSlotsJson, GenSlotsText).
+        std::string SlotsJson() const;
+        std::string SlotsText() const;
 
         // A new job from `peer`, its inputs still to come into Folder(id)/inputs:
         // its id, or nullopt and why (detached jobs are off, too many are kept,
@@ -90,6 +101,8 @@ namespace Gibson
             GenJobRecord record;
             // Running, but its supervisor is still to be started.
             bool launch{};
+            // Running, and a follower thread has it.
+            bool followed{};
             // A stop was asked: TERM went out, and when KILL follows.
             bool stopping{};
             bool signalled{};
@@ -99,6 +112,8 @@ namespace Gibson
 
         void Run();
         void Scan();
+        // A follower: launches the job when it is new, then supervises it.
+        void Follow(const std::string& id, bool launch);
         bool Launch(const std::string& id);
         void Supervise(const std::string& id);
         void Finish(const std::string& id, const GenJobEnd& end);
@@ -107,10 +122,14 @@ namespace Gibson
         // With m_mutex held.
         void Save(const GenJobRecord& record) const;
         bool CanStart() const;
-        Entry* Running();
         std::vector<Entry*> Line();
+        std::vector<std::vector<std::string>> LineNeeds() const;
+        // The slots every running job (detached and attached) holds.
+        std::vector<GenSlotMap> Held() const;
         int PositionOf(const std::string& id) const;
         int CountQueued() const;
+        // Starts every waiting job that fits now (GenSlots.h); how many did.
+        int StartWhatFits();
         void Promote(Entry& entry);
         GenJobListing ListingOf(const Entry& entry) const;
 
@@ -120,8 +139,12 @@ namespace Gibson
         mutable std::condition_variable m_changed;
         std::map<std::string, Entry> m_jobs;
         uint64_t m_nextSeq{1};
-        bool m_attached{};
+        // Attached jobs running, by their board key: the slots each holds.
+        std::map<std::string, GenSlotMap> m_attached;
         bool m_stop{};
         std::thread m_thread;
+        // A follower per running detached job; the ones that are done, to be joined.
+        std::map<std::string, std::thread> m_followers;
+        std::vector<std::string> m_followersDone;
     };
 }

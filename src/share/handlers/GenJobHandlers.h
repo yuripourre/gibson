@@ -9,12 +9,20 @@
 
 namespace Gibson
 {
+    // GENSTART with four fields, or five (<needs>).
     class GenStartHandler : public BulkHandler
     {
     public:
+        explicit GenStartHandler(size_t fields = 4)
+            : m_fields{fields}
+        {
+        }
         std::string_view Verb() const override { return "GENSTART"; }
-        size_t FieldCount() const override { return 4; }
+        size_t FieldCount() const override { return m_fields; }
         BulkNext Handle(BulkSession& session, const Fields& request) override;
+
+    private:
+        size_t m_fields;
     };
 
     class GenJobsHandler : public BulkHandler

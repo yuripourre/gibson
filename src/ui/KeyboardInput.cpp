@@ -1,5 +1,6 @@
 #include "KeyboardInput.h"
 
+#include "ContextMenu.h"
 #include "FileActions.h"
 #include "FrameLoop.h"
 #include "Highlights.h"
@@ -52,6 +53,11 @@ namespace Gibson
                 m_app.navigator->Refresh();
                 break;
             case KeyCommand::Escape:
+                if (ContextMenuOpen())
+                {
+                    CloseContextMenu();
+                    break;
+                }
                 if (m_app.camera.Walking())
                 {
                     ToggleWalk(m_app);

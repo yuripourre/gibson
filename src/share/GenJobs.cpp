@@ -231,6 +231,31 @@ namespace Gibson
             return pid;
         }
 
+        // What a job an older Gibson took in is taken to need: it said nothing,
+        // so every resource with a limit (it runs alone, as it would have there).
+        std::vector<std::string> OlderJobNeeds(const GenLimits& limits)
+        {
+            std::vector<std::string> needs;
+            for (const auto& [resource, limit] : limits.resources)
+            {
+                if (limit > 0)
+                {
+                    needs.push_back(resource);
+                }
+            }
+            return GenNeedsOrDefault(needs);
+        }
+
+        // Whether `slots` holds exactly one slot of each of `needs`.
+        bool SlotsMatch(const GenSlotMap& slots, const std::vector<std::string>& needs)
+        {
+            if (slots.size() != needs.size())
+            {
+                return false;
+            }
+            return std::all_of(needs.begin(), needs.end(), [&](const std::string& need) { return slots.count(need) > 0; });
+        }
+
         int PhaseRank(GenJobPhase phase)
         {
             if (phase == GenJobPhase::Running)
@@ -340,6 +365,50 @@ namespace Gibson
             entry.record = std::move(*record);
             m_jobs[entry.record.id] = std::move(entry);
         }
+
+        // What each needs, and the slots the running ones hold (in their order, so the oldest keeps its own).
+        std::vector<Entry*> ordered;
+        for (auto& [id, entry] : m_jobs)
+        {
+            ordered.push_back(&entry);
+        }
+        std::sort(ordered.begin(), ordered.end(), [](const Entry* a, const Entry* b) { return a->record.seq < b->record.seq; });
+        std::vector<GenSlotMap> held;
+        for (Entry* entry : ordered)
+        {
+            GenJobRecord& job = entry->record;
+            if (GenJobEnded(job.phase))
+            {
+                continue;
+            }
+            bool changed = false;
+            if (job.needs.empty())
+            {
+                job.needs = OlderJobNeeds(m_settings.limits);
+                changed = true;
+            }
+            if (job.phase == GenJobPhase::Running)
+            {
+                if (!SlotsMatch(job.slots, job.needs))
+                {
+                    job.slots = TakeGenSlots(held, job.needs);
+                    changed = true;
+                }
+                held.push_back(job.slots);
+            }
+            else if (const std::string refusal = GenNeedsRefusal(m_settings.limits, job.needs); !refusal.empty())
+            {
+                // The limits changed while it waited: it can never run here now.
+                job.phase = GenJobPhase::Failed;
+                job.outcome = refusal;
+                job.endedAt = Now();
+                changed = true;
+            }
+            if (changed)
+            {
+                Save(job);
+            }
+        }
     }
 
     void GenJobs::Run()
@@ -347,39 +416,95 @@ namespace Gibson
         std::unique_lock lock(m_mutex);
         while (!m_stop)
         {
-            if (Entry* running = Running())
+            // Followers whose job ended.
+            if (!m_followersDone.empty())
             {
-                const std::string id = running->record.id;
-                const bool launch = running->launch;
-                lock.unlock();
-                if (!launch || Launch(id))
+                std::vector<std::thread> done;
+                for (const std::string& id : m_followersDone)
                 {
-                    Supervise(id);
+                    const auto found = m_followers.find(id);
+                    if (found != m_followers.end())
+                    {
+                        done.push_back(std::move(found->second));
+                        m_followers.erase(found);
+                    }
+                }
+                m_followersDone.clear();
+                lock.unlock();
+                for (std::thread& follower : done)
+                {
+                    follower.join();
                 }
                 lock.lock();
                 continue;
             }
-            if (CanStart())
+            // A follower for each running job that has none: new ones, and ones found running when Gibson started.
+            bool spawned = false;
+            for (auto& [id, entry] : m_jobs)
             {
-                std::vector<Entry*> line = Line();
-                if (!line.empty())
+                if (entry.record.phase == GenJobPhase::Running && !entry.followed)
                 {
-                    Promote(*line.front());
-                    const int queued = CountQueued();
-                    lock.unlock();
-                    TellQueue(queued);
-                    lock.lock();
-                    continue;
+                    entry.followed = true;
+                    m_followers[id] = std::thread([this, id = id, launch = entry.launch] { Follow(id, launch); });
+                    spawned = true;
                 }
+            }
+            if (spawned)
+            {
+                continue;
+            }
+            if (CanStart() && StartWhatFits() > 0)
+            {
+                const int queued = CountQueued();
+                lock.unlock();
+                TellQueue(queued);
+                lock.lock();
+                continue;
             }
             m_changed.wait(lock);
         }
+        // Gibson is going away: the followers let go of their jobs, which run on.
+        std::vector<std::thread> followers;
+        for (auto& [id, follower] : m_followers)
+        {
+            followers.push_back(std::move(follower));
+        }
+        m_followers.clear();
+        m_followersDone.clear();
+        lock.unlock();
+        for (std::thread& follower : followers)
+        {
+            follower.join();
+        }
+    }
+
+    void GenJobs::Follow(const std::string& id, bool launch)
+    {
+        if (!launch || Launch(id))
+        {
+            Supervise(id);
+        }
+        {
+            std::lock_guard lock(m_mutex);
+            m_followersDone.push_back(id);
+        }
+        m_changed.notify_all();
     }
 
     bool GenJobs::Launch(const std::string& id)
     {
         const std::string folder = Folder(id);
-        const pid_t pid = SpawnDetached(GenSupervisorArgv(m_settings.timeoutSeconds, Shell(), GenWorkerScript(m_settings.command, "run", folder)), folder);
+        GenSlotMap slots;
+        {
+            std::lock_guard lock(m_mutex);
+            const auto found = m_jobs.find(id);
+            if (found != m_jobs.end())
+            {
+                slots = found->second.record.slots;
+            }
+        }
+        const std::string script = GenWorkerScript(m_settings.command, "run", folder, GenSlotsEnvironment(m_settings.limits, slots));
+        const pid_t pid = SpawnDetached(GenSupervisorArgv(m_settings.timeoutSeconds, Shell(), script), folder);
         {
             std::lock_guard lock(m_mutex);
             const auto found = m_jobs.find(id);
@@ -420,8 +545,9 @@ namespace Gibson
         }
         const std::string folder = Folder(id);
         const std::string logPath = folder + "/" + LogFile;
-        GenJobState& state = *m_settings.job;
-        state.Start(job.peer, job.label, job.startedAt, id);
+        const std::shared_ptr<GenJobState> own = m_settings.board->Begin(id, job.peer, job.label, job.startedAt, id, job.needs);
+        GenJobState& state = *own;
+        const GenJobRef ref{id, job.peer, job.label};
 
         // What the log already holds (a job that ran on while Gibson was away) is
         // taken in quietly and told once; after that, line by line as it comes.
@@ -440,11 +566,11 @@ namespace Gibson
             }
             if (named && m_settings.workerNamed)
             {
-                m_settings.workerNamed(job.peer, job.label, *named);
+                m_settings.workerNamed(ref, *named);
             }
             if (progress && m_settings.progressed)
             {
-                m_settings.progressed(job.peer, job.label, *progress);
+                m_settings.progressed(ref, *progress);
             }
         };
         int fd = -1;
@@ -465,15 +591,15 @@ namespace Gibson
         quiet = false;
         if (m_settings.started)
         {
-            m_settings.started(job.peer, job.label);
+            m_settings.started(ref, job.startedAt > 0 ? std::min(job.startedAt, Now()) : Now());
         }
         if (lastWorker && m_settings.workerNamed)
         {
-            m_settings.workerNamed(job.peer, job.label, *lastWorker);
+            m_settings.workerNamed(ref, *lastWorker);
         }
         if (lastProgress && m_settings.progressed)
         {
-            m_settings.progressed(job.peer, job.label, *lastProgress);
+            m_settings.progressed(ref, *lastProgress);
         }
 
         while (true)
@@ -530,8 +656,9 @@ namespace Gibson
 
     void GenJobs::Finish(const std::string& id, const GenJobEnd& end)
     {
-        const GenJobSnapshot snapshot = m_settings.job->Snapshot();
-        const bool ours = snapshot.running && snapshot.id == id;
+        const std::shared_ptr<GenJobState> state = m_settings.board->Find(id);
+        const GenJobSnapshot snapshot = state ? state->Snapshot() : GenJobSnapshot{};
+        const bool ours = snapshot.running;
         GenJobRecord job;
         {
             std::lock_guard lock(m_mutex);
@@ -546,6 +673,7 @@ namespace Gibson
             entry.record.outcome = end.outcome;
             entry.record.endedAt = Now();
             entry.record.pid = 0;
+            entry.record.slots.clear();
             if (ours)
             {
                 entry.record.worker = snapshot.worker;
@@ -559,11 +687,11 @@ namespace Gibson
         m_changed.notify_all();
         if (ours)
         {
-            m_settings.job->End(end.outcome, Now());
+            m_settings.board->End(id, end.outcome, Now());
         }
         if (m_settings.ended)
         {
-            m_settings.ended(job.peer, job.label, end.outcome);
+            m_settings.ended(GenJobRef{id, job.peer, job.label}, end.outcome);
         }
     }
 
@@ -575,24 +703,39 @@ namespace Gibson
         }
     }
 
-    bool GenJobs::BeginAttached()
+    std::optional<std::string> GenJobs::BeginAttached(const std::vector<std::string>& needs, GenSlotMap& slots)
     {
         std::lock_guard lock(m_mutex);
-        if (m_attached || Running() || CountQueued() > 0)
+        const std::vector<GenSlotMap> held = Held();
+        if (m_stop || !GenFitsBehind(m_settings.limits, held, LineNeeds(), needs))
         {
-            return false;
+            return std::nullopt;
         }
-        m_attached = true;
-        return true;
+        slots = TakeGenSlots(held, needs);
+        const std::string key = m_settings.board->NewAttachedKey();
+        m_attached[key] = slots;
+        return key;
     }
 
-    void GenJobs::EndAttached()
+    void GenJobs::EndAttached(const std::string& key)
     {
         {
             std::lock_guard lock(m_mutex);
-            m_attached = false;
+            m_attached.erase(key);
         }
         m_changed.notify_all();
+    }
+
+    std::string GenJobs::SlotsJson() const
+    {
+        std::lock_guard lock(m_mutex);
+        return GenSlotsJson(m_settings.limits, Held(), LineNeeds());
+    }
+
+    std::string GenJobs::SlotsText() const
+    {
+        std::lock_guard lock(m_mutex);
+        return GenSlotsText(m_settings.limits, Held());
     }
 
     std::optional<std::string> GenJobs::Create(const std::string& peer, const GenRequest& request, std::string& error)
@@ -600,6 +743,12 @@ namespace Gibson
         if (m_folder.empty())
         {
             error = "Detached jobs are off on that computer.";
+            return std::nullopt;
+        }
+        const std::vector<std::string> needs = GenNeedsOrDefault(request.needs);
+        error = GenNeedsRefusal(m_settings.limits, needs);
+        if (!error.empty())
+        {
             return std::nullopt;
         }
         std::lock_guard lock(m_mutex);
@@ -640,6 +789,7 @@ namespace Gibson
         entry.record.phase = GenJobPhase::Receiving;
         entry.record.seq = m_nextSeq++;
         entry.record.sentAt = Now();
+        entry.record.needs = needs;
         Save(entry.record);
         m_jobs[id] = std::move(entry);
         error.clear();
@@ -674,13 +824,12 @@ namespace Gibson
             Entry& entry = found->second;
             entry.record.phase = GenJobPhase::Queued;
             entry.record.sentAt = Now();
-            const std::vector<Entry*> line = Line();
-            if (CanStart() && line.front() == &entry)
+            // Settled here, not on the runner's thread, so STARTED is true when it is said.
+            if (CanStart())
             {
-                // Settled here, not on the runner's thread, so STARTED is true when it is said.
-                Promote(entry);
+                StartWhatFits();
             }
-            else
+            if (entry.record.phase == GenJobPhase::Queued)
             {
                 Save(entry.record);
                 position = PositionOf(id);
@@ -747,7 +896,7 @@ namespace Gibson
     bool GenJobs::AttachedRunning() const
     {
         std::lock_guard lock(m_mutex);
-        return m_attached;
+        return !m_attached.empty();
     }
 
     int GenJobs::Queued() const
@@ -836,24 +985,65 @@ namespace Gibson
 
     bool GenJobs::CanStart() const
     {
-        if (m_stop || m_attached || !m_settings.enabled || m_settings.command.empty())
-        {
-            return false;
-        }
-        return std::none_of(m_jobs.begin(), m_jobs.end(), [](const auto& job) { return job.second.record.phase == GenJobPhase::Running; });
+        // Whether there is room is StartWhatFits's to say.
+        return !m_stop && m_settings.enabled && !m_settings.command.empty();
     }
 
-    GenJobs::Entry* GenJobs::Running()
+    std::vector<GenSlotMap> GenJobs::Held() const
     {
-        for (auto& [id, entry] : m_jobs)
+        std::vector<GenSlotMap> held;
+        for (const auto& [id, entry] : m_jobs)
         {
             if (entry.record.phase == GenJobPhase::Running)
             {
-                return &entry;
+                held.push_back(entry.record.slots);
             }
         }
-        return nullptr;
+        for (const auto& [key, slots] : m_attached)
+        {
+            held.push_back(slots);
+        }
+        return held;
     }
+
+    std::vector<std::vector<std::string>> GenJobs::LineNeeds() const
+    {
+        std::vector<const GenJobRecord*> line;
+        for (const auto& [id, entry] : m_jobs)
+        {
+            if (entry.record.phase == GenJobPhase::Queued)
+            {
+                line.push_back(&entry.record);
+            }
+        }
+        std::sort(line.begin(), line.end(), [](const GenJobRecord* a, const GenJobRecord* b) { return a->seq < b->seq; });
+        std::vector<std::vector<std::string>> needs;
+        for (const GenJobRecord* job : line)
+        {
+            needs.push_back(job->needs);
+        }
+        return needs;
+    }
+
+    int GenJobs::StartWhatFits()
+    {
+        const std::vector<Entry*> line = Line();
+        std::vector<std::vector<std::string>> needs;
+        for (const Entry* entry : line)
+        {
+            needs.push_back(entry->record.needs);
+        }
+        const std::vector<size_t> picks = PickGenStarts(m_settings.limits, Held(), needs);
+        for (const size_t pick : picks)
+        {
+            Entry& entry = *line[pick];
+            // Taken one after the other, so each gets a slot the one before did not.
+            entry.record.slots = TakeGenSlots(Held(), entry.record.needs);
+            Promote(entry);
+        }
+        return static_cast<int>(picks.size());
+    }
+
 
     std::vector<GenJobs::Entry*> GenJobs::Line()
     {
@@ -896,6 +1086,7 @@ namespace Gibson
         entry.record.pidStart = 0;
         entry.record.boot.clear();
         entry.launch = true;
+        entry.followed = false;
         // Saved before the supervisor exists: a Gibson that dies in between finds its pid file.
         Save(entry.record);
         m_changed.notify_all();
@@ -908,8 +1099,9 @@ namespace Gibson
         listing.position = PositionOf(entry.record.id);
         if (entry.record.phase == GenJobPhase::Running)
         {
-            const GenJobSnapshot snapshot = m_settings.job->Snapshot();
-            if (snapshot.running && snapshot.id == entry.record.id)
+            const std::shared_ptr<GenJobState> state = m_settings.board->Find(entry.record.id);
+            const GenJobSnapshot snapshot = state ? state->Snapshot() : GenJobSnapshot{};
+            if (snapshot.running)
             {
                 listing.record.worker = snapshot.worker;
                 listing.record.progress = snapshot.progress;

@@ -52,13 +52,14 @@ namespace Gibson
 
     void GenJobHandler::Handle(ControlSession& session, const Fields& frame)
     {
-        if (auto job = ParseGenJob(frame))
+        std::vector<PeerGenJob> others;
+        if (auto job = ParseGenJob(frame, &others))
         {
             ControlServices& services = session.services;
-            session.Post([&services, peer = session.peer, job = std::move(*job)] {
+            session.Post([&services, peer = session.peer, job = std::move(*job), others = std::move(others)] {
                 if (services.events.genJob)
                 {
-                    services.events.genJob(peer, job);
+                    services.events.genJob(peer, job, others);
                 }
             });
         }

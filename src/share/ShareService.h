@@ -77,6 +77,8 @@ namespace Gibson
         std::string genCommand;
         int genTimeoutSeconds{DefaultGenTimeoutSeconds};
         std::string genFolder;
+        // What may run at once (gen-jobs, [gen-resources]; GenSlots.h).
+        GenLimits genLimits;
         // Where detached jobs are kept until fetched (~/.cache/gibson/jobs); empty: no detached jobs.
         std::string genJobsFolder;
         // The socket programs of this user ask for the paired computers on
@@ -101,12 +103,14 @@ namespace Gibson
         // A paired computer sent a new version of Gibson, kept in `archive`: who,
         // and whether the user must say yes before it is built (the policy is "ask").
         std::function<void(const std::string& sender, const std::string& archive, bool needsApproval)> updateReceived;
-        // A paired computer started a generation job here: who, and its label.
-        std::function<void(const std::string& sender, const std::string& label)> generating;
+        // A paired computer started a generation job here: which (a key of its
+        // own while it runs; several may run at once), who, and its label.
+        std::function<void(const std::string& job, const std::string& sender, const std::string& label)> generating;
         // Its worker reported progress (0..1, and what it is doing).
-        std::function<void(const std::string& sender, const std::string& label, float progress, const std::string& message)> genProgress;
+        std::function<void(const std::string& job, const std::string& sender, const std::string& label, float progress, const std::string& message)>
+            genProgress;
         // It ended: how ("exit 0", "Cancelled.", "connection lost"...).
-        std::function<void(const std::string& sender, const std::string& label, const std::string& outcome)> genEnded;
+        std::function<void(const std::string& job, const std::string& sender, const std::string& label, const std::string& outcome)> genEnded;
     };
 
     class ShareService
@@ -153,8 +157,12 @@ namespace Gibson
         // until its user lets it build. `done` runs on the main thread.
         void SendUpdate(const std::string& fingerprint, const std::string& archive, std::function<void(bool ok, const std::string& error)> done);
 
-        // Stops the generation job running here for a paired computer; false when none runs.
-        bool StopLocalJob();
+        // Stops the generation jobs running here for paired computers: every
+        // one, or those `worker` has (a job whose worker has not said goes with
+        // the first worker, as its figure shows it). False when none runs.
+        bool StopLocalJob(const std::string& worker = {});
+        // Stops one of them, by its key (PeerGenJob::key); false when it does not run.
+        bool StopLocalJobByKey(const std::string& key);
 
         // Starts a command on a paired computer. `done` runs on the main thread
         // with the open stream, or null and why not.
@@ -182,10 +190,10 @@ namespace Gibson
         void OnBulkReceived(const BulkReceipt& receipt);
         void OnRemoteRun(const std::string& peer, const std::string& name);
         void OnUpdateArrived(const std::string& peer, const std::string& archive);
-        void OnGenStarted(const std::string& peer, const std::string& label);
-        void OnGenEnded(const std::string& peer, const std::string& label, const std::string& outcome);
-        void OnGenProgress(const std::string& peer, const std::string& label, const GenProgress& progress);
-        void OnGenWorker(const std::string& peer, const std::string& label, const std::string& worker);
+        void OnGenStarted(const GenJobRef& job, double startedAt);
+        void OnGenEnded(const GenJobRef& job, const std::string& outcome);
+        void OnGenProgress(const GenJobRef& job, const GenProgress& progress);
+        void OnGenWorker(const GenJobRef& job, const std::string& worker);
         void OnGenQueue(int queued);
         // This computer's job changed: tell watchers, and redraw our own figures
         // (at once for a start, an end or a new worker; otherwise at most every GenRedrawSeconds).
@@ -250,6 +258,7 @@ namespace Gibson
         struct HeardGenJob
         {
             PeerGenJob job;
+            std::vector<PeerGenJob> others;
             double at{};
         };
         std::map<std::string, HeardGenJob> m_genJobs;
@@ -257,11 +266,17 @@ namespace Gibson
         std::map<std::string, std::vector<PeerCommand>> m_peerCommands;
         // The generation workers each paired computer last told about (WORKERS).
         std::map<std::string, std::vector<PeerWorker>> m_peerWorkers;
-        // The job running here, and when it started and was last redrawn.
-        PeerGenJob m_localGen;
+        // The jobs running here (by their board key), when each started, and when they were last redrawn.
+        struct LocalGenJob
+        {
+            PeerGenJob job;
+            double startedAt{};
+        };
+        std::map<std::string, LocalGenJob> m_localGen;
+        // The jobs running here as one view: the one that has run longest, and the others.
+        std::vector<PeerGenJob> LocalGenJobs(bool withLines) const;
         // Detached jobs waiting here.
         int m_localQueued{};
-        double m_localGenStarted{};
         double m_localGenDrawn{};
         // This computer's workers, and when they were asked for.
         std::vector<PeerWorker> m_localWorkers;

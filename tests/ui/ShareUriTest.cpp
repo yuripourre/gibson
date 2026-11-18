@@ -78,5 +78,14 @@ namespace Gibson
         EXPECT_FALSE(ParseWorkerUri("gibson-worker://" + Print + "/a b"));
         EXPECT_FALSE(ParseWorkerUri("gibson-worker://" + Print + "/../x"));
         EXPECT_FALSE(ParseWorkerUri(MakeRunUri(Print, "1")));
+        // A figure of its: one job, or a free slot.
+        const auto job = ParseWorkerUri("gibson-worker://" + Print + "/run/attached-3");
+        ASSERT_TRUE(job);
+        EXPECT_EQ(job->worker, "run");
+        EXPECT_EQ(job->figure, "attached-3");
+        EXPECT_TRUE(ref->figure.empty());
+        EXPECT_FALSE(ParseWorkerUri("gibson-worker://" + Print + "/run/"));
+        EXPECT_FALSE(ParseWorkerUri("gibson-worker://" + Print + "/run/a/b"));
+        EXPECT_FALSE(ParseWorkerUri("gibson-worker://" + Print + "/run/Free1"));
     }
 }

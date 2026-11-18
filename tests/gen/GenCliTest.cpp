@@ -154,4 +154,20 @@ namespace Gibson
         EXPECT_EQ(DefaultGenLabel("spec"), "spec");
         EXPECT_EQ(DefaultGenLabel(".json"), ".json");
     }
+
+    TEST(GenCli, ReadsWhatAJobNeeds)
+    {
+        const auto start = Parse({"start", "--peer", "studio", "--spec", "s.json", "--needs", "gpu", "--needs", "CPU,gpu"});
+        ASSERT_TRUE(start);
+        EXPECT_EQ(start->needs, (std::vector<std::string>{"cpu", "gpu"}));
+        const auto run = Parse({"run", "--peer", "studio", "--spec", "s.json", "--out", "o", "--needs", "gpu"});
+        ASSERT_TRUE(run);
+        EXPECT_EQ(run->needs, std::vector<std::string>{"gpu"});
+        // Naming nothing: what its spec says, else cpu, there.
+        EXPECT_TRUE(Parse({"start", "--peer", "studio", "--spec", "s.json"})->needs.empty());
+        EXPECT_NE(ErrorOf({"start", "--peer", "studio", "--spec", "s.json", "--needs", "../gpu"}).find("resource names"), std::string::npos);
+        EXPECT_EQ(ErrorOf({"start", "--peer", "studio", "--spec", "s.json", "--needs"}), "--needs needs a value");
+        EXPECT_EQ(ErrorOf({"jobs", "--peer", "studio", "--needs", "gpu"}), "unexpected --needs");
+        EXPECT_NE(GenUsage().find("[--needs resource]..."), std::string::npos);
+    }
 }

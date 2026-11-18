@@ -26,7 +26,8 @@ namespace Gibson
         std::function<void(const std::string& fingerprint)> linkDown;
         std::function<void(const std::string& fingerprint)> shareChanged;
         std::function<void(const std::string& fingerprint, const PeerStats& stats)> stats;
-        std::function<void(const std::string& fingerprint, const PeerGenJob& job)> genJob;
+        // Its generation jobs: the one that has run longest (or none), and those beside it.
+        std::function<void(const std::string& fingerprint, const PeerGenJob& job, const std::vector<PeerGenJob>& others)> genJob;
         std::function<void(const std::string& fingerprint, const std::vector<PeerWorker>& workers)> workers;
         // It asked for our stats (its window shows).
         std::function<void(const std::string& fingerprint)> subscribed;

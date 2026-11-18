@@ -7,6 +7,7 @@
 
 #include <glib.h>
 
+#include <algorithm>
 #include <cstring>
 
 namespace Gibson
@@ -69,7 +70,18 @@ namespace Gibson
         {
             return std::nullopt;
         }
-        WorkerRef ref{rest.substr(0, slash), rest.substr(slash + 1)};
+        WorkerRef ref{rest.substr(0, slash), rest.substr(slash + 1), {}};
+        if (const size_t second = ref.worker.find(Slash); second != std::string::npos)
+        {
+            ref.figure = ref.worker.substr(second + 1);
+            ref.worker.resize(second);
+            constexpr size_t MaxFigureChars = 40;
+            const bool plain = std::all_of(ref.figure.begin(), ref.figure.end(), [](char c) { return g_ascii_islower(c) || g_ascii_isdigit(c) || c == '-'; });
+            if (ref.figure.empty() || ref.figure.size() > MaxFigureChars || !plain)
+            {
+                return std::nullopt;
+            }
+        }
         if (!ValidFingerprint(ref.fingerprint) || !ValidGenWorkerName(ref.worker))
         {
             return std::nullopt;
