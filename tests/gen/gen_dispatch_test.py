@@ -197,13 +197,22 @@ class GenDispatchTest(unittest.TestCase):
         self.assertNotIn("run", json.loads(self.dispatch("caps").stdout)["workers"])
 
 
+def load_dispatch():
+    """The script as a module. It has no .py suffix, so its loader is named outright."""
+    from importlib.machinery import SourceFileLoader
+    from importlib.util import module_from_spec, spec_from_loader
+
+    # Loading the script as a module would leave scripts/__pycache__ behind.
+    sys.dont_write_bytecode = True
+    loader = SourceFileLoader("gen_dispatch", str(SCRIPT))
+    module = module_from_spec(spec_from_loader("gen_dispatch", loader))
+    loader.exec_module(module)
+    return module
+
+
 class GpuProbeTest(unittest.TestCase):
     def test_amd_cards_from_sysfs(self):
-        from importlib.machinery import SourceFileLoader
-
-        # Loading the script as a module would leave scripts/__pycache__ behind.
-        sys.dont_write_bytecode = True
-        dispatch = SourceFileLoader("gen_dispatch", str(SCRIPT)).load_module()
+        dispatch = load_dispatch()
         with tempfile.TemporaryDirectory() as tmp:
             drm = Path(tmp)
             for card, vendor in (("card0", "0x8086"), ("card1", "0x1002")):
@@ -226,10 +235,7 @@ class GpuSlotTest(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        from importlib.machinery import SourceFileLoader
-
-        sys.dont_write_bytecode = True
-        cls.dispatch = SourceFileLoader("gen_dispatch", str(SCRIPT)).load_module()
+        cls.dispatch = load_dispatch()
 
     def pinned(self, slots, found, **already):
         env = {"GIBSON_SLOTS": slots, **already}
