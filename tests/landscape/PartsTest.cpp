@@ -172,6 +172,35 @@ namespace Gibson
         EXPECT_EQ(tank.labels.back().text, "1 process killed for memory");
     }
 
+    TEST(AppsPart, LightsTheLampOfAWindowRunningClaude)
+    {
+        Fixture f;
+        AppsPart apps;
+        SystemSnapshot s;
+        RunningApp terminal{"Terminal", 2e8, 0, 3, "org.gnome.Terminal", "claude"};
+        terminal.claude = {{"10", "waiting", 1, "/x", "x-1"}};
+        s.apps = {terminal, {"Browser", 4e8, 0, 10, "org.mozilla.firefox"}};
+        apps.SetWindows({{11, "✳ Fix it", "org.gnome.Terminal", true, false}, {12, "◐ Loading", "org.mozilla.firefox", false, false}}, 1000);
+        f.context.wallUs = 1'000'000;
+        f.Update(apps, s);
+        bool waiting = false;
+        for (const LandBox& box : f.Build(apps).boxes)
+        {
+            waiting = waiting || box.pick.detail.find("Claude: waiting for an answer · /x") != std::string::npos;
+            // A browser's spinner is not Claude.
+            EXPECT_TRUE(box.pick.windowId != 12 || box.pick.detail.find("Claude") == std::string::npos);
+        }
+        EXPECT_TRUE(waiting);
+        // Back at work: the title says so at once.
+        apps.SetWindows({{11, "◐ Fix it", "org.gnome.Terminal", true, false}, {12, "◐ Loading", "org.mozilla.firefox", false, false}}, 2000);
+        bool working = false;
+        for (const LandBox& box : f.Build(apps).boxes)
+        {
+            working = working || box.pick.detail.find("Claude: working") != std::string::npos;
+        }
+        EXPECT_TRUE(working);
+    }
+
     TEST(MemoryPart, ForgetsKillsAfterAnHour)
     {
         Fixture f;

@@ -4,6 +4,8 @@
 #include "Format.h"
 #include "Theme.h"
 
+#include <glib.h>
+
 #include <algorithm>
 
 namespace Gibson
@@ -29,8 +31,25 @@ namespace Gibson
         constexpr float ScreenGlow = 0.35f;
         constexpr float IconSize = 0.4f;
         constexpr float IconLift = 0.05f;
+        // The Claude lamp on the building's front, just under its lit plate.
+        constexpr float LampWidth = 0.14f;
+        constexpr float LampHeight = 0.07f;
+        constexpr float LampDepth = 0.03f;
+        constexpr float LampDrop = 0.1f;
+        constexpr float LampGlow = 0.85f;
         constexpr char KeySeparator = '\x1f';
         constexpr char StarredTitle = '*';
+
+        Vec3 LampColor(const Signals& signals, ClaudeState state)
+        {
+            switch (state)
+            {
+            case ClaudeState::Working: return signals.trace;
+            case ClaudeState::Waiting: return Lighten(signals.hot, 0.1f);
+            case ClaudeState::Done: return signals.ok;
+            default: return Lighten(signals.stone, 0.35f);
+            }
+        }
 
         bool StarredWindow(const OpenWindow* window)
         {
@@ -195,7 +214,16 @@ namespace Gibson
                 {
                     detail += "\nRunning " + exact.foreground;
                 }
+                if (const std::string line = ClaudeLampLine(app.claude, g_get_home_dir()); !line.empty())
+                {
+                    detail += "\n" + line;
+                }
                 detail += "\nClick to focus it";
+            }
+            if (app.claude.state != ClaudeState::None)
+            {
+                const float y = std::max(0.02f, app.height - ScreenHeight - LampDrop - LampHeight);
+                out.blocks.push_back(Lit(Block(x, y, z + Footprint / 2 + LampDepth / 2, LampWidth, LampHeight, LampDepth, LampColor(signals, app.claude.state)), LampGlow));
             }
             const std::string title = window && !window->title.empty() ? window->title : app.name;
             const std::string shown = WithoutLeadingSymbols(title);

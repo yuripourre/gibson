@@ -14,6 +14,8 @@
 #include "probes/ThermalProbe.h"
 #include "probes/VideoProbe.h"
 
+#include <glib.h>
+
 #ifndef _WIN32
 #include <unistd.h>
 #endif
@@ -42,6 +44,19 @@ namespace Gibson
 #endif
     }
 
+    namespace
+    {
+        // Where Claude Code keeps a file about each session it runs.
+        std::string ClaudeSessionsDir()
+        {
+#ifdef _WIN32
+            return {};
+#else
+            return std::string(g_get_home_dir()) + "/.claude/sessions/";
+#endif
+        }
+    }
+
     std::vector<std::unique_ptr<Probe>> MakeHostProbes(const HostFiles& files)
     {
         const std::string manager = UserManagerCgroup(files);
@@ -55,7 +70,7 @@ namespace Gibson
         probes.push_back(std::make_unique<SocketOwnerProbe>(files, manager));
         probes.push_back(std::make_unique<LinkProbe>(files));
         probes.push_back(std::make_unique<DiskProbe>(files));
-        probes.push_back(std::make_unique<AppProbe>(files, manager));
+        probes.push_back(std::make_unique<AppProbe>(files, manager, ClaudeSessionsDir()));
         probes.push_back(std::make_unique<ContainerProbe>(files, manager, AskDockerSocket));
         probes.push_back(std::make_unique<ServiceProbe>());
         return probes;

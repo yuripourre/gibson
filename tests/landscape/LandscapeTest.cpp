@@ -676,6 +676,33 @@ namespace Gibson
         EXPECT_NE(out.boxes[0].pick.detail.find("Running claude"), std::string::npos);
     }
 
+    TEST(BuildApps, AWindowRunningClaudeHasALampForWhatItIsUpTo)
+    {
+        std::vector<LandApp> apps(2);
+        apps[0] = {"Terminal", 1.0f, 0, {"Terminal", 2e8, 0, 2, "org.gnome.Terminal", "claude", {}}, "", 11, {ClaudeState::Waiting, "/nowhere/src"}};
+        apps[1] = {"Terminal", 1.0f, 0, {"Terminal", 2e8, 0, 2, "org.gnome.Terminal", "claude", {}}, "", 12};
+        const std::vector<OpenWindow> windows{{11, "✳ a", "org.gnome.Terminal", true, false}, {12, "~/git", "org.gnome.Terminal", false, false}};
+        LandGeometry out;
+        BuildApps(Here, apps, windows, true, out);
+        // Each a building, its plate and its cap; the first one its lamp too.
+        ASSERT_EQ(out.blocks.size(), 7u);
+        const BlockInstance& lamp = out.blocks[2];
+        EXPECT_GT(lamp.position[2], out.blocks[0].position[2]);
+        EXPECT_LT(lamp.position[1], apps[0].height);
+        EXPECT_NE(lamp.color[0], SignalsFor(true).ok.x);
+        EXPECT_NE(out.boxes[0].pick.detail.find("Claude: waiting for an answer · /nowhere/src"), std::string::npos);
+        EXPECT_EQ(out.boxes[1].pick.detail.find("Claude"), std::string::npos);
+        // Done is green, at work the trace's cyan.
+        for (const auto& [state, color] : {std::pair{ClaudeState::Done, SignalsFor(true).ok}, std::pair{ClaudeState::Working, SignalsFor(true).trace}})
+        {
+            apps[0].claude.state = state;
+            LandGeometry again;
+            BuildApps(Here, apps, windows, true, again);
+            ASSERT_EQ(again.blocks.size(), 7u);
+            EXPECT_NEAR(again.blocks[2].color[1], color.y, 0.2f);
+        }
+    }
+
     TEST(WindowsOf, MatchesAUnitsShortNameForTheApp)
     {
         const std::vector<OpenWindow> windows{{1, "web", "org.mozilla.firefox", true, false}, {2, "notes", "org.gnome.TextEditor", false, false}};

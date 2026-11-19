@@ -3,6 +3,9 @@
 // The foreground command of a terminal, an AppImage's icon and user names,
 // from the process files a probe reads.
 
+#include "SystemMonitor.h"
+
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -34,6 +37,12 @@ namespace Gibson
 
     // The name of user `uid` in `passwd` (/etc/passwd), or empty when it is not there.
     std::string UserName(std::string_view passwd, unsigned uid);
+
+    // The session in a Claude Code session file (~/.claude/sessions/<pid>.json,
+    // one JSON object), for the process whose `/proc/pid/stat` is `stat`.
+    // Nullopt when it is not one, or when it is about an earlier process
+    // that had the same pid (its procStart is not this one's start time).
+    std::optional<ClaudeSession> ParseClaudeSession(std::string_view json, std::string_view stat);
 
     // `.DirIcon` of the AppImage whose executable is mounted at
     // `/tmp/.mount_NameXXXX/...`. Empty when `exe` is not inside one.

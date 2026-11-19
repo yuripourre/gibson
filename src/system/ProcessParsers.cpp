@@ -2,6 +2,9 @@
 
 #include "Text.h"
 
+#include <charconv>
+#include <map>
+
 namespace Gibson
 {
     namespace
@@ -168,5 +171,218 @@ namespace Gibson
             exe = slash == std::string_view::npos ? std::string_view{} : exe.substr(0, slash);
         }
         return std::string(comm);
+    }
+}
+
+namespace Gibson
+{
+    namespace
+    {
+        // In `/proc/pid/stat`, the process's start time (field 22) is the
+        // 20th after the comm.
+        constexpr int StartTimeField = 19;
+
+        void SkipSpace(std::string_view text, size_t& at)
+        {
+            while (at < text.size() && (text[at] == ' ' || text[at] == '\n' || text[at] == '\r' || text[at] == '\t'))
+            {
+                ++at;
+            }
+        }
+
+        // The JSON string starting at `at` (on its quote), unescaped; `at`
+        // ends past it. Nullopt when it does not end.
+        std::optional<std::string> ReadString(std::string_view text, size_t& at)
+        {
+            std::string out;
+            for (++at; at < text.size(); ++at)
+            {
+                const char c = text[at];
+                if (c == '"')
+                {
+                    ++at;
+                    return out;
+                }
+                if (c != '\\')
+                {
+                    out += c;
+                    continue;
+                }
+                if (++at == text.size())
+                {
+                    return std::nullopt;
+                }
+                switch (text[at])
+                {
+                case 'n': out += '\n'; break;
+                case 't': out += '\t'; break;
+                case 'r': out += '\r'; break;
+                case 'b': out += '\b'; break;
+                case 'f': out += '\f'; break;
+                case 'u':
+                {
+                    // Only what a path or a name needs: a code point below U+0800 or in the BMP.
+                    unsigned code = 0;
+                    if (at + 4 >= text.size() || std::from_chars(text.data() + at + 1, text.data() + at + 5, code, 16).ptr != text.data() + at + 5)
+                    {
+                        return std::nullopt;
+                    }
+                    at += 4;
+                    if (code < 0x80)
+                    {
+                        out += static_cast<char>(code);
+                    }
+                    else if (code < 0x800)
+                    {
+                        out += static_cast<char>(0xc0 | (code >> 6));
+                        out += static_cast<char>(0x80 | (code & 0x3f));
+                    }
+                    else
+                    {
+                        out += static_cast<char>(0xe0 | (code >> 12));
+                        out += static_cast<char>(0x80 | ((code >> 6) & 0x3f));
+                        out += static_cast<char>(0x80 | (code & 0x3f));
+                    }
+                    break;
+                }
+                default: out += text[at]; break;
+                }
+            }
+            return std::nullopt;
+        }
+
+        // Past the value at `at`, whatever it is; false when the text ends inside it.
+        bool SkipValue(std::string_view text, size_t& at)
+        {
+            if (at < text.size() && text[at] == '"')
+            {
+                return ReadString(text, at).has_value();
+            }
+            int depth = 0;
+            while (at < text.size())
+            {
+                const char c = text[at];
+                if (c == '"')
+                {
+                    if (!ReadString(text, at))
+                    {
+                        return false;
+                    }
+                    continue;
+                }
+                if (c == '[' || c == '{')
+                {
+                    ++depth;
+                }
+                else if (c == ']' || c == '}')
+                {
+                    if (depth == 0)
+                    {
+                        return true;
+                    }
+                    --depth;
+                }
+                else if (c == ',' && depth == 0)
+                {
+                    return true;
+                }
+                ++at;
+            }
+            return depth == 0;
+        }
+
+        // The top-level members of one JSON object: strings as they are,
+        // anything else as its text (a number, true). Nullopt when `json` is not an object.
+        std::optional<std::map<std::string, std::string>> TopLevelMembers(std::string_view json)
+        {
+            std::map<std::string, std::string> members;
+            size_t at = 0;
+            SkipSpace(json, at);
+            if (at == json.size() || json[at] != '{')
+            {
+                return std::nullopt;
+            }
+            ++at;
+            while (true)
+            {
+                SkipSpace(json, at);
+                if (at < json.size() && json[at] == '}')
+                {
+                    return members;
+                }
+                if (at == json.size() || json[at] != '"')
+                {
+                    return std::nullopt;
+                }
+                const auto key = ReadString(json, at);
+                SkipSpace(json, at);
+                if (!key || at == json.size() || json[at] != ':')
+                {
+                    return std::nullopt;
+                }
+                ++at;
+                SkipSpace(json, at);
+                if (at < json.size() && json[at] == '"')
+                {
+                    const auto value = ReadString(json, at);
+                    if (!value)
+                    {
+                        return std::nullopt;
+                    }
+                    members[*key] = *value;
+                }
+                else
+                {
+                    const size_t start = at;
+                    if (!SkipValue(json, at))
+                    {
+                        return std::nullopt;
+                    }
+                    std::string_view raw = json.substr(start, at - start);
+                    while (!raw.empty() && (raw.back() == ' ' || raw.back() == '\n' || raw.back() == '\r' || raw.back() == '\t'))
+                    {
+                        raw.remove_suffix(1);
+                    }
+                    members[*key] = std::string(raw);
+                }
+                SkipSpace(json, at);
+                if (at < json.size() && json[at] == ',')
+                {
+                    ++at;
+                }
+                else if (at == json.size() || json[at] != '}')
+                {
+                    return std::nullopt;
+                }
+            }
+        }
+    }
+
+    std::optional<ClaudeSession> ParseClaudeSession(std::string_view json, std::string_view stat)
+    {
+        const auto members = TopLevelMembers(json);
+        if (!members)
+        {
+            return std::nullopt;
+        }
+        const auto field = [&](const char* key) {
+            const auto found = members->find(key);
+            return found == members->end() ? std::string{} : found->second;
+        };
+        const std::string pid = field("pid");
+        const std::string status = field("status");
+        const std::string start = FieldAfterComm(stat, StartTimeField);
+        if (pid.empty() || status.empty() || start.empty() || field("procStart") != start)
+        {
+            return std::nullopt;
+        }
+        ClaudeSession session{pid, status, 0, field("cwd"), field("name")};
+        const std::string changed = field("statusUpdatedAt");
+        double ms = 0;
+        if (std::from_chars(changed.data(), changed.data() + changed.size(), ms).ec == std::errc{})
+        {
+            session.statusChangedMs = static_cast<int64_t>(ms);
+        }
+        return session;
     }
 }

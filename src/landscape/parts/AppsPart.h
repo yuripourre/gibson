@@ -13,7 +13,8 @@ namespace Gibson
     {
     public:
         // The desktop's open windows, shown as a building each.
-        void SetWindows(std::vector<OpenWindow> windows) { m_windows = std::move(windows); }
+        // `nowMs` is the wall clock in milliseconds, for pairing Claude sessions.
+        void SetWindows(std::vector<OpenWindow> windows, int64_t nowMs);
         // The windows whose live picture is showing, so clicks on it reach them.
         void SetPreviewed(std::set<uint64_t> previewed) { m_previewed = std::move(previewed); }
         const std::set<uint64_t>& Previewed() const { return m_previewed; }
@@ -22,6 +23,10 @@ namespace Gibson
         void Build(LandContext& context, LandGeometry& out) const override;
 
     private:
+        // Each place's Claude lamp, from the pairing.
+        void UpdateLamps();
+
+        ClaudePairing m_claude;
         std::vector<std::string> m_slots;
         std::vector<LandApp> m_apps;
         std::vector<OpenWindow> m_windows;

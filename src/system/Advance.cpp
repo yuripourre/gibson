@@ -143,6 +143,7 @@ namespace Gibson
                     mixed[name] = true;
                 }
             }
+            app.claude.insert(app.claude.end(), unit.claude.begin(), unit.claude.end());
             app.cpu += CpuShare(unit.cpuUsec, before, unit.name, seconds);
             app.memory += unit.memory;
             app.processes += unit.processes;

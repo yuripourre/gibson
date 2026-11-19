@@ -326,6 +326,45 @@ namespace Gibson
         EXPECT_EQ(units[0].foreground, "claude");
     }
 
+    TEST(AppProbe, ReadsTheClaudeSessionsOfATerminal)
+    {
+        FakeFiles files;
+        const std::string sessions = "/home/me/.claude/sessions/";
+        const std::string slice = std::string(Manager) + "app.slice/app-org.gnome.Terminal.slice/";
+        AddCgroup(files, slice, 3, 100, 1000);
+        files.Add(slice + "vte-spawn-1.scope/cgroup.procs", "10\n20\n");
+        files.Add("/proc/10/comm", "bash\n");
+        files.Add("/proc/10/stat", "10 (bash) S 1 10 10 0 20 0 0 0 0 0 0 0 0 0 20 0 1 0 500 0\n");
+        // A shell's pid with a file of its own is not a session.
+        files.Add(sessions + "10.json", R"({"pid":10,"procStart":"500","status":"busy"})");
+        files.Add("/proc/20/comm", "claude\n");
+        files.Add("/proc/20/stat", "20 (claude) S 10 20 10 0 20 0 0 0 0 0 0 0 0 0 20 0 1 0 777 0\n");
+        files.Add(sessions + "20.json",
+            R"({"pid":20,"sessionId":"a-b","cwd":"/home/me/src","procStart":"777","peerFeatures":["notify_idle"],"name":"src-1a","status":"waiting","statusUpdatedAt":1795121917376})");
+        // A claude whose file is from an earlier process with its pid.
+        files.Add(slice + "vte-spawn-2.scope/cgroup.procs", "30\n");
+        files.Add("/proc/30/comm", "claude\n");
+        files.Add("/proc/30/stat", "30 (claude) S 1 30 30 0 30 0 0 0 0 0 0 0 0 0 20 0 1 0 900 0\n");
+        files.Add(sessions + "30.json", R"({"pid":30,"procStart":"123","status":"busy"})");
+        const auto units = ReadWith(AppProbe{files, Manager, sessions}).units;
+        ASSERT_EQ(units.size(), 1u);
+        EXPECT_EQ(units[0].foreground, "claude");
+        ASSERT_EQ(units[0].claude.size(), 1u);
+        EXPECT_EQ(units[0].claude[0], (ClaudeSession{"20", "waiting", 1795121917376, "/home/me/src", "src-1a"}));
+    }
+
+    TEST(AppProbe, ReadsNoClaudeSessionsWithoutTheirFolder)
+    {
+        FakeFiles files;
+        const std::string slice = std::string(Manager) + "app.slice/app-org.gnome.Terminal.slice/";
+        AddCgroup(files, slice, 1, 100, 1000);
+        files.Add(slice + "vte-spawn-1.scope/cgroup.procs", "20\n");
+        files.Add("/proc/20/comm", "claude\n");
+        files.Add("/proc/20/stat", "20 (claude) S 1 20 20 0 20 0 0 0 0 0 0 0 0 0 20 0 1 0 777 0\n");
+        files.Add("20.json", R"({"pid":20,"procStart":"777","status":"busy"})");
+        EXPECT_TRUE(ReadWith(AppProbe{files, Manager}).units.at(0).claude.empty());
+    }
+
     TEST(AppProbe, DropsTheForegroundCommandWhenSessionsDisagree)
     {
         FakeFiles files;

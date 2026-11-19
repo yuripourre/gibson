@@ -6,6 +6,23 @@
 
 namespace Gibson
 {
+    void AppsPart::SetWindows(std::vector<OpenWindow> windows, int64_t nowMs)
+    {
+        m_claude.SeeWindows(windows, nowMs);
+        m_windows = std::move(windows);
+        UpdateLamps();
+    }
+
+    void AppsPart::UpdateLamps()
+    {
+        for (LandApp& app : m_apps)
+        {
+            // Only a terminal running Claude: other programs put spinners in titles too.
+            const bool claude = !app.exact.claude.empty() || app.exact.foreground == "claude";
+            app.claude = claude && app.windowId != 0 ? m_claude.LampOf(app.windowId) : ClaudeLamp{};
+        }
+    }
+
     void AppsPart::Update(const SystemSnapshot& s, LandContext& context)
     {
         // Before the places move on: which shown app lost the most memory.
@@ -55,6 +72,8 @@ namespace Gibson
                 }
             }
         }
+        m_claude.SeeSessions(s.apps, context.wallUs / 1000);
+        UpdateLamps();
         context.district.appColumns = AppColumnsUsed(m_apps);
         context.appWireOrigins.clear();
         std::set<std::string> published;

@@ -75,6 +75,8 @@ namespace Gibson
             // The app's id when the probe knows it (Windows: its program's
             // name); on Linux it comes from the unit's name instead.
             std::string desktopId{};
+            // The Claude Code sessions in a terminal slice's tabs.
+            std::vector<ClaudeSession> claude{};
         };
         std::vector<Unit> units;
         struct Container

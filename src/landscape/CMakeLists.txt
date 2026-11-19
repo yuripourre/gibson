@@ -2,6 +2,7 @@ gibson_package(landscape
     SOURCES
         Apps.cpp
         Circuits.cpp
+        ClaudeLamps.cpp
         CommandGauges.cpp
         ContainerYard.cpp
         LandParts.cpp

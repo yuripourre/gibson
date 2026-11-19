@@ -18,11 +18,18 @@ namespace Gibson
             return !id.empty() && (id.find('/') != std::string_view::npos || id.find('.') == std::string_view::npos);
         }
 
-        // The one command running in this terminal's sessions, or empty when
-        // they disagree (a shell, sitting idle, does not count as a command).
-        std::string ForegroundOf(const HostFiles& files, const std::string& unitDir)
+        struct TerminalSessions
         {
-            std::string command;
+            // The one command running in its sessions, or empty when they
+            // disagree (a shell, sitting idle, does not count as a command).
+            std::string foreground;
+            std::vector<ClaudeSession> claude;
+        };
+
+        TerminalSessions SessionsOf(const HostFiles& files, const std::string& unitDir, const std::string& claudeSessions)
+        {
+            TerminalSessions out;
+            bool mixed = false;
             for (const std::string& name : files.List(unitDir))
             {
                 if (!name.starts_with("vte-spawn-") || !name.ends_with(".scope"))
@@ -38,19 +45,29 @@ namespace Gibson
                         continue;
                     }
                     processes.push_back({pid, files.Read("/proc/" + pid + "/comm"), files.Read("/proc/" + pid + "/stat"), files.Link("/proc/" + pid + "/exe")});
+                    const ProcessStat& process = processes.back();
+                    if (!claudeSessions.empty() && ProcessName(process.comm, process.exe) == "claude")
+                    {
+                        if (auto session = ParseClaudeSession(files.Read(claudeSessions + pid + ".json"), process.stat))
+                        {
+                            out.claude.push_back(std::move(*session));
+                        }
+                    }
                 }
                 const std::string foreground = ForegroundCommand(processes);
-                if (foreground.empty())
+                if (foreground.empty() || mixed)
                 {
                     continue;
                 }
-                if (!command.empty() && command != foreground)
+                if (!out.foreground.empty() && out.foreground != foreground)
                 {
-                    return {};
+                    out.foreground.clear();
+                    mixed = true;
+                    continue;
                 }
-                command = foreground;
+                out.foreground = foreground;
             }
-            return command;
+            return out;
         }
 
         // The AppImage icon of a process in this unit, symlinks followed.
@@ -106,7 +123,9 @@ namespace Gibson
                 // A terminal is a slice; each of its sessions is a vte-spawn scope.
                 if (name.ends_with(".slice"))
                 {
-                    unit.foreground = ForegroundOf(m_files, path);
+                    TerminalSessions sessions = SessionsOf(m_files, path, m_claudeSessions);
+                    unit.foreground = std::move(sessions.foreground);
+                    unit.claude = std::move(sessions.claude);
                 }
                 if (MayLackDesktopIcon(AppDesktopId(name)))
                 {

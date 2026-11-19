@@ -54,6 +54,23 @@ namespace Gibson
         uint64_t drops{};
     };
 
+    // A Claude Code session running in a terminal, from the file it keeps
+    // about itself (~/.claude/sessions/<pid>.json).
+    struct ClaudeSession
+    {
+        std::string pid;
+        // busy while it works, waiting while it asks something, anything
+        // else ("idle", "shell") once its turn is done.
+        std::string status;
+        // When `status` last changed, in milliseconds since the epoch.
+        int64_t statusChangedMs{};
+        std::string cwd;
+        // The name it goes by, sometimes the title it gives its terminal.
+        std::string name;
+
+        bool operator==(const ClaudeSession&) const = default;
+    };
+
     // An app, or a service of the session: one cgroup under the user's
     // manager, with everything it started.
     struct RunningApp
@@ -71,6 +88,8 @@ namespace Gibson
         std::string foreground{};
         // A picture found beside the process, when the launcher has none.
         std::string iconFile{};
+        // The Claude Code sessions in a terminal's tabs.
+        std::vector<ClaudeSession> claude{};
     };
 
     // One system service (a *.service unit): installed or only loaded, running or not.

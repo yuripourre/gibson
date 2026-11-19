@@ -168,7 +168,7 @@ namespace Gibson
 
     void Landscape::SetWindows(std::vector<OpenWindow> windows)
     {
-        m_appsPart->SetWindows(std::move(windows));
+        m_appsPart->SetWindows(std::move(windows), g_get_real_time() / 1000);
         // Windows move and retitle all the time; most of it shows nothing here.
         Refresh(m_context.now);
     }

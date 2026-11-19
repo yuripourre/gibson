@@ -68,4 +68,41 @@ namespace Gibson
         EXPECT_TRUE(AppImageDirIcon("/usr/bin/firefox").empty());
         EXPECT_TRUE(AppImageDirIcon("/tmp/.mount_CursorLbBcaf").empty());
     }
+
+    namespace
+    {
+        constexpr const char* ClaudeStat = "20 (claude) S 10 20 10 34816 20 0 0 0 0 0 0 0 0 0 20 0 1 0 6690626 0 0\n";
+    }
+
+    TEST(ParseClaudeSession, ReadsTheSessionFile)
+    {
+        const char* json = R"({"pid":20,"sessionId":"27a0","cwd":"/home/me/git/gib\"son\u00e9","startedAt":1795121825474,"procStart":"6690626",)"
+                           R"("version":"2.1.328","peerFeatures":["notify_idle","reply_across_default_dirs"],"nested":{"status":"no"},)"
+                           R"("kind":"interactive","name":"gibson-5d","status":"busy","updatedAt":1795121917376,"statusUpdatedAt":1795121917376})";
+        const auto session = ParseClaudeSession(json, ClaudeStat);
+        ASSERT_TRUE(session);
+        EXPECT_EQ(session->pid, "20");
+        EXPECT_EQ(session->status, "busy");
+        EXPECT_EQ(session->statusChangedMs, 1795121917376);
+        EXPECT_EQ(session->cwd, "/home/me/git/gib\"son\xc3\xa9");
+        EXPECT_EQ(session->name, "gibson-5d");
+    }
+
+    TEST(ParseClaudeSession, RefusesAnEarlierProcessWithThePid)
+    {
+        EXPECT_FALSE(ParseClaudeSession(R"({"pid":20,"procStart":"42","status":"busy"})", ClaudeStat));
+        EXPECT_FALSE(ParseClaudeSession(R"({"pid":20,"status":"busy"})", ClaudeStat));
+    }
+
+    TEST(ParseClaudeSession, NeedsAStatusAndAnObject)
+    {
+        EXPECT_FALSE(ParseClaudeSession(R"({"pid":20,"procStart":"6690626"})", ClaudeStat));
+        EXPECT_FALSE(ParseClaudeSession("", ClaudeStat));
+        EXPECT_FALSE(ParseClaudeSession(R"({"pid":20,"procStart":"6690626","status":"bu)", ClaudeStat));
+        EXPECT_FALSE(ParseClaudeSession("[1,2]", ClaudeStat));
+        const auto session = ParseClaudeSession(R"( { "pid" : 20 , "procStart" : "6690626" , "status" : "shell" } )", ClaudeStat);
+        ASSERT_TRUE(session);
+        EXPECT_EQ(session->status, "shell");
+        EXPECT_EQ(session->statusChangedMs, 0);
+    }
 }

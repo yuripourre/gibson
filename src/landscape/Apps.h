@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ClaudeLamps.h"
 #include "LandParts.h"
 #include "OpenWindows.h"
 #include "SystemMonitor.h"
@@ -27,6 +28,8 @@ namespace Gibson
         RunningApp exact;
         std::string key;
         uint64_t windowId{};
+        // For a terminal window running Claude Code: what it is up to.
+        ClaudeLamp claude{};
     };
 
     // The key of the place for `app`'s window `windowId` (0 for none), and
@@ -60,7 +63,9 @@ namespace Gibson
     // title on the floor in front (the app's name without one), and a thin
     // cap on top lit for the focused window, dim when minimized. A terminal
     // whose sessions all run one command wears that command's icon, and an
-    // AppImage the icon from its mount.
+    // AppImage the icon from its mount. A window running Claude Code has a
+    // lamp on its front: cyan while it works, amber while it waits for an
+    // answer, green once done, gray while it is not yet known which.
     struct AppIconChoice
     {
         std::string id;
