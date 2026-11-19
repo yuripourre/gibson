@@ -65,6 +65,22 @@ namespace Gibson
         listener.Stop();
     }
 
+    TEST(Tls, ListensOnThePreferredPortWhileItIsFree)
+    {
+        Machine server;
+        Listener first, second;
+        const uint16_t port = first.Start(server.identity, [](Channel&, const std::string&) {});
+        ASSERT_NE(port, 0);
+        // Taken: any other port.
+        const uint16_t other = second.Start(server.identity, [](Channel&, const std::string&) {}, port);
+        EXPECT_NE(other, 0);
+        EXPECT_NE(other, port);
+        // Free again: that one.
+        first.Stop();
+        EXPECT_EQ(second.Start(server.identity, [](Channel&, const std::string&) {}, port), port);
+        second.Stop();
+    }
+
     TEST(Tls, RefusesAnImpostor)
     {
         Machine server, client, stranger;

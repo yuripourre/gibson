@@ -74,6 +74,7 @@ namespace Gibson
                 settings.cacheFolder = home / "cache";
                 settings.testMode = true;
                 settings.beaconPort = BeaconPortForThisRun();
+                settings.listenPort = 0;
                 settings.remoteCommands = remoteCommands;
                 settings.commandScopes = false;
                 settings.updatePolicy = updatePolicy;
@@ -486,6 +487,7 @@ namespace Gibson
                 settings.cacheFolder = bHome / "cache";
                 settings.testMode = true;
                 settings.beaconPort = BeaconPortForThisRun();
+                settings.listenPort = 0;
                 ShareCallbacks callbacks;
                 callbacks.peersChanged = [peers](std::vector<PeerView> views) { *peers = std::move(views); };
                 callbacks.askPairing = [](const PairPrompt&, std::function<void(bool)> answer) { answer(true); };

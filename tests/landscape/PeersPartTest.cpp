@@ -665,13 +665,29 @@ namespace Gibson
 
     TEST(LocalPorts, TheShippedGlobeAndPrinterLoadWhole)
     {
-        for (const char* name : {"dns.glb", "printer.glb"})
+        for (const char* name : {"dns.glb", "printer.glb", "gibson.glb"})
         {
             const std::shared_ptr<const ModelMesh> model = ServiceModel(std::string(GIBSON_DATA_DIR "/icons/") + name);
             ASSERT_TRUE(model) << name;
             EXPECT_TRUE(model->colored) << name;
             EXPECT_LE(model->indices.size() / 3, MaxModelTriangles) << name;
         }
+    }
+
+    TEST(LocalPorts, GibsonsOwnPortStandsAsGibson)
+    {
+        const ServiceCatalog catalog = LoadServiceCatalog({GIBSON_DATA_DIR "/services"}, HostFiles());
+        // Sharing's preferred port (ListenPort).
+        const ServiceSpec* gibson = catalog.ForPort(41795);
+        ASSERT_NE(gibson, nullptr);
+        EXPECT_EQ(gibson->label, "Gibson");
+        EXPECT_NE(gibson->icon.find("gibson.svg"), std::string::npos);
+        LandGeometry out;
+        BuildSockets(District{}, {"41795"}, {}, true, out, &catalog);
+        EXPECT_TRUE(out.icons.empty());
+        ASSERT_EQ(out.models.size(), 1u);
+        EXPECT_EQ(out.models[0].mesh, ServiceModel(gibson->model));
+        EXPECT_TRUE(out.models[0].mesh);
     }
 
     TEST(LocalPorts, TheShippedLlamaLoadsWhole)

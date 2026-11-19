@@ -1,0 +1,93 @@
+#!/usr/bin/env python3
+"""Builds Gibson's own model, an arm blaster, as a vertex-colored glTF binary (.glb).
+
+Y up, facing +z, standing on y=0: a glossy blue shell, wide in the middle,
+between a dark cuff (ridged, with two vents) and a short barrel glowing
+cyan inside, a row of yellow charge cells down its front, leaning to the
+right as if raised.
+
+usage: scripts/make-gibson-model data/icons/gibson.glb
+"""
+import math
+import sys
+
+import numpy as np
+
+from meshkit import Mesh, rotation
+
+SHELL = np.array([0.16, 0.36, 0.86])
+SHINE = np.array([0.52, 0.70, 1.0])
+DARK = np.array([0.07, 0.15, 0.50])
+CUFF = np.array([0.10, 0.22, 0.66])
+SEAM = np.array([0.04, 0.07, 0.22])
+BORE = np.array([0.03, 0.05, 0.14])
+GLOW = np.array([0.45, 0.95, 1.0])
+CELL = np.array([1.0, 0.88, 0.12])
+CELL_EDGE = np.array([0.80, 0.60, 0.05])
+
+m = Mesh()
+LEAN = rotation((0, 0, 1), -38)  # Its barrel leans to the right.
+SIDES = 36
+
+# Built upright along y, the cells facing +z; LEAN turns each part at the end.
+CUFF_TOP, BODY_LOW, BODY_MID, BODY_HIGH, BARREL_LOW, BARREL_TOP = 0.20, 0.14, 0.50, 0.86, 0.80, 1.04
+BODY_R, CUFF_R, BARREL_R = 0.27, 0.15, 0.165
+
+
+def place(p):
+    return LEAN @ np.asarray(p, float)
+
+
+def shell(points):
+    """Blue, darker underneath and round the back, with a soft shine up front left."""
+    side = (points[:, 2] / BODY_R).clip(-1, 1)
+    shade = SHELL + (DARK - SHELL) * ((-side).clip(0, 1) * 0.6)[:, None]
+    spot = np.exp(-(((points[:, 0] + 0.12) / 0.10) ** 2 + ((points[:, 1] - 0.66) / 0.12) ** 2)) * (side > 0.3)
+    return shade + (SHINE - shade) * (0.8 * spot)[:, None]
+
+
+# The shell: an egg, fuller toward the barrel, flat enough in the middle for the cells.
+profile = []
+for t in np.linspace(-1, 1, 41):
+    reach = BODY_HIGH - BODY_MID if t > 0 else BODY_MID - BODY_LOW
+    y = BODY_MID + t * reach
+    profile.append((y, BODY_R * (1 - abs(t) ** 2.4) ** (1 / 2.4)))
+m.lathe(place((0, 0, 0)), profile, shell, sides=SIDES, R=LEAN)
+
+# The cuff below it: a ridged sleeve, open end darkened, two vents up front.
+cuff = [(0.0, 0.0), (0.0, CUFF_R * 0.82), (0.012, CUFF_R)]
+for k, y in enumerate(np.linspace(0.03, CUFF_TOP, 7)):
+    cuff.append((y, CUFF_R * (1.06 if k % 2 else 1.0)))
+m.lathe(place((0, 0, 0)), cuff, lambda p: CUFF * (0.75 + 0.25 * (p[:, 1] / CUFF_TOP))[:, None], sides=SIDES, R=LEAN)
+for x in (-0.05, 0.05):
+    m.box(place((x, 0.085, CUFF_R + 0.004)), (0.032, 0.10, 0.02), SEAM, R=LEAN)
+m.tube([place((CUFF_R * 1.02 * math.sin(t), CUFF_TOP, CUFF_R * 1.02 * math.cos(t))) for t in np.linspace(0, 2 * math.pi, SIDES, endpoint=False)],
+       0.012, SEAM, sides=5, closed=True)
+
+# The barrel above it: a short sleeve with a lip, dark inside, glowing at its heart.
+m.lathe(place((0, 0, 0)), [(BARREL_LOW, BARREL_R), (BARREL_TOP - 0.03, BARREL_R), (BARREL_TOP - 0.005, BARREL_R * 1.05),
+                           (BARREL_TOP, BARREL_R * 0.98), (BARREL_TOP, BARREL_R * 0.74)], CUFF, sides=SIDES, R=LEAN)
+m.lathe(place((0, 0, 0)), [(BARREL_TOP, BARREL_R * 0.74), (BARREL_TOP - 0.06, BARREL_R * 0.62), (BARREL_TOP - 0.07, 0.0)],
+        BORE, sides=SIDES, R=LEAN)
+m.cylinder(place((0, BARREL_TOP - 0.065, 0)), BARREL_R * 0.42, 0.01, GLOW, sides=20, R=LEAN, bottom=False)
+m.tube([place((BARREL_R * 1.02 * math.sin(t), BARREL_LOW + 0.03, BARREL_R * 1.02 * math.cos(t))) for t in np.linspace(0, 2 * math.pi, SIDES, endpoint=False)],
+       0.01, SEAM, sides=5, closed=True)
+
+# The charge cells: a dark frame down the front and six yellow cells in it.
+CELLS = 6
+cell_h, gap, width = 0.058, 0.012, 0.075
+span = CELLS * cell_h + (CELLS + 1) * gap
+front = BODY_R * 0.965
+m.rounded_box(place((0, BODY_MID, front)), (width + 2 * gap, span, 0.05), 0.01, SEAM, R=LEAN, band=1)
+for i in range(CELLS):
+    y = BODY_MID - span / 2 + gap + cell_h / 2 + i * (cell_h + gap)
+    m.box(place((0, y, front + 0.026)), (width, cell_h, 0.006), CELL, R=LEAN)
+    m.box(place((0, y - cell_h * 0.32, front + 0.0295)), (width, cell_h * 0.18, 0.002), CELL_EDGE, R=LEAN)
+
+# Stand it on y=0, centered.
+pos = np.concatenate([p for p, _, _, _ in m.parts])
+shift = np.array([-(pos[:, 0].min() + pos[:, 0].max()) / 2, -pos[:, 1].min(), -(pos[:, 2].min() + pos[:, 2].max()) / 2])
+m.parts = [(p + shift, n, c, t) for p, n, c, t in m.parts]
+
+if __name__ == "__main__":
+    m.write_glb(sys.argv[1] if len(sys.argv) > 1 else "gibson.glb", "gibson")

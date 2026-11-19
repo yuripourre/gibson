@@ -63,6 +63,8 @@ namespace Gibson
         bool testMode{};
         // The discovery port (DiscoverySettings::beaconPort).
         uint16_t beaconPort{BeaconPort};
+        // The port to listen on when it is free (any port otherwise; 0 for any).
+        uint16_t listenPort{ListenPort};
         // Whether paired computers may run commands here.
         bool remoteCommands{};
         // Run those in a systemd user scope (tests have no user manager).

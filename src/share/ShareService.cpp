@@ -146,7 +146,7 @@ namespace Gibson
         m_port = m_listener.Start(m_identity, [this](Channel& channel, const std::string& address) {
             WorkerScope scope(m_pool);
             HandleConnection(channel, address);
-        });
+        }, m_settings.listenPort);
         if (m_port == 0)
         {
             std::cerr << "sharing is off: cannot listen" << std::endl;

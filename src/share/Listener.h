@@ -1,6 +1,7 @@
 #pragma once
 
-// Accepts TLS connections from other Gibsons on an ephemeral port, handing
+// Accepts TLS connections from other Gibsons on ListenPort, or an ephemeral
+// port when that is taken, handing
 // each to a handler on its own worker thread. Needs the main loop running.
 
 #include "Channel.h"
@@ -28,8 +29,8 @@ namespace Gibson
         Listener(const Listener&) = delete;
         Listener& operator=(const Listener&) = delete;
 
-        // Starts listening; returns the port, or 0.
-        uint16_t Start(const Identity& identity, Handler handler);
+        // Starts listening, on `preferred` if it is free; returns the port, or 0.
+        uint16_t Start(const Identity& identity, Handler handler, uint16_t preferred = 0);
         void Stop();
 
     private:

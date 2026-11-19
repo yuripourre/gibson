@@ -150,6 +150,31 @@ class Mesh:
             tris = [(0, 1 + k, 1 + (k + 1) % sides) if sign > 0 else (0, 1 + (k + 1) % sides, 1 + k) for k in range(sides)]
             self.add(pts, n, _colors(cap, pts), tris, R, center)
 
+    def lathe(self, center, profile, color, sides=24, R=None):
+        """A solid of revolution about y: `profile` is (y, radius) from bottom to top,
+        closing to a point where the radius is 0. Normals follow the profile's slope."""
+        profile = np.asarray(profile, float)
+        ys, rs = profile[:, 0], profile[:, 1]
+        # The profile's direction at each point, from its neighbours.
+        dy = np.gradient(ys)
+        dr = np.gradient(rs)
+        ang = np.linspace(0, 2 * np.pi, sides + 1)[:-1]
+        pts, nrm = [], []
+        for y, r, a, b in zip(ys, rs, dy, dr):
+            n = np.array([a, -b])
+            n /= np.linalg.norm(n)
+            for t in ang:
+                pts.append((r * math.sin(t), y, r * math.cos(t)))
+                nrm.append((n[0] * math.sin(t), n[1], n[0] * math.cos(t)))
+        tris = []
+        for i in range(len(profile) - 1):
+            for k in range(sides):
+                a, b = i * sides + k, i * sides + (k + 1) % sides
+                c, d = a + sides, b + sides
+                tris += [(a, b, d), (a, d, c)]
+        pts = np.array(pts)
+        self.add(pts, nrm, _colors(color, pts), tris, R, center)
+
     def tube(self, points, r, color, sides=6, closed=False):
         """A round tube along a polyline; open ends shrink a little, a closed one joins up."""
         points = np.array(points, float)

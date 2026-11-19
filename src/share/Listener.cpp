@@ -9,18 +9,27 @@ namespace Gibson
         Stop();
     }
 
-    uint16_t Listener::Start(const Identity& identity, Handler handler)
+    uint16_t Listener::Start(const Identity& identity, Handler handler, uint16_t preferred)
     {
         Stop();
         m_identity = &identity;
         m_handler = std::move(handler);
         m_service = g_threaded_socket_service_new(MaxConnections);
         g_autoptr(GInetAddress) any = g_inet_address_new_any(G_SOCKET_FAMILY_IPV4);
-        g_autoptr(GSocketAddress) address = g_inet_socket_address_new(any, 0);
         g_autoptr(GSocketAddress) effective = nullptr;
-        g_autoptr(GError) error = nullptr;
-        if (!g_socket_listener_add_address(G_SOCKET_LISTENER(m_service), address, G_SOCKET_TYPE_STREAM, G_SOCKET_PROTOCOL_TCP, nullptr, &effective,
-                &error))
+        // The preferred port first; when another program (or Gibson) holds it, any port.
+        bool listening = false;
+        for (const uint16_t port : {preferred, uint16_t{0}})
+        {
+            g_autoptr(GSocketAddress) address = g_inet_socket_address_new(any, port);
+            listening = g_socket_listener_add_address(G_SOCKET_LISTENER(m_service), address, G_SOCKET_TYPE_STREAM, G_SOCKET_PROTOCOL_TCP, nullptr,
+                &effective, nullptr);
+            if (listening || port == 0)
+            {
+                break;
+            }
+        }
+        if (!listening)
         {
             g_clear_object(&m_service);
             return 0;

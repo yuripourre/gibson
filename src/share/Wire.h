@@ -15,6 +15,9 @@ namespace Gibson
 {
     // The UDP port beacons use, and the version they carry.
     constexpr uint16_t BeaconPort = 47615;
+    // The TCP port sharing listens on when it is free (any port otherwise),
+    // so the landscape knows Gibson's own plate (data/services/gibson.ini).
+    constexpr uint16_t ListenPort = 41795;
     constexpr int ProtocolVersion = 1;
     constexpr size_t MaxBeaconBytes = 256;
     // Frames carry commands and listings; file bodies follow a frame raw.
