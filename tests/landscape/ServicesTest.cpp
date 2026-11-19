@@ -56,10 +56,23 @@ namespace Gibson
         EXPECT_TRUE(differs);
     }
 
+    TEST(ServiceLampColor, UsesIndicatorColors)
+    {
+        const std::vector<std::pair<std::string, Vec3>> cases{{"active", LampGreen}, {"activating", LampAmber}, {"deactivating", LampAmber},
+            {"reloading", LampAmber}, {"failed", LampRed}, {"inactive", LampOff}, {"", LampOff}};
+        for (const auto& [active, color] : cases)
+        {
+            const Vec3 lamp = ServiceLampColor(active);
+            EXPECT_FLOAT_EQ(lamp.x, color.x) << active;
+            EXPECT_FLOAT_EQ(lamp.y, color.y) << active;
+            EXPECT_FLOAT_EQ(lamp.z, color.z) << active;
+        }
+    }
+
     TEST(ServiceFigure, StandsOnTheFloorWithNothingUnderIt)
     {
-        for (const auto& mesh : {ServiceFigure().body, ServiceFigure().face, ServiceFigure().faceGray, ServiceFigure().boots, ServiceFigure().cap,
-                 ServiceFigure().cross})
+        for (const auto& mesh : {ServiceFigure().body, ServiceFigure().bodyGray, ServiceFigure().helmet, ServiceFigure().helmetTrim, ServiceFigure().boots,
+                 ServiceFigure().lamp})
         {
             ASSERT_TRUE(mesh);
             EXPECT_FALSE(mesh->indices.empty());
@@ -82,26 +95,31 @@ namespace Gibson
         EXPECT_TRUE(HasText(out, "cron"));
         EXPECT_TRUE(HasText(out, "docker"));
         EXPECT_TRUE(out.blocks.empty());
-        const Vec3 failed = ServiceStatusColor("failed", SignalsFor(true), TextColorsFor(true));
+        const Vec3 failed = ServiceLampColor("failed");
         const Vec3 tint = ServiceBodyColor("cron");
-        const ModelInstance* body = MeshAt(out, ServiceFigure().body, 0);
+        const ModelInstance* body = MeshAt(out, ServiceFigure().helmet, 0);
         ASSERT_NE(body, nullptr);
         ExpectTint(body, tint);
         EXPECT_GT(body->position[2], StationFrontEdge(LocalStationCenter(district), LocalScale().padDepth));
-        const ModelInstance* beside = MeshAt(out, ServiceFigure().body, 1);
+        const ModelInstance* beside = MeshAt(out, ServiceFigure().helmet, 1);
         ASSERT_NE(beside, nullptr);
         EXPECT_GT(beside->position[0], body->position[0]);
         EXPECT_FLOAT_EQ(beside->position[2], body->position[2]);
         ExpectTint(MeshAt(out, ServiceFigure().boots, 0), tint);
-        ExpectTint(MeshAt(out, ServiceFigure().cross, 0), failed);
-        ExpectTint(MeshAt(out, ServiceFigure().face, 0), Vec3{1, 1, 1});
-        ExpectTint(MeshAt(out, ServiceFigure().cap, 0), Vec3{1, 1, 1});
-        ExpectTint(MeshAt(out, ServiceFigure().body, 1), NurseGray);
-        ExpectTint(MeshAt(out, ServiceFigure().boots, 1), NurseGray);
-        ExpectTint(MeshAt(out, ServiceFigure().cap, 1), NurseGray);
-        ExpectTint(MeshAt(out, ServiceFigure().cross, 1), NurseGray);
-        ExpectTint(MeshAt(out, ServiceFigure().faceGray, 0), NurseGray);
-        EXPECT_EQ(MeshAt(out, ServiceFigure().face, 1), nullptr);
+        ExpectTint(MeshAt(out, ServiceFigure().lamp, 0), failed);
+        ExpectTint(MeshAt(out, ServiceFigure().body, 0), Vec3{1, 1, 1});
+        ExpectTint(MeshAt(out, ServiceFigure().helmet, 1), ServiceGray);
+        // Stopped: only its helmet, gray, lying on the floor.
+        EXPECT_EQ(MeshAt(out, ServiceFigure().boots, 1), nullptr);
+        EXPECT_EQ(MeshAt(out, ServiceFigure().bodyGray, 0), nullptr);
+        EXPECT_FLOAT_EQ(MeshAt(out, ServiceFigure().helmet, 1)->position[1], -beside->scale * ServiceHelmetSink());
+        ExpectTint(MeshAt(out, ServiceFigure().helmetTrim, 1), ServiceGray);
+        // Its lamp is off, not gray.
+        ExpectTint(MeshAt(out, ServiceFigure().lamp, 1), LampOff);
+        EXPECT_EQ(MeshAt(out, ServiceFigure().body, 1), nullptr);
+        // Lit while it shows a status, not while gray.
+        // Its own color, not faded toward white by a glow.
+        EXPECT_EQ(MeshAt(out, ServiceFigure().lamp, 0)->glow, 0);
         const LandLabel* docker = LabelOf(out, "docker");
         ASSERT_NE(docker, nullptr);
         const Vec3 muted = TextColorsFor(true).muted;
@@ -113,7 +131,7 @@ namespace Gibson
         EXPECT_EQ(card->pick.detail, "docker — inactive (dead), disabled\nDocker Application Container Engine");
     }
 
-    TEST(BuildServices, GraysADisabledRunningNurseAndAnInactiveEnabledOne)
+    TEST(BuildServices, GraysADisabledRunningRobotAndAnInactiveEnabledOne)
     {
         const std::vector<SystemService> services{
             {"sshd", "", "active", "running", "disabled"},
@@ -122,25 +140,32 @@ namespace Gibson
         };
         LandGeometry out;
         BuildServices(District{0, -10, 20}, services, true, 0, out);
-        ExpectTint(MeshAt(out, ServiceFigure().body, 0), NurseGray);
-        ExpectTint(MeshAt(out, ServiceFigure().cross, 0), NurseGray);
-        ExpectTint(MeshAt(out, ServiceFigure().body, 1), NurseGray);
-        ExpectTint(MeshAt(out, ServiceFigure().cross, 1), NurseGray);
-        ExpectTint(MeshAt(out, ServiceFigure().body, 2), ServiceBodyColor("nginx"));
-        ExpectTint(MeshAt(out, ServiceFigure().cross, 2), ServiceStatusColor("active", SignalsFor(true), TextColorsFor(true)));
-        ExpectTint(MeshAt(out, ServiceFigure().face, 0), Vec3{1, 1, 1});
-        EXPECT_EQ(MeshAt(out, ServiceFigure().faceGray, 2), nullptr);
+        ExpectTint(MeshAt(out, ServiceFigure().helmet, 0), ServiceGray);
+        // Disabled but running: gray, with its lamp green.
+        ExpectTint(MeshAt(out, ServiceFigure().lamp, 0), LampGreen);
+        ExpectTint(MeshAt(out, ServiceFigure().helmet, 1), ServiceGray);
+        ExpectTint(MeshAt(out, ServiceFigure().lamp, 1), LampOff);
+        ExpectTint(MeshAt(out, ServiceFigure().helmet, 2), ServiceBodyColor("nginx"));
+        ExpectTint(MeshAt(out, ServiceFigure().lamp, 2), LampGreen);
+        ExpectTint(MeshAt(out, ServiceFigure().body, 0), Vec3{1, 1, 1});
+        // sshd is disabled but running: standing, gray. cups is stopped: its helmet alone, on the floor.
+        ExpectTint(MeshAt(out, ServiceFigure().bodyGray, 0), ServiceGray);
+        EXPECT_FLOAT_EQ(MeshAt(out, ServiceFigure().helmet, 0)->position[1], 0);
+        EXPECT_EQ(MeshAt(out, ServiceFigure().bodyGray, 1), nullptr);
+        EXPECT_LT(MeshAt(out, ServiceFigure().helmet, 1)->position[1], 0);
+        EXPECT_EQ(MeshAt(out, ServiceFigure().boots, 2), nullptr);
+        EXPECT_FLOAT_EQ(MeshAt(out, ServiceFigure().helmet, 2)->position[1], 0);
     }
 
-    TEST(ServiceFigure, GrayFaceAndCrossCarryNoHue)
+    TEST(ServiceFigure, GrayBodyAndWhiteLampCarryNoHue)
     {
-        ASSERT_TRUE(ServiceFigure().faceGray);
-        for (const ModelVertex& vertex : ServiceFigure().faceGray->vertices)
+        ASSERT_TRUE(ServiceFigure().bodyGray);
+        for (const ModelVertex& vertex : ServiceFigure().bodyGray->vertices)
         {
             EXPECT_FLOAT_EQ(vertex.color[0], vertex.color[1]);
             EXPECT_FLOAT_EQ(vertex.color[1], vertex.color[2]);
         }
-        for (const ModelVertex& vertex : ServiceFigure().cross->vertices)
+        for (const ModelVertex& vertex : ServiceFigure().lamp->vertices)
         {
             EXPECT_FLOAT_EQ(vertex.color[0], 1);
             EXPECT_FLOAT_EQ(vertex.color[1], 1);

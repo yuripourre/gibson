@@ -6,35 +6,62 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <vector>
 
 namespace Gibson
 {
     namespace
     {
-        // The same tessellation as the worker figures.
+        // The worker's body and face (WorkerFigure.cpp), lifted onto legs.
+        constexpr float Lift = 0.16f;
+        constexpr Vec3 BodyColor{0.17f, 0.17f, 0.20f};
+        constexpr Vec3 FaceColor{0.93f, 0.90f, 0.82f};
+        constexpr Vec3 EyeColor{0.07f, 0.07f, 0.09f};
+        constexpr Vec3 ShineColor{1.0f, 1.0f, 1.0f};
+        constexpr Vec3 Pale{0.86f, 0.82f, 0.70f};
+        constexpr Vec3 PaleDark{0.52f, 0.49f, 0.42f};
+        // Gray, so the helmet's trim needs no gray copy.
+        constexpr Vec3 Inside{0.09f, 0.09f, 0.09f};
+        constexpr Vec3 LampRim{0.94f, 0.94f, 0.94f};
+        // The helmet and the boots are tinted: these are shades of white.
+        constexpr Vec3 HelmetShade{0.88f, 0.88f, 0.88f};
+        constexpr Vec3 SeamShade{0.55f, 0.55f, 0.55f};
+        constexpr Vec3 BootShade{0.86f, 0.86f, 0.86f};
+        // White, so the instance tint is the status color.
+        constexpr Vec3 LampWhite{1, 1, 1};
+
+        // The helmet: its wall comes down to just over the eyes, higher in a
+        // rounded notch between them, and flares a little up to a broad crown.
+        constexpr float EyeTop = 0.43f + Lift + 0.08f;
+        // Raised a little off the head, so its top stays clear inside the crown.
+        constexpr float HelmetLift = 0.03f;
+        constexpr float Rim = EyeTop - 0.025f + HelmetLift;
+        constexpr float Notch = 0.05f;
+        constexpr float NotchHalfAngle = 0.13f;
+        constexpr float WallTop = 0.82f + HelmetLift;
+        constexpr float Crown = 0.17f;
+        constexpr float HelmetRadius = 0.405f;
+        constexpr float Flare = 0.012f;
+        constexpr int HelmetSides = 40;
+        constexpr int WallRows = 5;
+        constexpr int CrownRows = 8;
+        // The lamp, in the middle of the front, over the seam and the notch, facing ahead.
+        constexpr float SeamDrop = 0.035f;
+        constexpr float LampRimRadius = 0.064f;
+        constexpr float LampRimDepth = 0.03f;
+        constexpr Vec3 LampRadius{0.048f, 0.048f, 0.02f};
+
         constexpr int Slices = 20;
         constexpr int Stacks = 12;
 
-        constexpr Vec3 BodyWhite{1, 1, 1};
-        constexpr Vec3 CapWhite{0.97f, 0.97f, 0.97f};
-        constexpr Vec3 EyeColor{0.07f, 0.07f, 0.09f};
-        constexpr Vec3 ShineColor{1.0f, 1.0f, 1.0f};
-        constexpr Vec3 MouthColor{0.32f, 0.08f, 0.14f};
-        constexpr Vec3 CheekPink{1.0f, 0.62f, 0.72f};
-        constexpr Vec3 BootShade{0.72f, 0.72f, 0.72f};
-
-        // A big round head on a small round body: the face is fitted to the head's front.
-        constexpr Vec3 HeadCenter{0, 0.50f, 0};
-        constexpr Vec3 HeadRadius{0.27f, 0.25f, 0.25f};
-
-        // Rec. 601 weights, so a gray face keeps the same light and dark as the colored one.
+        // Rec. 601 weights, so a gray body keeps the same light and dark as the colored one.
         constexpr float LumaRed = 0.299f;
         constexpr float LumaGreen = 0.587f;
         constexpr float LumaBlue = 0.114f;
         constexpr float LabelHeight = 0.24f;
         constexpr float LabelGap = 0.16f;
-        constexpr float PickHalf = 0.30f;
-        constexpr float FigureTop = 0.86f;
+        constexpr float PickHalf = 0.42f;
+        constexpr float FigureTop = WallTop + Crown;
 
         // Saturated, and far enough apart to tell two services side by side.
         constexpr std::array<Vec3, 8> BodyColors{{
@@ -48,153 +75,294 @@ namespace Gibson
             Hex(0xa86bff),
         }};
 
-        struct Ellipsoid
+        // A rotation, by its columns: where x, y and z go.
+        struct Turn
         {
-            Vec3 center;
-            Vec3 radius;
-            Vec3 color;
-            float minY{-1e9f};
-            float maxY{1e9f};
+            Vec3 x{1, 0, 0};
+            Vec3 y{0, 1, 0};
+            Vec3 z{0, 0, 1};
+
+            Vec3 operator()(Vec3 v) const { return x * v.x + y * v.y + z * v.z; }
         };
 
-        void AddEllipsoid(ModelMesh& mesh, const Ellipsoid& shape)
+        // A cylinder's axis (y), turned to point across (x) or toward the front (z).
+        constexpr Turn Across{{0, -1, 0}, {1, 0, 0}, {0, 0, 1}};
+        constexpr Turn Forward{{1, 0, 0}, {0, 0, 1}, {0, -1, 0}};
+
+        void Push(ModelMesh& mesh, Vec3 position, Vec3 normal, Vec3 color)
         {
-            const uint32_t first = static_cast<uint32_t>(mesh.vertices.size());
-            for (int stack = 0; stack <= Stacks; ++stack)
+            ModelVertex vertex{};
+            vertex.position[0] = position.x;
+            vertex.position[1] = position.y;
+            vertex.position[2] = position.z;
+            const Vec3 n = Length(normal) > 0 ? Normalize(normal) : Vec3{0, 1, 0};
+            vertex.normal[0] = n.x;
+            vertex.normal[1] = n.y;
+            vertex.normal[2] = n.z;
+            vertex.color[0] = color.x;
+            vertex.color[1] = color.y;
+            vertex.color[2] = color.z;
+            mesh.vertices.push_back(vertex);
+        }
+
+        Vec3 At(const ModelMesh& mesh, uint32_t i, int what)
+        {
+            const float* v = what == 0 ? mesh.vertices[i].position : mesh.vertices[i].normal;
+            return {v[0], v[1], v[2]};
+        }
+
+        // A triangle, turned to be counter-clockwise seen from where its normals point.
+        void Triangle(ModelMesh& mesh, uint32_t a, uint32_t b, uint32_t c)
+        {
+            const Vec3 pa = At(mesh, a, 0);
+            const Vec3 facing = Cross(At(mesh, b, 0) - pa, At(mesh, c, 0) - pa);
+            const Vec3 normals = At(mesh, a, 1) + At(mesh, b, 1) + At(mesh, c, 1);
+            if (Dot(facing, normals) < 0)
             {
-                const float phi = Pi * static_cast<float>(stack) / Stacks;
-                float y = std::cos(phi);
-                const float lowest = (shape.minY - shape.center.y) / shape.radius.y;
-                const float highest = (shape.maxY - shape.center.y) / shape.radius.y;
-                y = std::clamp(y, std::max(-1.0f, lowest), std::min(1.0f, highest));
-                const float ring = std::sqrt(std::max(0.0f, 1 - y * y));
-                for (int slice = 0; slice <= Slices; ++slice)
-                {
-                    const float theta = 2 * Pi * static_cast<float>(slice) / Slices;
-                    const float ux = ring * std::sin(theta);
-                    const float uz = ring * std::cos(theta);
-                    ModelVertex vertex{};
-                    vertex.position[0] = shape.center.x + ux * shape.radius.x;
-                    vertex.position[1] = shape.center.y + y * shape.radius.y;
-                    vertex.position[2] = shape.center.z + uz * shape.radius.z;
-                    Vec3 normal{ux / shape.radius.x, y / shape.radius.y, uz / shape.radius.z};
-                    const float length = std::sqrt(normal.x * normal.x + normal.y * normal.y + normal.z * normal.z);
-                    normal = length > 0 ? normal * (1.0f / length) : Vec3{0, 1, 0};
-                    vertex.normal[0] = normal.x;
-                    vertex.normal[1] = normal.y;
-                    vertex.normal[2] = normal.z;
-                    vertex.color[0] = shape.color.x;
-                    vertex.color[1] = shape.color.y;
-                    vertex.color[2] = shape.color.z;
-                    mesh.vertices.push_back(vertex);
-                }
+                std::swap(b, c);
             }
-            const uint32_t row = Slices + 1;
-            for (uint32_t stack = 0; stack < Stacks; ++stack)
+            mesh.indices.insert(mesh.indices.end(), {a, b, c});
+        }
+
+        // A grid of rows of `columns` points each, joined row to row and closed around.
+        void Band(ModelMesh& mesh, uint32_t first, int rows, int columns)
+        {
+            for (int i = 0; i + 1 < rows; ++i)
             {
-                for (uint32_t slice = 0; slice < Slices; ++slice)
+                for (int j = 0; j < columns; ++j)
                 {
-                    const uint32_t a = first + stack * row + slice;
-                    const uint32_t b = a + row;
-                    mesh.indices.insert(mesh.indices.end(), {a, b, a + 1, a + 1, b, b + 1});
+                    const uint32_t a = first + i * columns + j;
+                    const uint32_t b = first + i * columns + (j + 1) % columns;
+                    Triangle(mesh, a, b, b + columns);
+                    Triangle(mesh, a, b + columns, a + columns);
                 }
             }
         }
 
-        std::shared_ptr<const ModelMesh> Mesh(std::initializer_list<Ellipsoid> shapes)
+        void Ellipsoid(ModelMesh& mesh, Vec3 center, Vec3 radius, Vec3 color, Turn turn = {}, int slices = Slices, int stacks = Stacks)
         {
-            auto mesh = std::make_shared<ModelMesh>();
-            for (const Ellipsoid& shape : shapes)
+            const uint32_t first = static_cast<uint32_t>(mesh.vertices.size());
+            for (int stack = 0; stack <= stacks; ++stack)
             {
-                AddEllipsoid(*mesh, shape);
+                const float phi = Pi * static_cast<float>(stack) / stacks;
+                for (int slice = 0; slice < slices; ++slice)
+                {
+                    const float theta = 2 * Pi * static_cast<float>(slice) / slices;
+                    const Vec3 unit{std::sin(phi) * std::sin(theta), std::cos(phi), std::sin(phi) * std::cos(theta)};
+                    const Vec3 local{unit.x * radius.x, unit.y * radius.y, unit.z * radius.z};
+                    const Vec3 normal{unit.x / radius.x, unit.y / radius.y, unit.z / radius.z};
+                    Push(mesh, center + turn(local), turn(normal), color);
+                }
             }
-            float reachX = 0;
-            float reachZ = 0;
-            float top = 0;
-            for (const ModelVertex& vertex : mesh->vertices)
+            Band(mesh, first, stacks + 1, slices);
+        }
+
+        // Upright along the turned y, `height` long through `center`; its sides and caps each optional.
+        void Cylinder(ModelMesh& mesh, Vec3 center, float radius, float height, Vec3 color, Turn turn = {}, int sides = 16, bool wall = true,
+            bool top = true, bool bottom = true, Vec3 capColor = {-1, -1, -1})
+        {
+            const Vec3 cap = capColor.x < 0 ? color : capColor;
+            if (wall)
+            {
+                const uint32_t first = static_cast<uint32_t>(mesh.vertices.size());
+                for (const float y : {-height / 2, height / 2})
+                {
+                    for (int k = 0; k < sides; ++k)
+                    {
+                        const float a = 2 * Pi * static_cast<float>(k) / sides;
+                        const Vec3 out{std::sin(a), 0, std::cos(a)};
+                        Push(mesh, center + turn(out * radius + Vec3{0, y, 0}), turn(out), color);
+                    }
+                }
+                Band(mesh, first, 2, sides);
+            }
+            for (const float sign : {1.0f, -1.0f})
+            {
+                if ((sign > 0 && !top) || (sign < 0 && !bottom))
+                {
+                    continue;
+                }
+                const uint32_t middle = static_cast<uint32_t>(mesh.vertices.size());
+                const Vec3 up = turn(Vec3{0, sign, 0});
+                Push(mesh, center + turn(Vec3{0, sign * height / 2, 0}), up, cap);
+                for (int k = 0; k < sides; ++k)
+                {
+                    const float a = 2 * Pi * static_cast<float>(k) / sides;
+                    Push(mesh, center + turn(Vec3{std::sin(a) * radius, sign * height / 2, std::cos(a) * radius}), up, cap);
+                }
+                for (int k = 0; k < sides; ++k)
+                {
+                    Triangle(mesh, middle, middle + 1 + k, middle + 1 + (k + 1) % sides);
+                }
+            }
+        }
+
+        // The helmet's lower edge going round (0 is the front): a rounded notch over the eyes' bridge.
+        float RimY(float theta)
+        {
+            const float t = std::fabs(std::remainder(theta, 2 * Pi)) / NotchHalfAngle;
+            return Rim + Notch * std::max(0.0f, 1 - t * t);
+        }
+
+        // The helmet's wall's radius at height `y` (it flares a little going up).
+        float WallRadius(float theta, float y)
+        {
+            const float low = RimY(theta);
+            return HelmetRadius + Flare * (y - low) / (WallTop - low);
+        }
+
+        // The helmet's surface, row by row from its lower edge over the crown to
+        // the hole, `HelmetSides` points a row; `scale` draws it in a little.
+        std::vector<Vec3> HelmetGrid(float scale)
+        {
+            std::vector<Vec3> grid;
+            const float top = HelmetRadius + Flare;
+            for (int row = 0; row < WallRows + CrownRows; ++row)
+            {
+                for (int k = 0; k < HelmetSides; ++k)
+                {
+                    const float theta = 2 * Pi * static_cast<float>(k) / HelmetSides;
+                    float r = 0, y = 0;
+                    if (row < WallRows)
+                    {
+                        const float low = RimY(theta);
+                        y = low + (WallTop - low) * static_cast<float>(row) / (WallRows - 1);
+                        r = WallRadius(theta, y);
+                    }
+                    else
+                    {
+                        // A full quarter round, a little squared: the crown is broad.
+                        const float a = Pi / 2 * static_cast<float>(row - WallRows + 1) / CrownRows;
+                        r = top * std::pow(std::max(0.0f, std::cos(a)), 0.7f);
+                        y = WallTop + Crown * std::pow(std::sin(a), 0.85f);
+                    }
+                    grid.push_back({r * scale * std::sin(theta), y, r * scale * std::cos(theta)});
+                }
+            }
+            return grid;
+        }
+
+        // The grid as a surface, its normals out (or in) from the finite differences around and up it.
+        void Surface(ModelMesh& mesh, const std::vector<Vec3>& grid, Vec3 color, bool outward)
+        {
+            const int rows = static_cast<int>(grid.size()) / HelmetSides;
+            const uint32_t first = static_cast<uint32_t>(mesh.vertices.size());
+            auto point = [&](int row, int k) { return grid[row * HelmetSides + (k + HelmetSides) % HelmetSides]; };
+            for (int row = 0; row < rows; ++row)
+            {
+                for (int k = 0; k < HelmetSides; ++k)
+                {
+                    const Vec3 around = point(row, k + 1) - point(row, k - 1);
+                    const Vec3 up = point(std::min(row + 1, rows - 1), k) - point(std::max(row - 1, 0), k);
+                    const Vec3 normal = Cross(around, up);
+                    Push(mesh, point(row, k), outward ? normal : normal * -1.0f, color);
+                }
+            }
+            Band(mesh, first, rows, HelmetSides);
+        }
+
+        void Finish(ModelMesh& mesh)
+        {
+            float reachX = 0, reachZ = 0, top = 0;
+            for (const ModelVertex& vertex : mesh.vertices)
             {
                 reachX = std::max(reachX, std::fabs(vertex.position[0]));
                 reachZ = std::max(reachZ, std::fabs(vertex.position[2]));
                 top = std::max(top, vertex.position[1]);
             }
-            mesh->size = {reachX * 2, top, reachZ * 2};
-            mesh->colored = true;
-            return mesh;
+            mesh.size = {reachX * 2, top, reachZ * 2};
+            mesh.colored = true;
         }
 
         // The same shape, with the hue taken out of every vertex.
-        std::shared_ptr<const ModelMesh> Desaturated(const std::shared_ptr<const ModelMesh>& colored)
+        std::shared_ptr<const ModelMesh> Desaturated(const ModelMesh& colored)
         {
-            auto mesh = std::make_shared<ModelMesh>(*colored);
+            auto mesh = std::make_shared<ModelMesh>(colored);
             for (ModelVertex& vertex : mesh->vertices)
             {
                 const float luma = vertex.color[0] * LumaRed + vertex.color[1] * LumaGreen + vertex.color[2] * LumaBlue;
-                vertex.color[0] = luma;
-                vertex.color[1] = luma;
-                vertex.color[2] = luma;
+                vertex.color[0] = vertex.color[1] = vertex.color[2] = luma;
             }
             return mesh;
         }
 
-        // The point on the head's front at (x, y), pushed `sink` back into it.
-        Vec3 OnHead(float x, float y, float sink)
-        {
-            const float ux = x / HeadRadius.x;
-            const float uy = (y - HeadCenter.y) / HeadRadius.y;
-            const float z = HeadRadius.z * std::sqrt(std::max(0.0f, 1 - ux * ux - uy * uy));
-            return {x, y, HeadCenter.z + z - sink};
-        }
-
         ServiceFigureMeshes Build()
         {
+            ModelMesh body, helmet, trim, boots, lamp;
+
+            // The worker's body and face: a round dark body, a pale plate, big eyes and their shines.
+            Ellipsoid(body, {0, 0.42f + Lift, 0}, {0.36f, 0.34f, 0.32f}, BodyColor, {}, 24, 14);
+            Ellipsoid(body, {0, 0.40f + Lift, 0.17f}, {0.26f, 0.20f, 0.16f}, FaceColor);
+            for (const float x : {-0.09f, 0.09f})
+            {
+                Ellipsoid(body, {x, 0.43f + Lift, 0.305f}, {0.055f, 0.08f, 0.035f}, EyeColor, {}, 16, 10);
+            }
+            for (const float x : {-0.075f, 0.105f})
+            {
+                Ellipsoid(body, {x, 0.465f + Lift, 0.335f}, {0.016f, 0.016f, 0.01f}, ShineColor, {}, 8, 5);
+            }
+            // Bolts for ears, low on the body's sides, and short legs.
+            for (const float sign : {-1.0f, 1.0f})
+            {
+                Cylinder(body, {sign * 0.355f, 0.50f, 0}, 0.055f, 0.07f, Pale, Across, 16, true, true, true, PaleDark);
+                Cylinder(body, {sign * 0.393f, 0.50f, 0}, 0.025f, 0.008f, BodyColor, Across, 12);
+                Cylinder(body, {sign * 0.18f, 0.27f, 0}, 0.04f, 0.16f, Pale, {}, 12, true, false, false);
+            }
+
+            // The helmet, its dark inside and the lip between them, and the hole at the top.
+            const std::vector<Vec3> outer = HelmetGrid(1.0f);
+            std::vector<Vec3> inner = HelmetGrid(0.96f);
+            for (Vec3& point : inner)
+            {
+                point.y = std::min(point.y, WallTop + Crown - 0.02f);
+            }
+            Surface(helmet, outer, HelmetShade, true);
+            Surface(trim, inner, Inside, false);
+            const uint32_t lip = static_cast<uint32_t>(helmet.vertices.size());
+            for (const std::vector<Vec3>* ring : {static_cast<const std::vector<Vec3>*>(&inner), &outer})
+            {
+                for (int k = 0; k < HelmetSides; ++k)
+                {
+                    Push(helmet, (*ring)[k], {0, -1, 0}, SeamShade);
+                }
+            }
+            Band(helmet, lip, 2, HelmetSides);
+
+            // A seam round the wall under the crown.
+            const float seamY = WallTop - SeamDrop;
+            Cylinder(helmet, {0, seamY, 0}, WallRadius(Pi, seamY) + 0.004f, 0.012f, SeamShade, {}, HelmetSides, true, false, false);
+
+            // The lamp in a pale rim, set into the wall deep enough that the wall's curve leaves no gap behind it.
+            const float front = WallRadius(0, seamY) + 0.008f;
+            Cylinder(trim, {0, seamY, front - LampRimDepth / 2}, LampRimRadius, LampRimDepth, LampRim, Forward, 20, true, true, false);
+            Ellipsoid(lamp, {0, seamY, front + 0.004f}, LampRadius, LampWhite, {}, 16, 8);
+
+            // Round boots with dark openings.
+            for (const float sign : {-1.0f, 1.0f})
+            {
+                const float x = sign * 0.18f;
+                Ellipsoid(boots, {x, 0.095f, 0.05f}, {0.13f, 0.095f, 0.2f}, BootShade, {}, 20, 10);
+                Cylinder(boots, {x, 0.175f, 0}, 0.095f, 0.05f, BootShade, {}, 24, true, false, false);
+                Cylinder(body, {x, 0.175f, 0}, 0.095f, 0.05f, Inside, {}, 24, false, true, false);
+            }
+
             ServiceFigureMeshes meshes;
-            // A round head, a squat round body tucked under it and two stubby arms. All white, so the instance tint is the color.
-            meshes.body = Mesh({
-                {HeadCenter, HeadRadius, BodyWhite},
-                {{0, 0.25f, 0}, {0.20f, 0.17f, 0.18f}, BodyWhite},
-                {{-0.19f, 0.27f, 0.03f}, {0.06f, 0.085f, 0.06f}, BodyWhite},
-                {{0.19f, 0.27f, 0.03f}, {0.06f, 0.085f, 0.06f}, BodyWhite},
-            });
-            // Big shiny eyes set low, rosy cheeks and a small open smile.
-            const Vec3 eyeRadius{0.042f, 0.058f, 0.03f};
-            const Vec3 shineRadius{0.016f, 0.018f, 0.01f};
-            const Vec3 left = OnHead(-0.09f, 0.48f, 0.012f);
-            const Vec3 right = OnHead(0.09f, 0.48f, 0.012f);
-            const Vec3 shine{0.014f, 0.022f, 0.022f};
-            const Vec3 cheekRadius{0.05f, 0.03f, 0.02f};
-            const Vec3 mouth = OnHead(0, 0.415f, 0.012f);
-            meshes.face = Mesh({
-                {left, eyeRadius, EyeColor},
-                {right, eyeRadius, EyeColor},
-                {left + shine, shineRadius, ShineColor},
-                {right + shine, shineRadius, ShineColor},
-                {OnHead(-0.165f, 0.42f, 0.012f), cheekRadius, CheekPink},
-                {OnHead(0.165f, 0.42f, 0.012f), cheekRadius, CheekPink},
-                // The lower half of a small ellipsoid: a "D" on its side.
-                {mouth, {0.034f, 0.026f, 0.02f}, MouthColor, -1e9f, mouth.y},
-            });
-            meshes.faceGray = Desaturated(meshes.face);
-            // Round boots, a shade of the figure's color, standing on the floor.
-            meshes.boots = Mesh({
-                {{-0.10f, 0.06f, 0.05f}, {0.09f, 0.06f, 0.11f}, BootShade},
-                {{0.10f, 0.06f, 0.05f}, {0.09f, 0.06f, 0.11f}, BootShade},
-            });
-            // A nurse cap: a soft crown over the top of the head and a band standing up at its front.
-            meshes.cap = Mesh({
-                {{0, 0.69f, -0.02f}, {0.175f, 0.10f, 0.165f}, CapWhite, 0.69f},
-                {{0, 0.765f, 0.095f}, {0.165f, 0.085f, 0.035f}, CapWhite},
-            });
-            // White, so the instance tint is the status color (or gray, with the rest of the figure).
-            meshes.cross = Mesh({
-                {{0, 0.775f, 0.128f}, {0.016f, 0.048f, 0.01f}, BodyWhite},
-                {{0, 0.775f, 0.128f}, {0.048f, 0.016f, 0.01f}, BodyWhite},
-            });
+            for (ModelMesh* mesh : {&body, &helmet, &trim, &boots, &lamp})
+            {
+                Finish(*mesh);
+            }
+            meshes.bodyGray = Desaturated(body);
+            meshes.body = std::make_shared<const ModelMesh>(std::move(body));
+            meshes.helmet = std::make_shared<const ModelMesh>(std::move(helmet));
+            meshes.helmetTrim = std::make_shared<const ModelMesh>(std::move(trim));
+            meshes.boots = std::make_shared<const ModelMesh>(std::move(boots));
+            meshes.lamp = std::make_shared<const ModelMesh>(std::move(lamp));
             return meshes;
         }
 
-        ModelInstance Instance(float x, float y, float z, float scale, Vec3 tint)
+        ModelInstance Instance(float x, float y, float z, float scale, Vec3 tint, float glow = 0)
         {
-            return {{x, y, z}, scale, {tint.x, tint.y, tint.z}, 0};
+            return {{x, y, z}, scale, {tint.x, tint.y, tint.z}, glow};
         }
     }
 
@@ -209,24 +377,33 @@ namespace Gibson
         return BodyColors[g_str_hash(name.c_str()) % BodyColors.size()];
     }
 
-    void AddServiceFigure(LandGeometry& out, float x, float y, float z, float height, Vec3 body, Vec3 cross, bool gray, bool dark, const std::string& name,
-        const std::string& detail)
+    float ServiceHelmetSink()
+    {
+        return Rim;
+    }
+
+    void AddServiceFigure(LandGeometry& out, float x, float y, float z, float height, Vec3 color, Vec3 status, bool gray, bool resting, bool dark,
+        const std::string& name, const std::string& detail)
     {
         const ServiceFigureMeshes& meshes = ServiceFigure();
-        const Vec3 plain{1, 1, 1};
-        const Vec3 cloth = gray ? NurseGray : body;
-        const Vec3 mark = gray ? NurseGray : cross;
-        const Vec3 skin = gray ? NurseGray : plain;
-        AddModelInstance(out, meshes.body, Instance(x, y, z, height, cloth));
-        AddModelInstance(out, gray ? meshes.faceGray : meshes.face, Instance(x, y, z, height, skin));
-        AddModelInstance(out, meshes.boots, Instance(x, y, z, height, cloth));
-        AddModelInstance(out, meshes.cap, Instance(x, y, z, height, skin));
-        AddModelInstance(out, meshes.cross, Instance(x, y, z, height, mark));
+        const Vec3 shell = gray ? ServiceGray : color;
+        const Vec3 plain = gray ? ServiceGray : Vec3{1, 1, 1};
+        // Resting, the helmet lies on its rim: everything sinks by the rim's height, and the rest is not drawn.
+        const float at = resting ? y - height * Rim : y;
+        if (!resting)
+        {
+            AddModelInstance(out, gray ? meshes.bodyGray : meshes.body, Instance(x, at, z, height, plain));
+            AddModelInstance(out, meshes.boots, Instance(x, at, z, height, shell));
+        }
+        AddModelInstance(out, meshes.helmet, Instance(x, at, z, height, shell));
+        AddModelInstance(out, meshes.helmetTrim, Instance(x, at, z, height, plain));
+        // Never gray, and never glowing: a model's glow fades its color toward white.
+        AddModelInstance(out, meshes.lamp, Instance(x, at, z, height, status));
         const float half = height * PickHalf;
         out.shadows.push_back({{x, z}, {half, half}, half, 0.35f, 0.2f, y});
         const Vec3 label = gray ? TextColorsFor(dark).muted : PaletteFor(dark).subtext;
         out.labels.push_back({ShortLabel(name), x, z + height * 0.28f + LabelGap, height * LabelHeight, label, 1});
-        const float top = y + height * FigureTop;
+        const float top = at + height * FigureTop;
         out.boxes.push_back({{x - half, y, z - half}, {x + half, top, z + half}, {name, detail, {x, top, z}}});
     }
 }

@@ -11,30 +11,42 @@ namespace Gibson
     // Services drawn at once. The rest are a "+N" past the last column.
     inline constexpr size_t MaxShownServices = 256;
 
-    // The cross on the cap. Failed is alert, starting or stopping is hot, running
-    // is ok, and anything else is stone. A gray nurse does not use this.
-    inline Vec3 ServiceStatusColor(const std::string& active, const Signals& signals, const TextColors& text)
+    // The lamp on the helmet, in an indicator's usual colors, the same by day
+    // and night: green running, amber changing (starting, stopping,
+    // reloading), red failed, and off (dark) otherwise. It shows on a gray
+    // robot too: a disabled service that runs is still green.
+    inline constexpr Vec3 LampGreen = Hex(0x00e05a);
+    inline constexpr Vec3 LampAmber = Hex(0xffb000);
+    inline constexpr Vec3 LampRed = Hex(0xff1a1a);
+    inline constexpr Vec3 LampOff = Hex(0x3a3d42);
+    inline Vec3 ServiceLampColor(const std::string& active)
     {
         if (active == "failed")
         {
-            return text.alert;
+            return LampRed;
         }
-        if (active == "activating" || active == "deactivating")
+        if (active == "activating" || active == "deactivating" || active == "reloading" || active == "refreshing" || active == "maintenance")
         {
-            return signals.hot;
+            return LampAmber;
         }
         if (active == "active")
         {
-            return signals.ok;
+            return LampGreen;
         }
-        return signals.stone;
+        return LampOff;
     }
 
-    // Disabled, or not running. The whole nurse is gray, cross included, so a
+    // Disabled, or not running. The whole robot is gray but for its lamp, so a
     // disabled unit stays gray even while it is running.
-    inline bool ServiceNurseGray(const SystemService& service)
+    inline bool ServiceGrayedOut(const SystemService& service)
     {
         return service.fileState == "disabled" || service.active.empty() || service.active == "inactive";
+    }
+
+    // Not running (and not failed): only its helmet, lying on the floor.
+    inline bool ServiceResting(const SystemService& service)
+    {
+        return service.active.empty() || service.active == "inactive";
     }
 
     // The words on the hover card: "docker — active (running), enabled".

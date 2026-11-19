@@ -37,7 +37,7 @@ namespace Gibson
     //             amber when other machines can reach it
     //   apps      a building per running app, as tall as its memory, hotter with CPU
     //   containers  the same for Docker and podman containers, on the other side
-    //   services   a little nurse per system service, in rows in front of this computer, the cross on its cap showing the status
+    //   services   a little robot per system service, in rows in front of this computer, the lamp on its helmet showing the status
     //   links     a lamp post per network interface on the river bank
     //   doors     a door per other computer running Gibson (and this one), lit when
     //             it is on, with its CPU, memory and disk as gauges behind it

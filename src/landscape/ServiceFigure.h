@@ -1,11 +1,13 @@
 #pragma once
 
-// A system service as a small round nurse: a big head on a squat body with
-// stubby arms, big shiny eyes, rosy cheeks and a smile, round boots, and a
-// nurse cap with a cross on its band. The body and the boots are tinted per
-// service. The cross carries the status. A disabled service, or one that is
-// not running, is gray all over, cross included. Nothing hangs under the
-// body. Meshes are made once in code, the way the worker figures are.
+// A system service as a little robot: the generation worker's round dark
+// body and face (the pale plate, two big eyes) under a helmet that comes
+// down to its eyes, with pale bolts for ears and short legs into round
+// boots. The helmet and the boots are tinted per service. The lamp on the
+// helmet's front carries the status. A disabled service, or one that is not
+// running, is gray all over but for the lamp; one that is not running is only
+// its helmet, lying on the floor, as an idle worker is only its hat. Meshes
+// are made once in code, the way the worker figures are.
 
 #include "LandParts.h"
 #include "ModelMesh.h"
@@ -17,17 +19,20 @@ namespace Gibson
 {
     struct ServiceFigureMeshes
     {
+        // The body, face, ears and legs, and the boots' dark openings.
         std::shared_ptr<const ModelMesh> body;
-        std::shared_ptr<const ModelMesh> face;
-        // The face with the color taken out, for a nurse drawn gray.
-        std::shared_ptr<const ModelMesh> faceGray;
+        // The same with the color taken out, for a robot drawn gray.
+        std::shared_ptr<const ModelMesh> bodyGray;
+        std::shared_ptr<const ModelMesh> helmet;
+        // The helmet's untinted parts, in shades of gray: its dark inside and
+        // the lamp's rim.
+        std::shared_ptr<const ModelMesh> helmetTrim;
         std::shared_ptr<const ModelMesh> boots;
-        std::shared_ptr<const ModelMesh> cap;
-        std::shared_ptr<const ModelMesh> cross;
+        std::shared_ptr<const ModelMesh> lamp;
     };
 
     // A disabled service, or one that is not running, is this gray all over.
-    inline constexpr Vec3 NurseGray{0.62f, 0.62f, 0.62f};
+    inline constexpr Vec3 ServiceGray{0.62f, 0.62f, 0.62f};
 
     // Built on first use. Stands on y=0, facing +z, about one unit tall.
     const ServiceFigureMeshes& ServiceFigure();
@@ -35,9 +40,13 @@ namespace Gibson
     // A color from the service's name: the same name is always the same color.
     Vec3 ServiceBodyColor(const std::string& name);
 
-    // One figure at (x, y, z), `height` tall. `body` tints the body and the boots,
-    // `cross` the cross on the cap (the service's status). `gray` replaces both,
-    // and the face and the cap, with NurseGray. `detail` is the hover card.
-    void AddServiceFigure(LandGeometry& out, float x, float y, float z, float height, Vec3 body, Vec3 cross, bool gray, bool dark, const std::string& name,
-        const std::string& detail);
+    // One figure at (x, y, z), `height` tall. `color` tints the helmet and the
+    // boots, `status` the lamp. `gray` replaces the color, and the body's,
+    // with ServiceGray; the lamp keeps its status. `resting` leaves only the helmet, lying on its rim on the
+    // floor. `detail` is the hover card.
+    void AddServiceFigure(LandGeometry& out, float x, float y, float z, float height, Vec3 color, Vec3 status, bool gray, bool resting, bool dark,
+        const std::string& name, const std::string& detail);
+
+    // How far below where it stands the helmet lies when resting, as a fraction of the figure's height.
+    float ServiceHelmetSink();
 }

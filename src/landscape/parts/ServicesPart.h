@@ -8,7 +8,7 @@
 
 namespace Gibson
 {
-    // A little nurse per system service, each keeping its place.
+    // A little robot per system service, each keeping its place.
     class ServicesPart : public LandPart
     {
     public:

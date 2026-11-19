@@ -49,8 +49,6 @@ namespace Gibson
 
     void BuildServices(const District& district, const std::vector<SystemService>& services, bool dark, size_t extra, LandGeometry& out)
     {
-        const Signals& signals = SignalsFor(dark);
-        const TextColors& text = TextColorsFor(dark);
         for (size_t i = 0; i < services.size(); ++i)
         {
             const SystemService& service = services[i];
@@ -61,9 +59,8 @@ namespace Gibson
             float x = 0;
             float z = 0;
             ServiceCell(district, i, x, z);
-            const bool gray = ServiceNurseGray(service);
-            const Vec3 cross = ServiceStatusColor(service.active, signals, text);
-            AddServiceFigure(out, x, 0, z, FigureHeight, ServiceBodyColor(service.name), cross, gray, dark, service.name, ServiceDetail(service));
+            const bool gray = ServiceGrayedOut(service);
+            AddServiceFigure(out, x, 0, z, FigureHeight, ServiceBodyColor(service.name), ServiceLampColor(service.active), gray, ServiceResting(service), dark, service.name, ServiceDetail(service));
         }
         if (extra > 0)
         {

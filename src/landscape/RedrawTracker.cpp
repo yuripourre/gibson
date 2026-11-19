@@ -18,7 +18,7 @@ namespace Gibson
             return a.x == b.x && a.y == b.y && a.z == b.z;
         }
 
-        // A tint change is visible (the cross on a nurse's cap). Positions too.
+        // A tint change is visible (the lamp on a service robot's helmet). Positions too.
         bool SameModels(const std::vector<ModelDrawBatch>& a, const std::vector<ModelDrawBatch>& b)
         {
             if (a.size() != b.size())
