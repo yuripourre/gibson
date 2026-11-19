@@ -9,17 +9,19 @@
 
 namespace Gibson
 {
-    // One process: its pid, `/proc/pid/comm` and `/proc/pid/stat`.
+    // One process: its pid, `/proc/pid/comm` and `/proc/pid/stat`, and where
+    // `/proc/pid/exe` leads (for a program named only by its version).
     struct ProcessStat
     {
         std::string pid;
         std::string comm;
         std::string stat;
+        std::string exe{};
     };
 
     // The command in the foreground of a terminal: the leader of the tty's
     // foreground process group. Empty when that leader is a shell, or when
-    // the group cannot be seen.
+    // the group cannot be seen. Named as ProcessName does ("claude", not "2.1.328").
     std::string ForegroundCommand(const std::vector<ProcessStat>& processes);
 
     // ppid from a `/proc/pid/stat` line, or empty when it cannot be read.

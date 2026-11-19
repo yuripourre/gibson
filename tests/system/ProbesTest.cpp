@@ -308,6 +308,24 @@ namespace Gibson
         EXPECT_EQ(units[0].foreground, "claude");
     }
 
+    TEST(AppProbe, AResumedClaudeAgreesWithTheOthers)
+    {
+        FakeFiles files;
+        const std::string slice = std::string(Manager) + "app.slice/app-org.gnome.Terminal.slice/";
+        AddCgroup(files, slice, 2, 100, 1000);
+        files.Add(slice + "vte-spawn-1.scope/cgroup.procs", "20\n");
+        files.Add("/proc/20/comm", "claude\n");
+        files.Add("/proc/20/stat", "20 (claude) S 1 20 20 0 20\n");
+        // `claude --resume` runs as its version.
+        files.Add(slice + "vte-spawn-2.scope/cgroup.procs", "30\n");
+        files.Add("/proc/30/comm", "2.1.328\n");
+        files.Add("/proc/30/stat", "30 (2.1.328) S 1 30 30 0 30\n");
+        files.AddLink("/proc/30/exe", "/home/me/.local/share/claude/versions/2.1.328");
+        const auto units = ReadWith(AppProbe{files, Manager}).units;
+        ASSERT_EQ(units.size(), 1u);
+        EXPECT_EQ(units[0].foreground, "claude");
+    }
+
     TEST(AppProbe, DropsTheForegroundCommandWhenSessionsDisagree)
     {
         FakeFiles files;

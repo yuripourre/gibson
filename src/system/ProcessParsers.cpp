@@ -99,7 +99,7 @@ namespace Gibson
             {
                 continue;
             }
-            const std::string name = Trimmed(process.comm);
+            const std::string name = ProcessName(process.comm, process.exe);
             return IsShell(name) ? std::string{} : name;
         }
         return {};

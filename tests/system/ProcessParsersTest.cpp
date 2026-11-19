@@ -25,6 +25,14 @@ namespace Gibson
         EXPECT_EQ(ForegroundCommand(processes), "my app");
     }
 
+    TEST(ForegroundCommand, NamesAVersionedProgramByItsFolder)
+    {
+        // `claude --resume` runs as its version.
+        const std::vector<ProcessStat> processes{{"10", "bash\n", "10 (bash) S 1 10 10 34816 20\n"},
+            {"20", "2.1.328\n", "20 (2.1.328) S 10 20 10 34816 20\n", "/home/me/.local/share/claude/versions/2.1.328"}};
+        EXPECT_EQ(ForegroundCommand(processes), "claude");
+    }
+
     TEST(Ppid, IsTheSecondFieldAfterComm)
     {
         EXPECT_EQ(Ppid("42 (claude) S 10 42 10 0 20\n"), "10");

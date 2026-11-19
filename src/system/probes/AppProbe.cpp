@@ -37,7 +37,7 @@ namespace Gibson
                     {
                         continue;
                     }
-                    processes.push_back({pid, files.Read("/proc/" + pid + "/comm"), files.Read("/proc/" + pid + "/stat")});
+                    processes.push_back({pid, files.Read("/proc/" + pid + "/comm"), files.Read("/proc/" + pid + "/stat"), files.Link("/proc/" + pid + "/exe")});
                 }
                 const std::string foreground = ForegroundCommand(processes);
                 if (foreground.empty())
