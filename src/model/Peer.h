@@ -45,6 +45,18 @@ namespace Gibson
         bool operator==(const PeerPort&) const = default;
     };
 
+    // Who listens on one of a computer's ports, as it tells (PORTNAMES), so
+    // a port it took at random still shows what it is: the service its own
+    // catalog took the listener for (by process or user), and the process.
+    struct PeerPortName
+    {
+        uint16_t port{};
+        std::string service;
+        std::string process;
+
+        bool operator==(const PeerPortName&) const = default;
+    };
+
     struct PeerDisk
     {
         std::string name;
@@ -163,6 +175,8 @@ namespace Gibson
         std::vector<PeerGenJob> otherGen;
         // Its generation workers, in their order (empty: none, or an older Gibson).
         std::vector<PeerWorker> workers;
+        // Who listens on its ports, by port (empty: none named, or an older Gibson).
+        std::vector<PeerPortName> portNames;
     };
 
     // Every generation job running on it, the one that has run longest first.

@@ -19,6 +19,10 @@ namespace Gibson
         {
             session.link.Enqueue(*workers);
         }
+        if (const auto names = session.services.stats.SharedPortNamesFrame())
+        {
+            session.link.Enqueue(*names);
+        }
         ControlServices& services = session.services;
         session.Post([&services, peer = session.peer] {
             services.stats.CheckWatched();
@@ -101,5 +105,19 @@ namespace Gibson
                 services.events.goodbye(peer, asleep);
             }
         });
+    }
+
+    void PortNamesHandler::Handle(ControlSession& session, const Fields& frame)
+    {
+        if (auto names = ParsePortNames(frame))
+        {
+            ControlServices& services = session.services;
+            session.Post([&services, peer = session.peer, names = std::move(*names)] {
+                if (services.events.portNames)
+                {
+                    services.events.portNames(peer, names);
+                }
+            });
+        }
     }
 }

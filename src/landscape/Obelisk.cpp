@@ -128,6 +128,21 @@ namespace Gibson
             {"CPU", detail, {ox, top, pz}}});
     }
 
+    const ServiceSpec* PortService(const ServiceCatalog* services, int port, const ListenerOwner* listener)
+    {
+        if (services == nullptr)
+        {
+            return nullptr;
+        }
+        const ServiceSpec* service = services->ForPort(port);
+        if (service == nullptr && listener != nullptr)
+        {
+            service = services->ForProcess(listener->process);
+            service = service != nullptr ? service : services->ForUser(listener->user);
+        }
+        return service;
+    }
+
     std::string HolderText(const ListenerOwner& owner)
     {
         if (!owner.process.empty())
@@ -138,7 +153,7 @@ namespace Gibson
     }
 
     void BuildPortPlate(float px, float pz, float padHeight, int port, uint8_t flags, const ServiceSpec* service, bool dark, const std::string& owner,
-        LandGeometry& out, const std::string& holder)
+        LandGeometry& out, const ListenerOwner* listener)
     {
         const Signals& signals = SignalsFor(dark);
         const TextColors& text = TextColorsFor(dark);
@@ -170,7 +185,7 @@ namespace Gibson
             title += " · " + service->label;
         }
         std::string detail = !listening ? "Installed, but not running" : open ? "Listening on the network: other machines can reach it" : "Listening on this machine only";
-        if (!holder.empty())
+        if (const std::string holder = listener != nullptr ? HolderText(*listener) : std::string{}; !holder.empty())
         {
             detail += "\n" + holder;
         }
@@ -182,10 +197,16 @@ namespace Gibson
             out.icons.push_back({ServiceIconId(*service), px, top + ServiceIconSize / 2 + ServiceIconLift, pz, ServiceIconSize, service->icon, {},
                 listening ? 1.0f : ServiceIconDimAlpha, PaletteFor(dark).text, true});
         }
+        else if (!model && listener != nullptr && !listener->process.empty())
+        {
+            // In its own colors, as on an app's building.
+            out.icons.push_back({listener->process, px, top + ServiceIconSize / 2 + ServiceIconLift, pz, ServiceIconSize, {}, {},
+                listening ? 1.0f : ServiceIconDimAlpha});
+        }
     }
 
     void BuildSockets(const District& district, const std::vector<std::string>& slots, const std::set<std::string>& exposed, bool dark,
-        LandGeometry& out, const ServiceCatalog* services, const std::map<std::string, std::string>& holders)
+        LandGeometry& out, const ServiceCatalog* services, const std::map<std::string, ListenerOwner>& owners)
     {
         const StationScale scale = LocalScale();
         const Vec3 center = LocalStationCenter(district);
@@ -200,9 +221,9 @@ namespace Gibson
             const float pz = center.z + SocketRow;
             const int number = std::atoi(port.c_str());
             const uint8_t flags = PortListening | (exposed.count(port) > 0 ? PortExposed : 0);
-            const auto holder = holders.find(port);
-            BuildPortPlate(px, pz, scale.padHeight, number, flags, services != nullptr ? services->ForPort(number) : nullptr, dark, {}, out,
-                holder != holders.end() ? holder->second : std::string{});
+            const auto found = owners.find(port);
+            const ListenerOwner* listener = found != owners.end() ? &found->second : nullptr;
+            BuildPortPlate(px, pz, scale.padHeight, number, flags, PortService(services, number, listener), dark, {}, out, listener);
         }
     }
 }

@@ -8,6 +8,7 @@
 #include <glib.h>
 
 #include <algorithm>
+#include <optional>
 
 namespace Gibson
 {
@@ -117,8 +118,20 @@ namespace Gibson
             {
                 const PeerPort& port = peer.stats.ports[i];
                 const float px = x + (static_cast<float>(i) - static_cast<float>(count - 1) / 2.0f) * PortStep;
-                BuildPortPlate(px, pz, scale.padHeight, port.port, port.flags, services != nullptr ? services->ForPort(port.port) : nullptr, dark,
-                    peer.name, out);
+                // Who listens, as it told (PORTNAMES): a port it took at random still shows what it is.
+                const auto named = std::find_if(peer.portNames.begin(), peer.portNames.end(), [&](const PeerPortName& n) { return n.port == port.port; });
+                std::optional<ListenerOwner> listener;
+                const ServiceSpec* service = services != nullptr ? services->ForPort(port.port) : nullptr;
+                if (named != peer.portNames.end())
+                {
+                    listener = ListenerOwner{named->process, {}};
+                    if (service == nullptr && services != nullptr)
+                    {
+                        service = services->ForId(named->service);
+                        service = service != nullptr ? service : services->ForProcess(named->process);
+                    }
+                }
+                BuildPortPlate(px, pz, scale.padHeight, port.port, port.flags, service, dark, peer.name, out, listener ? &*listener : nullptr);
             }
         }
 

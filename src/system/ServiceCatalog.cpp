@@ -90,6 +90,14 @@ namespace Gibson
             {
                 spec.model = value;
             }
+            else if (key == "processes")
+            {
+                spec.processes = Split(value);
+            }
+            else if (key == "users")
+            {
+                spec.users = Split(value);
+            }
             else if (key == "binaries")
             {
                 spec.binaries = Split(value);
@@ -107,7 +115,7 @@ namespace Gibson
                 }
             }
         }
-        if (spec.id.empty() || spec.ports.empty() || !g_utf8_validate(spec.id.c_str(), -1, nullptr) ||
+        if (spec.id.empty() || (spec.ports.empty() && spec.processes.empty() && spec.users.empty()) || !g_utf8_validate(spec.id.c_str(), -1, nullptr) ||
             !g_utf8_validate(spec.label.c_str(), -1, nullptr))
         {
             return std::nullopt;
@@ -153,12 +161,42 @@ namespace Gibson
         return found != m_byPort.end() && found->first == port ? &m_specs[found->second] : nullptr;
     }
 
+    const ServiceSpec* ServiceCatalog::ForProcess(const std::string& process) const
+    {
+        if (process.empty())
+        {
+            return nullptr;
+        }
+        const auto found = std::find_if(m_specs.begin(), m_specs.end(), [&](const ServiceSpec& spec) {
+            return std::any_of(spec.processes.begin(), spec.processes.end(),
+                [&](const std::string& pattern) { return g_pattern_match_simple(pattern.c_str(), process.c_str()) != FALSE; });
+        });
+        return found != m_specs.end() ? &*found : nullptr;
+    }
+
+    const ServiceSpec* ServiceCatalog::ForUser(const std::string& user) const
+    {
+        if (user.empty())
+        {
+            return nullptr;
+        }
+        const auto found = std::find_if(m_specs.begin(), m_specs.end(),
+            [&](const ServiceSpec& spec) { return std::find(spec.users.begin(), spec.users.end(), user) != spec.users.end(); });
+        return found != m_specs.end() ? &*found : nullptr;
+    }
+
+    const ServiceSpec* ServiceCatalog::ForId(const std::string& id) const
+    {
+        const auto found = std::find_if(m_specs.begin(), m_specs.end(), [&](const ServiceSpec& spec) { return spec.id == id; });
+        return found != m_specs.end() ? &*found : nullptr;
+    }
+
     std::vector<int> ServiceCatalog::InstalledPorts(const HostFiles& files) const
     {
         std::vector<int> ports;
         for (const ServiceSpec& spec : m_specs)
         {
-            if (std::any_of(spec.binaries.begin(), spec.binaries.end(), [&](const std::string& path) { return files.Exists(Expanded(path)); }))
+            if (!spec.ports.empty() && std::any_of(spec.binaries.begin(), spec.binaries.end(), [&](const std::string& path) { return files.Exists(Expanded(path)); }))
             {
                 ports.push_back(spec.ports.front());
             }

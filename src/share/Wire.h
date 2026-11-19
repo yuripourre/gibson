@@ -53,6 +53,12 @@ namespace Gibson
     // `fields` is a whole frame, verb included.
     std::optional<PeerStats> ParseStats(const Fields& fields);
 
+    // PORTNAMES frames say who listens on a computer's ports (PeerPortName):
+    // a frame of its own, which a Gibson that does not know it passes by,
+    // where a STATS frame that grew would be refused whole.
+    Fields EncodePortNames(const std::vector<PeerPortName>& names);
+    std::optional<std::vector<PeerPortName>> ParsePortNames(const Fields& fields);
+
     bool ValidFingerprint(std::string_view fingerprint);
     // First chars of a fingerprint, for names that clash.
     std::string ShortFingerprint(std::string_view fingerprint);

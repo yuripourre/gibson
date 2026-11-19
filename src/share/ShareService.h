@@ -140,6 +140,8 @@ namespace Gibson
         // Our world is on screen, so ask paired machines for their stats.
         void SetWatching(bool watching);
         void SetLocalStats(const PeerStats& stats);
+        // Who listens on our ports, for watchers to show (PORTNAMES).
+        void SetLocalPortNames(const std::vector<PeerPortName>& names);
         bool BeingWatched() const { return m_stats.BeingWatched(); }
 
         // Pairing: asks the peer, shows `progress` (the code first, then the result).
@@ -268,6 +270,8 @@ namespace Gibson
         std::map<std::string, std::vector<PeerCommand>> m_peerCommands;
         // The generation workers each paired computer last told about (WORKERS).
         std::map<std::string, std::vector<PeerWorker>> m_peerWorkers;
+        // Who listens on each paired computer's ports, as it last told (PORTNAMES).
+        std::map<std::string, std::vector<PeerPortName>> m_peerPortNames;
         // The jobs running here (by their board key), when each started, and when they were last redrawn.
         struct LocalGenJob
         {

@@ -54,6 +54,11 @@ namespace Gibson
         void SetWorkers(const std::vector<PeerWorker>& workers);
         std::optional<Fields> SharedWorkersFrame() const;
 
+        // Who listens on this computer's ports, sent to watchers (PORTNAMES)
+        // when it changes and to each computer that subscribes.
+        void SetPortNames(const std::vector<PeerPortName>& names);
+        std::optional<Fields> SharedPortNamesFrame() const;
+
     private:
         void PushStats();
         void PushGenJob(bool now);
@@ -76,5 +81,6 @@ namespace Gibson
         guint m_genTimer{};
         // Under m_mutex.
         std::vector<PeerWorker> m_workers;
+        std::vector<PeerPortName> m_portNames;
     };
 }

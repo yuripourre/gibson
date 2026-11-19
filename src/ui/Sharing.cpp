@@ -100,6 +100,8 @@ namespace Gibson
             }
         }
         ApplyPorts(next, snapshot, m_installedPorts);
+        // Changes only when a listener comes or goes; sent only then.
+        service->SetLocalPortNames(PortNames(next, snapshot, m_app.services));
         if (WorthSending(m_sent, next))
         {
             m_sent = next;

@@ -139,6 +139,31 @@ namespace Gibson
         EXPECT_TRUE(parsed->ports.empty());
     }
 
+    TEST(PortNames, RoundTripSortedByPort)
+    {
+        const std::vector<PeerPortName> names{{48577, "hermes", "hermes"}, {41389, "", "claude"}, {27500, "dns", ""}};
+        const std::optional<std::vector<PeerPortName>> parsed = ParsePortNames(EncodePortNames(names));
+        ASSERT_TRUE(parsed.has_value());
+        ASSERT_EQ(parsed->size(), 3u);
+        EXPECT_EQ((*parsed)[0], (PeerPortName{27500, "dns", ""}));
+        EXPECT_EQ((*parsed)[1], (PeerPortName{41389, "", "claude"}));
+        EXPECT_EQ((*parsed)[2], (PeerPortName{48577, "hermes", "hermes"}));
+        EXPECT_TRUE(ParsePortNames(EncodePortNames({}))->empty());
+    }
+
+    TEST(PortNames, RefusesWhatDoesNotAddUp)
+    {
+        EXPECT_FALSE(ParsePortNames({"STATS", "1", "22", "", "sshd"}));
+        EXPECT_FALSE(ParsePortNames({"PORTNAMES", "2", "22", "", "sshd"}));
+        EXPECT_FALSE(ParsePortNames({"PORTNAMES", "1", "0", "", "sshd"}));
+        EXPECT_FALSE(ParsePortNames({"PORTNAMES", "1", "70000", "", "sshd"}));
+        EXPECT_FALSE(ParsePortNames({"PORTNAMES", "99", "22", "", "sshd"}));
+        // Names are cut to size.
+        const auto long_ = ParsePortNames({"PORTNAMES", "1", "22", "", std::string(200, 'a')});
+        ASSERT_TRUE(long_.has_value());
+        EXPECT_LE((*long_)[0].process.size(), 32u);
+    }
+
     TEST(Stats, PortsTrailerRoundTrips)
     {
         PeerStats stats;

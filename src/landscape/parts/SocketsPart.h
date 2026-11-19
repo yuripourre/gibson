@@ -19,7 +19,7 @@ namespace Gibson
     private:
         std::vector<std::string> m_slots;
         std::set<std::string> m_exposed;
-        // Who listens, by port (HolderText).
-        std::map<std::string, std::string> m_holders;
+        // Who listens, by port.
+        std::map<std::string, ListenerOwner> m_owners;
     };
 }

@@ -17,18 +17,15 @@ namespace Gibson
         {
             m_exposed.insert(std::to_string(port));
         }
-        m_holders.clear();
+        m_owners.clear();
         for (const auto& [port, owner] : s.listenerOwners)
         {
-            if (std::string text = HolderText(owner); !text.empty())
-            {
-                m_holders[std::to_string(port)] = std::move(text);
-            }
+            m_owners[std::to_string(port)] = owner;
         }
     }
 
     void SocketsPart::Build(LandContext& context, LandGeometry& out) const
     {
-        BuildSockets(context.district, m_slots, m_exposed, context.dark, out, context.services, m_holders);
+        BuildSockets(context.district, m_slots, m_exposed, context.dark, out, context.services, m_owners);
     }
 }

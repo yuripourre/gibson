@@ -42,10 +42,15 @@ namespace Gibson
     // numbers by place (AssignSlots), empty where a place is free, so a port
     // keeps its place while others come and go. Ports in `exposed` (reachable
     // from other machines) are amber, the rest green.
-    // A port the catalog knows (`services`) also shows its picture over the
-    // plate; `holders` (HolderText, by port) say on the hover card who listens.
+    // A port the catalog knows (`services`), by its number or by the process
+    // in `owners` that listens on it, also shows its picture over the plate.
+    // `owners` (by port) say on the hover card who listens.
     void BuildSockets(const District& district, const std::vector<std::string>& slots, const std::set<std::string>& exposed, bool dark,
-        LandGeometry& out, const ServiceCatalog* services = nullptr, const std::map<std::string, std::string>& holders = {});
+        LandGeometry& out, const ServiceCatalog* services = nullptr, const std::map<std::string, ListenerOwner>& owners = {});
+
+    // The service `port` stands for: by its number, else by who listens on
+    // it (its process, then the user it runs as). Null when none, or no catalog.
+    const ServiceSpec* PortService(const ServiceCatalog* services, int port, const ListenerOwner* listener);
 
     // Who listens on a port, for its hover card: "Opened by python3", or the
     // user when only that is known. Empty when nothing is.
@@ -56,7 +61,9 @@ namespace Gibson
     // this machine only, amber when exposed, stone and dim when `flags` has
     // only PortInstalled. A known service stands its model on a ledge over the
     // plate, or shows its picture there. `owner` (a computer's name) leads the
-    // hover card, and `holder` (HolderText) ends it.
+    // hover card. `listener`, who listens, ends it (HolderText); without a
+    // service picture, its process's own icon (as an app's) stands there,
+    // drawn once one is found for that name.
     void BuildPortPlate(float px, float pz, float padHeight, int port, uint8_t flags, const ServiceSpec* service, bool dark, const std::string& owner,
-        LandGeometry& out, const std::string& holder = {});
+        LandGeometry& out, const ListenerOwner* listener = nullptr);
 }

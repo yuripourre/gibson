@@ -28,6 +28,7 @@ namespace Gibson
     {
         EXPECT_FALSE(ParseServiceSpec("ports=80\n").has_value());
         EXPECT_FALSE(ParseServiceSpec("id=x\n").has_value());
+        EXPECT_FALSE(ParseServiceSpec("id=x\nprocesses=\n").has_value());
         EXPECT_FALSE(ParseServiceSpec("id=x\nports=0, 70000, abc\n").has_value());
         const std::optional<ServiceSpec> spec = ParseServiceSpec("id=x\nports=0, 80, abc\n");
         ASSERT_TRUE(spec.has_value());
@@ -75,5 +76,42 @@ namespace Gibson
         catalog.Add(*ParseServiceSpec(OllamaManifest));
         catalog.Add(*ParseServiceSpec("id=web\nports=80\nbinaries=/usr/bin/nginx\n"));
         EXPECT_EQ(catalog.InstalledPorts(files), (std::vector<int>{11434}));
+    }
+
+    TEST(ServiceCatalog, FindsAServiceByTheProcessThatListens)
+    {
+        const std::optional<ServiceSpec> spec = ParseServiceSpec("id=hermes\nlabel=Hermes\nprocesses=hermes, hermes-gateway\n");
+        ASSERT_TRUE(spec.has_value());
+        EXPECT_TRUE(spec->ports.empty());
+        ServiceCatalog catalog;
+        catalog.Add(*spec);
+        catalog.Add(*ParseServiceSpec(OllamaManifest));
+        ASSERT_NE(catalog.ForProcess("hermes-gateway"), nullptr);
+        EXPECT_EQ(catalog.ForProcess("hermes")->label, "Hermes");
+        EXPECT_EQ(catalog.ForProcess("python3"), nullptr);
+        EXPECT_EQ(catalog.ForProcess(""), nullptr);
+        // Without ports it has none to list as installed.
+        TestSupport::FakeFiles files;
+        catalog.Add(*ParseServiceSpec("id=hermes\nprocesses=hermes\nbinaries=/usr/bin/hermes\n"));
+        files.Add("/usr/bin/hermes", "bin");
+        EXPECT_TRUE(catalog.InstalledPorts(files).empty());
+    }
+
+    TEST(ServiceCatalog, FindsAServiceByPatternUserOrId)
+    {
+        ServiceCatalog catalog;
+        catalog.Add(*ParseServiceSpec("id=gibson\nports=41795\nprocesses=gibson, gibson_*\n"));
+        catalog.Add(*ParseServiceSpec("id=dns\nports=53\nusers=passim, systemd-resolve\n"));
+        EXPECT_EQ(catalog.ForProcess("gibson")->id, "gibson");
+        // A test binary, cut to 15 characters as /proc/pid/comm keeps it.
+        EXPECT_EQ(catalog.ForProcess("gibson_share_te")->id, "gibson");
+        EXPECT_EQ(catalog.ForProcess("gibsonx"), nullptr);
+        EXPECT_EQ(catalog.ForUser("passim")->id, "dns");
+        EXPECT_EQ(catalog.ForUser("root"), nullptr);
+        EXPECT_EQ(catalog.ForUser(""), nullptr);
+        EXPECT_EQ(catalog.ForId("dns")->id, "dns");
+        EXPECT_EQ(catalog.ForId("nope"), nullptr);
+        // A user alone is enough for a manifest.
+        EXPECT_TRUE(ParseServiceSpec("id=cache\nusers=passim\n").has_value());
     }
 }

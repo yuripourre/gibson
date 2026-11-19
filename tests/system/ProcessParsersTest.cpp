@@ -31,6 +31,16 @@ namespace Gibson
         EXPECT_TRUE(Ppid("not a stat").empty());
     }
 
+    TEST(ProcessName, IsTheCommUnlessThatIsAVersion)
+    {
+        EXPECT_EQ(ProcessName("python3\n", "/usr/bin/python3.14"), "python3");
+        EXPECT_EQ(ProcessName("2.1.328\n", "/home/me/.local/share/claude/versions/2.1.328"), "claude");
+        EXPECT_EQ(ProcessName("1.4\n", "/opt/tool/1.4/bin/1.4"), "tool");
+        // Nothing better to go by.
+        EXPECT_EQ(ProcessName("2.1\n", ""), "2.1");
+        EXPECT_EQ(ProcessName("2.1\n", "/2.1"), "2.1");
+    }
+
     TEST(UserName, FindsTheUidsLine)
     {
         const char* passwd = "root:x:0:0:Super User:/root:/bin/bash\n"

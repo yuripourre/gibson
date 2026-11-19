@@ -528,14 +528,24 @@ namespace Gibson
     TEST(BuildSockets, SaysWhoListens)
     {
         LandGeometry out;
-        BuildSockets(Here, {"53", "8000", "9000"}, {}, true, out, nullptr,
-            {{"53", HolderText({{}, "systemd-resolve"})}, {"8000", HolderText({"python3", {}})}});
+        BuildSockets(Here, {"53", "8000", "9000"}, {}, true, out, nullptr, {{"53", {{}, "systemd-resolve"}}, {"8000", {"python3", {}}}});
         ASSERT_EQ(out.boxes.size(), 3u);
         EXPECT_EQ(out.boxes[0].pick.title, "Port 53");
         EXPECT_NE(out.boxes[0].pick.detail.find("\nOpened by a program running as systemd-resolve"), std::string::npos);
         EXPECT_NE(out.boxes[1].pick.detail.find("\nOpened by python3"), std::string::npos);
         EXPECT_EQ(out.boxes[2].pick.detail.find("Opened by"), std::string::npos);
         EXPECT_TRUE(HolderText({}).empty());
+    }
+
+    TEST(BuildSockets, APortWearsTheIconOfTheProcessThatOpenedIt)
+    {
+        LandGeometry out;
+        BuildSockets(Here, {"53", "41389"}, {}, true, out, nullptr, {{"53", {{}, "systemd-resolve"}}, {"41389", {"claude", {}}}});
+        // Only a process has an icon to go by, in its own colors.
+        ASSERT_EQ(out.icons.size(), 1u);
+        EXPECT_EQ(out.icons[0].appId, "claude");
+        EXPECT_FALSE(out.icons[0].silhouette);
+        EXPECT_FLOAT_EQ(out.icons[0].x, out.labels[1].x);
     }
 
     TEST(River, LanesWidenAndFlowWithTraffic)

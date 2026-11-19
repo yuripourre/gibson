@@ -45,6 +45,14 @@ namespace Gibson
         void Handle(ControlSession& session, const Fields& frame) override;
     };
 
+    // Who listens on the other computer's ports (PORTNAMES).
+    class PortNamesHandler : public ControlHandler
+    {
+    public:
+        std::string_view Verb() const override { return "PORTNAMES"; }
+        void Handle(ControlSession& session, const Fields& frame) override;
+    };
+
     // The other computer's shared folder changed.
     class GenerationHandler : public ControlHandler
     {

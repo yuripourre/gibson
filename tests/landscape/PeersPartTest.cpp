@@ -690,6 +690,76 @@ namespace Gibson
         EXPECT_TRUE(out.models[0].mesh);
     }
 
+    TEST(LocalPorts, HermesIsKnownByItsProcess)
+    {
+        const ServiceCatalog catalog = LoadServiceCatalog({GIBSON_DATA_DIR "/services"}, HostFiles());
+        const ServiceSpec* hermes = catalog.ForProcess("hermes");
+        ASSERT_NE(hermes, nullptr);
+        EXPECT_EQ(hermes->label, "Hermes");
+        EXPECT_TRUE(g_file_test(hermes->icon.c_str(), G_FILE_TEST_IS_REGULAR));
+        LandGeometry out;
+        // Whatever port it took, its plate is Hermes's, with its mark and not the process's own icon.
+        BuildSockets(District{}, {"48577"}, {}, true, out, &catalog, {{"48577", {"hermes", {}}}});
+        ASSERT_EQ(out.icons.size(), 1u);
+        EXPECT_EQ(out.icons[0].appId, ServiceIconId(*hermes));
+        EXPECT_TRUE(out.icons[0].silhouette);
+        EXPECT_NE(out.boxes[0].pick.title.find("Hermes"), std::string::npos);
+        // A port the catalog knows by number keeps that service.
+        LandGeometry dns;
+        BuildSockets(District{}, {"53"}, {}, true, dns, &catalog, {{"53", {"hermes", {}}}});
+        EXPECT_NE(dns.boxes[0].pick.title.find("DNS"), std::string::npos);
+    }
+
+    TEST(LocalPorts, PassimIsDnsAndGibsonsTestsAreGibson)
+    {
+        const ServiceCatalog catalog = LoadServiceCatalog({GIBSON_DATA_DIR "/services"}, HostFiles());
+        LandGeometry out;
+        // passim's files cannot be read: only its user is known. A share test took a port at random.
+        BuildSockets(District{}, {"27500", "39001", "39002"}, {}, true, out, &catalog,
+            {{"27500", {{}, "passim"}}, {"39001", {"gibson_share_te", {}}}, {"39002", {"gibson", {}}}});
+        ASSERT_EQ(out.boxes.size(), 3u);
+        EXPECT_NE(out.boxes[0].pick.title.find("DNS"), std::string::npos);
+        EXPECT_NE(out.boxes[1].pick.title.find("Gibson"), std::string::npos);
+        EXPECT_NE(out.boxes[2].pick.title.find("Gibson"), std::string::npos);
+        // Each stands its service's model.
+        size_t models = 0;
+        for (const ModelDrawBatch& batch : out.models)
+        {
+            models += batch.instances.size();
+        }
+        EXPECT_EQ(models, 3u);
+    }
+
+    TEST(Island, APortTakenAtRandomShowsWhatItIs)
+    {
+        const ServiceCatalog catalog = LoadServiceCatalog({GIBSON_DATA_DIR "/services"}, HostFiles());
+        PeerView peer;
+        peer.fingerprint = "b";
+        peer.name = "Bob";
+        peer.state = PeerState::Online;
+        peer.paired = true;
+        peer.stats.known = true;
+        peer.stats.ports = {{41389, PortListening}, {48577, PortListening}, {50000, PortListening}};
+        peer.portNames = {{41389, "", "claude"}, {48577, "hermes", "hermes"}};
+        LandGeometry out;
+        BuildIsland(peer, 0, 0, true, "", "", SignalsFor(true), true, &catalog, out);
+        const auto box = [&](const std::string& title) {
+            return std::find_if(out.boxes.begin(), out.boxes.end(), [&](const LandBox& b) { return b.pick.title.starts_with(title); });
+        };
+        ASSERT_NE(box("Bob · Port 48577"), out.boxes.end());
+        EXPECT_EQ(box("Bob · Port 48577")->pick.title, "Bob · Port 48577 · Hermes");
+        EXPECT_NE(box("Bob · Port 41389")->pick.detail.find("Opened by claude"), std::string::npos);
+        EXPECT_EQ(box("Bob · Port 50000")->pick.detail.find("Opened by"), std::string::npos);
+        // Hermes's mark, and claude's own icon; nothing over the port nobody named.
+        std::vector<std::string> icons;
+        for (const LandIcon& icon : out.icons)
+        {
+            icons.push_back(icon.appId);
+        }
+        EXPECT_EQ(std::count(icons.begin(), icons.end(), ServiceIconId(*catalog.ForId("hermes"))), 1);
+        EXPECT_EQ(std::count(icons.begin(), icons.end(), "claude"), 1);
+    }
+
     TEST(LocalPorts, TheShippedLlamaLoadsWhole)
     {
         const std::shared_ptr<const ModelMesh> llama = ServiceModel(GIBSON_DATA_DIR "/icons/ollama.glb");

@@ -25,6 +25,11 @@ namespace Gibson
     // ppid from a `/proc/pid/stat` line, or empty when it cannot be read.
     std::string Ppid(std::string_view stat);
 
+    // What to call a process: its `comm`, unless that is only a version
+    // ("2.1.328", a program installed as versions/2.1.328), when it is the
+    // folder in `exe` (/proc/pid/exe) that holds the versions ("claude").
+    std::string ProcessName(std::string_view comm, std::string_view exe);
+
     // The name of user `uid` in `passwd` (/etc/passwd), or empty when it is not there.
     std::string UserName(std::string_view passwd, unsigned uid);
 

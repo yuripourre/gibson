@@ -141,7 +141,7 @@ namespace Gibson
                     const auto inode = SocketInode(files.Link(fdDir + "/" + fd));
                     if (inode && wanted.count(*inode))
                     {
-                        const std::string process = Trimmed(files.Read("/proc/" + pid + "/comm"));
+                        const std::string process = ProcessName(files.Read("/proc/" + pid + "/comm"), files.Link("/proc/" + pid + "/exe"));
                         if (!process.empty())
                         {
                             found[*inode] = process;

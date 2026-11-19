@@ -4,6 +4,7 @@
 // landscape quantizes to, so numbers that do not visibly move send nothing.
 
 #include "Peer.h"
+#include "ServiceCatalog.h"
 #include "SystemMonitor.h"
 
 namespace Gibson
@@ -21,6 +22,11 @@ namespace Gibson
     // The ports it listens on (from the snapshot), and those of services
     // installed here but not running (`installedPorts`, sorted), in `stats.ports`.
     void ApplyPorts(PeerStats& stats, const SystemSnapshot& snapshot, const std::vector<int>& installedPorts);
+
+    // Who listens on each port in `stats.ports` (ApplyPorts) that has a
+    // process or a service to name: the process, and the service `services`
+    // takes the port for (by its number, process, or user). Users are not told.
+    std::vector<PeerPortName> PortNames(const PeerStats& stats, const SystemSnapshot& snapshot, const ServiceCatalog& services);
 
     // Whether `next` differs enough from `sent`: never sent, a different
     // machine shape (cores, memory size, disks), or a number moved a threshold.

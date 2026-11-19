@@ -237,6 +237,11 @@ namespace Gibson
             {
                 view.workers = workers->second;
             }
+            const auto names = m_peerPortNames.find(view.fingerprint);
+            if (names != m_peerPortNames.end() && view.paired)
+            {
+                view.portNames = names->second;
+            }
             views.push_back(std::move(view));
         }
         return views;
@@ -387,6 +392,18 @@ namespace Gibson
             if (known != workers)
             {
                 known = workers;
+                Publish();
+            }
+        };
+        events.portNames = [this](const std::string& fingerprint, const std::vector<PeerPortName>& names) {
+            if (!m_book.IsPaired(fingerprint))
+            {
+                return;
+            }
+            std::vector<PeerPortName>& known = m_peerPortNames[fingerprint];
+            if (known != names)
+            {
+                known = names;
                 Publish();
             }
         };
@@ -719,6 +736,14 @@ namespace Gibson
         }
     }
 
+    void ShareService::SetLocalPortNames(const std::vector<PeerPortName>& names)
+    {
+        if (m_running)
+        {
+            m_stats.SetPortNames(names);
+        }
+    }
+
     // ---- Who is paired ----
 
     void ShareService::SaveBook()
@@ -736,6 +761,7 @@ namespace Gibson
         m_stats.CheckWatched();
         m_peerCommands.erase(fingerprint);
         m_peerWorkers.erase(fingerprint);
+        m_peerPortNames.erase(fingerprint);
         Publish();
     }
 

@@ -29,6 +29,8 @@ namespace Gibson
         // Its generation jobs: the one that has run longest (or none), and those beside it.
         std::function<void(const std::string& fingerprint, const PeerGenJob& job, const std::vector<PeerGenJob>& others)> genJob;
         std::function<void(const std::string& fingerprint, const std::vector<PeerWorker>& workers)> workers;
+        // Who listens on its ports.
+        std::function<void(const std::string& fingerprint, const std::vector<PeerPortName>& names)> portNames;
         // It asked for our stats (its window shows).
         std::function<void(const std::string& fingerprint)> subscribed;
         std::function<void(const std::string& fingerprint, bool asleep)> goodbye;

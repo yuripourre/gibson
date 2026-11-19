@@ -436,6 +436,21 @@ namespace Gibson
         ASSERT_TRUE(TestSupport::RunUntil([&] { return !pair.b.service->BeingWatched(); }, WaitMs));
     }
 
+    TEST(Service, PortNamesReachWatchers)
+    {
+        PairedPair pair;
+        ASSERT_TRUE(pair.Pair());
+        // Set before anyone watches: it comes with the subscription.
+        pair.b.service->SetLocalPortNames({{48577, "hermes", "hermes"}});
+        pair.a.service->SetWatching(true);
+        ASSERT_TRUE(TestSupport::RunUntil([&] { return pair.a.Other() && pair.a.Other()->portNames.size() == 1; }, WaitMs));
+        EXPECT_EQ(pair.a.Other()->portNames[0], (PeerPortName{48577, "hermes", "hermes"}));
+        // And when it changes.
+        pair.b.service->SetLocalPortNames({{41389, "", "claude"}, {48577, "hermes", "hermes"}});
+        ASSERT_TRUE(TestSupport::RunUntil([&] { return pair.a.Other()->portNames.size() == 2; }, WaitMs));
+        EXPECT_EQ(pair.a.Other()->portNames[0].process, "claude");
+    }
+
     TEST(Service, AGoodbyeShowsTheDoorAsTurnedOff)
     {
         PairedPair pair;

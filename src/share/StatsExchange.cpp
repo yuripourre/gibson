@@ -135,6 +135,29 @@ namespace Gibson
         return EncodeGenWorkers(m_workers);
     }
 
+    void StatsExchange::SetPortNames(const std::vector<PeerPortName>& names)
+    {
+        {
+            std::lock_guard lock(m_mutex);
+            if (m_portNames == names)
+            {
+                return;
+            }
+            m_portNames = names;
+        }
+        m_links.SendToSubscribers(EncodePortNames(names));
+    }
+
+    std::optional<Fields> StatsExchange::SharedPortNamesFrame() const
+    {
+        std::lock_guard lock(m_mutex);
+        if (m_portNames.empty())
+        {
+            return std::nullopt;
+        }
+        return EncodePortNames(m_portNames);
+    }
+
     std::optional<Fields> StatsExchange::SharedGenFrame() const
     {
         {

@@ -109,4 +109,25 @@ namespace Gibson
         }
         return false;
     }
+
+    std::vector<PeerPortName> PortNames(const PeerStats& stats, const SystemSnapshot& snapshot, const ServiceCatalog& services)
+    {
+        std::vector<PeerPortName> names;
+        for (const PeerPort& port : stats.ports)
+        {
+            const auto owner = snapshot.listenerOwners.find(port.port);
+            if ((port.flags & PortListening) == 0 || owner == snapshot.listenerOwners.end())
+            {
+                continue;
+            }
+            const ServiceSpec* service = services.ForPort(port.port);
+            service = service != nullptr ? service : services.ForProcess(owner->second.process);
+            service = service != nullptr ? service : services.ForUser(owner->second.user);
+            if (service != nullptr || !owner->second.process.empty())
+            {
+                names.push_back({port.port, service != nullptr ? service->id : std::string{}, owner->second.process});
+            }
+        }
+        return names;
+    }
 }

@@ -93,6 +93,27 @@ namespace Gibson
         EXPECT_EQ(stats.ports[2], (PeerPort{11434, PortListening}));
     }
 
+    TEST(PortNames, NameTheProcessAndTheServiceButNotTheUser)
+    {
+        SystemSnapshot snapshot = Snapshot(0, 0);
+        snapshot.listening = {22, 27500, 41389, 48577};
+        snapshot.listenerOwners[27500] = {{}, "passim"};
+        snapshot.listenerOwners[41389] = {"claude", {}};
+        snapshot.listenerOwners[48577] = {"hermes", {}};
+        // Only a user, and nothing in the catalog for it: nothing to tell.
+        snapshot.listenerOwners[22] = {{}, "root"};
+        ServiceCatalog catalog;
+        catalog.Add(*ParseServiceSpec("id=dns\nports=53\nusers=passim\n"));
+        catalog.Add(*ParseServiceSpec("id=hermes\nprocesses=hermes\n"));
+        PeerStats stats = StatsFromSnapshot(snapshot);
+        ApplyPorts(stats, snapshot, {});
+        const std::vector<PeerPortName> names = PortNames(stats, snapshot, catalog);
+        ASSERT_EQ(names.size(), 3u);
+        EXPECT_EQ(names[0], (PeerPortName{27500, "dns", ""}));
+        EXPECT_EQ(names[1], (PeerPortName{41389, "", "claude"}));
+        EXPECT_EQ(names[2], (PeerPortName{48577, "hermes", "hermes"}));
+    }
+
     TEST(ApplyPorts, InstalledOnlyWhenNotRunning)
     {
         SystemSnapshot snapshot = Snapshot(0, 0);

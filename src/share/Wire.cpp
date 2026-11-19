@@ -217,6 +217,55 @@ namespace Gibson
         return stats;
     }
 
+    namespace
+    {
+        constexpr const char* PortNamesVerb = "PORTNAMES";
+        constexpr size_t PortNameFields = 3;
+        constexpr size_t MaxPortNameBytes = 32;
+
+        // Empty stays empty (SanitizeText would make it "?").
+        std::string PortNameText(std::string_view text)
+        {
+            return text.empty() ? std::string{} : SanitizeText(text, MaxPortNameBytes);
+        }
+    }
+
+    Fields EncodePortNames(const std::vector<PeerPortName>& names)
+    {
+        const size_t count = std::min(names.size(), MaxPeerPorts);
+        Fields fields{PortNamesVerb, std::to_string(count)};
+        for (size_t i = 0; i < count; ++i)
+        {
+            fields.push_back(std::to_string(names[i].port));
+            fields.push_back(PortNameText(names[i].service));
+            fields.push_back(PortNameText(names[i].process));
+        }
+        return fields;
+    }
+
+    std::optional<std::vector<PeerPortName>> ParsePortNames(const Fields& fields)
+    {
+        unsigned long count = 0;
+        if (fields.size() < 2 || fields[0] != PortNamesVerb || !ParseNumber(fields[1], MaxPeerPorts, count) ||
+            fields.size() != 2 + PortNameFields * count)
+        {
+            return std::nullopt;
+        }
+        std::vector<PeerPortName> names;
+        for (size_t i = 0; i < count; ++i)
+        {
+            const size_t at = 2 + PortNameFields * i;
+            unsigned long port = 0;
+            if (!ParseNumber(fields[at], 65535, port) || port == 0)
+            {
+                return std::nullopt;
+            }
+            names.push_back({static_cast<uint16_t>(port), PortNameText(fields[at + 1]), PortNameText(fields[at + 2])});
+        }
+        std::sort(names.begin(), names.end(), [](const PeerPortName& a, const PeerPortName& b) { return a.port < b.port; });
+        return names;
+    }
+
     std::string EncodeBeacon(const Beacon& beacon)
     {
         std::string flags;

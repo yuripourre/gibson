@@ -137,4 +137,36 @@ namespace Gibson
         }
         return {};
     }
+
+    namespace
+    {
+        bool IsVersion(std::string_view name)
+        {
+            return !name.empty() && name.front() >= '0' && name.front() <= '9' && name.find_first_not_of("0123456789.") == std::string_view::npos;
+        }
+    }
+
+    std::string ProcessName(std::string_view comm, std::string_view exe)
+    {
+        while (!comm.empty() && (comm.back() == '\n' || comm.back() == ' '))
+        {
+            comm.remove_suffix(1);
+        }
+        if (!IsVersion(comm))
+        {
+            return std::string(comm);
+        }
+        // From the end: past the versions, their folder and any bin.
+        while (!exe.empty())
+        {
+            const size_t slash = exe.rfind('/');
+            const std::string_view part = slash == std::string_view::npos ? exe : exe.substr(slash + 1);
+            if (!part.empty() && !IsVersion(part) && part != "versions" && part != "bin")
+            {
+                return std::string(part);
+            }
+            exe = slash == std::string_view::npos ? std::string_view{} : exe.substr(0, slash);
+        }
+        return std::string(comm);
+    }
 }
