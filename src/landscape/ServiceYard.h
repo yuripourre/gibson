@@ -58,10 +58,17 @@ namespace Gibson
     // stopped. Failed stays red even when disabled, as it needs a look.
     Vec3 FenceColor(const SystemService& service, bool dark);
 
+    // Where the fence runs, around the floor: the outline of a pad `width` by
+    // `depth` centered at (0, 0), rounded at its corners as its block is
+    // (BlockCornerRadius), pushed out by `margin`. A closed loop, counter-
+    // clockwise from above, the first point not repeated at the end.
+    std::vector<Vec3> FenceOutline(float width, float depth, float margin);
+
     // The fence around this computer's pad, standing on the floor a little out
-    // from its edge: a post every so often and rails across, all thin lines,
-    // glowing a little while the firewall runs. Each side answers hover with
-    // the service's card.
+    // from its edge and following its rounded outline (FenceOutline): a post
+    // every so often and rails along, all thin lines, one mesh tinted by the
+    // service's state (FenceColor), lit a little while the firewall runs. Each
+    // side answers hover with the service's card.
     void BuildFence(const District& district, const SystemService& service, bool dark, LandGeometry& out);
 
     // The words on the hover card: "docker — active (running), enabled".

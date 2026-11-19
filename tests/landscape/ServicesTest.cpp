@@ -239,6 +239,51 @@ namespace Gibson
         EXPECT_TRUE(same(FenceColor({"firewalld", "", "activating", "start", "enabled"}, true), LampAmber));
     }
 
+    TEST(FenceOutline, FollowsThePadsRoundedCorners)
+    {
+        constexpr float Width = 9, Depth = 4.2f, Margin = 0.3f;
+        const std::vector<Vec3> outline = FenceOutline(Width, Depth, Margin);
+        ASSERT_GT(outline.size(), 20u);
+        float minX = 1e9f, maxX = -1e9f, minZ = 1e9f, maxZ = -1e9f;
+        float area = 0;
+        for (size_t i = 0; i < outline.size(); ++i)
+        {
+            const Vec3 a = outline[i], b = outline[(i + 1) % outline.size()];
+            minX = std::min(minX, a.x);
+            maxX = std::max(maxX, a.x);
+            minZ = std::min(minZ, a.z);
+            maxZ = std::max(maxZ, a.z);
+            area += a.x * b.z - b.x * a.z;
+        }
+        // Its straight sides run the margin out from the pad's.
+        EXPECT_NEAR(maxX, Width / 2 + Margin, 1e-4f);
+        EXPECT_NEAR(minX, -Width / 2 - Margin, 1e-4f);
+        EXPECT_NEAR(maxZ, Depth / 2 + Margin, 1e-4f);
+        EXPECT_NEAR(minZ, -Depth / 2 - Margin, 1e-4f);
+        // Counter-clockwise from above (x right, z toward the camera).
+        EXPECT_GT(area, 0);
+        // Its corners round off as the pad's do: nothing out in the square corner,
+        // and every point at least the margin out from the pad's own outline.
+        const std::vector<Vec3> pad = FenceOutline(Width, Depth, 0);
+        for (const Vec3& p : outline)
+        {
+            // Well clear of where a square corner would be.
+            for (const float sx : {-1.0f, 1.0f})
+            {
+                for (const float sz : {-1.0f, 1.0f})
+                {
+                    EXPECT_GT(Length(p - Vec3{sx * (Width / 2 + Margin), 0, sz * (Depth / 2 + Margin)}), 0.3f) << p.x << ", " << p.z;
+                }
+            }
+            float nearest = 1e9f;
+            for (const Vec3& q : pad)
+            {
+                nearest = std::min(nearest, Length(p - q));
+            }
+            EXPECT_GT(nearest, Margin * 0.6f);
+        }
+    }
+
     TEST(ServicesPart, TheFirewallIsAFenceAroundThePadNotARobot)
     {
         ServicesPart part;
@@ -250,28 +295,30 @@ namespace Gibson
         part.Build(context, out);
         EXPECT_EQ(MeshAt(out, ServiceFigure().helmet, 0), nullptr);
         EXPECT_FALSE(HasText(out, "firewalld"));
-        ASSERT_GT(out.blocks.size(), 40u);
+        // One mesh of lines, in the island's border color.
+        ASSERT_EQ(out.models.size(), 1u);
+        ASSERT_EQ(out.models[0].instances.size(), 1u);
+        const ModelInstance& fence = out.models[0].instances[0];
+        ExpectTint(&fence, SignalsFor(context.dark).trace);
+        EXPECT_GT(fence.glow, 0.0f);
+        EXPECT_TRUE(out.blocks.empty());
         const Vec3 center = LocalStationCenter(context.district);
         const float front = StationFrontEdge(center, LocalScale().padDepth);
         const float back = center.z - LocalScale().padDepth / 2;
         float minX = 1e9f, maxX = -1e9f, minZ = 1e9f, maxZ = -1e9f;
-        for (const BlockInstance& block : out.blocks)
+        for (const ModelVertex& vertex : out.models[0].mesh->vertices)
         {
-            // Lines: too thin to throw a shadow, lit in the island's border color.
-            EXPECT_LT(std::min(block.scale[0], block.scale[2]), 0.12f);
-            EXPECT_FLOAT_EQ(block.color[0], SignalsFor(context.dark).trace.x);
-            EXPECT_GT(block.emissive, 0.0f);
-            minX = std::min(minX, block.position[0]);
-            maxX = std::max(maxX, block.position[0]);
-            minZ = std::min(minZ, block.position[2]);
-            maxZ = std::max(maxZ, block.position[2]);
+            minX = std::min(minX, fence.position[0] + vertex.position[0]);
+            maxX = std::max(maxX, fence.position[0] + vertex.position[0]);
+            minZ = std::min(minZ, fence.position[2] + vertex.position[2]);
+            maxZ = std::max(maxZ, fence.position[2] + vertex.position[2]);
         }
-        EXPECT_TRUE(LandShadows(out.blocks, out.pads).empty());
         // All the way around, just outside the pad.
         EXPECT_LT(minX, center.x - context.district.padLeft);
         EXPECT_GT(maxX, center.x + context.district.padRight);
         EXPECT_LT(minZ, back);
         EXPECT_GT(maxZ, front);
+        EXPECT_LT(maxZ, front + 0.5f);
         // And in front of the first row of services.
         LandGeometry robots;
         BuildServices(context.district, {{"cron", "", "active", "running", "enabled"}}, true, 0, robots);
@@ -279,20 +326,28 @@ namespace Gibson
         // Each side tells what it is.
         EXPECT_EQ(std::count_if(out.boxes.begin(), out.boxes.end(), [](const LandBox& box) { return box.pick.title == "firewalld"; }), 4);
 
-        // Disabled: gray, and no light of its own.
+        // Disabled: gray, and no light of its own; the same mesh.
         snapshot.services[0] = {"firewalld", "", "inactive", "dead", "disabled"};
         part.Update(snapshot, context);
         LandGeometry off;
         part.Build(context, off);
-        ASSERT_FALSE(off.blocks.empty());
-        EXPECT_FLOAT_EQ(off.blocks[0].emissive, 0.0f);
-        EXPECT_FLOAT_EQ(off.blocks[0].color[0], FenceColor(snapshot.services[0], context.dark).x);
+        ASSERT_EQ(off.models.size(), 1u);
+        EXPECT_EQ(off.models[0].mesh, out.models[0].mesh);
+        EXPECT_FLOAT_EQ(off.models[0].instances[0].glow, 0.0f);
+        ExpectTint(&off.models[0].instances[0], FenceColor(snapshot.services[0], context.dark));
+
+        // A wider pad: a fence of its own size.
+        context.district.padRight += 2;
+        LandGeometry wider;
+        part.Build(context, wider);
+        EXPECT_NE(wider.models[0].mesh, out.models[0].mesh);
+        EXPECT_GT(wider.models[0].mesh->size.x, out.models[0].mesh->size.x + 1.9f);
 
         // Gone: no fence.
         snapshot.services = {{"cron", "", "active", "running", "enabled"}};
         part.Update(snapshot, context);
         LandGeometry none;
         part.Build(context, none);
-        EXPECT_TRUE(none.blocks.empty());
+        EXPECT_EQ(std::count_if(none.models.begin(), none.models.end(), [&](const ModelDrawBatch& b) { return b.mesh == out.models[0].mesh; }), 0);
     }
 }
