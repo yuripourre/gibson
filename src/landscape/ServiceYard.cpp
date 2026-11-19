@@ -10,7 +10,8 @@ namespace Gibson
     {
         // Across, then the next row further in front of the pad.
         constexpr size_t Columns = 16;
-        constexpr float Step = 0.52f;
+        // Room for each robot to read apart from its neighbours.
+        constexpr float Step = 0.7f;
         constexpr float FigureHeight = 0.46f;
         // The first row is where this computer's workers used to stand.
         constexpr float FrontGap = 0.75f;
