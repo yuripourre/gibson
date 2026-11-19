@@ -525,6 +525,19 @@ namespace Gibson
         EXPECT_NE(out.boxes[0].pick.detail.find("this machine only"), std::string::npos);
     }
 
+    TEST(BuildSockets, SaysWhoListens)
+    {
+        LandGeometry out;
+        BuildSockets(Here, {"53", "8000", "9000"}, {}, true, out, nullptr,
+            {{"53", HolderText({{}, "systemd-resolve"})}, {"8000", HolderText({"python3", {}})}});
+        ASSERT_EQ(out.boxes.size(), 3u);
+        EXPECT_EQ(out.boxes[0].pick.title, "Port 53");
+        EXPECT_NE(out.boxes[0].pick.detail.find("\nOpened by a program running as systemd-resolve"), std::string::npos);
+        EXPECT_NE(out.boxes[1].pick.detail.find("\nOpened by python3"), std::string::npos);
+        EXPECT_EQ(out.boxes[2].pick.detail.find("Opened by"), std::string::npos);
+        EXPECT_TRUE(HolderText({}).empty());
+    }
+
     TEST(River, LanesWidenAndFlowWithTraffic)
     {
         EXPECT_FLOAT_EQ(LaneWidth(0), 0.35f);

@@ -75,6 +75,7 @@ namespace Gibson
         s.sockets = current.sockets;
         s.listening = current.listening;
         s.exposed = current.exposed;
+        s.listenerOwners = current.listenerOwners;
         const int retransmitted = Delta(current.retransSegs, previous.retransSegs);
         const int sent = Delta(current.outSegs, previous.outSegs);
         s.retransmit = sent > 0 ? std::min(1.0f, static_cast<float>(retransmitted) / static_cast<float>(sent)) : 0;

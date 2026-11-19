@@ -5,6 +5,7 @@
 #include "ServiceCatalog.h"
 #include "SystemMonitor.h"
 
+#include <map>
 #include <set>
 #include <string>
 #include <vector>
@@ -41,15 +42,21 @@ namespace Gibson
     // numbers by place (AssignSlots), empty where a place is free, so a port
     // keeps its place while others come and go. Ports in `exposed` (reachable
     // from other machines) are amber, the rest green.
-    // A port the catalog knows (`services`) also shows its picture over the plate.
+    // A port the catalog knows (`services`) also shows its picture over the
+    // plate; `holders` (HolderText, by port) say on the hover card who listens.
     void BuildSockets(const District& district, const std::vector<std::string>& slots, const std::set<std::string>& exposed, bool dark,
-        LandGeometry& out, const ServiceCatalog* services = nullptr);
+        LandGeometry& out, const ServiceCatalog* services = nullptr, const std::map<std::string, std::string>& holders = {});
+
+    // Who listens on a port, for its hover card: "Opened by python3", or the
+    // user when only that is known. Empty when nothing is.
+    std::string HolderText(const ListenerOwner& owner);
 
     // One such plate for `port` at (px, pz) on a pad of height `padHeight`,
     // shared by this machine's row and the islands': green when listening on
     // this machine only, amber when exposed, stone and dim when `flags` has
     // only PortInstalled. A known service stands its model on a ledge over the
-    // plate, or shows its picture there. `owner` (a computer's name) leads the hover card.
+    // plate, or shows its picture there. `owner` (a computer's name) leads the
+    // hover card, and `holder` (HolderText) ends it.
     void BuildPortPlate(float px, float pz, float padHeight, int port, uint8_t flags, const ServiceSpec* service, bool dark, const std::string& owner,
-        LandGeometry& out);
+        LandGeometry& out, const std::string& holder = {});
 }

@@ -31,6 +31,19 @@ namespace Gibson
         EXPECT_TRUE(Ppid("not a stat").empty());
     }
 
+    TEST(UserName, FindsTheUidsLine)
+    {
+        const char* passwd = "root:x:0:0:Super User:/root:/bin/bash\n"
+                             "systemd-resolve:x:193:193:systemd Resolver:/:/usr/sbin/nologin\n"
+                             "me:x:1000:1000::/home/me:/bin/bash\n";
+        EXPECT_EQ(UserName(passwd, 0), "root");
+        EXPECT_EQ(UserName(passwd, 193), "systemd-resolve");
+        EXPECT_EQ(UserName(passwd, 1000), "me");
+        // 10 is not 1000's prefix, nor a gid.
+        EXPECT_TRUE(UserName(passwd, 10).empty());
+        EXPECT_TRUE(UserName("garbage\n", 0).empty());
+    }
+
     TEST(AppImageDirIcon, IsTheMountsDirIcon)
     {
         EXPECT_EQ(AppImageDirIcon("/tmp/.mount_CursorLbBcaf/usr/share/cursor/cursor"), "/tmp/.mount_CursorLbBcaf/.DirIcon");

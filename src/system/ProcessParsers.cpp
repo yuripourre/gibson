@@ -1,5 +1,7 @@
 #include "ProcessParsers.h"
 
+#include "Text.h"
+
 namespace Gibson
 {
     namespace
@@ -117,5 +119,22 @@ namespace Gibson
             return {};
         }
         return std::string(exe.substr(0, slash)) + "/.DirIcon";
+    }
+
+    std::string UserName(std::string_view passwd, unsigned uid)
+    {
+        // name:password:uid:gid:...
+        const std::string wanted = std::to_string(uid);
+        for (const std::string& line : Lines(passwd))
+        {
+            const size_t first = line.find(':');
+            const size_t second = first == std::string::npos ? std::string::npos : line.find(':', first + 1);
+            const size_t third = second == std::string::npos ? std::string::npos : line.find(':', second + 1);
+            if (third != std::string::npos && line.compare(second + 1, third - second - 1, wanted) == 0)
+            {
+                return line.substr(0, first);
+            }
+        }
+        return {};
     }
 }

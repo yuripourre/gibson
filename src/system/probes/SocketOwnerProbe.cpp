@@ -119,9 +119,112 @@ namespace Gibson
             }
             return false;
         }
+
+        bool IsPid(const std::string& name)
+        {
+            return !name.empty() && name.find_first_not_of("0123456789") == std::string::npos;
+        }
+
+        // Walks the fds of each of `pids` once, naming the process that holds
+        // each of `wanted`; what is found leaves `wanted`.
+        void FindHolders(const HostFiles& files, const std::vector<std::string>& pids, std::set<uint64_t>& wanted, std::map<uint64_t, std::string>& found)
+        {
+            for (const std::string& pid : pids)
+            {
+                if (wanted.empty())
+                {
+                    return;
+                }
+                const std::string fdDir = "/proc/" + pid + "/fd";
+                for (const std::string& fd : files.List(fdDir))
+                {
+                    const auto inode = SocketInode(files.Link(fdDir + "/" + fd));
+                    if (inode && wanted.count(*inode))
+                    {
+                        const std::string process = Trimmed(files.Read("/proc/" + pid + "/comm"));
+                        if (!process.empty())
+                        {
+                            found[*inode] = process;
+                            wanted.erase(*inode);
+                        }
+                    }
+                }
+            }
+        }
     }
 
 #ifndef _WIN32
+    void SocketOwnerProbe::NameListeners(SystemSample& sample)
+    {
+        std::set<uint64_t> live;
+        for (const ListenSocket& listener : sample.listeners)
+        {
+            live.insert(listener.inode);
+        }
+        std::erase_if(m_listeners, [&](const auto& entry) { return !live.count(entry.first); });
+
+        std::set<uint64_t> wanted;
+        for (const ListenSocket& listener : sample.listeners)
+        {
+            if (listener.inode != 0 && !m_listeners.count(listener.inode))
+            {
+                wanted.insert(listener.inode);
+            }
+        }
+        if (!wanted.empty())
+        {
+            // The session's processes first, then every other one there is.
+            const std::map<std::string, std::string> sessionPids = SessionPids(m_files, m_manager);
+            std::vector<std::string> pids;
+            for (const auto& [pid, app] : sessionPids)
+            {
+                pids.push_back(pid);
+            }
+            for (const std::string& name : m_files.List("/proc"))
+            {
+                if (IsPid(name) && !sessionPids.count(name))
+                {
+                    pids.push_back(name);
+                }
+            }
+            std::map<uint64_t, std::string> found;
+            FindHolders(m_files, pids, wanted, found);
+            for (const auto& [inode, process] : found)
+            {
+                m_listeners[inode] = {process, {}};
+            }
+            // The rest belong to processes whose files we cannot read.
+            if (!wanted.empty())
+            {
+                const std::string passwd = m_files.Read("/etc/passwd");
+                for (const ListenSocket& listener : sample.listeners)
+                {
+                    if (wanted.count(listener.inode))
+                    {
+                        const std::string name = UserName(passwd, listener.uid);
+                        m_listeners[listener.inode] = {{}, name.empty() ? "uid " + std::to_string(listener.uid) : name};
+                    }
+                }
+            }
+        }
+
+        sample.listenerOwners.clear();
+        for (const ListenSocket& listener : sample.listeners)
+        {
+            const auto owner = m_listeners.find(listener.inode);
+            if (owner == m_listeners.end())
+            {
+                continue;
+            }
+            // A port held over IPv4 and IPv6: a process's name beats a user's.
+            ListenerOwner& held = sample.listenerOwners[listener.port];
+            if (held.process.empty() && (!owner->second.process.empty() || held.user.empty()))
+            {
+                held = owner->second;
+            }
+        }
+    }
+
     void SocketOwnerProbe::Read(SystemSample& sample)
     {
         std::set<uint64_t> live;
@@ -187,6 +290,7 @@ namespace Gibson
                 socket.app.clear();
             }
         }
+        NameListeners(sample);
     }
 #endif
 }

@@ -2,7 +2,7 @@
 
 // Parsing /proc/net: interface counters, TCP counters and the TCP socket tables.
 
-#include "SystemMonitor.h"
+#include "Sample.h"
 
 #include <cstdint>
 #include <map>
@@ -52,6 +52,8 @@ namespace Gibson
         std::set<int> listening;
         // Listening on an address other machines can reach (not loopback).
         std::set<int> exposed;
+        // Every listening socket, with its inode and uid, to find who holds it.
+        std::vector<ListenSocket> listeners;
     };
     // Adds the rows of /proc/net/tcp or tcp6 to `table`, up to `maxSockets` sockets.
     void ParseTcpTable(std::string_view text, bool v6, size_t maxSockets, TcpTable& table);

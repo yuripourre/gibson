@@ -202,6 +202,20 @@ namespace Gibson
         EXPECT_NE(out.labels[0].color.x, out.labels[1].color.x);
     }
 
+    TEST(SocketsPart, SaysWhoListensOnEachPort)
+    {
+        Fixture f;
+        SocketsPart part;
+        SystemSnapshot s;
+        s.listening = {22, 8080};
+        s.listenerOwners[8080] = {"node", {}};
+        f.Update(part, s);
+        const LandGeometry out = f.Build(part);
+        ASSERT_EQ(out.boxes.size(), 2u);
+        EXPECT_EQ(out.boxes[0].pick.detail.find("Opened by"), std::string::npos);
+        EXPECT_NE(out.boxes[1].pick.detail.find("Opened by node"), std::string::npos);
+    }
+
     TEST(ContainersPart, ShowsEveryContainer)
     {
         Fixture f;

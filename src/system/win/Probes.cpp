@@ -33,6 +33,8 @@
 
 #include <algorithm>
 #include <map>
+#include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -113,6 +115,7 @@ namespace Gibson
             if (state == Listening)
             {
                 sample.listening.push_back(localPort);
+                sample.listeners.push_back({localPort, pid, 0});
                 if (!HiddenAddress(localAddress) && localAddress != 0)
                 {
                     sample.exposed.push_back(localPort);
@@ -132,6 +135,26 @@ namespace Gibson
             socket.inode = pid;
             socket.process = ProcessName(pid);
             sample.sockets.push_back(std::move(socket));
+        }
+
+        // Each process's executable name by id, from a Toolhelp snapshot,
+        // which needs no access to the processes themselves.
+        std::map<DWORD, std::string> SnapshotNames()
+        {
+            std::map<DWORD, std::string> names;
+            const HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+            if (snapshot == INVALID_HANDLE_VALUE)
+            {
+                return names;
+            }
+            PROCESSENTRY32W entry{};
+            entry.dwSize = sizeof(entry);
+            for (BOOL more = Process32FirstW(snapshot, &entry); more; more = Process32NextW(snapshot, &entry))
+            {
+                names[entry.th32ProcessID] = BaseName(entry.szExeFile);
+            }
+            CloseHandle(snapshot);
+            return names;
         }
 
         std::string HttpBody(const std::string& response)
@@ -353,9 +376,47 @@ namespace Gibson
         }
     }
 
-    void SocketOwnerProbe::Read(SystemSample&)
+    void SocketOwnerProbe::Read(SystemSample& sample)
     {
-        // NetworkProbe already stored the owning process on each socket.
+        // NetworkProbe already stored the owning process on each connected
+        // socket; listeners have only their process id (in `inode`).
+        std::set<uint64_t> live;
+        for (const ListenSocket& listener : sample.listeners)
+        {
+            live.insert(listener.inode);
+        }
+        std::erase_if(m_listeners, [&](const auto& entry) { return !live.count(entry.first); });
+
+        // Names from a process snapshot, for processes too protected to open.
+        std::optional<std::map<DWORD, std::string>> snapshotNames;
+        for (const ListenSocket& listener : sample.listeners)
+        {
+            if (m_listeners.count(listener.inode))
+            {
+                continue;
+            }
+            const DWORD pid = static_cast<DWORD>(listener.inode);
+            std::string name = ProcessName(pid);
+            if (name.empty())
+            {
+                if (!snapshotNames)
+                {
+                    snapshotNames = SnapshotNames();
+                }
+                const auto found = snapshotNames->find(pid);
+                name = found != snapshotNames->end() ? found->second : "pid " + std::to_string(pid);
+            }
+            m_listeners[listener.inode] = {name, {}};
+        }
+
+        sample.listenerOwners.clear();
+        for (const ListenSocket& listener : sample.listeners)
+        {
+            if (const auto owner = m_listeners.find(listener.inode); owner != m_listeners.end())
+            {
+                sample.listenerOwners.emplace(listener.port, owner->second);
+            }
+        }
     }
 
     void LinkProbe::Read(SystemSample& sample)

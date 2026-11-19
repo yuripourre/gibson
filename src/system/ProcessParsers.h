@@ -1,7 +1,7 @@
 #pragma once
 
-// The foreground command of a terminal, and an AppImage's icon, from the
-// process files a probe reads.
+// The foreground command of a terminal, an AppImage's icon and user names,
+// from the process files a probe reads.
 
 #include <string>
 #include <string_view>
@@ -24,6 +24,9 @@ namespace Gibson
 
     // ppid from a `/proc/pid/stat` line, or empty when it cannot be read.
     std::string Ppid(std::string_view stat);
+
+    // The name of user `uid` in `passwd` (/etc/passwd), or empty when it is not there.
+    std::string UserName(std::string_view passwd, unsigned uid);
 
     // `.DirIcon` of the AppImage whose executable is mounted at
     // `/tmp/.mount_NameXXXX/...`. Empty when `exe` is not inside one.

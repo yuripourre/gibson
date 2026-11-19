@@ -2,6 +2,7 @@
 
 #include "LandPart.h"
 
+#include <map>
 #include <set>
 #include <string>
 #include <vector>
@@ -18,5 +19,7 @@ namespace Gibson
     private:
         std::vector<std::string> m_slots;
         std::set<std::string> m_exposed;
+        // Who listens, by port (HolderText).
+        std::map<std::string, std::string> m_holders;
     };
 }

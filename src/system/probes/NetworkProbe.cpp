@@ -36,6 +36,7 @@ namespace Gibson
         sample.sockets = std::move(table.sockets);
         sample.listening.assign(table.listening.begin(), table.listening.end());
         sample.exposed.assign(table.exposed.begin(), table.exposed.end());
+        sample.listeners = std::move(table.listeners);
     }
 #endif
 }

@@ -128,8 +128,17 @@ namespace Gibson
             {"CPU", detail, {ox, top, pz}}});
     }
 
+    std::string HolderText(const ListenerOwner& owner)
+    {
+        if (!owner.process.empty())
+        {
+            return "Opened by " + owner.process;
+        }
+        return owner.user.empty() ? std::string{} : "Opened by a program running as " + owner.user;
+    }
+
     void BuildPortPlate(float px, float pz, float padHeight, int port, uint8_t flags, const ServiceSpec* service, bool dark, const std::string& owner,
-        LandGeometry& out)
+        LandGeometry& out, const std::string& holder)
     {
         const Signals& signals = SignalsFor(dark);
         const TextColors& text = TextColorsFor(dark);
@@ -160,7 +169,11 @@ namespace Gibson
         {
             title += " · " + service->label;
         }
-        const char* detail = !listening ? "Installed, but not running" : open ? "Listening on the network: other machines can reach it" : "Listening on this machine only";
+        std::string detail = !listening ? "Installed, but not running" : open ? "Listening on the network: other machines can reach it" : "Listening on this machine only";
+        if (!holder.empty())
+        {
+            detail += "\n" + holder;
+        }
         out.boxes.push_back({{px - PlateWidth / 2, 0, pz - PlateDepth}, {px + PlateWidth / 2, top, pz + PlateDepth}, {title, detail, {px, top, pz}}});
         if (service != nullptr && !model && !service->icon.empty())
         {
@@ -172,7 +185,7 @@ namespace Gibson
     }
 
     void BuildSockets(const District& district, const std::vector<std::string>& slots, const std::set<std::string>& exposed, bool dark,
-        LandGeometry& out, const ServiceCatalog* services)
+        LandGeometry& out, const ServiceCatalog* services, const std::map<std::string, std::string>& holders)
     {
         const StationScale scale = LocalScale();
         const Vec3 center = LocalStationCenter(district);
@@ -187,7 +200,9 @@ namespace Gibson
             const float pz = center.z + SocketRow;
             const int number = std::atoi(port.c_str());
             const uint8_t flags = PortListening | (exposed.count(port) > 0 ? PortExposed : 0);
-            BuildPortPlate(px, pz, scale.padHeight, number, flags, services != nullptr ? services->ForPort(number) : nullptr, dark, {}, out);
+            const auto holder = holders.find(port);
+            BuildPortPlate(px, pz, scale.padHeight, number, flags, services != nullptr ? services->ForPort(number) : nullptr, dark, {}, out,
+                holder != holders.end() ? holder->second : std::string{});
         }
     }
 }

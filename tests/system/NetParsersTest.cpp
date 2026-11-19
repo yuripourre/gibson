@@ -82,6 +82,19 @@ namespace Gibson
         EXPECT_EQ(table.sockets[1].remotePort, 22);
     }
 
+    TEST(ParseTcpTable, KeepsEachListenersInodeAndUid)
+    {
+        TcpTable table;
+        ParseTcpTable(Tcp, false, 512, table);
+        ASSERT_EQ(table.listeners.size(), 2u);
+        EXPECT_EQ(table.listeners[0].port, 53);
+        EXPECT_EQ(table.listeners[0].inode, 11146u);
+        EXPECT_EQ(table.listeners[0].uid, 193u);
+        EXPECT_EQ(table.listeners[1].port, 8123);
+        EXPECT_EQ(table.listeners[1].inode, 22222u);
+        EXPECT_EQ(table.listeners[1].uid, 1000u);
+    }
+
     TEST(ParseTcpTable, StopsAtTheCap)
     {
         TcpTable table;

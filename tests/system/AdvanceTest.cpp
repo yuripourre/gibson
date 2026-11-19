@@ -115,6 +115,7 @@ namespace Gibson
         after.packageTemp = 81.5;
         after.cpuPressure = 12.5;
         after.exposed = {8123};
+        after.listenerOwners[8123] = {"python3", {}};
         after.links = {{"wg0", true, true}, {"eth0", false, false}};
         before.linkFaults["wg0"] = {1, 2};
         after.linkFaults["wg0"] = {4, 2};
@@ -125,6 +126,7 @@ namespace Gibson
         EXPECT_DOUBLE_EQ(s.packageTemp, 81.5);
         EXPECT_DOUBLE_EQ(s.cpuPressure, 12.5);
         EXPECT_EQ(s.exposed, (std::vector<int>{8123}));
+        EXPECT_EQ(s.listenerOwners.at(8123).process, "python3");
         ASSERT_EQ(s.links.size(), 2u);
         EXPECT_TRUE(s.links[0].vpn);
         EXPECT_EQ(s.links[0].errors, 3u);

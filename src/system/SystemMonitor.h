@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -22,6 +23,14 @@ namespace Gibson
         // From /proc/pid/comm and the parent app unit under app.slice or session.slice.
         std::string process;
         std::string app;
+    };
+
+    // Who listens on a port: the process, or, when its files cannot be read
+    // (it belongs to another user, root say), only the user it runs as.
+    struct ListenerOwner
+    {
+        std::string process;
+        std::string user;
     };
 
     struct Disk
@@ -128,6 +137,8 @@ namespace Gibson
         // Ports something listens on, and those of them other machines can reach.
         std::vector<int> listening;
         std::vector<int> exposed;
+        // Who listens on each of `listening`, where it could be found.
+        std::map<int, ListenerOwner> listenerOwners;
         // Share of TCP segments sent that were retransmissions (0..1).
         float retransmit{};
         std::vector<NetLink> links;

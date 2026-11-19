@@ -177,6 +177,8 @@ namespace Gibson
             if (state == 0x0A)
             {
                 table.listening.insert(local->port);
+                // Columns 7 and 9: uid and inode.
+                table.listeners.push_back({local->port, ToNumber(words[9]), static_cast<unsigned>(ToNumber(words[7]))});
                 if (!local->loopback)
                 {
                     table.exposed.insert(local->port);

@@ -126,6 +126,7 @@ namespace Gibson
         EXPECT_EQ(sample.listening, (std::vector<int>{53, 8123}));
         EXPECT_EQ(sample.exposed, (std::vector<int>{8123}));
         EXPECT_EQ(sample.sockets.size(), 3u);
+        EXPECT_EQ(sample.listeners.size(), 2u);
     }
 
     TEST(SocketOwnerProbe, NamesTheProcessAndParentApp)
@@ -165,6 +166,58 @@ namespace Gibson
         SocketOwnerProbe probe{files, Manager};
         probe.Read(sample);
         EXPECT_EQ(sample.sockets[0].app, "app-org.gnome.Terminal.slice");
+    }
+
+    TEST(SocketOwnerProbe, NamesWhoListensOnEachPort)
+    {
+        FakeFiles files;
+        // A dev server in the session, a user service outside it, and a
+        // resolver run by another user, whose files cannot be read.
+        const std::string scope = std::string(Manager) + "app.slice/app-ptyxis-1.scope/";
+        AddCgroup(files, scope, 1, 1, 1);
+        files.Add(scope + "cgroup.procs", "42\n");
+        files.Add("/proc/42/comm", "python3\n");
+        files.AddLink("/proc/42/fd/5", "socket:[300]");
+        files.AddLink("/proc/42/fd/6", "socket:[301]");
+        files.Add("/proc/77/comm", "ollama\n");
+        files.AddLink("/proc/77/fd/3", "socket:[400]");
+        files.Add("/proc/500/comm", "systemd-resolve\n");
+        files.Add("/etc/passwd", "root:x:0:0::/root:/bin/bash\nsystemd-resolve:x:193:193::/:/sbin/nologin\n");
+        SystemSample sample;
+        // 8000 over IPv4 and IPv6; 9000's user has no name.
+        sample.listeners = {{8000, 300, 1000}, {8000, 301, 1000}, {11434, 400, 1000}, {53, 500, 193}, {9000, 600, 4242}};
+        SocketOwnerProbe probe{files, Manager};
+        probe.Read(sample);
+        EXPECT_EQ(sample.listenerOwners.at(8000).process, "python3");
+        EXPECT_EQ(sample.listenerOwners.at(11434).process, "ollama");
+        EXPECT_TRUE(sample.listenerOwners.at(53).process.empty());
+        EXPECT_EQ(sample.listenerOwners.at(53).user, "systemd-resolve");
+        EXPECT_EQ(sample.listenerOwners.at(9000).user, "uid 4242");
+
+        // Found once: the processes leaving their fds behind changes nothing.
+        files.AddLink("/proc/42/fd/5", "pipe:[1]");
+        files.AddLink("/proc/77/fd/3", "pipe:[2]");
+        probe.Read(sample);
+        EXPECT_EQ(sample.listenerOwners.at(8000).process, "python3");
+        EXPECT_EQ(sample.listenerOwners.at(11434).process, "ollama");
+
+        // A port nobody listens on any more is forgotten.
+        sample.listeners = {{8000, 300, 1000}};
+        probe.Read(sample);
+        EXPECT_EQ(sample.listenerOwners.size(), 1u);
+    }
+
+    TEST(SocketOwnerProbe, AProcessBeatsAUserOnTheSamePort)
+    {
+        FakeFiles files;
+        files.Add("/proc/9/comm", "sshd\n");
+        files.AddLink("/proc/9/fd/3", "socket:[701]");
+        SystemSample sample;
+        // The IPv4 socket's process cannot be found, the IPv6 one's can.
+        sample.listeners = {{22, 700, 0}, {22, 701, 0}};
+        SocketOwnerProbe probe{files, Manager};
+        probe.Read(sample);
+        EXPECT_EQ(sample.listenerOwners.at(22).process, "sshd");
     }
 
     TEST(LinkProbe, ShowsRealInterfacesAndSpotsVpns)

@@ -12,6 +12,15 @@
 
 namespace Gibson
 {
+    // A socket listening on `port`. On Linux `inode` and `uid` are from
+    // /proc/net/tcp; on Windows `inode` holds the owning process id.
+    struct ListenSocket
+    {
+        int port{};
+        uint64_t inode{};
+        unsigned uid{};
+    };
+
     // One reading of the machine's counters. Two of them make a SystemSnapshot.
     struct SystemSample
     {
@@ -28,6 +37,9 @@ namespace Gibson
         std::vector<Socket> sockets;
         std::vector<int> listening;
         std::vector<int> exposed;
+        // Each listening socket (IPv4 and IPv6 apart), and who holds each port (SocketOwnerProbe).
+        std::vector<ListenSocket> listeners;
+        std::map<int, ListenerOwner> listenerOwners;
         struct LinkState
         {
             std::string name;
