@@ -650,6 +650,8 @@ namespace Gibson
         ASSERT_NE(printer, nullptr);
         EXPECT_EQ(dns->label, "DNS");
         EXPECT_EQ(printer->label, "Printer");
+        // LLMNR, the local network's name lookup, is DNS too.
+        EXPECT_EQ(catalog.ForPort(5355), dns);
         // Their pictures stay, for when the model cannot be read.
         EXPECT_NE(dns->icon.find("dns.svg"), std::string::npos);
         EXPECT_NE(printer->icon.find("printer.svg"), std::string::npos);
