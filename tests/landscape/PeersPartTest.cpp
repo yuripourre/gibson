@@ -641,7 +641,7 @@ namespace Gibson
         EXPECT_EQ(out.icons[0].file, "/x/ollama.svg");
     }
 
-    TEST(LocalPorts, ShippedDnsAndPrinterWearTheirIcons)
+    TEST(LocalPorts, ShippedDnsAndPrinterStandAsModels)
     {
         const ServiceCatalog catalog = LoadServiceCatalog({GIBSON_DATA_DIR "/services"}, HostFiles());
         const ServiceSpec* dns = catalog.ForPort(53);
@@ -650,13 +650,26 @@ namespace Gibson
         ASSERT_NE(printer, nullptr);
         EXPECT_EQ(dns->label, "DNS");
         EXPECT_EQ(printer->label, "Printer");
+        // Their pictures stay, for when the model cannot be read.
+        EXPECT_NE(dns->icon.find("dns.svg"), std::string::npos);
+        EXPECT_NE(printer->icon.find("printer.svg"), std::string::npos);
         LandGeometry out;
         BuildSockets(District{}, {"53", "22", "631"}, {}, true, out, &catalog);
-        ASSERT_EQ(out.icons.size(), 2u);
-        EXPECT_NE(out.icons[0].file.find("dns.svg"), std::string::npos);
-        EXPECT_NE(out.icons[1].file.find("printer.svg"), std::string::npos);
-        EXPECT_TRUE(out.icons[0].silhouette);
-        EXPECT_TRUE(out.icons[1].silhouette);
+        EXPECT_TRUE(out.icons.empty());
+        ASSERT_EQ(out.models.size(), 2u);
+        EXPECT_EQ(out.models[0].mesh, ServiceModel(dns->model));
+        EXPECT_EQ(out.models[1].mesh, ServiceModel(printer->model));
+    }
+
+    TEST(LocalPorts, TheShippedGlobeAndPrinterLoadWhole)
+    {
+        for (const char* name : {"dns.glb", "printer.glb"})
+        {
+            const std::shared_ptr<const ModelMesh> model = ServiceModel(std::string(GIBSON_DATA_DIR "/icons/") + name);
+            ASSERT_TRUE(model) << name;
+            EXPECT_TRUE(model->colored) << name;
+            EXPECT_LE(model->indices.size() / 3, MaxModelTriangles) << name;
+        }
     }
 
     TEST(LocalPorts, TheShippedLlamaLoadsWhole)
