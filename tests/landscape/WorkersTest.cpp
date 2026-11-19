@@ -118,6 +118,27 @@ namespace Gibson
         EXPECT_GE(hats.size(), 4u);
     }
 
+    TEST(Workers, StandWellBehindThePortsAndClearOfThePieces)
+    {
+        PeerView peer = Peer("b", "Hunyuan", PeerState::Online);
+        peer.workers = {{"run", true, "", ""}};
+        peer.stats.known = true;
+        peer.stats.ports = {{22, PortListening}};
+        const LandGeometry out = Build({peer});
+        const LandBox* slot = BoxFor(out, "gibson-worker://b/run/free1");
+        const auto titled = [&](const std::string& title) {
+            return std::find_if(out.boxes.begin(), out.boxes.end(), [&](const LandBox& box) { return box.pick.title == title; });
+        };
+        const auto port = titled("Hunyuan · Port 22");
+        const auto cpu = titled("Hunyuan · CPU");
+        ASSERT_TRUE(slot);
+        ASSERT_NE(port, out.boxes.end());
+        ASSERT_NE(cpu, out.boxes.end());
+        // A clear step of floor between the figures and the plates in front of them.
+        EXPECT_GT(port->min.z - slot->max.z, 0.6f);
+        EXPECT_GT(slot->min.z, cpu->max.z);
+    }
+
     TEST(Workers, AnUnconfiguredComputerShowsOneFreeSlotInTheDefaultColor)
     {
         PeerView peer = Peer("b", "Hunyuan", PeerState::Online);

@@ -49,7 +49,8 @@ namespace Gibson
         // A row of worker figures toward the front left of an island, clear of
         // the door and the station pieces, and well behind the port plates.
         constexpr float IslandWorkerX = -2.35f;
-        constexpr float IslandWorkerZ = 0.55f;
+        // As far back as the row goes clear of the CPU's pyramid, a good step behind the plates.
+        constexpr float IslandWorkerZ = 0.3f;
         constexpr float IslandWorkerStep = 0.7f;
         constexpr float IslandWorkerHeight = 0.55f;
         // This computer's own row, on its pad the same way: front left, standing
