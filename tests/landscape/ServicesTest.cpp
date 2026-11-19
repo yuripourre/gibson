@@ -222,4 +222,77 @@ namespace Gibson
         EXPECT_TRUE(HasText(out, "+3"));
         EXPECT_EQ(std::count_if(out.boxes.begin(), out.boxes.end(), [](const LandBox& box) { return !box.pick.title.empty(); }), MaxShownServices);
     }
+
+    TEST(FenceColor, CyanWhileRunningGrayWhenDisabled)
+    {
+        const auto same = [](Vec3 a, Vec3 b) { return a.x == b.x && a.y == b.y && a.z == b.z; };
+        EXPECT_TRUE(same(FenceColor({"firewalld", "", "active", "running", "enabled"}, true), SignalsFor(true).trace));
+        EXPECT_TRUE(same(FenceColor({"firewalld", "", "active", "running", "enabled"}, false), SignalsFor(false).trace));
+        const Vec3 disabled = FenceColor({"firewalld", "", "inactive", "dead", "disabled"}, true);
+        EXPECT_FALSE(same(disabled, SignalsFor(true).trace));
+        // Gray: no hue.
+        EXPECT_NEAR(disabled.x, disabled.z, 0.1f);
+        // Disabled while it runs is still gray; stopped too.
+        EXPECT_TRUE(same(FenceColor({"firewalld", "", "active", "running", "disabled"}, true), disabled));
+        EXPECT_TRUE(same(FenceColor({"firewalld", "", "inactive", "dead", "enabled"}, true), disabled));
+        EXPECT_TRUE(same(FenceColor({"firewalld", "", "failed", "failed", "disabled"}, true), LampRed));
+        EXPECT_TRUE(same(FenceColor({"firewalld", "", "activating", "start", "enabled"}, true), LampAmber));
+    }
+
+    TEST(ServicesPart, TheFirewallIsAFenceAroundThePadNotARobot)
+    {
+        ServicesPart part;
+        SystemSnapshot snapshot;
+        snapshot.services = {{"firewalld", "firewall daemon", "active", "running", "enabled"}};
+        LandContext context;
+        part.Update(snapshot, context);
+        LandGeometry out;
+        part.Build(context, out);
+        EXPECT_EQ(MeshAt(out, ServiceFigure().helmet, 0), nullptr);
+        EXPECT_FALSE(HasText(out, "firewalld"));
+        ASSERT_GT(out.blocks.size(), 40u);
+        const Vec3 center = LocalStationCenter(context.district);
+        const float front = StationFrontEdge(center, LocalScale().padDepth);
+        const float back = center.z - LocalScale().padDepth / 2;
+        float minX = 1e9f, maxX = -1e9f, minZ = 1e9f, maxZ = -1e9f;
+        for (const BlockInstance& block : out.blocks)
+        {
+            // Lines: too thin to throw a shadow, lit in the island's border color.
+            EXPECT_LT(std::min(block.scale[0], block.scale[2]), 0.12f);
+            EXPECT_FLOAT_EQ(block.color[0], SignalsFor(context.dark).trace.x);
+            EXPECT_GT(block.emissive, 0.0f);
+            minX = std::min(minX, block.position[0]);
+            maxX = std::max(maxX, block.position[0]);
+            minZ = std::min(minZ, block.position[2]);
+            maxZ = std::max(maxZ, block.position[2]);
+        }
+        EXPECT_TRUE(LandShadows(out.blocks, out.pads).empty());
+        // All the way around, just outside the pad.
+        EXPECT_LT(minX, center.x - context.district.padLeft);
+        EXPECT_GT(maxX, center.x + context.district.padRight);
+        EXPECT_LT(minZ, back);
+        EXPECT_GT(maxZ, front);
+        // And in front of the first row of services.
+        LandGeometry robots;
+        BuildServices(context.district, {{"cron", "", "active", "running", "enabled"}}, true, 0, robots);
+        EXPECT_LT(maxZ, MeshAt(robots, ServiceFigure().helmet, 0)->position[2]);
+        // Each side tells what it is.
+        EXPECT_EQ(std::count_if(out.boxes.begin(), out.boxes.end(), [](const LandBox& box) { return box.pick.title == "firewalld"; }), 4);
+
+        // Disabled: gray, and no light of its own.
+        snapshot.services[0] = {"firewalld", "", "inactive", "dead", "disabled"};
+        part.Update(snapshot, context);
+        LandGeometry off;
+        part.Build(context, off);
+        ASSERT_FALSE(off.blocks.empty());
+        EXPECT_FLOAT_EQ(off.blocks[0].emissive, 0.0f);
+        EXPECT_FLOAT_EQ(off.blocks[0].color[0], FenceColor(snapshot.services[0], context.dark).x);
+
+        // Gone: no fence.
+        snapshot.services = {{"cron", "", "active", "running", "enabled"}};
+        part.Update(snapshot, context);
+        LandGeometry none;
+        part.Build(context, none);
+        EXPECT_TRUE(none.blocks.empty());
+    }
 }

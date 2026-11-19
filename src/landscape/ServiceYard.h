@@ -49,6 +49,21 @@ namespace Gibson
         return service.active.empty() || service.active == "inactive";
     }
 
+    // The firewall is no robot in the rows: it is a fence around this
+    // computer's pad, a grid of thin lines (BuildFence).
+    inline constexpr const char* FenceService = "firewalld";
+
+    // The fence's lines: the pad's rim color (cyan by night) while it runs,
+    // red when it failed, amber while it changes, gray when disabled or
+    // stopped. Failed stays red even when disabled, as it needs a look.
+    Vec3 FenceColor(const SystemService& service, bool dark);
+
+    // The fence around this computer's pad, standing on the floor a little out
+    // from its edge: a post every so often and rails across, all thin lines,
+    // glowing a little while the firewall runs. Each side answers hover with
+    // the service's card.
+    void BuildFence(const District& district, const SystemService& service, bool dark, LandGeometry& out);
+
     // The words on the hover card: "docker — active (running), enabled".
     std::string ServiceDetail(const SystemService& service);
 

@@ -8,8 +8,14 @@ namespace Gibson
     {
         std::vector<std::string> names;
         names.reserve(snapshot.services.size());
+        m_fence.reset();
         for (const SystemService& service : snapshot.services)
         {
+            if (service.name == FenceService)
+            {
+                m_fence = service;
+                continue;
+            }
             names.push_back(service.name);
         }
         AssignSlots(m_slots, names, MaxShownServices);
@@ -40,5 +46,9 @@ namespace Gibson
     void ServicesPart::Build(LandContext& context, LandGeometry& out) const
     {
         BuildServices(context.district, m_shown, context.dark, m_extra, out);
+        if (m_fence)
+        {
+            BuildFence(context.district, *m_fence, context.dark, out);
+        }
     }
 }
