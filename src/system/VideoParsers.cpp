@@ -6,6 +6,7 @@
 #include <cctype>
 #include <cstdlib>
 #include <map>
+#include <set>
 #include <string>
 
 namespace Gibson
@@ -88,48 +89,72 @@ namespace Gibson
 
     uint64_t SumFdinfoVramForPdev(const HostFiles& files, std::string_view pdev)
     {
-        std::map<std::string, uint64_t> perClient;
+        return FdinfoVram{}.Sum(files, pdev);
+    }
+
+    uint64_t FdinfoVram::Sum(const HostFiles& files, std::string_view pdev)
+    {
+        // Looking at every fd of every process is thousands of reads: do it
+        // for processes not seen yet, and for all of them now and then.
+        const bool full = m_sinceFull == 0;
+        m_sinceFull = (m_sinceFull + 1) % FullScanEvery;
+        if (full)
+        {
+            m_seen.clear();
+            m_clients.clear();
+        }
+        std::set<std::string> present;
         for (const std::string& pid : files.List("/proc"))
         {
             if (!IsPid(pid))
             {
                 continue;
             }
+            present.insert(pid);
+            if (m_seen.contains(pid))
+            {
+                continue;
+            }
+            m_seen.insert(pid);
             const std::string fdinfoDir = "/proc/" + pid + "/fdinfo";
             for (const std::string& fd : files.List(fdinfoDir))
             {
-                const std::string text = files.Read(fdinfoDir + "/" + fd);
-                if (text.empty())
+                const std::string path = fdinfoDir + "/" + fd;
+                if (FieldAfter(files.Read(path), "drm-pdev") == pdev)
+                {
+                    m_clients.insert(path);
+                }
+            }
+        }
+        std::erase_if(m_seen, [&](const std::string& pid) { return !present.contains(pid); });
+
+        std::map<std::string, uint64_t> perClient;
+        for (auto it = m_clients.begin(); it != m_clients.end();)
+        {
+            const std::string text = files.Read(*it);
+            if (text.empty() || FieldAfter(text, "drm-pdev") != pdev)
+            {
+                // The process or the fd is gone.
+                it = m_clients.erase(it);
+                continue;
+            }
+            uint64_t bytes = 0;
+            for (const std::string& line : Lines(text))
+            {
+                const auto colon = line.find(':');
+                if (colon == std::string::npos || !VramFdinfoLine(line.substr(0, colon)))
                 {
                     continue;
                 }
-                if (FieldAfter(text, "drm-pdev") != pdev)
-                {
-                    continue;
-                }
-                uint64_t bytes = 0;
-                for (const std::string& line : Lines(text))
-                {
-                    const auto colon = line.find(':');
-                    if (colon == std::string::npos)
-                    {
-                        continue;
-                    }
-                    const std::string key = line.substr(0, colon);
-                    if (!VramFdinfoLine(key))
-                    {
-                        continue;
-                    }
-                    bytes = std::max(bytes, KiBLineBytes(line.substr(colon + 1)));
-                }
-                if (bytes == 0)
-                {
-                    continue;
-                }
+                bytes = std::max(bytes, KiBLineBytes(line.substr(colon + 1)));
+            }
+            if (bytes > 0)
+            {
                 const std::string client = FieldAfter(text, "drm-client-id");
-                const std::string key = client.empty() ? pid + ":" + fd : client;
+                const std::string key = client.empty() ? *it : client;
                 perClient[key] = std::max(perClient[key], bytes);
             }
+            ++it;
         }
         uint64_t total = 0;
         for (const auto& [client, bytes] : perClient)

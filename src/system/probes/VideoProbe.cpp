@@ -41,7 +41,7 @@ namespace Gibson
             std::string name;
         };
 
-        CardVram ReadCard(const HostFiles& files, const std::string& cardName)
+        CardVram ReadCard(const HostFiles& files, FdinfoVram& fdinfo, const std::string& cardName)
         {
             CardVram card;
             const std::string cardPath = DrmClass + cardName;
@@ -77,7 +77,7 @@ namespace Gibson
                 return card;
             }
             card.total = static_cast<double>(bar);
-            card.used = static_cast<double>(std::min(SumFdinfoVramForPdev(files, pdev), bar));
+            card.used = static_cast<double>(std::min(fdinfo.Sum(files, pdev), bar));
             const std::string model = NvidiaModelName(files);
             card.name = model.empty() ? "NVIDIA" : model;
             return card;
@@ -97,7 +97,7 @@ namespace Gibson
             {
                 continue;
             }
-            const CardVram card = ReadCard(m_files, name);
+            const CardVram card = ReadCard(m_files, m_fdinfo, name);
             if (card.total > best.total)
             {
                 best = card;

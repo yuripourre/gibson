@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Probe.h"
+#include "VideoParsers.h"
 
 namespace Gibson
 {
@@ -17,5 +18,6 @@ namespace Gibson
 
     private:
         const HostFiles& m_files;
+        FdinfoVram m_fdinfo;
     };
 }

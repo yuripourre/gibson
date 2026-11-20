@@ -3,6 +3,7 @@
 #include "HostFiles.h"
 
 #include <cstdint>
+#include <set>
 #include <string>
 #include <string_view>
 
@@ -17,6 +18,22 @@ namespace Gibson
     // Sum of VRAM attributed to unique drm-client-id values on `pdev`
     // (for example 0000:01:00.0), from /proc/*/fdinfo/*.
     uint64_t SumFdinfoVramForPdev(const HostFiles& files, std::string_view pdev);
+
+    // The same sum, kept between samples: it remembers which fdinfo files
+    // are the GPU's, so a sample reads only those, plus the processes that
+    // appeared since. A full scan every FullScanEvery samples finds fds that
+    // existing processes opened later.
+    class FdinfoVram
+    {
+    public:
+        static constexpr unsigned FullScanEvery = 30;
+        uint64_t Sum(const HostFiles& files, std::string_view pdev);
+
+    private:
+        unsigned m_sinceFull{};
+        std::set<std::string> m_seen;
+        std::set<std::string> m_clients;
+    };
 
     // The model name from /proc/driver/nvidia/gpus/*/information, or empty.
     std::string NvidiaModelName(const HostFiles& files);

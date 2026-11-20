@@ -45,6 +45,65 @@ namespace Gibson
         EXPECT_EQ(SumFdinfoVramForPdev(files, "0000:01:00.0"), (1048576u + 1024u) * 1024u);
     }
 
+    namespace
+    {
+        struct CountingFiles : FakeFiles
+        {
+            std::string Read(const std::string& path) const override
+            {
+                ++reads;
+                return FakeFiles::Read(path);
+            }
+            mutable int reads{};
+        };
+
+        constexpr const char* Pdev = "0000:01:00.0";
+        std::string Client(int id, int kib)
+        {
+            return "drm-pdev:\t0000:01:00.0\ndrm-client-id:\t" + std::to_string(id) + "\ndrm-memory-vram:\t" + std::to_string(kib) + " KiB\n";
+        }
+    }
+
+    TEST(VideoParsers, FdinfoSamplesReadOnlyTheGpuFilesOnceKnown)
+    {
+        CountingFiles files;
+        files.Add("/proc/100/fdinfo/3", Client(7, 1000));
+        files.Add("/proc/100/fdinfo/0", "pos:\t0\n");
+        files.Add("/proc/100/fdinfo/1", "pos:\t0\n");
+        FdinfoVram vram;
+        EXPECT_EQ(vram.Sum(files, Pdev), 1000u * 1024);
+        files.reads = 0;
+        files.Add("/proc/100/fdinfo/3", Client(7, 2000));
+        EXPECT_EQ(vram.Sum(files, Pdev), 2000u * 1024);
+        EXPECT_EQ(files.reads, 1);
+    }
+
+    TEST(VideoParsers, FdinfoSeesNewProcessesAndForgetsGoneOnes)
+    {
+        FakeFiles files;
+        files.Add("/proc/100/fdinfo/3", Client(7, 1000));
+        FdinfoVram vram;
+        EXPECT_EQ(vram.Sum(files, Pdev), 1000u * 1024);
+        files.Add("/proc/200/fdinfo/5", Client(8, 500));
+        EXPECT_EQ(vram.Sum(files, Pdev), 1500u * 1024);
+        files.Add("/proc/100/fdinfo/3", "");
+        EXPECT_EQ(vram.Sum(files, Pdev), 500u * 1024);
+    }
+
+    TEST(VideoParsers, FdinfoFindsLateFdsOfKnownProcessesOnTheFullScan)
+    {
+        FakeFiles files;
+        files.Add("/proc/100/fdinfo/0", "pos:\t0\n");
+        FdinfoVram vram;
+        EXPECT_EQ(vram.Sum(files, Pdev), 0u);
+        files.Add("/proc/100/fdinfo/9", Client(7, 1000));
+        for (unsigned i = 1; i < FdinfoVram::FullScanEvery; ++i)
+        {
+            EXPECT_EQ(vram.Sum(files, Pdev), 0u);
+        }
+        EXPECT_EQ(vram.Sum(files, Pdev), 1000u * 1024);
+    }
+
     TEST(VideoParsers, ParsesNvidiaModel)
     {
         FakeFiles files;
