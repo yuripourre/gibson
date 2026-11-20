@@ -11,6 +11,7 @@
 #include "parts/SocketsPart.h"
 #include "parts/SymlinksPart.h"
 #include "parts/WallPart.h"
+#include "parts/WebPart.h"
 #include "Station.h"
 
 #include <gtest/gtest.h>
@@ -93,6 +94,30 @@ namespace Gibson
         const LandGeometry out = f.Build(part);
         ASSERT_EQ(out.flows.size(), 2u);
         EXPECT_EQ(out.flows[0].params[1], static_cast<float>(FlowKind::Dashes));
+    }
+
+    TEST(WebPart, StandsOnThePadOnlyWhileBrowserTerminalsAreOn)
+    {
+        Fixture f;
+        WebPart part;
+        EXPECT_FALSE(part.NeedsSnapshot());
+        const LandGeometry off = f.Build(part);
+        EXPECT_TRUE(off.blocks.empty());
+        EXPECT_TRUE(off.boxes.empty());
+
+        part.Set(true, "http://pc:47616");
+        const LandGeometry on = f.Build(part);
+        // The housing around the hole, its lining, the tongue and its contacts.
+        EXPECT_GE(on.blocks.size(), 14u);
+        // A socket on the pad, low enough not to hide the ports behind it.
+        EXPECT_LT(on.boxes[0].max.y - on.boxes[0].min.y, 1.0f);
+        ASSERT_EQ(on.boxes.size(), 1u);
+        EXPECT_EQ(on.boxes[0].pick.uri, WebBeaconUri);
+        EXPECT_EQ(on.boxes[0].pick.detail, "http://pc:47616");
+        // On this computer's pad, in front of the tanks and inside its edge.
+        const Vec3 center = LocalStationCenter(f.context.district);
+        EXPECT_GT(on.boxes[0].min.z, center.z);
+        EXPECT_LE(on.boxes[0].max.z, center.z + LocalScale().padDepth / 2 + 0.05f);
     }
 
     TEST(CircuitsPart, HandsTheRemotesOnAndPulsesForNewOnes)

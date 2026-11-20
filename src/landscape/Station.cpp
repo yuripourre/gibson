@@ -20,6 +20,8 @@ namespace Gibson
         constexpr float TankRail = 0.06f;
         constexpr float TankCap = 0.06f;
         constexpr float TankFoot = 0.05f;
+        // The fill stops this short of the frame's front edge, so it never touches it.
+        constexpr float TankFrontPad = 0.06f;
         constexpr float FillGlowFloor = 0.05f;
         constexpr float FillGlowSpan = 0.3f;
         constexpr float BackPanelShade = 0.75f;
@@ -29,12 +31,14 @@ namespace Gibson
         constexpr float VideoWarmFrom = 0.5f;
         constexpr float VideoWarmSpan = 0.45f;
 
-        constexpr float LocalPadDepth = 4.2f;
-        constexpr float LocalPieceZ = 0.0f;
+        constexpr float LocalPadDepth = 4.8f;
+        // The tanks (and the CPU beside them) stand a little toward the back, leaving the front
+        // strip of the pad for the labels, the ports and the browser terminals.
+        constexpr float LocalPieceZ = -0.35f;
         // Every tank a column of its own, the nearest clear of the outer core ring.
         constexpr float LocalColumnX = 2.35f;
         constexpr float LocalColumnStep = 1.0f;
-        constexpr float LocalPadMargin = 0.45f;
+        constexpr float LocalPadMargin = 0.6f;
         constexpr size_t MaxDiskLabelChars = 8;
         // Wide enough for three disk tanks clear of the pyramid and of each other.
         constexpr float IslandPadWidth = 6.0f;
@@ -171,9 +175,10 @@ namespace Gibson
         // A back panel and the fill first; then the open frame around them,
         // so the fill reads as a column of its own and not as paint on a slab.
         const float back = at.z - depth / 2 + TankBack / 2;
-        const float front = at.z + TankBack / 2;
         out.blocks.push_back(Block(at.x, at.y, back, width - TankRail, height, TankBack, frame * BackPanelShade));
-        out.blocks.push_back(Lit(Block(at.x, at.y + TankFoot, front, width - inset, FillFloor + (height - TankFoot - FillTrim) * fill, depth - TankBack, color), FillGlowFloor + FillGlowSpan * fill));
+        const float fillDepth = depth - TankBack - TankFrontPad;
+        const float fillZ = at.z - depth / 2 + TankBack + fillDepth / 2;
+        out.blocks.push_back(Lit(Block(at.x, at.y + TankFoot, fillZ, width - inset, FillFloor + (height - TankFoot - FillTrim) * fill, fillDepth, color), FillGlowFloor + FillGlowSpan * fill));
         const Vec3 metal = Lighten(frame, FrameLighten);
         out.blocks.push_back(Block(at.x, at.y, at.z, width, TankFoot, depth, metal));
         out.blocks.push_back(Block(at.x, at.y + height, at.z, width, TankCap, depth, metal));

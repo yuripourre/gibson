@@ -9,8 +9,8 @@ namespace Gibson
     // What a double click on the beacon goes to: the QR code of the page.
     inline constexpr const char* WebBeaconUri = "gibson-web://self";
 
-    // A beacon of signal bars on this computer's pad while browser terminals are
-    // on. Hovering says where the page is; a double click shows its QR code.
+    // A USB socket on this computer's pad while browser terminals are
+    // on: the port a phone plugs into. Hovering says where the page is; a click shows its QR code.
     class WebPart : public LandPart
     {
     public:

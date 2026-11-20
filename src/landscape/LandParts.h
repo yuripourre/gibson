@@ -108,7 +108,7 @@ namespace Gibson
 
     // Where the landscape stands: the obelisk at (ox, oz), behind the world.
     // The narrowest this machine's pad gets: room for a full row of port plates.
-    inline constexpr float StationMinHalfWidth = 4.5f;
+    inline constexpr float StationMinHalfWidth = 5.0f;
     // How many columns the apps' block can have, and how many it has at most.
     inline constexpr size_t MaxAppColumns = 6;
 

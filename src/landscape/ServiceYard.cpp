@@ -23,7 +23,7 @@ namespace Gibson
         constexpr float ExtraLabelHeight = 0.16f;
 
         // Out from the pad's edge, still behind the first row of services.
-        constexpr float FenceMargin = 0.3f;
+        constexpr float FenceMargin = 0.12f;
         constexpr float FenceHeight = 0.5f;
         constexpr float FencePostStep = 0.25f;
         constexpr int FenceRails = 3;

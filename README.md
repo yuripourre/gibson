@@ -723,8 +723,8 @@ nothing to install on that device.
   notification does), and keeps them in `$XDG_RUNTIME_DIR/gibson/web-terminals.txt` (readable only by
   you). "Stop Browser Terminals" in the same menu turns it off. Open `http://<address>:47616` (`web-port`), enter the PIN, pick a command and
   type. The phone page has Esc, Tab, Ctrl and arrow buttons.
-- While it is on, a beacon of cyan signal bars stands on this computer's pad (front, right of
-  the CPU's label). Hover it for the address; click it for a window with a QR code that a
+- While it is on, a USB socket (a steel housing with a real hole and a blue tongue) stands at the front right of
+  this computer's pad: the port a phone plugs into. Hover it for the address; click it for a window with a QR code that a
   phone scans to open the page already signed in (the PIN rides after a `#`, which the page
   reads and removes). "Show Browser Terminals QR Code…" in the floor menu does the same.
 - Paired computers learn the port (a `WEBPORT` control frame, like `PORTNAMES`: older Gibsons
