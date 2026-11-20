@@ -107,10 +107,11 @@ namespace Gibson
 
         part.Set(true, "http://pc:47616");
         const LandGeometry on = f.Build(part);
-        // The housing around the hole, its lining, the tongue and its contacts.
-        EXPECT_GE(on.blocks.size(), 14u);
-        // A socket on the pad, low enough not to hide the ports behind it.
-        EXPECT_LT(on.boxes[0].max.y - on.boxes[0].min.y, 1.0f);
+        // One mesh, a tube, and nothing made of blocks.
+        EXPECT_TRUE(on.blocks.empty());
+        ASSERT_EQ(on.models.size(), 1u);
+        EXPECT_EQ(on.models[0].instances.size(), 1u);
+        EXPECT_TRUE(on.models[0].mesh->colored);
         ASSERT_EQ(on.boxes.size(), 1u);
         EXPECT_EQ(on.boxes[0].pick.uri, WebBeaconUri);
         EXPECT_EQ(on.boxes[0].pick.detail, "http://pc:47616");

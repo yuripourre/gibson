@@ -1,6 +1,5 @@
 #include "WebTerminals.h"
 
-#include "ShellBridge.h"
 #include "Sharing.h"
 #include "WebWindows.h"
 #include "Window.h"
@@ -296,16 +295,13 @@ namespace Gibson
         const std::string body = where + "\nPIN " + pin;
         if (announce)
         {
-            // The one time the PIN is shown on screen after a click; a notification could be missed.
+            // Turned on from the menu: the one time the PIN is shown on screen.
             ShowAlert(m_app.window ? m_app.window->Gtk() : nullptr, "Terminals in the browser",
                 "Open this address on a computer or phone on the same network and enter the PIN:\n\n" + body +
                     "\n\nOnly commands started from now on can be seen there. Anyone on the network who learns the PIN can type as you.",
                 {"OK"}, nullptr, [](int) {});
         }
-        else
-        {
-            Notify("Terminals in the browser", body, {}, [](bool, uint32_t) {});
-        }
+        // At startup nothing is shown: the address and PIN are in the log and the runtime file.
         return true;
     }
 #endif

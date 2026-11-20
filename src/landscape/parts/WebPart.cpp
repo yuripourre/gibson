@@ -2,40 +2,104 @@
 
 #include "Station.h"
 
+#include <cmath>
+#include <memory>
+
 namespace Gibson
 {
     namespace
     {
         // The front right corner of the pad, past the ports: the tanks and the ports
         // stand behind it, so it is seen from the front.
-        constexpr float PortX = 4.1f;
-        constexpr float PortZ = 1.75f;
+        constexpr float WellX = 4.1f;
+        constexpr float WellZ = 1.75f;
 
-        // A USB-A socket standing on the pad, opening toward the camera: a solid steel
-        // housing with a real hole in its front, a cavity with a dark back and lining, and
-        // the blue tongue standing in it on the back wall, its contacts raised on it.
-        // Plug a phone's browser in, as it were.
-        constexpr float Width = 1.5f;
-        constexpr float Depth = 0.5f;
-        // The housing above and below the opening, and beside it.
-        constexpr float Cap = 0.09f;
-        constexpr float Side = 0.16f;
-        // The opening.
-        constexpr float OpeningHeight = 0.5f;
-        // How deep the back wall is, so the cavity is Depth - BackWall deep.
-        constexpr float BackWall = 0.1f;
-        constexpr float Lining = 0.02f;
-        constexpr float TongueWidth = 0.92f;
-        constexpr float TongueHeight = 0.1f;
-        constexpr float TongueLength = 0.3f;
-        constexpr float TongueGlow = 0.7f;
-        constexpr float ContactWidth = 0.1f;
-        constexpr float ContactHeight = 0.018f;
-        constexpr float ContactLength = 0.09f;
-        constexpr float ContactStep = 0.21f;
-        constexpr float ContactSetBack = 0.03f;
-        constexpr float ContactGlow = 0.6f;
+        // A tech well, one mesh: a short tube with a closed bottom, stone outside and a
+        // bright cyan inside, so the shaft glows.
+        constexpr float OuterRadius = 0.45f;
+        constexpr float InnerRadius = 0.31f;
+        constexpr float Height = 0.28f;
+        // The floor of the shaft, above the pad, so the shaft has depth.
+        constexpr float FloorHeight = 0.05f;
+        constexpr int Segments = 32;
+        // A touch of white, so the cyan reads as light and not as paint.
+        constexpr float Glow = 0.12f;
         constexpr float PickMargin = 0.05f;
+
+        constexpr float Pi = 3.14159265f;
+
+        // A flat-shaded quad, wound to face `normal`.
+        void Quad(ModelMesh& mesh, Vec3 a, Vec3 b, Vec3 c, Vec3 d, Vec3 normal, Vec3 color)
+        {
+            const auto first = static_cast<uint32_t>(mesh.vertices.size());
+            for (const Vec3& p : {a, b, c, d})
+            {
+                mesh.vertices.push_back({{p.x, p.y, p.z}, {normal.x, normal.y, normal.z}, {color.x, color.y, color.z}});
+            }
+            if (Dot(Cross(b - a, c - a), normal) >= 0)
+            {
+                mesh.indices.insert(mesh.indices.end(), {first, first + 1, first + 2, first, first + 2, first + 3});
+            }
+            else
+            {
+                mesh.indices.insert(mesh.indices.end(), {first, first + 2, first + 1, first, first + 3, first + 2});
+            }
+        }
+
+        // A triangle of the floor or the rim, wound to face up.
+        void Tri(ModelMesh& mesh, Vec3 a, Vec3 b, Vec3 c, Vec3 color)
+        {
+            const auto first = static_cast<uint32_t>(mesh.vertices.size());
+            for (const Vec3& p : {a, b, c})
+            {
+                mesh.vertices.push_back({{p.x, p.y, p.z}, {0, 1, 0}, {color.x, color.y, color.z}});
+            }
+            if (Cross(b - a, c - a).y >= 0)
+            {
+                mesh.indices.insert(mesh.indices.end(), {first, first + 1, first + 2});
+            }
+            else
+            {
+                mesh.indices.insert(mesh.indices.end(), {first, first + 2, first + 1});
+            }
+        }
+
+        std::shared_ptr<const ModelMesh> MakeWellMesh(bool dark)
+        {
+            const Vec3 stone = dark ? Vec3{0.34f, 0.38f, 0.47f} : Vec3{0.58f, 0.63f, 0.72f};
+            const Vec3 rim = dark ? Vec3{0.55f, 0.95f, 1.0f} : Vec3{0.25f, 0.8f, 0.95f};
+            const Vec3 shaft = dark ? Vec3{0.2f, 0.85f, 1.0f} : Vec3{0.15f, 0.7f, 0.95f};
+            auto mesh = std::make_shared<ModelMesh>();
+            for (int i = 0; i < Segments; ++i)
+            {
+                const float a0 = 2 * Pi * static_cast<float>(i) / Segments;
+                const float a1 = 2 * Pi * static_cast<float>(i + 1) / Segments;
+                const Vec3 d0{std::cos(a0), 0, std::sin(a0)}, d1{std::cos(a1), 0, std::sin(a1)};
+                const Vec3 mid = Normalize(d0 + d1);
+                const Vec3 up{0, 1, 0};
+                // The outside, the inside, and the rim between them; the floor of the shaft.
+                Quad(*mesh, d0 * OuterRadius, d1 * OuterRadius, d1 * OuterRadius + up * Height, d0 * OuterRadius + up * Height, mid, stone);
+                Quad(*mesh, d0 * InnerRadius + up * FloorHeight, d1 * InnerRadius + up * FloorHeight, d1 * InnerRadius + up * Height,
+                    d0 * InnerRadius + up * Height, Vec3{0, 0, 0} - mid, shaft);
+                Quad(*mesh, d0 * InnerRadius + up * Height, d1 * InnerRadius + up * Height, d1 * OuterRadius + up * Height, d0 * OuterRadius + up * Height, up, rim);
+                Tri(*mesh, Vec3{0, FloorHeight, 0}, d0 * InnerRadius + up * FloorHeight, d1 * InnerRadius + up * FloorHeight, shaft);
+            }
+            mesh->size = {OuterRadius * 2, Height, OuterRadius * 2};
+            mesh->colored = true;
+            return mesh;
+        }
+
+        // The same well keeps the same mesh, so it is sent to the GPU once.
+        std::shared_ptr<const ModelMesh> WellMesh(bool dark)
+        {
+            static std::shared_ptr<const ModelMesh> meshes[2];
+            auto& mesh = meshes[dark ? 1 : 0];
+            if (!mesh)
+            {
+                mesh = MakeWellMesh(dark);
+            }
+            return mesh;
+        }
     }
 
     void WebPart::Build(LandContext& context, LandGeometry& out) const
@@ -44,47 +108,13 @@ namespace Gibson
         {
             return;
         }
-        const Signals& signals = SignalsFor(context.dark);
         const Vec3 center = LocalStationCenter(context.district);
-        const float x = center.x + PortX, z = center.z + PortZ;
+        const float x = center.x + WellX, z = center.z + WellZ;
         const float base = LocalScale().padHeight;
-        // Brushed steel: light against the dark pad, mid grey against the light one.
-        const Vec3 steel = context.dark ? Vec3{0.74f, 0.78f, 0.84f} : Vec3{0.42f, 0.46f, 0.53f};
-        const Vec3 inside{0.03f, 0.04f, 0.06f};
+        AddModelInstance(out, WellMesh(context.dark), {{x, base, z}, 1, {1, 1, 1}, Glow});
 
-        const float height = 2 * Cap + OpeningHeight;
-        const float openingY = base + Cap + OpeningHeight / 2;
-        const float openingWidth = Width - 2 * Side;
-        const float cavityBack = z - Depth / 2 + BackWall;
-        const float cavityDepth = Depth - BackWall;
-        const float cavityZ = cavityBack + cavityDepth / 2;
-
-        // The housing: floor and roof of the hole, its two sides, and its back.
-        out.blocks.push_back(Block(x, base + Cap / 2, z, Width, Cap, Depth, steel));
-        out.blocks.push_back(Block(x, base + height - Cap / 2, z, Width, Cap, Depth, steel));
-        out.blocks.push_back(Block(x - Width / 2 + Side / 2, openingY, z, Side, OpeningHeight, Depth, steel));
-        out.blocks.push_back(Block(x + Width / 2 - Side / 2, openingY, z, Side, OpeningHeight, Depth, steel));
-        out.blocks.push_back(Block(x, openingY, z - Depth / 2 + BackWall / 2, openingWidth, OpeningHeight, BackWall, inside));
-        // The lining of the cavity, dark, so the hole reads as a hole.
-        out.blocks.push_back(Block(x, base + Cap + Lining / 2, cavityZ, openingWidth, Lining, cavityDepth, inside));
-        out.blocks.push_back(Block(x, base + Cap + OpeningHeight - Lining / 2, cavityZ, openingWidth, Lining, cavityDepth, inside));
-        out.blocks.push_back(Block(x - openingWidth / 2 + Lining / 2, openingY, cavityZ, Lining, OpeningHeight - 2 * Lining, cavityDepth, inside));
-        out.blocks.push_back(Block(x + openingWidth / 2 - Lining / 2, openingY, cavityZ, Lining, OpeningHeight - 2 * Lining, cavityDepth, inside));
-
-        // The tongue, lit blue like a USB 3 port, reaching from the back wall, with its contacts.
-        const float tongueZ = cavityBack + TongueLength / 2;
-        out.blocks.push_back(Lit(Block(x, openingY, tongueZ, TongueWidth, TongueHeight, TongueLength, signals.down), TongueGlow));
-        const float contactZ = cavityBack + TongueLength - ContactSetBack - ContactLength / 2;
-        for (int i = 0; i < 4; ++i)
-        {
-            const float contactX = x + (static_cast<float>(i) - 1.5f) * ContactStep;
-            out.blocks.push_back(Lit(Block(contactX, openingY + TongueHeight / 2 + ContactHeight / 2, contactZ, ContactWidth, ContactHeight, ContactLength,
-                                         signals.warn * 3.0f),
-                ContactGlow));
-        }
-
-        out.boxes.push_back({{x - Width / 2 - PickMargin, base, z - Depth / 2 - PickMargin},
-            {x + Width / 2 + PickMargin, base + height, z + Depth / 2 + PickMargin},
-            {"Terminals in the browser", m_detail, {x, base + height, z}, 0, WebBeaconUri}});
+        out.boxes.push_back({{x - OuterRadius - PickMargin, base, z - OuterRadius - PickMargin},
+            {x + OuterRadius + PickMargin, base + Height, z + OuterRadius + PickMargin},
+            {"Terminals in the browser", m_detail, {x, base + Height, z}, 0, WebBeaconUri}});
     }
 }
