@@ -20,8 +20,9 @@ namespace Gibson
 
         struct TerminalSessions
         {
-            // The one command running in its sessions, or empty when they
-            // disagree (a shell, sitting idle, does not count as a command).
+            // The one command running in all its sessions, or empty when they
+            // disagree. A session at an idle shell disagrees with them too: a plain
+            // terminal window is open, so the terminal keeps its own icon.
             std::string foreground;
             std::vector<ClaudeSession> claude;
         };
@@ -55,8 +56,17 @@ namespace Gibson
                     }
                 }
                 const std::string foreground = ForegroundCommand(processes);
-                if (foreground.empty() || mixed)
+                if (mixed)
                 {
+                    continue;
+                }
+                if (foreground.empty())
+                {
+                    if (!processes.empty())
+                    {
+                        out.foreground.clear();
+                        mixed = true;
+                    }
                     continue;
                 }
                 if (!out.foreground.empty() && out.foreground != foreground)

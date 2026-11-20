@@ -381,6 +381,27 @@ namespace Gibson
         EXPECT_TRUE(units[0].foreground.empty());
     }
 
+    TEST(AppProbe, APlainShellWindowKeepsTheTerminalsOwnIcon)
+    {
+        FakeFiles files;
+        const std::string sessions = "/home/me/.claude/sessions/";
+        const std::string slice = std::string(Manager) + "app.slice/app-org.gnome.Terminal.slice/";
+        AddCgroup(files, slice, 3, 100, 1000);
+        files.Add(slice + "vte-spawn-1.scope/cgroup.procs", "20\n");
+        files.Add("/proc/20/comm", "claude\n");
+        files.Add("/proc/20/stat", "20 (claude) S 1 20 20 0 20 0 0 0 0 0 0 0 0 0 20 0 1 0 777 0\n");
+        files.Add(sessions + "20.json", R"({"pid":20,"sessionId":"a-b","cwd":"/home/me/src","procStart":"777","status":"busy"})");
+        // A window just opened, at its prompt: its shell is the foreground.
+        files.Add(slice + "vte-spawn-2.scope/cgroup.procs", "30\n");
+        files.Add("/proc/30/comm", "bash\n");
+        files.Add("/proc/30/stat", "30 (bash) S 1 30 30 0 30\n");
+        const auto units = ReadWith(AppProbe{files, Manager, sessions}).units;
+        ASSERT_EQ(units.size(), 1u);
+        EXPECT_TRUE(units[0].foreground.empty());
+        // Claude is still seen there, for its lamp.
+        EXPECT_EQ(units[0].claude.size(), 1u);
+    }
+
     TEST(AppProbe, UsesAnAppImageDirIcon)
     {
         FakeFiles files;
