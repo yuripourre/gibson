@@ -52,6 +52,8 @@ namespace Gibson
         // Where each other Gibson computer stands, by its IP address, so the
         // wires to it end at its island (PeersPart).
         std::map<std::string, Vec3> peerWireAnchors;
+        // The bus to each of them, by address: the one wire their traffic runs along.
+        std::map<std::string, WirePath> peerWirePaths;
         // Shown apps that may own sockets (AppsPart), keyed by RunningApp.name.
         std::map<std::string, AppWireOrigin> appWireOrigins;
     };

@@ -761,6 +761,29 @@ namespace Gibson
         }
     }
 
+    void ShareService::SetLocalUpdate(const std::string& label)
+    {
+        const std::string key = "update-install";
+        if (label.empty())
+        {
+            if (m_localGen.erase(key) > 0)
+            {
+                LocalGenChanged(true);
+            }
+            return;
+        }
+        LocalGenJob& local = m_localGen[key];
+        if (local.startedAt == 0)
+        {
+            local.startedAt = Now();
+        }
+        local.job.running = true;
+        local.job.label = label;
+        local.job.worker = UpdateWorkerName;
+        local.job.progress = -1;
+        LocalGenChanged(true);
+    }
+
     void ShareService::SetLocalWebPort(uint16_t port)
     {
         if (m_running)

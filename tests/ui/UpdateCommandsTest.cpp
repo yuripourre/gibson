@@ -25,6 +25,8 @@ namespace Gibson
         EXPECT_EQ(command.front(), "tar");
         const auto has = [&](const std::string& part) { return std::find(command.begin(), command.end(), part) != command.end(); };
         EXPECT_TRUE(has("--exclude=./build"));
+        // Other build folders (build-asan, build-deploy…) are as big and would pass the size limit.
+        EXPECT_TRUE(has("--exclude=./build-*"));
         EXPECT_TRUE(has("--exclude=./.git"));
         EXPECT_TRUE(has("--exclude=./.cache"));
         EXPECT_TRUE(has("/src/gibson"));

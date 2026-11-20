@@ -30,6 +30,7 @@ namespace Gibson
     void PeersPart::Update(const SystemSnapshot&, LandContext& context)
     {
         context.peerWireAnchors = WireAnchors(context.district);
+        context.peerWirePaths = WirePaths(context.district);
     }
 
     bool PeersPart::SetDrop(const std::string& fingerprint, bool accepted, const std::string& hint)
@@ -68,20 +69,39 @@ namespace Gibson
         // From the back of this computer's pad to the front of the island in
         // `slot`, in right angles like a board's traces. The farther out an
         // island, the sooner its trace turns, so no two traces cross.
-        void BuildBus(const LandContext& context, size_t slot, bool lit, LandGeometry& out)
+        WirePath BusPath(const District& district, size_t slot)
         {
             const float middle = static_cast<float>(PeerSlots::MaxDoors - 1) / 2.0f;
             const float offset = static_cast<float>(slot) - middle;
-            const Vec3 island = IslandCenter(context.district, slot, PeerSlots::MaxDoors);
-            const Vec3 station = LocalStationCenter(context.district);
+            const Vec3 island = IslandCenter(district, slot, PeerSlots::MaxDoors);
+            const Vec3 station = LocalStationCenter(district);
             const float sx = station.x + offset * BusLanePitch;
             const float sz = station.z - LocalScale().padDepth / 2;
             const float ez = IslandFrontEdge(island);
             const float turn = ez + BusTurnNear + BusTurnSpan * std::fabs(offset) / middle;
+            return {{{sx, 0, sz}, {sx, 0, turn}, {island.x, 0, turn}, {island.x, 0, ez}}};
+        }
+
+        void BuildBus(const LandContext& context, size_t slot, bool lit, LandGeometry& out)
+        {
             const Vec3 color = SignalsFor(context.dark).trace;
             const float alpha = lit ? BusAlpha : BusAwayAlpha;
-            AddPolyline(out, {{sx, 0, sz}, {sx, 0, turn}, {island.x, 0, turn}, {island.x, 0, ez}}, BusWidth, FlowKind::Trace, color, alpha);
+            AddPolyline(out, BusPath(context.district, slot).points, BusWidth, FlowKind::Trace, color, alpha);
         }
+    }
+
+    std::map<std::string, WirePath> PeersPart::WirePaths(const District& district) const
+    {
+        std::map<std::string, WirePath> paths;
+        for (size_t slot = 0; slot < m_slots.Slots().size(); ++slot)
+        {
+            const PeerView* peer = m_slots.At(slot);
+            if (peer != nullptr && !peer->self && !peer->address.empty())
+            {
+                paths[peer->address] = BusPath(district, slot);
+            }
+        }
+        return paths;
     }
 
     namespace
@@ -176,6 +196,7 @@ namespace Gibson
         const Signals& signals = SignalsFor(context.dark);
         // Circuits run after this part: they take the wires' ends from here.
         context.peerWireAnchors = WireAnchors(context.district);
+        context.peerWirePaths = WirePaths(context.district);
         const double now = static_cast<double>(g_get_real_time()) / G_USEC_PER_SEC;
         const auto raised = [&](const std::string& uri) { return Raised(uri, context.now); };
         for (size_t slot = 0; slot < m_slots.Slots().size(); ++slot)

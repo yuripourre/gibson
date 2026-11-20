@@ -181,6 +181,26 @@ namespace Gibson
         EXPECT_FLOAT_EQ(Batch(lone, WorkerFigure().hat).instances[0].tint[0], WorkerColorsOf("tm").hat.x);
     }
 
+    TEST(Workers, AnUpdateBeingInstalledStandsAsARedWorkerEvenWithNoWorkers)
+    {
+        PeerView peer = Peer("b", "Conan", PeerState::Online);
+        EXPECT_EQ(Figures(Build({peer})), 0u);
+        peer.gen.running = true;
+        peer.gen.label = "Updating Gibson (from studio)";
+        peer.gen.worker = UpdateWorkerName;
+        const LandGeometry updating = Build({peer});
+        EXPECT_EQ(Figures(updating), 1u);
+        EXPECT_FLOAT_EQ(Batch(updating, WorkerFigure().hat).instances[0].tint[0], WorkerColorsOf(UpdateWorkerName).hat.x);
+        EXPECT_GT(WorkerColorsOf(UpdateWorkerName).hat.x, 0.8f);
+        EXPECT_LT(WorkerColorsOf(UpdateWorkerName).hat.z, 0.3f);
+        PeersPart part;
+        part.Set({peer});
+        EXPECT_TRUE(part.ChangesOverTime(Context(), 0));
+        // Any other job on a computer with no worker list stays as before: no figure.
+        peer.gen.worker = "tm";
+        EXPECT_EQ(Figures(Build({peer})), 0u);
+    }
+
     TEST(Workers, AJobWithoutProgressStillShowsABusyBar)
     {
         PeerView peer = Peer("b", "Hunyuan", PeerState::Online);

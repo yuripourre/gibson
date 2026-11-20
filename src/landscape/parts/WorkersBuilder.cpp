@@ -49,20 +49,30 @@ namespace Gibson
     std::vector<PadFigure> PadFigures(const PeerView& peer)
     {
         std::vector<PadFigure> figures;
+        auto running = RunningGenJobs(peer);
+        // A computer with no workers still shows the update it is installing, and nothing else.
         if (peer.workers.empty())
+        {
+            std::erase_if(running, [](const PeerGenJob* job) { return job->worker != UpdateWorkerName; });
+        }
+        if (peer.workers.empty() && running.empty())
         {
             return figures;
         }
         int other = 0;
-        for (const PeerGenJob* job : RunningGenJobs(peer))
+        for (const PeerGenJob* job : running)
         {
             PadFigure figure;
             figure.job = job;
-            figure.worker = job->worker.empty() ? peer.workers.front().name : job->worker;
+            figure.worker = !job->worker.empty() ? job->worker : peer.workers.empty() ? std::string(DefaultWorkerName) : peer.workers.front().name;
             // This computer's own job by its key, so its menu stops that one; another's by its place.
             const std::string name = peer.self && !job->key.empty() ? job->key : "job" + std::to_string(++other);
             figure.uri = MakeWorkerUri(peer.fingerprint, figure.worker, name);
             figures.push_back(std::move(figure));
+        }
+        if (peer.workers.empty())
+        {
+            return figures;
         }
         const std::string slot = SlotWorker(peer).name;
         for (int i = 1; i <= FreeJobSlots(peer); ++i)
@@ -86,7 +96,12 @@ namespace Gibson
 
     bool AnyWorkerBusy(const PeerView& peer)
     {
-        return peer.gen.running && !peer.workers.empty();
+        if (!peer.workers.empty())
+        {
+            return peer.gen.running;
+        }
+        const auto jobs = RunningGenJobs(peer);
+        return std::any_of(jobs.begin(), jobs.end(), [](const PeerGenJob* job) { return job->worker == UpdateWorkerName; });
     }
 
     std::string MakeWorkerUri(const std::string& fingerprint, const std::string& worker, const std::string& figure)

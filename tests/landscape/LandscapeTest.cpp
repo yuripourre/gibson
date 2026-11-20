@@ -263,6 +263,45 @@ namespace Gibson
         EXPECT_EQ(out.boxes[1].pick.detail, "1 connection, still connecting · port 22");
     }
 
+    TEST(BuildCircuits, APeerWithABusHasThatOneWireAndItsPulsesRunAlongIt)
+    {
+        const std::map<std::string, Vec3> anchors{{"a", {5, 0, -40}}};
+        // The bus: out the back of the pad, across, and up to the island's door: two turns.
+        const WirePath bus{{{1, 0, -3}, {1, 0, -20}, {5, 0, -20}, {5, 0, -37}}};
+        const std::map<std::string, WirePath> paths{{"a", bus}};
+        const auto remotes = AggregateRemotes({Connection("a", 443)}, {}, 24);
+
+        // No second trace to the island: the bus is its wire.
+        LandGeometry out;
+        BuildCircuits(Here, remotes, {}, true, out, anchors, {}, paths);
+        EXPECT_TRUE(out.flows.empty());
+
+        // New traffic out runs the bus from the pad to the door, leg after leg with no gap, and back the other way.
+        std::vector<Pulse> pulses;
+        SystemSnapshot snapshot;
+        snapshot.activeOpens = 1;
+        SpawnConnectionPulses(pulses, Here, remotes, {}, snapshot, 5, SignalsFor(true), Fixed(0), anchors, {}, paths);
+        ASSERT_EQ(pulses.size(), 3u);
+        for (size_t i = 0; i < pulses.size(); ++i)
+        {
+            EXPECT_FLOAT_EQ(pulses[i].x0, bus.points[i].x);
+            EXPECT_FLOAT_EQ(pulses[i].z0, bus.points[i].z);
+            EXPECT_FLOAT_EQ(pulses[i].x1, bus.points[i + 1].x);
+            EXPECT_FLOAT_EQ(pulses[i].z1, bus.points[i + 1].z);
+            if (i > 0)
+            {
+                EXPECT_FLOAT_EQ(pulses[i].start, pulses[i - 1].start + pulses[i - 1].duration);
+            }
+        }
+        std::vector<Pulse> back;
+        AddWirePathPulse(back, bus, false, 0, Vec3{1, 1, 1});
+        ASSERT_EQ(back.size(), 3u);
+        EXPECT_FLOAT_EQ(back[0].x0, 5);
+        EXPECT_FLOAT_EQ(back[0].z0, -37);
+        EXPECT_FLOAT_EQ(back[2].x1, 1);
+        EXPECT_FLOAT_EQ(back[2].z1, -3);
+    }
+
     TEST(BuildCircuits, WiresEndAtAPeersIslandWithoutANodeOfTheirOwn)
     {
         const std::map<std::string, Vec3> anchors{{"a", {5, 0, -40}}};

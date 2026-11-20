@@ -65,8 +65,14 @@ namespace Gibson
             return origin->second.place;
         }
 
-        WirePath HostWirePath(const District& district, const Remote& remote, Vec3 destination, const std::optional<Vec3>& appOrigin)
+        WirePath HostWirePath(const District& district, const Remote& remote, Vec3 destination, const std::optional<Vec3>& appOrigin,
+            const std::map<std::string, WirePath>& peerPaths)
         {
+            // Another Gibson computer has its bus, and traffic runs along that.
+            if (const auto bus = peerPaths.find(remote.address); bus != peerPaths.end())
+            {
+                return bus->second;
+            }
             if (appOrigin)
             {
                 return AppWirePath(district, remote.address, *appOrigin, destination);
@@ -230,7 +236,8 @@ namespace Gibson
 
     void SpawnConnectionPulses(std::vector<Pulse>& pulses, const District& district, const std::vector<Remote>& remotes,
         const std::set<std::string>& known, const SystemSnapshot& snapshot, float now, const Signals& signals, const Random& random,
-        const std::map<std::string, Vec3>& peerAnchors, const std::map<std::string, AppWireOrigin>& appOrigins)
+        const std::map<std::string, Vec3>& peerAnchors, const std::map<std::string, AppWireOrigin>& appOrigins,
+        const std::map<std::string, WirePath>& peerPaths)
     {
         const std::map<std::string, Vec3> ends = WireEnds(district, remotes, peerAnchors);
         int budget = MaxPulsesPerSample;
@@ -242,7 +249,7 @@ namespace Gibson
             if (budget > 0 && !known.count(remote.address) && !remote.incoming)
             {
                 const Vec3 node = RemoteNodePosition(district, remote.address, ends);
-                const WirePath path = HostWirePath(district, remote, node, SingleAppOrigin(remote, appOrigins));
+                const WirePath path = HostWirePath(district, remote, node, SingleAppOrigin(remote, appOrigins), peerPaths);
                 AddWirePathPulse(pulses, path, true, start, outColor);
                 start += 0.12f;
                 --budget;
@@ -255,7 +262,7 @@ namespace Gibson
             {
                 const Remote& remote = remotes[Pick(random, remotes.size())];
                 const Vec3 node = RemoteNodePosition(district, remote.address, ends);
-                const WirePath path = HostWirePath(district, remote, node, SingleAppOrigin(remote, appOrigins));
+                const WirePath path = HostWirePath(district, remote, node, SingleAppOrigin(remote, appOrigins), peerPaths);
                 AddWirePathPulse(pulses, path, true, start, outColor);
                 start += 0.12f;
             }
@@ -271,7 +278,7 @@ namespace Gibson
             {
                 const Remote& remote = incoming.empty() ? remotes[Pick(random, remotes.size())] : *incoming[Pick(random, incoming.size())];
                 const Vec3 node = RemoteNodePosition(district, remote.address, ends);
-                const WirePath path = HostWirePath(district, remote, node, SingleAppOrigin(remote, appOrigins));
+                const WirePath path = HostWirePath(district, remote, node, SingleAppOrigin(remote, appOrigins), peerPaths);
                 AddWirePathPulse(pulses, path, false, start, signals.up);
                 start += 0.12f;
             }
@@ -286,7 +293,8 @@ namespace Gibson
     }
 
     void BuildCircuits(const District& district, const std::vector<Remote>& remotes, const std::vector<Pulse>& pulses, bool dark,
-        LandGeometry& out, const std::map<std::string, Vec3>& peerAnchors, const std::map<std::string, AppWireOrigin>& appOrigins)
+        LandGeometry& out, const std::map<std::string, Vec3>& peerAnchors, const std::map<std::string, AppWireOrigin>& appOrigins,
+        const std::map<std::string, WirePath>& peerPaths)
     {
         const Palette& palette = PaletteFor(dark);
         const Signals& signals = SignalsFor(dark);
@@ -311,7 +319,8 @@ namespace Gibson
                     needObelisk = true;
                 }
             }
-            if (!commandOnly)
+            // A peer's wire is its bus, drawn by the island's part.
+            if (!commandOnly && !peerPaths.count(remote.address))
             {
                 for (const auto& [app, count] : remote.appCounts)
                 {

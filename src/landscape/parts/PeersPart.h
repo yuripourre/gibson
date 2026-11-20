@@ -47,6 +47,8 @@ namespace Gibson
 
         // The island of each computer with a known address, by that address.
         std::map<std::string, Vec3> WireAnchors(const District& district) const;
+        // The bus to each of them, by address, from this computer's pad to the island's door.
+        std::map<std::string, WirePath> WirePaths(const District& district) const;
 
     private:
         // A figure on its way out of its hat or back in.

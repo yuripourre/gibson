@@ -53,6 +53,10 @@ namespace Gibson
         constexpr const char* AcceptAction = "accept";
         constexpr const char* DeclineAction = "decline";
         constexpr int PrivateFolderMode = 0700;
+        constexpr const char* InstallLogName = "update.log";
+        // How often the installer's log is read, and when a silent install stops being shown.
+        constexpr guint InstallPollSeconds = 2;
+        constexpr gint64 InstallGiveUpSeconds = 45 * 60;
 
         std::string UserFolder(const char* base, const char* name)
         {
@@ -217,6 +221,13 @@ namespace Gibson
         }
         raw.push_back(nullptr);
         g_autoptr(GError) error = nullptr;
+        // What the installer adds to its log from now on says how it went.
+        const std::string log = UserFolder(g_get_user_data_dir(), UpdateFolder) + "/" + InstallLogName;
+        goffset logOffset = 0;
+        if (GStatBuf info{}; g_stat(log.c_str(), &info) == 0)
+        {
+            logOffset = info.st_size;
+        }
         const GSpawnFlags flags = static_cast<GSpawnFlags>(G_SPAWN_SEARCH_PATH | G_SPAWN_STDOUT_TO_DEV_NULL | G_SPAWN_STDERR_TO_DEV_NULL);
         if (!g_spawn_async(nullptr, raw.data(), nullptr, flags, nullptr, nullptr, nullptr, &error))
         {
@@ -235,6 +246,63 @@ namespace Gibson
         const char* after = "Gibson restarts when it is done.";
 #endif
         m_notifier.Note("Updating Gibson", "Building the version from " + sender + ". " + after, {}, nullptr);
+        WatchInstall(sender, logOffset);
+    }
+
+    bool UpdateActions::InstallEnded(goffset logOffset) const
+    {
+        const std::string log = UserFolder(g_get_user_data_dir(), UpdateFolder) + "/" + InstallLogName;
+        g_autofree char* text = nullptr;
+        gsize size = 0;
+        if (!g_file_get_contents(log.c_str(), &text, &size, nullptr) || static_cast<goffset>(size) <= logOffset)
+        {
+            return false;
+        }
+        const std::string added(text + logOffset, size - static_cast<gsize>(logOffset));
+        return added.find("\ndone\n") != std::string::npos || added.rfind("done\n", 0) == 0 || added.find("FAILED:") != std::string::npos;
+    }
+
+    void UpdateActions::WatchInstall(const std::string& sender, goffset logOffset)
+    {
+        ShareService* service = m_host.Service();
+        if (!service)
+        {
+            return;
+        }
+        service->SetLocalUpdate("Updating Gibson (from " + sender + ")");
+        m_installStarted = g_get_monotonic_time();
+        if (m_installTimer != 0)
+        {
+            g_source_remove(m_installTimer);
+        }
+        struct Watch
+        {
+            UpdateActions* self;
+            goffset offset;
+            std::weak_ptr<int> alive;
+        };
+        auto* watch = new Watch{this, logOffset, m_host.Alive()};
+        m_installTimer = g_timeout_add_seconds(InstallPollSeconds, [](gpointer data) -> gboolean {
+            auto* w = static_cast<Watch*>(data);
+            if (w->alive.expired())
+            {
+                delete w;
+                return G_SOURCE_REMOVE;
+            }
+            UpdateActions* self = w->self;
+            const bool tooLong = g_get_monotonic_time() - self->m_installStarted > InstallGiveUpSeconds * G_USEC_PER_SEC;
+            if (!self->InstallEnded(w->offset) && !tooLong)
+            {
+                return G_SOURCE_CONTINUE;
+            }
+            if (ShareService* service = self->m_host.Service())
+            {
+                service->SetLocalUpdate("");
+            }
+            self->m_installTimer = 0;
+            delete w;
+            return G_SOURCE_REMOVE;
+        }, watch);
     }
 
     void UpdateActions::Register(ActionRegistry& actions)

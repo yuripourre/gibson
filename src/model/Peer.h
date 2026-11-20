@@ -103,6 +103,9 @@ namespace Gibson
     constexpr size_t MaxSharedCommands = 12;
     constexpr size_t MaxSharedCommandBytes = 4096;
 
+    // The worker name of the update a computer is installing (shown as a blue figure at work).
+    inline constexpr const char* UpdateWorkerName = "update";
+
     // A generation job running on a computer (its GENJOB frames), for its door
     // and hover card.
     struct PeerGenJob

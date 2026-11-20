@@ -1,5 +1,7 @@
 #include "WorkerFigure.h"
 
+#include "Peer.h"
+
 #include <glib.h>
 
 #include <algorithm>
@@ -47,6 +49,8 @@ namespace Gibson
         // The default worker: a builder's yellow with a green plus (dark enough to read on it).
         constexpr Vec3 DefaultHat = Hex(0xffd84a);
         constexpr Vec3 DefaultCross = Hex(0x1e9e4a);
+        // The update being installed: a clear red, apart from the pink among the others (not left to the name's hash).
+        constexpr Vec3 UpdateHat = Hex(0xe5322d);
         // Every other worker: saturated, so they read on the navy floor by
         // night and the pale board by day, far enough apart to tell side by
         // side, and none of them yellow or green, the default worker's.
@@ -205,6 +209,10 @@ namespace Gibson
         if (worker == DefaultWorkerName)
         {
             return {DefaultHat, DefaultCross};
+        }
+        if (worker == UpdateWorkerName)
+        {
+            return {UpdateHat, DarkCross};
         }
         // FNV-1a over the name, mixed (splitmix64's finish): the same name, the same hue, on every computer.
         uint64_t hash = 0xcbf29ce484222325ull;

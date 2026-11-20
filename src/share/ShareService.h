@@ -144,6 +144,8 @@ namespace Gibson
         void SetLocalPortNames(const std::vector<PeerPortName>& names);
         // Where we serve browser terminals (0: nowhere), for watchers to open (WEBPORT).
         void SetLocalWebPort(uint16_t port);
+        // An update is being installed here (the label says from whom), shown as a worker at work; empty: it ended.
+        void SetLocalUpdate(const std::string& label);
         // Whether paired computers may run commands here, from now on.
         void SetRemoteCommands(bool on) { m_exec.enabled = on; }
         bool RemoteCommands() const { return m_exec.enabled; }

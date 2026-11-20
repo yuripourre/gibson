@@ -35,6 +35,9 @@ namespace Gibson
         void Finish(const std::string& fingerprint, const std::string& name, const std::string& archive, bool ok, const std::string& error);
         // Builds and installs what arrived, in the background, and restarts.
         void Apply(const std::string& sender, const std::string& archive);
+        // Shows the install as a blue worker until the installer's log says it ended (or too long passes).
+        void WatchInstall(const std::string& sender, goffset logOffset);
+        bool InstallEnded(goffset logOffset) const;
 
         AppContext& m_app;
         ShareHost& m_host;
@@ -42,5 +45,8 @@ namespace Gibson
         ShareNotifier& m_notifier;
         // Computers an update is being made or sent to.
         std::set<std::string> m_busy;
+        // The install being watched: when it began (monotonic µs), and the timer that polls its log.
+        gint64 m_installStarted{};
+        guint m_installTimer{};
     };
 }

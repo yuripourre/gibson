@@ -93,13 +93,15 @@ namespace Gibson
     // previous sample had.
     void SpawnConnectionPulses(std::vector<Pulse>& pulses, const District& district, const std::vector<Remote>& remotes,
         const std::set<std::string>& known, const SystemSnapshot& snapshot, float now, const Signals& signals, const Random& random,
-        const std::map<std::string, Vec3>& peerAnchors = {}, const std::map<std::string, AppWireOrigin>& appOrigins = {});
+        const std::map<std::string, Vec3>& peerAnchors = {}, const std::map<std::string, AppWireOrigin>& appOrigins = {},
+        const std::map<std::string, WirePath>& peerPaths = {});
 
     // Hosts and the traces to them (dashed while still connecting), the first
     // six labelled, and the pulses in flight. Hosts that are other Gibson
     // computers (`peerAnchors`) get traces to their island and no node of
-    // their own.
+    // their own. A host with a path in `peerPaths` (the bus to its island) has
+    // that one wire: no other trace is drawn to it, and its pulses run along it.
     void BuildCircuits(const District& district, const std::vector<Remote>& remotes, const std::vector<Pulse>& pulses, bool dark,
         LandGeometry& out, const std::map<std::string, Vec3>& peerAnchors = {},
-        const std::map<std::string, AppWireOrigin>& appOrigins = {});
+        const std::map<std::string, AppWireOrigin>& appOrigins = {}, const std::map<std::string, WirePath>& peerPaths = {});
 }
