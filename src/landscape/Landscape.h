@@ -83,7 +83,12 @@ namespace Gibson
         // Services and workers wander the scene, or all stand at home.
         void SetFiguresRoam(bool roam);
         // A weak computer: animation beats at a fraction of the pace.
-        void SetLowPower(bool lowPower) { m_lowPower = lowPower; }
+        void SetLowPower(bool lowPower)
+        {
+            m_lowPower = lowPower;
+            m_context.lowPower = lowPower;
+            m_dirty = true;
+        }
         // Every figure runs home while this holds (Ctrl).
         void SetRecall(bool recall);
         // The services recognised by port, shown on the plates; must outlive the landscape.

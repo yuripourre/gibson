@@ -21,6 +21,9 @@ namespace Gibson
         constexpr float PercentLift = 1.45f;
         constexpr float PickHalf = 0.45f;
         constexpr float BarGlow = 0.6f;
+        // A job that reports no progress: a short glowing piece sweeps along the bar, this fraction of its width, this many times a second.
+        constexpr float SweepShare = 0.3f;
+        constexpr float SweepHertz = 0.7f;
 
         const PeerWorker* WorkerNamed(const PeerView& peer, const std::string& name)
         {
@@ -142,6 +145,17 @@ namespace Gibson
                 percent.upright = true;
                 percent.y = baseY + h * PercentLift;
                 out.labels.push_back(percent);
+            }
+            else if (busy)
+            {
+                // No progress to show: the bar still says the worker is at work.
+                const float y = baseY + h * BarLift;
+                const float width = h * BarWidth;
+                const float piece = width * SweepShare;
+                const float reach = (width - piece) / 2;
+                const float at = x + reach * std::sin(now * 2 * Pi * SweepHertz);
+                out.blocks.push_back(Block(x, y, z, width, h * BarHeight, h * BarDepth, signals.stone));
+                out.blocks.push_back(Lit(Block(at, y, z + h * BarDepth * 0.1f, piece, h * BarHeight * 1.05f, h * BarDepth * 1.1f, signals.ok), BarGlow));
             }
             const float top = baseY + h * WorkerFigureTop(pose);
             // The job's label while it runs; the computer and what the figure is otherwise.

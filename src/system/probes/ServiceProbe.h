@@ -46,5 +46,11 @@ namespace Gibson
         // The system bus, opened on first use. Null until then, and after a failed refresh.
         Bus* m_bus{};
         std::vector<SystemService> m_last;
+        // The unit files (a scan of every unit folder by the manager) and the loaded units are asked
+        // for far less often than the monitor samples: each is kept, and asked again after its own wait.
+        std::vector<UnitFileRecord> m_files;
+        std::vector<LoadedUnitRecord> m_units;
+        int64_t m_filesAt{};
+        int64_t m_unitsAt{};
     };
 }

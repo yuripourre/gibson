@@ -159,6 +159,8 @@ namespace Gibson
                     m_previews->Toggle();
                 }
             }
+            // The files come or go with it.
+            m_actions.Run("refresh", "");
             m_app.frames->Ambient();
             m_app.frames->Invalidate();
         });

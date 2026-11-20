@@ -12,6 +12,9 @@ namespace Gibson
     namespace
     {
         constexpr int BusTimeoutMs = 2000;
+        // How long the manager's answers are kept: its scan of every unit file is the costly one.
+        constexpr int64_t FilesEveryUs = 60 * G_USEC_PER_SEC;
+        constexpr int64_t UnitsEveryUs = 5 * G_USEC_PER_SEC;
         constexpr const char* BusName = "org.freedesktop.systemd1";
         constexpr const char* BusPath = "/org/freedesktop/systemd1";
         constexpr const char* BusInterface = "org.freedesktop.systemd1.Manager";
@@ -214,16 +217,43 @@ namespace Gibson
             m_last.clear();
             return;
         }
-        const auto files = ReadFiles(m_bus->connection);
-        const auto units = ReadUnits(m_bus->connection);
-        if (!files && !units)
+        const int64_t now = g_get_monotonic_time();
+        const bool askFiles = m_filesAt == 0 || now - m_filesAt >= FilesEveryUs;
+        const bool askUnits = m_unitsAt == 0 || now - m_unitsAt >= UnitsEveryUs;
+        if (!askFiles && !askUnits)
         {
-            g_object_unref(m_bus->connection);
-            m_bus->connection = nullptr;
             sample.services = m_last;
             return;
         }
-        m_last = MergeServices(files.value_or(std::vector<UnitFileRecord>{}), units.value_or(std::vector<LoadedUnitRecord>{}));
+        std::optional<std::vector<UnitFileRecord>> files;
+        std::optional<std::vector<LoadedUnitRecord>> units;
+        if (askFiles)
+        {
+            files = ReadFiles(m_bus->connection);
+        }
+        if (askUnits)
+        {
+            units = ReadUnits(m_bus->connection);
+        }
+        if ((askFiles && askUnits && !files && !units) || (askFiles != askUnits && !files && !units))
+        {
+            g_object_unref(m_bus->connection);
+            m_bus->connection = nullptr;
+            m_filesAt = m_unitsAt = 0;
+            sample.services = m_last;
+            return;
+        }
+        if (files)
+        {
+            m_files = std::move(*files);
+            m_filesAt = now;
+        }
+        if (units)
+        {
+            m_units = std::move(*units);
+            m_unitsAt = now;
+        }
+        m_last = MergeServices(m_files, m_units);
         sample.services = m_last;
     }
 #endif

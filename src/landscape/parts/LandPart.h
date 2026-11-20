@@ -22,6 +22,8 @@ namespace Gibson
         bool dark{true};
         // A world to stand behind (inside a folder only the sky shows).
         bool hasArea{};
+        // A weak computer: the services stay out of the scene.
+        bool lowPower{};
         // The landscape's clock (s) and the wall clock (µs).
         float now{};
         int64_t wallUs{};

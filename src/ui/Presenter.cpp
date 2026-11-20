@@ -12,6 +12,11 @@ namespace Gibson
     void Presenter::Present(Scenery scenery, Arrival arrival, const std::string& focusUri, std::function<bool()> current,
         std::function<void()> landed)
     {
+        if (m_app.config.lowPower)
+        {
+            // A weak computer shows no loose files or folders; the objects placed in the world stay.
+            std::erase_if(scenery.entries, [](const Entry& entry) { return entry.id.empty(); });
+        }
         std::set<std::string> appearing;
         std::string selectedUri = focusUri;
         const bool starting = arrival == Arrival::Start;

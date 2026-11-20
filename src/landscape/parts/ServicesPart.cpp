@@ -45,6 +45,10 @@ namespace Gibson
 
     void ServicesPart::Build(LandContext& context, LandGeometry& out) const
     {
+        if (context.lowPower)
+        {
+            return;
+        }
         BuildServices(context.district, m_shown, context.dark, m_extra, out, context.Placer(), context.now);
         if (m_fence)
         {

@@ -181,6 +181,35 @@ namespace Gibson
         EXPECT_FLOAT_EQ(Batch(lone, WorkerFigure().hat).instances[0].tint[0], WorkerColorsOf("tm").hat.x);
     }
 
+    TEST(Workers, AJobWithoutProgressStillShowsABusyBar)
+    {
+        PeerView peer = Peer("b", "Hunyuan", PeerState::Online);
+        peer.workers = {{"run", true, "", ""}};
+        const LandGeometry idle = Build({peer});
+        peer.gen.running = true;
+        peer.gen.label = "lifter-v3";
+        peer.gen.progress = -1;
+        peer.gen.worker = "run";
+        const LandGeometry busy = Build({peer});
+        EXPECT_FALSE(HasLabel(busy, "0%"));
+        // The track and the sweeping piece (the door's own bar needs a progress).
+        EXPECT_EQ(busy.blocks.size(), idle.blocks.size() + 2);
+        // The piece moves with the clock.
+        PeersPart part;
+        part.Set({peer});
+        LandContext context = Context();
+        context.now = 0.3f;
+        LandGeometry later;
+        part.Build(context, later);
+        ASSERT_EQ(later.blocks.size(), busy.blocks.size());
+        bool moved = false;
+        for (size_t i = 0; i < busy.blocks.size(); ++i)
+        {
+            moved = moved || busy.blocks[i].position[0] != later.blocks[i].position[0];
+        }
+        EXPECT_TRUE(moved);
+    }
+
     TEST(Workers, TheJobShowsItsProgressAndMoves)
     {
         PeerView peer = Peer("b", "Hunyuan", PeerState::Online);
