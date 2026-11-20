@@ -161,12 +161,20 @@ namespace Gibson
 
     void Navigator::PresentWorld(WorldEntries world, Mode mode, const std::string& focusUri, unsigned generation)
     {
+        // A weak computer shows only the live landscape: no files, folders or links, and no heading. They go
+        // before the layout is made, so every index in it still names an entry.
+        const bool bare = m_app.config.lowPower;
+        if (bare)
+        {
+            world.entries.clear();
+            world.positions.clear();
+        }
         Layout layout = PlacedLayout(world.entries, world.positions, m_app.formats);
         Scenery scenery;
         scenery.entries = std::move(world.entries);
         scenery.placed = std::move(layout);
-        scenery.crumbs = m_stack.Crumbs();
-        scenery.emptyNote = "Right-click the floor to add files, links and commands";
+        scenery.crumbs = bare ? std::vector<std::string>{} : m_stack.Crumbs();
+        scenery.emptyNote = bare ? std::string() : "Right-click the floor to add files, links and commands";
         scenery.inWorld = true;
         m_presenter.Present(std::move(scenery), mode, focusUri, [this, generation] { return generation == m_generation; },
             [this] { m_busy = false; });

@@ -69,7 +69,14 @@ namespace Gibson
 
         if (starting)
         {
-            const CameraPose home = Camera::HomePose(m_app.scene.GetLayout());
+            CameraPose home = Camera::HomePose(m_app.scene.GetLayout());
+            if (scenery.inWorld && !scenery.hasBrowsePad)
+            {
+                // The world opens on this computer's island: its pad and what stands around it.
+                constexpr float IslandRadius = 26.0f;
+                home.target = m_app.landscape.StationCenter();
+                home.radius = IslandRadius;
+            }
             m_app.camera.pose = ArrivalStart(home, arrival);
             if (m_app.camera.Walking())
             {
