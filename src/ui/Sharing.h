@@ -66,6 +66,8 @@ namespace Gibson
         // peer-open, peer-pair, peer-forget, peer-block, peer-terminal, peer-update, save-to-public, run-on-N,
         // worker-stop, worker-log, worker-update.
         void Register(ActionRegistry& actions);
+        // Lets paired computers run commands here (or stops them), and remembers it in gibson.conf.
+        void ToggleRemoteCommands();
 
         // Files from this computer to a door or a remote room (file:// uris).
         void SendTo(const std::string& uri, const std::vector<std::string>& items) { m_remote.SendTo(uri, items); }

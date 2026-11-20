@@ -92,7 +92,7 @@ namespace Gibson
     }
 
     void BuildWorkers(const PeerView& peer, const WorkerRow& row, bool lit, float now, double wallNow, bool dark, LandGeometry& out,
-        const std::function<float(const std::string& uri)>& raised)
+        const std::function<float(const std::string& uri)>& raised, const FigurePlacer& place, bool standing)
     {
         const Palette& palette = PaletteFor(dark);
         const Signals& signals = SignalsFor(dark);
@@ -105,39 +105,51 @@ namespace Gibson
             const PeerGenJob* job = figure.job;
             const PeerWorker* worker = WorkerNamed(peer, figure.worker);
             const bool ready = worker == nullptr || worker->ready;
-            const float x = row.x + static_cast<float>(i) * row.step;
+            float x = row.x + static_cast<float>(i) * row.step;
+            float z = row.z;
+            float baseY = row.baseY;
+            float yaw = 0;
             const bool busy = lit && job != nullptr;
+            if (place)
+            {
+                // Every figure of a computer in reach is up and about, at work or not, but on its pad.
+                const FigurePose pose = place(figure.uri, x, row.baseY, row.z, lit, row.bounds);
+                x = pose.x;
+                z = pose.z;
+                baseY = pose.y;
+                yaw = pose.yaw;
+            }
             const WorkerPose pose = !lit ? WorkerPose::Away : busy ? WorkerPose::Busy : ready ? WorkerPose::Idle : WorkerPose::NotReady;
-            AddWorkerFigure(out, x, row.baseY, row.z, h, WorkerColorsOf(figure.worker), pose, now, signals, raised ? raised(figure.uri) : 0);
+            AddWorkerFigure(out, x, baseY, z, h, WorkerColorsOf(figure.worker), pose, now, signals, std::max(raised ? raised(figure.uri) : 0.0f, standing && lit ? 1.0f : 0.0f), yaw);
             // A job's worker, when it is not the default one (a free slot is anyone's).
             if (job != nullptr && figure.worker != DefaultWorkerName)
             {
-                out.labels.push_back(PadLabel(figure.worker, x, row.z + h * LabelGap, h * LabelHeight, lit ? palette.subtext : signals.stone * 1.6f));
+                out.labels.push_back(PadLabel(figure.worker, x, z + h * LabelGap, h * LabelHeight, lit ? palette.subtext : signals.stone * 1.6f));
             }
             if (busy && job->progress >= 0)
             {
-                const float y = row.baseY + h * BarLift;
+                const float y = baseY + h * BarLift;
                 const float width = h * BarWidth;
                 const float done = width * std::clamp(job->progress, 0.0f, 1.0f);
-                out.blocks.push_back(Block(x, y, row.z, width, h * BarHeight, h * BarDepth, signals.stone));
+                out.blocks.push_back(Block(x, y, z, width, h * BarHeight, h * BarDepth, signals.stone));
                 if (done > 0)
                 {
                     // Left-aligned, a hair in front of the empty bar.
-                    out.blocks.push_back(Lit(Block(x - width / 2 + done / 2, y, row.z + h * BarDepth * 0.1f, done, h * BarHeight * 1.05f, h * BarDepth * 1.1f, signals.ok),
+                    out.blocks.push_back(Lit(Block(x - width / 2 + done / 2, y, z + h * BarDepth * 0.1f, done, h * BarHeight * 1.05f, h * BarDepth * 1.1f, signals.ok),
                         BarGlow));
                 }
-                LandLabel percent{std::to_string(static_cast<int>(job->progress * PercentScale)) + "%", x, row.z, h * LabelHeight, signals.ok, 1};
+                LandLabel percent{std::to_string(static_cast<int>(job->progress * PercentScale)) + "%", x, z, h * LabelHeight, signals.ok, 1};
                 percent.upright = true;
-                percent.y = row.baseY + h * PercentLift;
+                percent.y = baseY + h * PercentLift;
                 out.labels.push_back(percent);
             }
-            const float top = row.baseY + h * WorkerFigureTop(pose);
+            const float top = baseY + h * WorkerFigureTop(pose);
             // The job's label while it runs; the computer and what the figure is otherwise.
             const std::string title = job != nullptr && !job->label.empty() ? job->label
                                       : job != nullptr                     ? peer.name + " · " + figure.worker
                                                                            : peer.name + " · free slot";
-            out.boxes.push_back({{x - h * PickHalf, row.baseY, row.z - h * PickHalf}, {x + h * PickHalf, top, row.z + h * PickHalf},
-                {title, WorkerDetail(peer, worker, job, wallNow), {x, top, row.z}, 0, figure.uri}});
+            out.boxes.push_back({{x - h * PickHalf, baseY, z - h * PickHalf}, {x + h * PickHalf, top, z + h * PickHalf},
+                {title, WorkerDetail(peer, worker, job, wallNow), {x, top, z}, 0, figure.uri}});
         }
         if (figures.size() > shown)
         {

@@ -23,6 +23,11 @@ namespace Gibson
         // Browser terminals can be turned on and off (not on Windows), and whether they are on.
         bool canToggleWeb{};
         bool webOn{};
+        // The services and workers wander the scene.
+        bool figuresRoam{};
+        // Sharing is on, so paired computers can be allowed to run commands here, and whether they are.
+        bool canToggleCommands{};
+        bool commandsOn{};
     };
 
     // The floor's menu: adding things to the world, or acting on the folder.

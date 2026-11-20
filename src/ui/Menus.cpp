@@ -9,7 +9,8 @@ namespace Gibson
         if (context.inWorld)
         {
             Menu menu{{{"Add _File…", "add-file"}, {"Add F_older…", "add-folder"}, {"Add _Web Link…", "add-url"}, {"Add _Command…", "add-command"}},
-                {{"_Go to Folder…", "go-to"}, {context.walking ? "Stop _Walking" : "_Walk Around", "walk"}}, {{"_Refresh", "refresh"}}};
+                {{"_Go to Folder…", "go-to"}}, {{"_Refresh", "refresh"}}};
+            menu[1].push_back({context.figuresRoam ? "Stop Figures Ro_aming" : "Let Figures Ro_am", "toggle-figure-roaming"});
             if (context.canToggleWindows)
             {
                 menu[1].push_back({context.windowsShown ? "Hide Window _Pictures" : "Show Window _Pictures", "toggle-window-previews"});
@@ -21,6 +22,10 @@ namespace Gibson
                     menu[1].push_back({"Show Browser Terminals _QR Code…", "show-web-qr"});
                 }
                 menu[1].push_back({context.webOn ? "Stop Browser _Terminals" : "Allow Browser _Terminals…", "toggle-web-terminals"});
+            }
+            if (context.canToggleCommands)
+            {
+                menu[1].push_back({context.commandsOn ? "Stop Remote _Commands" : "Allow Remote _Commands", "toggle-remote-commands"});
             }
             return menu;
         }

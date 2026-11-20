@@ -98,6 +98,13 @@ namespace Gibson
             return 1 + (PopOvershoot + 1) * u * u * u + PopOvershoot * u * u;
         }
 
+        // Where a figure keeps to on a pad from `minX` to `maxX` and `depth` deep around `z`: not at its very edge.
+        FigureBounds PadBounds(float minX, float maxX, float z, float depth)
+        {
+            constexpr float Edge = 0.45f;
+            return {minX + Edge, maxX - Edge, z - depth / 2 + Edge, z + depth / 2 - Edge, true};
+        }
+
         float SmoothIn(float t)
         {
             return t * t * (3 - 2 * t);
@@ -148,7 +155,7 @@ namespace Gibson
 
     bool PeersPart::ChangesOverTime(const LandContext& context, float now) const
     {
-        return context.hasArea && (Rising(now) || std::any_of(m_slots.Peers().begin(), m_slots.Peers().end(), [](const PeerView& peer) {
+        return context.hasArea && (Rising(now) || context.FiguresMove() || std::any_of(m_slots.Peers().begin(), m_slots.Peers().end(), [](const PeerView& peer) {
             return Reachable(peer) && AnyWorkerBusy(peer);
         }));
     }
@@ -160,7 +167,7 @@ namespace Gibson
             return Motion::None;
         }
         // A worker popping out of its hat moves fast; one at work only bobs.
-        return Rising(now) ? Motion::Smooth : ChangesOverTime(context, now) ? Motion::Heartbeat : Motion::None;
+        return Rising(now) || context.FiguresMove() ? Motion::Smooth : ChangesOverTime(context, now) ? Motion::Heartbeat : Motion::None;
     }
 
     void PeersPart::Build(LandContext& context, LandGeometry& out) const
@@ -192,8 +199,9 @@ namespace Gibson
                 TextColorsFor(context.dark), out);
             BuildIsland(peer, island.x, island.z, lit, target, detail, signals, context.dark, context.services, out);
             const float padTop = IslandScale().padHeight;
-            BuildWorkers(peer, {island.x + IslandWorkerX, island.z + IslandWorkerZ, IslandWorkerStep, IslandWorkerHeight, padTop}, lit,
-                context.now, now, context.dark, out, raised);
+            BuildWorkers(peer, {island.x + IslandWorkerX, island.z + IslandWorkerZ, IslandWorkerStep, IslandWorkerHeight, padTop,
+                           PadBounds(island.x - IslandScale().padWidth / 2, island.x + IslandScale().padWidth / 2, island.z, IslandScale().padDepth)}, lit,
+                context.now, now, context.dark, out, raised, context.Placer(), context.walkers && context.walkers->Roaming());
             BuildBus(context, slot, lit, out);
         }
         // This computer's own workers, on its pad, as on the other computers' islands.
@@ -202,8 +210,9 @@ namespace Gibson
             if (peer.self && !peer.workers.empty())
             {
                 const Vec3 center = LocalStationCenter(context.district);
-                BuildWorkers(peer, {center.x + LocalWorkerX, center.z + LocalWorkerZ, IslandWorkerStep, IslandWorkerHeight, LocalScale().padHeight}, true,
-                    context.now, now, context.dark, out, raised);
+                BuildWorkers(peer, {center.x + LocalWorkerX, center.z + LocalWorkerZ, IslandWorkerStep, IslandWorkerHeight, LocalScale().padHeight,
+                           PadBounds(center.x - context.district.padLeft, center.x + context.district.padRight, center.z, LocalScale().padDepth)}, true,
+                    context.now, now, context.dark, out, raised, context.Placer(), context.walkers && context.walkers->Roaming());
             }
         }
     }

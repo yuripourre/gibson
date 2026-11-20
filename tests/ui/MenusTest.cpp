@@ -56,12 +56,46 @@ namespace Gibson
         EXPECT_EQ(Actions(RemoteFloorMenu(true)), (std::vector<std::string>{"up", "refresh"}));
     }
 
+    TEST(FloorMenu, RemoteCommandsToggleOnlyWithSharing)
+    {
+        auto has = [](const Menu& menu, const std::string& label) {
+            for (const auto& section : menu)
+            {
+                for (const auto& item : section)
+                {
+                    if (item.action == "toggle-remote-commands" && item.label == label)
+                    {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        };
+        FloorContext context{true, false, false};
+        EXPECT_FALSE(has(FloorMenu(context), "Allow Remote _Commands"));
+        context.canToggleCommands = true;
+        EXPECT_TRUE(has(FloorMenu(context), "Allow Remote _Commands"));
+        context.commandsOn = true;
+        EXPECT_TRUE(has(FloorMenu(context), "Stop Remote _Commands"));
+    }
+
     TEST(FloorMenu, TheWorldAddsThings)
     {
         const auto actions = Actions(FloorMenu({true, false, false}));
-        EXPECT_EQ(actions, (std::vector<std::string>{"add-file", "add-folder", "add-url", "add-command", "go-to", "walk", "refresh"}));
-        EXPECT_EQ(FloorMenu({true, true, false})[1][1].label, "Stop _Walking");
-        EXPECT_EQ(FloorMenu({true, false, false})[1][1].label, "_Walk Around");
+        EXPECT_EQ(actions, (std::vector<std::string>{"add-file", "add-folder", "add-url", "add-command", "go-to", "toggle-figure-roaming", "refresh"}));
+    }
+
+    TEST(FloorMenu, TheWorldTogglesFiguresRoaming)
+    {
+        const auto roaming = [](bool on) { return FloorMenu({true, false, false, false, false, false, false, on})[1][1]; };
+        EXPECT_EQ(roaming(true).label, "Stop Figures Ro_aming");
+        EXPECT_EQ(roaming(false).label, "Let Figures Ro_am");
+        EXPECT_EQ(roaming(true).action, "toggle-figure-roaming");
+        // A room has no figures.
+        for (const std::string& action : Actions(FloorMenu({false, false, false})))
+        {
+            EXPECT_NE(action, "toggle-figure-roaming");
+        }
     }
 
     TEST(FloorMenu, TheWorldTogglesWindowPictures)

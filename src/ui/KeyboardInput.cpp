@@ -23,6 +23,12 @@ namespace Gibson
 
     bool KeyboardInput::OnKey(guint keyval, GdkModifierType state)
     {
+        if (keyval == GDK_KEY_Control_L || keyval == GDK_KEY_Control_R)
+        {
+            // Held, it sends the services and workers home; the key is still anyone's.
+            SetRecall(true);
+            return false;
+        }
         const std::string selected = m_app.highlights->SelectedUri();
         switch (CommandForKey(keyval, state))
         {
@@ -137,8 +143,18 @@ namespace Gibson
         }
     }
 
+    void KeyboardInput::SetRecall(bool recall)
+    {
+        m_app.landscape.SetRecall(recall);
+        m_app.frames->Ambient();
+    }
+
     void KeyboardInput::OnKeyReleased(guint keyval)
     {
+        if (keyval == GDK_KEY_Control_L || keyval == GDK_KEY_Control_R)
+        {
+            SetRecall(false);
+        }
         if (m_held.Release(keyval))
         {
             UpdateGlide();
@@ -147,6 +163,7 @@ namespace Gibson
 
     void KeyboardInput::ReleaseKeys()
     {
+        SetRecall(false);
         m_held.Clear();
         UpdateGlide();
     }

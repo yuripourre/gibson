@@ -3,6 +3,9 @@
 #include "FrameLoop.h"
 #include "LiveMarks.h"
 #include "Navigator.h"
+#include "Config.h"
+#include "Window.h"
+#include "sharing/ShareNotifier.h"
 #include "SelfStats.h"
 #include "ShareUri.h"
 #include "WorldEntries.h"
@@ -191,5 +194,37 @@ namespace Gibson
         m_runs.Register(actions);
         m_updates.Register(actions);
         m_workers.Register(actions);
+        actions.Add("toggle-remote-commands", [this](const std::string&) { ToggleRemoteCommands(); });
+    }
+
+    void Sharing::ToggleRemoteCommands()
+    {
+        ShareService* service = m_host.Service();
+        if (!service)
+        {
+            return;
+        }
+        auto apply = [this, service](bool on) {
+            service->SetRemoteCommands(on);
+            m_app.config.remoteCommands = on;
+            if (!Config::SaveRemoteCommands(on))
+            {
+                std::cerr << "cannot save remote-commands to gibson.conf; it holds until Gibson restarts" << std::endl;
+            }
+        };
+        if (service->RemoteCommands())
+        {
+            apply(false);
+            return;
+        }
+        // Turning it on is the risky way round: any paired computer then runs anything here, as this user.
+        ShowAlert(m_app.window ? m_app.window->Gtk() : nullptr, "Allow remote commands?",
+            "Every computer paired with this one will be able to run any command here, as you. Turn it on only if you trust them all.",
+            {"Cancel", "Allow"}, nullptr, [apply, alive = m_host.Alive()](int chosen) {
+                if (chosen == 1 && alive.lock())
+                {
+                    apply(true);
+                }
+            });
     }
 }

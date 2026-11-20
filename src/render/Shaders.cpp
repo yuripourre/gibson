@@ -69,6 +69,7 @@ layout(location = 3) in vec3 iPosition;
 layout(location = 4) in float iScale;
 layout(location = 5) in vec3 iTint;
 layout(location = 6) in float iGlow;
+layout(location = 7) in float iYaw;
 uniform mat4 uViewProj;
 out vec3 vWorld;
 out vec3 vNormal;
@@ -76,9 +77,12 @@ out vec3 vColor;
 out float vEmissive;
 void main() {
     vEmissive = 0.0;
-    vec3 pos = iPosition + vec3(aPosition.x * iScale, aPosition.y * iScale, aPosition.z * iScale);
+    float s = sin(iYaw);
+    float c = cos(iYaw);
+    vec3 local = vec3(aPosition.x * c + aPosition.z * s, aPosition.y, aPosition.z * c - aPosition.x * s);
+    vec3 pos = iPosition + local * iScale;
     vWorld = pos;
-    vNormal = aNormal;
+    vNormal = vec3(aNormal.x * c + aNormal.z * s, aNormal.y, aNormal.z * c - aNormal.x * s);
     vec3 base = aColor * iTint;
     vColor = mix(base, vec3(1.0), iGlow);
     gl_Position = uViewProj * vec4(pos, 1.0);
@@ -295,8 +299,8 @@ out vec4 fragColor;
 void main() {
     vec4 texel = texture(uTexture, vUv);
     // Mode 0: coverage-only text tinted by the instance color. Mode 1: image,
-    // or a silhouette (billboard 2) painted from the texture's alpha.
-    vec4 image = vBillboard > 1.5 ? vec4(vColor.rgb, texel.a * vColor.a) : vec4(texel.rgb, texel.a * vColor.a);
+    // or a silhouette (billboard 2, or -2 lying flat) painted from the texture's alpha.
+    vec4 image = abs(vBillboard) > 1.5 ? vec4(vColor.rgb, texel.a * vColor.a) : vec4(texel.rgb, texel.a * vColor.a);
     vec4 color = uMode == 0 ? vec4(vColor.rgb, texel.r * vColor.a) : image;
     if (uMode == 0) {
         // Text too small to read fades away: how many texels of the atlas land

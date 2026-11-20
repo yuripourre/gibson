@@ -271,9 +271,13 @@ namespace Gibson
             const float aspect = tile->second.aspect;
             const float w = aspect >= 1 ? icon.size : icon.size * aspect;
             const float h = aspect >= 1 ? icon.size / aspect : icon.size;
-            quads.push_back({{icon.x, icon.y, icon.z}, {w / 2, 0, 0}, {0, h / 2, 0},
+            const Vec3 u = icon.flat ? icon.axisU * (w / 2) : Vec3{w / 2, 0, 0};
+            const Vec3 v = icon.flat ? icon.axisV * (h / 2) : Vec3{0, h / 2, 0};
+            // A flat picture ignores the camera; the shader tells them apart by `billboard`.
+            const float mode = icon.silhouette ? (icon.flat ? FlatSilhouetteQuad : SilhouetteQuad) : (icon.flat ? 0.0f : BillboardQuad);
+            quads.push_back({{icon.x, icon.y, icon.z}, {u.x, u.y, u.z}, {v.x, v.y, v.z},
                 {tile->second.u0, tile->second.v0, tile->second.u1, tile->second.v1},
-                {icon.color.x, icon.color.y, icon.color.z, icon.alpha}, icon.silhouette ? SilhouetteQuad : BillboardQuad});
+                {icon.color.x, icon.color.y, icon.color.z, icon.alpha}, mode});
         }
         return quads;
     }

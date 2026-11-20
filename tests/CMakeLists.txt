@@ -96,6 +96,8 @@ endif()
 gibson_tests(share ${GIBSON_SHARE_TESTS})
 gibson_tests(gen
     gen/GenCliTest.cpp)
+gibson_tests(exec
+    exec/ExecCliTest.cpp)
 # scripts/gen-dispatch, setup-generate, gibson-run and gibson-update (jobs from paired computers) are Python.
 find_package(Python3 COMPONENTS Interpreter)
 if(Python3_Interpreter_FOUND)
@@ -119,6 +121,7 @@ gibson_tests(render
     USES gibson_formats)
 gibson_tests(landscape
     landscape/ClaudeLampsTest.cpp
+    landscape/FigureWalkTest.cpp
     landscape/LandscapePiecesTest.cpp
     landscape/LandscapeTest.cpp
     landscape/PartsTest.cpp

@@ -117,6 +117,26 @@ namespace Gibson
         return SaveBool("web-terminals", on);
     }
 
+    std::optional<std::string> Config::WithFiguresRoam(const std::string& data, bool on)
+    {
+        return WithBool(data, "figures-roam", on);
+    }
+
+    bool Config::SaveFiguresRoam(bool on)
+    {
+        return SaveBool("figures-roam", on);
+    }
+
+    std::optional<std::string> Config::WithRemoteCommands(const std::string& data, bool on)
+    {
+        return WithBool(data, "remote-commands", on);
+    }
+
+    bool Config::SaveRemoteCommands(bool on)
+    {
+        return SaveBool("remote-commands", on);
+    }
+
     bool Config::SaveWindowPreviews(bool shown)
     {
         return SaveBool("window-previews", shown);
@@ -180,6 +200,13 @@ namespace Gibson
         if (!error)
         {
             config.windowPreviews = windowPreviews;
+        }
+        g_clear_error(&error);
+
+        const gboolean figuresRoam = g_key_file_get_boolean(file, "gibson", "figures-roam", &error);
+        if (!error)
+        {
+            config.figuresRoam = figuresRoam;
         }
         g_clear_error(&error);
 

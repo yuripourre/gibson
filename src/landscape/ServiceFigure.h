@@ -45,7 +45,11 @@ namespace Gibson
     // with ServiceGray; the lamp keeps its status. `resting` leaves only the helmet, lying on its rim on the
     // floor. `detail` is the hover card.
     void AddServiceFigure(LandGeometry& out, float x, float y, float z, float height, Vec3 color, Vec3 status, bool gray, bool resting, bool dark,
-        const std::string& name, const std::string& detail);
+        const std::string& name, const std::string& detail, float yaw = 0);
+
+    // The picture this service wears on its hat, as a file: only a service with
+    // a known name whose picture exists. Empty otherwise.
+    std::string ServiceHatIcon(const std::string& name);
 
     // How far below where it stands the helmet lies when resting, as a fraction of the figure's height.
     float ServiceHelmetSink();

@@ -183,9 +183,9 @@ namespace Gibson
             return meshes;
         }
 
-        ModelInstance Instance(float x, float y, float z, float scale, Vec3 tint, float glow)
+        ModelInstance Instance(float x, float y, float z, float scale, Vec3 tint, float glow, float yaw = 0)
         {
-            return {{x, y, z}, scale, {tint.x, tint.y, tint.z}, glow};
+            return {{x, y, z}, scale, {tint.x, tint.y, tint.z}, glow, yaw};
         }
 
         Vec3 Mix(Vec3 a, Vec3 b, float t)
@@ -226,7 +226,7 @@ namespace Gibson
     }
 
     void AddWorkerFigure(LandGeometry& out, float x, float y, float z, float height, const WorkerColors& colors, WorkerPose pose, float now,
-        const Signals& signals, float raised)
+        const Signals& signals, float raised, float yaw)
     {
         constexpr float BobHertz = 1.4f;
         constexpr float NotReadyGrey = 0.7f;
@@ -263,11 +263,11 @@ namespace Gibson
         const float at = y - sink + lift;
         if (raised > Hidden)
         {
-            AddModelInstance(out, meshes.body, Instance(x, at, z, height, body, 0));
-            AddModelInstance(out, meshes.boots, Instance(x, at, z, height, hat, 0));
+            AddModelInstance(out, meshes.body, Instance(x, at, z, height, body, 0, yaw));
+            AddModelInstance(out, meshes.boots, Instance(x, at, z, height, hat, 0, yaw));
         }
-        AddModelInstance(out, meshes.hat, Instance(x, at, z, height, hat, 0));
-        AddModelInstance(out, meshes.mark, Instance(x, at, z, height, mark, 0));
+        AddModelInstance(out, meshes.hat, Instance(x, at, z, height, hat, 0, yaw));
+        AddModelInstance(out, meshes.mark, Instance(x, at, z, height, mark, 0, yaw));
         const float standing = std::clamp(raised, 0.0f, 1.0f);
         const float half = height * (0.45f - 0.05f * standing);
         out.shadows.push_back({{x, z}, {half, half}, half, 0.35f + 0.15f * standing, 0.2f + 0.05f * standing, y});

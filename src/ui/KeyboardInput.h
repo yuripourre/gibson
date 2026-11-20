@@ -28,6 +28,8 @@ namespace Gibson
 
     private:
         void UpdateGlide();
+        // Ctrl is held: the services and workers run home.
+        void SetRecall(bool recall);
         void MoveSelection(int dx, int dz);
         // Delete and F2: in the world they act on the object, in a room on the file.
         void RemoveSelected(const std::string& uri);

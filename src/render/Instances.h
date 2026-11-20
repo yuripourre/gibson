@@ -22,6 +22,8 @@ namespace Gibson
         float scale;
         float tint[3];
         float glow;
+        // Radians about the vertical axis: it faces (sin yaw, cos yaw).
+        float yaw{};
     };
 
     struct BlockInstance
@@ -64,6 +66,8 @@ namespace Gibson
     // Service marks are black on a clear ground, so the picture itself would
     // vanish on the dark floor.
     inline constexpr float SilhouetteQuad = 2;
+    // The same, lying flat in the quad's own axes.
+    inline constexpr float FlatSilhouetteQuad = -2;
     // How far a floor billboard's base sits above the ground.
     inline constexpr float BillboardLift = 0.012f;
 

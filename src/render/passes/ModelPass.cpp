@@ -4,6 +4,7 @@
 #include "Theme.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace Gibson
 {
@@ -25,6 +26,7 @@ namespace Gibson
             InstanceAttribute(4, 1, stride, base + offsetof(ModelInstance, scale));
             InstanceAttribute(5, 3, stride, base + offsetof(ModelInstance, tint));
             InstanceAttribute(6, 1, stride, base + offsetof(ModelInstance, glow));
+            InstanceAttribute(7, 1, stride, base + offsetof(ModelInstance, yaw));
         }
     }
 
@@ -195,7 +197,7 @@ namespace Gibson
             for (size_t i = 0; i < batch.instances.size(); ++i)
             {
                 const ModelInstance& inst = batch.instances[i];
-                const float half = std::max(batch.mesh->size.x, batch.mesh->size.z) * 0.5f * inst.scale;
+                const float half = std::hypot(batch.mesh->size.x, batch.mesh->size.z) * 0.5f * inst.scale;
                 const Vec3 min{inst.position[0] - half, inst.position[1], inst.position[2] - half};
                 const Vec3 max{inst.position[0] + half, inst.position[1] + batch.mesh->size.y * inst.scale, inst.position[2] + half};
                 if (BoxVisible(frustum, min, max, frame.eye, maxDist))

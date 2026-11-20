@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Circuits.h"
+#include "FigureWalk.h"
 #include "CommandGauges.h"
 #include "CommandRunner.h"
 #include "GlRenderer.h"
@@ -79,6 +80,10 @@ namespace Gibson
         void SetPeers(std::vector<PeerView> peers);
         // The pointer is over this worker figure (gibson-worker:// uri), or none: it comes out of its hat.
         void SetHoveredWorker(const std::string& uri, float now);
+        // Services and workers wander the scene, or all stand at home.
+        void SetFiguresRoam(bool roam);
+        // Every figure runs home while this holds (Ctrl).
+        void SetRecall(bool recall);
         // The services recognised by port, shown on the plates; must outlive the landscape.
         void SetServices(const ServiceCatalog* services);
         // The beacon of browser terminals on this computer's pad; `detail` is what hovering it says.
@@ -126,7 +131,15 @@ namespace Gibson
         std::optional<LandPick> Pick(const Ray& ray) const;
 
     private:
-        void Rebuild(float now);
+        // `full` builds every part; otherwise only those that change with time are built again and the rest
+        // are taken as they were.
+        void Rebuild(float now, bool full = true);
+        // Puts what the parts made, in order, into m_geometry, with what is derived from all of it.
+        void MergeParts();
+        // Sends to the renderer what differs from the last upload.
+        void UploadChanges(GlRenderer& renderer);
+        // Where figures may walk, from what the last rebuild made.
+        void RemakeWalkMap(float now);
         // Rebuilds and marks dirty if anything visible differs.
         void Refresh(float now);
         // Points the context at this sample's time.
@@ -140,6 +153,11 @@ namespace Gibson
         std::vector<Pulse> m_pulses;
         std::vector<LandCommand> m_commands;
         LandContext m_context;
+        FigureWalkers m_walkers;
+        bool m_roaming{true};
+        bool m_recall{};
+        // When the map of where figures may walk was last made (landscape clock).
+        float m_walkMapAt{-1000};
 
         // In order: each may use what earlier ones left in the context.
         std::vector<std::unique_ptr<LandPart>> m_parts;
@@ -151,6 +169,22 @@ namespace Gibson
 
         SkyColors m_sky{};
         LandGeometry m_geometry;
+        // What each part built last, so a frame that moves only the figures builds only theirs.
+        std::vector<LandGeometry> m_partGeometry;
+        bool m_partsReady{};
+        // What was last uploaded of the parts of the geometry that rarely change.
+        std::vector<BlockInstance> m_sentBlocks;
+        std::vector<InstanceRange> m_sentRanges;
+        std::vector<GlowInstance> m_sentGlows;
+        std::vector<FlowInstance> m_sentFlows;
+        bool m_sentValid{};
+        // The blocks and pads the derived shadows and glows were made from, and those.
+        std::vector<BlockInstance> m_derivedBlocks;
+        std::vector<LandPad> m_derivedPads;
+        std::vector<ShadowInstance> m_blockShadows;
+        std::vector<GlowInstance> m_blockGlows;
+        bool m_derivedDark{};
+        bool m_derivedValid{};
         bool m_dirty{true};
 
         RedrawTracker m_redraw;

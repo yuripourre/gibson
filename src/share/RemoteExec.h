@@ -15,6 +15,7 @@
 #include "Peer.h"
 #include "Wire.h"
 
+#include <atomic>
 #include <functional>
 #include <optional>
 #include <string>
@@ -109,7 +110,8 @@ namespace Gibson
     struct ExecSettings
     {
         // Whether paired computers may run commands here at all.
-        bool enabled{};
+        // Changes while running (the menu toggles it), read by worker threads.
+        std::atomic<bool> enabled{};
         // Wrap the command in a systemd user scope (off in tests, which have no user manager).
         bool useScope{true};
         // A paired computer started something (a worker thread).

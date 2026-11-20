@@ -125,6 +125,17 @@ namespace Gibson
         m_sharing->Register(m_actions);
         RegisterWalkAction(m_actions, m_app);
         m_previews->Register(m_actions);
+        m_app.landscape.SetFiguresRoam(m_app.config.figuresRoam);
+        m_actions.Add("toggle-figure-roaming", [this](const std::string&) {
+            m_app.config.figuresRoam = !m_app.config.figuresRoam;
+            if (!Config::SaveFiguresRoam(m_app.config.figuresRoam))
+            {
+                std::cerr << "cannot save figures-roam to gibson.conf; it holds until Gibson restarts" << std::endl;
+            }
+            m_app.landscape.SetFiguresRoam(m_app.config.figuresRoam);
+            m_app.frames->Ambient();
+            m_app.frames->Invalidate();
+        });
         m_web->Register(m_actions);
         InstallActions(GTK_WIDGET(m_app.window->Gtk()), m_actions, [this]() { return m_app.menuUri; });
 

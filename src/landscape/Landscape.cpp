@@ -5,6 +5,7 @@
 #include <glib.h>
 
 #include <algorithm>
+#include <cstring>
 
 namespace Gibson
 {
@@ -13,6 +14,13 @@ namespace Gibson
         constexpr unsigned SmoothMs = 50;
         constexpr unsigned HeartbeatMs = 83;
         constexpr unsigned SlowMs = 250;
+        // The walking map: its cells, the least half-width it covers, how far past the obelisk's z it
+        // reaches toward the camera, its gap from the river, and how long it is kept.
+        constexpr float WalkCell = 0.5f;
+        constexpr float WalkMinHalfWidth = 12.0f;
+        constexpr float WalkFrontReach = 8.0f;
+        constexpr float WalkRiverMargin = 0.5f;
+        constexpr float WalkMapSeconds = 1.0f;
     }
 
     Landscape::Landscape()
@@ -21,6 +29,7 @@ namespace Gibson
         m_context.random = &m_random;
         m_context.pulses = &m_pulses;
         m_context.commands = &m_commands;
+        m_context.walkers = &m_walkers;
 
         BuiltinParts built = MakeBuiltinParts();
         m_parts = std::move(built.parts);
@@ -162,6 +171,24 @@ namespace Gibson
         m_dirty = true;
     }
 
+    void Landscape::SetFiguresRoam(bool roam)
+    {
+        if (roam != m_roaming)
+        {
+            m_roaming = roam;
+            m_dirty = true;
+        }
+    }
+
+    void Landscape::SetRecall(bool recall)
+    {
+        if (recall != m_recall)
+        {
+            m_recall = recall;
+            m_dirty = true;
+        }
+    }
+
     void Landscape::SetWebTerminals(bool on, std::string detail)
     {
         m_webPart->Set(on, std::move(detail));
@@ -215,8 +242,9 @@ namespace Gibson
         }
         if (ChangesOverTime(now) || m_dirty)
         {
-            Rebuild(now);
-            Upload(renderer);
+            // Time alone moves only some parts; the rest are kept.
+            Rebuild(now, m_dirty);
+            UploadChanges(renderer);
             m_dirty = false;
         }
         return NeedsFrames(now);
@@ -261,33 +289,144 @@ namespace Gibson
         m_dirty = true;
     }
 
-    void Landscape::Rebuild(float now)
+    void Landscape::RemakeWalkMap(float now)
     {
-        m_geometry = {};
-        if (!m_context.hasArea)
+        // The map changes only when the buildings do: once a second is plenty.
+        if (now - m_walkMapAt < WalkMapSeconds && now >= m_walkMapAt && m_walkers.Map().Valid())
         {
             return;
         }
-        Prepare(now);
-        for (const auto& part : m_parts)
+        if (m_geometry.pads.empty() && m_geometry.blocks.empty())
         {
-            if (part->NeedsSnapshot() && !m_hasSnapshot)
+            return;
+        }
+        m_walkMapAt = now;
+        const District& district = m_context.district;
+        const float half = std::max(WalkMinHalfWidth, district.worldWidth / 2);
+        WalkMap map(district.ox - half, district.ox + half, RiverNearEdge(district) + WalkRiverMargin, district.oz + WalkFrontReach, WalkCell);
+        for (const LandPad& pad : m_geometry.pads)
+        {
+            map.AddSurface(pad.minX, pad.maxX, pad.minZ, pad.maxZ, pad.height);
+        }
+        for (const BlockInstance& block : m_geometry.blocks)
+        {
+            map.AddSolid(block.position[0] - block.scale[0] / 2, block.position[0] + block.scale[0] / 2, block.position[2] - block.scale[2] / 2,
+                block.position[2] + block.scale[2] / 2, block.position[1], block.position[1] + block.scale[1]);
+        }
+        m_walkers.SetMap(std::move(map));
+    }
+
+    namespace
+    {
+        template <typename T>
+        bool SameBytes(const std::vector<T>& a, const std::vector<T>& b)
+        {
+            return a.size() == b.size() && (a.empty() || std::memcmp(a.data(), b.data(), a.size() * sizeof(T)) == 0);
+        }
+
+        template <typename T>
+        void Append(std::vector<T>& to, const std::vector<T>& from)
+        {
+            to.insert(to.end(), from.begin(), from.end());
+        }
+    }
+
+    void Landscape::Rebuild(float now, bool full)
+    {
+        if (m_context.hasArea)
+        {
+            RemakeWalkMap(now);
+        }
+        if (!m_context.hasArea)
+        {
+            m_geometry = {};
+            m_partsReady = false;
+            return;
+        }
+        Prepare(now);
+        full = full || !m_partsReady || m_partGeometry.size() != m_parts.size();
+        m_partGeometry.resize(m_parts.size());
+        m_walkers.Begin(now, m_roaming, m_recall);
+        for (size_t i = 0; i < m_parts.size(); ++i)
+        {
+            LandPart& part = *m_parts[i];
+            LandGeometry& slot = m_partGeometry[i];
+            if (part.NeedsSnapshot() && !m_hasSnapshot)
+            {
+                slot = {};
+                continue;
+            }
+            if (!full && !part.ChangesOverTime(m_context, now))
             {
                 continue;
             }
+            slot = {};
+            part.Build(m_context, slot);
             // Each part's blocks become one range, so parts out of view are not drawn.
-            const size_t first = m_geometry.blocks.size();
-            part->Build(m_context, m_geometry);
-            MarkPart(m_geometry, first);
+            MarkPart(slot, 0);
+        }
+        // Figures not placed by a partial rebuild may belong to a part that was not built.
+        if (full)
+        {
+            m_walkers.End();
+        }
+        m_partsReady = true;
+        MergeParts();
+    }
+
+    void Landscape::MergeParts()
+    {
+        m_geometry = {};
+        for (const LandGeometry& slot : m_partGeometry)
+        {
+            const auto base = static_cast<uint32_t>(m_geometry.blocks.size());
+            Append(m_geometry.pads, slot.pads);
+            Append(m_geometry.blocks, slot.blocks);
+            for (ModelDrawBatch batch : slot.models)
+            {
+                const auto found = std::find_if(m_geometry.models.begin(), m_geometry.models.end(),
+                    [&](const ModelDrawBatch& existing) { return existing.mesh == batch.mesh; });
+                if (found == m_geometry.models.end())
+                {
+                    m_geometry.models.push_back(std::move(batch));
+                }
+                else
+                {
+                    Append(found->instances, batch.instances);
+                }
+            }
+            Append(m_geometry.shadows, slot.shadows);
+            Append(m_geometry.glows, slot.glows);
+            Append(m_geometry.flows, slot.flows);
+            Append(m_geometry.labels, slot.labels);
+            Append(m_geometry.icons, slot.icons);
+            Append(m_geometry.screens, slot.screens);
+            Append(m_geometry.boxes, slot.boxes);
+            for (InstanceRange range : slot.blockRanges)
+            {
+                range.first += base;
+                m_geometry.blockRanges.push_back(range);
+            }
         }
         if (m_padBorder)
         {
             BuildPadBorder(*m_padBorder, m_context.dark, m_geometry, m_padAccent);
         }
+        // The shadows and glows that blocks cast change only when the blocks do.
+        if (!m_derivedValid || m_derivedDark != m_context.dark || !SameBytes(m_derivedBlocks, m_geometry.blocks) ||
+            !SameBytes(m_derivedPads, m_geometry.pads))
+        {
+            m_blockShadows = LandShadows(m_geometry.blocks, m_geometry.pads);
+            m_blockGlows = LandGlows(m_geometry.blocks, m_geometry.pads, PaletteFor(m_context.dark).glowStrength);
+            m_derivedBlocks = m_geometry.blocks;
+            m_derivedPads = m_geometry.pads;
+            m_derivedDark = m_context.dark;
+            m_derivedValid = true;
+        }
         std::vector<ShadowInstance> partShadows = std::move(m_geometry.shadows);
-        m_geometry.shadows = LandShadows(m_geometry.blocks, m_geometry.pads);
-        m_geometry.shadows.insert(m_geometry.shadows.end(), partShadows.begin(), partShadows.end());
-        m_geometry.glows = LandGlows(m_geometry.blocks, m_geometry.pads, PaletteFor(m_context.dark).glowStrength);
+        m_geometry.shadows = m_blockShadows;
+        Append(m_geometry.shadows, partShadows);
+        m_geometry.glows = m_blockGlows;
     }
 
     Vec3 Landscape::StationCenter() const
@@ -302,6 +441,40 @@ namespace Gibson
         renderer.SetLandShadows(m_geometry.shadows);
         renderer.SetGlows(m_geometry.glows);
         renderer.SetFlows(m_geometry.flows);
+        m_atlas.Upload(m_geometry, renderer);
+        m_sentBlocks = m_geometry.blocks;
+        m_sentRanges = m_geometry.blockRanges;
+        m_sentGlows = m_geometry.glows;
+        m_sentFlows = m_geometry.flows;
+        m_sentValid = true;
+    }
+
+    void Landscape::UploadChanges(GlRenderer& renderer)
+    {
+        if (!m_sentValid)
+        {
+            Upload(renderer);
+            return;
+        }
+        if (!SameBytes(m_sentBlocks, m_geometry.blocks) || !SameBytes(m_sentRanges, m_geometry.blockRanges))
+        {
+            renderer.SetLandBlocks(m_geometry.blocks, m_geometry.blockRanges);
+            m_sentBlocks = m_geometry.blocks;
+            m_sentRanges = m_geometry.blockRanges;
+        }
+        // The figures move: their models and shadows go every time.
+        renderer.SetLandModels(m_geometry.models);
+        renderer.SetLandShadows(m_geometry.shadows);
+        if (!SameBytes(m_sentGlows, m_geometry.glows))
+        {
+            renderer.SetGlows(m_geometry.glows);
+            m_sentGlows = m_geometry.glows;
+        }
+        if (!SameBytes(m_sentFlows, m_geometry.flows))
+        {
+            renderer.SetFlows(m_geometry.flows);
+            m_sentFlows = m_geometry.flows;
+        }
         m_atlas.Upload(m_geometry, renderer);
     }
 

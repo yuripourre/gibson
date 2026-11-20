@@ -2,6 +2,7 @@
 
 #include "Circuits.h"
 #include "CommandGauges.h"
+#include "FigureWalk.h"
 #include "LandParts.h"
 #include "ServiceCatalog.h"
 #include "SystemMonitor.h"
@@ -35,6 +36,11 @@ namespace Gibson
         // Owned by the landscape; parts add pulses and read the commands.
         std::vector<Pulse>* pulses{};
         std::vector<LandCommand>* commands{};
+        // Where the wandering figures are (owned by the landscape); null when they stand still.
+        FigureWalkers* walkers{};
+        // Whether the figures move at all now (they need frames then).
+        bool FiguresMove() const { return walkers && ((walkers->Roaming() && walkers->AnyMobile()) || walkers->AnyAway()); }
+        FigurePlacer Placer() const { return walkers ? walkers->Placer() : FigurePlacer{}; }
 
         // Handed on: the remote hosts (CircuitsPart), where the app that lost
         // the most memory stands (AppsPart), the river's far edge (RiverPart).

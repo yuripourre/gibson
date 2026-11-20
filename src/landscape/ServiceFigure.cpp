@@ -1,11 +1,14 @@
 #include "ServiceFigure.h"
 
+#include "DataPaths.h"
+
 #include <glib.h>
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <map>
 #include <vector>
 
 namespace Gibson
@@ -62,6 +65,10 @@ namespace Gibson
         constexpr float LabelGap = 0.16f;
         constexpr float PickHalf = 0.42f;
         constexpr float FigureTop = WallTop + Crown;
+        // The decal on the crown: the crown is nearly flat this far out from the middle, and the mark rests a hair above it.
+        constexpr float DecalSize = 0.3f;
+        constexpr float DecalLift = 0.004f;
+        constexpr Vec3 DecalColor{0.09f, 0.09f, 0.09f};
 
         // Saturated, and far enough apart to tell two services side by side.
         constexpr std::array<Vec3, 8> BodyColors{{
@@ -360,9 +367,9 @@ namespace Gibson
             return meshes;
         }
 
-        ModelInstance Instance(float x, float y, float z, float scale, Vec3 tint, float glow = 0)
+        ModelInstance Instance(float x, float y, float z, float scale, Vec3 tint, float glow = 0, float yaw = 0)
         {
-            return {{x, y, z}, scale, {tint.x, tint.y, tint.z}, glow};
+            return {{x, y, z}, scale, {tint.x, tint.y, tint.z}, glow, yaw};
         }
     }
 
@@ -377,13 +384,48 @@ namespace Gibson
         return BodyColors[g_str_hash(name.c_str()) % BodyColors.size()];
     }
 
+    std::string ServiceHatIcon(const std::string& name)
+    {
+        // Service name -> picture under data/icons.
+        static const std::array<std::pair<const char*, const char*>, 6> Known{{
+            {"keyd", "icons/keyboard.svg"},
+            {"thermald", "icons/fire.svg"},
+            {"bluetoothd", "icons/bluetooth.svg"},
+            {"joycond", "icons/gamepad.svg"},
+            {"nvidia-powerd", "icons/nvidia.svg"},
+            {"abrt-xorg", "icons/xorg.svg"},
+        }};
+        // Looked up on disk once per name: the figures are rebuilt every frame.
+        static std::map<std::string, std::string> found;
+        std::string key = name;
+        if (key.size() > 8 && key.compare(key.size() - 8, 8, ".service") == 0)
+        {
+            key.resize(key.size() - 8);
+        }
+        if (const auto cached = found.find(key); cached != found.end())
+        {
+            return cached->second;
+        }
+        std::string file;
+        for (const auto& [service, icon] : Known)
+        {
+            if (key == service)
+            {
+                file = ShareDataFile(icon);
+                break;
+            }
+        }
+        found[key] = file;
+        return file;
+    }
+
     float ServiceHelmetSink()
     {
         return Rim;
     }
 
     void AddServiceFigure(LandGeometry& out, float x, float y, float z, float height, Vec3 color, Vec3 status, bool gray, bool resting, bool dark,
-        const std::string& name, const std::string& detail)
+        const std::string& name, const std::string& detail, float yaw)
     {
         const ServiceFigureMeshes& meshes = ServiceFigure();
         const Vec3 shell = gray ? ServiceGray : color;
@@ -392,18 +434,30 @@ namespace Gibson
         const float at = resting ? y - height * Rim : y;
         if (!resting)
         {
-            AddModelInstance(out, gray ? meshes.bodyGray : meshes.body, Instance(x, at, z, height, plain));
-            AddModelInstance(out, meshes.boots, Instance(x, at, z, height, shell));
+            AddModelInstance(out, gray ? meshes.bodyGray : meshes.body, Instance(x, at, z, height, plain, 0, yaw));
+            AddModelInstance(out, meshes.boots, Instance(x, at, z, height, shell, 0, yaw));
         }
-        AddModelInstance(out, meshes.helmet, Instance(x, at, z, height, shell));
-        AddModelInstance(out, meshes.helmetTrim, Instance(x, at, z, height, plain));
+        AddModelInstance(out, meshes.helmet, Instance(x, at, z, height, shell, 0, yaw));
+        AddModelInstance(out, meshes.helmetTrim, Instance(x, at, z, height, plain, 0, yaw));
         // Never gray, and never glowing: a model's glow fades its color toward white.
-        AddModelInstance(out, meshes.lamp, Instance(x, at, z, height, status));
+        AddModelInstance(out, meshes.lamp, Instance(x, at, z, height, status, 0, yaw));
         const float half = height * PickHalf;
         out.shadows.push_back({{x, z}, {half, half}, half, 0.35f, 0.2f, y});
         const Vec3 label = gray ? TextColorsFor(dark).muted : PaletteFor(dark).subtext;
         out.labels.push_back({ShortLabel(name), x, z + height * 0.28f + LabelGap, height * LabelHeight, label, 1});
         const float top = at + height * FigureTop;
+        if (const std::string icon = ServiceHatIcon(name); !icon.empty())
+        {
+            // Lying on the crown, its top edge toward the back, turned with the figure.
+            const float s = std::sin(yaw);
+            const float c = std::cos(yaw);
+            const float size = height * DecalSize;
+            LandIcon decal{"gibson-hat-" + icon, x, top + DecalLift, z, size, icon, {}, 1.0f, DecalColor, true};
+            decal.flat = true;
+            decal.axisU = {c, 0, -s};
+            decal.axisV = {-s, 0, -c};
+            out.icons.push_back(decal);
+        }
         out.boxes.push_back({{x - half, y, z - half}, {x + half, top, z + half}, {name, detail, {x, top, z}}});
     }
 }

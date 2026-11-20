@@ -59,6 +59,11 @@ namespace Gibson
         // Used when `silhouette` is set: the mark is drawn in this color.
         Vec3 color{1, 1, 1};
         bool silhouette{};
+        // Lying flat instead of facing the camera: `axisU` (right) and `axisV`
+        // (up on the picture) are unit directions in the world.
+        bool flat{};
+        Vec3 axisU{1, 0, 0};
+        Vec3 axisV{0, 1, 0};
     };
 
     // Where a window's live picture stands: its bottom edge centered at

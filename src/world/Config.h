@@ -13,6 +13,7 @@ namespace Gibson
     //   show-hidden=false
     //   max-items=2000
     //   telemetry=true             the live sky, obelisk, river and wall
+    //   figures-roam=true          services and workers wander the scene (Ctrl sends them home)
     //   window-previews=true       live pictures of the open windows above their buildings
     //   terminal=ptyxis --         what runs command objects
     //   world=~/.config/gibson/world.ini
@@ -43,6 +44,8 @@ namespace Gibson
         int maxItems{2000};
         bool telemetry{true};
         bool windowPreviews{true};
+        // Services and workers wander the scene (Ctrl sends them home).
+        bool figuresRoam{true};
         std::string terminal;
         std::string world;
         std::string models;
@@ -84,6 +87,12 @@ namespace Gibson
         // Nothing when the text is not a key file: it is the user's to fix.
         static std::optional<std::string> WithWindowPreviews(const std::string& data, bool shown);
         // The same for web-terminals: `data` with that key set, for the file to be rewritten.
+        // The same for figures-roam.
+        static std::optional<std::string> WithFiguresRoam(const std::string& data, bool on);
+        static bool SaveFiguresRoam(bool on);
+        // The same for remote-commands.
+        static std::optional<std::string> WithRemoteCommands(const std::string& data, bool on);
+        static bool SaveRemoteCommands(bool on);
         static std::optional<std::string> WithWebTerminals(const std::string& data, bool on);
         static bool SaveWebTerminals(bool on);
     };

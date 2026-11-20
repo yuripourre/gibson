@@ -12,6 +12,7 @@
 // Each answers to hover with what it does and to right-click with its menu
 // (gibson-worker://<fingerprint>/<worker>/<figure>).
 
+#include "FigureWalk.h"
 #include "LandParts.h"
 #include "Peer.h"
 
@@ -34,6 +35,8 @@ namespace Gibson
         float step{};
         float height{};
         float baseY{};
+        // Where its figures may roam: their pad.
+        FigureBounds bounds{};
     };
 
     // One figure on a pad: a running job, or a free job slot.
@@ -63,6 +66,8 @@ namespace Gibson
     std::string MakeWorkerUri(const std::string& fingerprint, const std::string& worker, const std::string& figure = {});
 
     // `raised` says how far each figure (by its uri) is lifted out of its hat (see AddWorkerFigure).
+    // `place` (when given) says where each figure walks now, by its uri, within the row's bounds; one on a computer out of reach stays in the row.
+    // `standing` (figures are roaming) has every figure of a computer in reach on its feet, at work or not.
     void BuildWorkers(const PeerView& peer, const WorkerRow& row, bool lit, float now, double wallNow, bool dark, LandGeometry& out,
-        const std::function<float(const std::string& uri)>& raised = {});
+        const std::function<float(const std::string& uri)>& raised = {}, const FigurePlacer& place = {}, bool standing = false);
 }

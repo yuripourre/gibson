@@ -216,7 +216,8 @@ namespace Gibson
                 worldFloor = !InsidePad(m_app.scene.BrowsePad(), m_app.menuPoint->x, m_app.menuPoint->z);
             }
             menu = FloorMenu({worldFloor, m_app.camera.Walking(), m_app.navigator->Stack().size() > 1, m_app.previews->Available(), m_app.previews->Shown(),
-                m_app.web->Available(), m_app.web->Active()});
+                m_app.web->Available(), m_app.web->Active(), m_app.config.figuresRoam,
+                m_app.sharing && m_app.sharing->Service(), m_app.sharing && m_app.sharing->Service() && m_app.sharing->Service()->RemoteCommands()});
         }
         ShowContextMenu(m_app.window->Overlay(), x, y, menu);
     }

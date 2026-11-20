@@ -89,6 +89,27 @@ namespace Gibson
         EXPECT_EQ(Config::Parse("[gibson]\nweb-port=8080\n", Defaults(), "/h").webPort, 8080);
     }
 
+    TEST(Config, RemembersWhetherRemoteCommandsAreAllowed)
+    {
+        const auto on = Config::WithRemoteCommands("[gibson]\nfigures-roam=false\n", true);
+        ASSERT_TRUE(on);
+        const Config config = Config::Parse(*on, Defaults(), "/h");
+        EXPECT_TRUE(config.remoteCommands);
+        EXPECT_FALSE(config.figuresRoam);
+        EXPECT_FALSE(Config::Parse(*Config::WithRemoteCommands(*on, false), Defaults(), "/h").remoteCommands);
+    }
+
+    TEST(Config, RemembersWhetherFiguresRoam)
+    {
+        EXPECT_TRUE(Config::Parse("", Defaults(), "/home/someone").figuresRoam);
+        const auto off = Config::WithFiguresRoam("[gibson]\nmax-items=50\n", false);
+        ASSERT_TRUE(off);
+        const Config config = Config::Parse(*off, Defaults(), "/home/someone");
+        EXPECT_FALSE(config.figuresRoam);
+        EXPECT_EQ(config.maxItems, 50);
+        EXPECT_TRUE(Config::Parse(*Config::WithFiguresRoam(*off, true), Defaults(), "/home/someone").figuresRoam);
+    }
+
     TEST(Config, LeavesABrokenFileAlone)
     {
         EXPECT_FALSE(Config::WithWindowPreviews("this is not a key file\n", false));

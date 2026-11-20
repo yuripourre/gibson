@@ -5,6 +5,7 @@ gibson_package(landscape
         ClaudeLamps.cpp
         CommandGauges.cpp
         ContainerYard.cpp
+        FigureWalk.cpp
         LandParts.cpp
         LandAtlas.cpp
         Landscape.cpp

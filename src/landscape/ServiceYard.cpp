@@ -69,7 +69,8 @@ namespace Gibson
         return line;
     }
 
-    void BuildServices(const District& district, const std::vector<SystemService>& services, bool dark, size_t extra, LandGeometry& out)
+    void BuildServices(const District& district, const std::vector<SystemService>& services, bool dark, size_t extra, LandGeometry& out,
+        const FigurePlacer& place, float now)
     {
         for (size_t i = 0; i < services.size(); ++i)
         {
@@ -82,7 +83,20 @@ namespace Gibson
             float z = 0;
             ServiceCell(district, i, x, z);
             const bool gray = ServiceGrayedOut(service);
-            AddServiceFigure(out, x, 0, z, FigureHeight, ServiceBodyColor(service.name), ServiceLampColor(service.active), gray, ServiceResting(service), dark, service.name, ServiceDetail(service));
+            const bool resting = ServiceResting(service);
+            float y = 0;
+            float yaw = 0;
+            if (place)
+            {
+                // A helmet on the floor, or a failed one, stays where it is.
+                const FigurePose pose = place(service.name, x, 0, z, !resting && service.active != "failed", {});
+                x = pose.x;
+                z = pose.z;
+                y = pose.y + (pose.walking ? WalkBob(now, FigureHeight) : 0.0f);
+                yaw = pose.yaw;
+            }
+            AddServiceFigure(out, x, y, z, FigureHeight, ServiceBodyColor(service.name), ServiceLampColor(service.active), gray, resting, dark, service.name,
+                ServiceDetail(service), yaw);
         }
         if (extra > 0)
         {

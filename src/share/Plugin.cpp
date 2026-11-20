@@ -45,7 +45,7 @@ namespace Gibson
             void Contribute(PluginHost& host) override
             {
                 host.AddVerb(std::make_unique<ExecHandler>(),
-                    {[](const BulkServices& services) { return services.exec.enabled; }, "Remote commands are off on that computer."});
+                    {[](const BulkServices& services) { return services.exec.enabled.load(); }, "Remote commands are off on that computer."});
                 // Listing what is shared stays open to every paired computer.
                 host.AddVerb(std::make_unique<CommandsHandler>());
             }

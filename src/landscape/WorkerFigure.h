@@ -57,9 +57,9 @@ namespace Gibson
     // `out` (model instances and a shadow). `now` (seconds) moves a busy one.
     // `raised` (0..1, a little past 1 while it pops up) lifts a worker that is
     // not at work out from under its hat, as when it is hovered: 0 leaves the
-    // hat on the floor, 1 shows it standing.
+    // hat on the floor, 1 shows it standing. `yaw` turns it about the vertical axis (see ModelInstance).
     void AddWorkerFigure(LandGeometry& out, float x, float y, float z, float height, const WorkerColors& colors, WorkerPose pose, float now,
-        const Signals& signals, float raised = 0);
+        const Signals& signals, float raised = 0, float yaw = 0);
 
     // How far a busy figure bobs, as a fraction of its height.
     inline constexpr float WorkerBob = 0.06f;

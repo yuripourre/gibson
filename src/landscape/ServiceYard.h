@@ -1,5 +1,6 @@
 #pragma once
 
+#include "FigureWalk.h"
 #include "LandParts.h"
 #include "SystemMonitor.h"
 
@@ -76,5 +77,7 @@ namespace Gibson
 
     // One figure per service, in rows in front of this computer's pad.
     // `extra` is how many did not fit, painted as "+N" after the last one.
-    void BuildServices(const District& district, const std::vector<SystemService>& services, bool dark, size_t extra, LandGeometry& out);
+    // `place` (when given) says where each running one walks now, by its name; it stands at its cell otherwise.
+    void BuildServices(const District& district, const std::vector<SystemService>& services, bool dark, size_t extra, LandGeometry& out,
+        const FigurePlacer& place = {}, float now = 0);
 }

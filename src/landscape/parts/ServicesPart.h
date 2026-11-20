@@ -15,6 +15,9 @@ namespace Gibson
     public:
         void Update(const SystemSnapshot& snapshot, LandContext& context) override;
         void Build(LandContext& context, LandGeometry& out) const override;
+        // Running services wander while the window shows.
+        bool ChangesOverTime(const LandContext& context, float) const override { return context.hasArea && context.FiguresMove(); }
+        Motion MotionAt(const LandContext& context, float) const override { return context.hasArea && context.FiguresMove() ? Motion::Smooth : Motion::None; }
 
     private:
         std::vector<std::string> m_slots;
