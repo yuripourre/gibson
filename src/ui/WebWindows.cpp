@@ -20,7 +20,6 @@ namespace Gibson
         : m_streams{[this](uint64_t id, std::shared_ptr<ThumbImage> image) { OnFrame(id, std::move(image)); }, [this](uint64_t id) { OnEnded(id); },
               MaxPixels}
     {
-        m_timer = g_timeout_add(TimerMs, &WebWindows::OnTimer, this);
     }
 
     WebWindows::~WebWindows()
@@ -35,8 +34,11 @@ namespace Gibson
 
     gboolean WebWindows::OnTimer(gpointer data)
     {
-        static_cast<WebWindows*>(data)->Sync();
-        return G_SOURCE_CONTINUE;
+        auto* self = static_cast<WebWindows*>(data);
+        // Sync arms it again while anything is still being looked at.
+        self->m_timer = 0;
+        self->Sync();
+        return G_SOURCE_REMOVE;
     }
 
     void WebWindows::SetWindows(const std::vector<OpenWindow>& windows)
@@ -142,6 +144,16 @@ namespace Gibson
             }
         }
         m_streams.SetWanted(wanted);
+        // The clock only runs while somebody is looking, to see them stop.
+        if (wanted.empty() && m_timer != 0)
+        {
+            g_source_remove(m_timer);
+            m_timer = 0;
+        }
+        else if (!wanted.empty() && m_timer == 0)
+        {
+            m_timer = g_timeout_add(TimerMs, &WebWindows::OnTimer, this);
+        }
     }
 
     void WebWindows::OnFrame(uint64_t id, std::shared_ptr<ThumbImage> image)
