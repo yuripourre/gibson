@@ -154,7 +154,7 @@ namespace Gibson
         command.state.unit = "gibson-cmd-1";
         command.state.status = CommandState::Status::Running;
         f.commands.push_back(command);
-        EXPECT_EQ(part.MotionAt(f.context, 0), Motion::Heartbeat);
+        EXPECT_EQ(part.MotionAt(f.context, 0), Motion::Slow);
         EXPECT_TRUE(part.ChangesOverTime(f.context, 0));
         f.commands[0].state.status = CommandState::Status::Exited;
         f.commands[0].stoppedAt = 10;
@@ -332,8 +332,10 @@ namespace Gibson
         GlRenderer sink;
         landscape.Step(0, sink);
         EXPECT_FALSE(landscape.NeedsFrames(0));
-        part->motion = Motion::Heartbeat;
+        part->motion = Motion::Slow;
         EXPECT_TRUE(landscape.NeedsFrames(0));
+        EXPECT_EQ(landscape.FrameIntervalMs(0), 250u);
+        part->motion = Motion::Heartbeat;
         EXPECT_EQ(landscape.FrameIntervalMs(0), 83u);
         part->motion = Motion::Smooth;
         EXPECT_EQ(landscape.FrameIntervalMs(0), 50u);

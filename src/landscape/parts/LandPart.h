@@ -53,7 +53,9 @@ namespace Gibson
     {
         // Still: no frames needed.
         None,
-        // A slow beat (a running command's heartbeat).
+        // A lazy beat: a running command's pulse and its elapsed time.
+        Slow,
+        // A brisk beat: a busy worker's bob.
         Heartbeat,
         // Smooth (water, pulses, flashes).
         Smooth,

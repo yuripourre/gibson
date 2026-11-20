@@ -4,8 +4,10 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstring>
 #include <functional>
 #include <memory>
+#include <type_traits>
 #include <vector>
 
 namespace Gibson
@@ -29,8 +31,17 @@ namespace Gibson
             size_t count{};
         };
 
+        // The same instances again (a beat that moved something else) owe the
+        // GPU nothing: it already holds them.
         void Set(std::vector<T> items)
         {
+            if constexpr (std::is_trivially_copyable_v<T>)
+            {
+                if (!m_all && items.size() == m_items.size() && (items.empty() || std::memcmp(items.data(), m_items.data(), items.size() * sizeof(T)) == 0))
+                {
+                    return;
+                }
+            }
             m_items = std::move(items);
             m_all = true;
             m_first = m_last = -1;

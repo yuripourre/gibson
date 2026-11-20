@@ -12,6 +12,7 @@ namespace Gibson
     {
         constexpr unsigned SmoothMs = 50;
         constexpr unsigned HeartbeatMs = 83;
+        constexpr unsigned SlowMs = 250;
     }
 
     Landscape::Landscape()
@@ -232,7 +233,15 @@ namespace Gibson
 
     unsigned Landscape::FrameIntervalMs(float now) const
     {
-        return MotionAt(now) == Motion::Smooth ? SmoothMs : HeartbeatMs;
+        switch (MotionAt(now))
+        {
+            case Motion::Smooth:
+                return SmoothMs;
+            case Motion::Heartbeat:
+                return HeartbeatMs;
+            default:
+                return SlowMs;
+        }
     }
 
     void Landscape::Rebase(float seconds)

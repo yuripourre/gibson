@@ -29,7 +29,7 @@ namespace Gibson
             }
             if (Live(command.state))
             {
-                motion = Motion::Heartbeat;
+                motion = Motion::Slow;
             }
         }
         return motion;

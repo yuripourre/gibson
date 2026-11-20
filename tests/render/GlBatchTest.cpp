@@ -64,6 +64,22 @@ namespace Gibson
         EXPECT_EQ(staged.Drawn(), 4u);
     }
 
+    TEST(StagedInstances, SettingTheSameInstancesSendsNothing)
+    {
+        StagedInstances<int> staged;
+        staged.Set({1, 2, 3});
+        staged.Take();
+        staged.Set({1, 2, 3});
+        EXPECT_EQ(staged.Take().what, Pending::What::Nothing);
+        EXPECT_EQ(staged.Drawn(), 3u);
+        staged.Set({1, 2, 4});
+        EXPECT_EQ(staged.Take().what, Pending::What::All);
+        // A new context still gets them again.
+        staged.Invalidate();
+        staged.Set({1, 2, 4});
+        EXPECT_EQ(staged.Take().what, Pending::What::All);
+    }
+
     TEST(StagedInstances, InvalidateSendsEverythingAgain)
     {
         StagedInstances<int> staged;
