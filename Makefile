@@ -7,6 +7,8 @@
 BUILD_DIR  ?= build
 BUILD_TYPE ?= Release
 PREFIX     ?= $(HOME)/.local
+# The tests are built for `make test` only: what is installed (and what an update builds) leaves them out.
+TESTS      ?= OFF
 BIN_DIR     = $(PREFIX)/bin
 EXT_UUID    = gibson@yuripourre.github.com
 EXT_DIR     = $(HOME)/.local/share/gnome-shell/extensions/$(EXT_UUID)
@@ -41,8 +43,10 @@ $(BUILD_DIR)/build.ninja:
 configure: $(BUILD_DIR)/build.ninja
 
 build: configure
+	cmake -S . -B $(BUILD_DIR) -DGIBSON_TESTS=$(TESTS) >/dev/null
 	cmake --build $(BUILD_DIR)
 
+test: TESTS = ON
 test: build
 	ctest --test-dir $(BUILD_DIR) --output-on-failure
 
