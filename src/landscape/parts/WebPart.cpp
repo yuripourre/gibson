@@ -12,7 +12,7 @@ namespace Gibson
         // The front right corner of the pad, past the ports: the tanks and the ports
         // stand behind it, so it is seen from the front.
         constexpr float WellX = 4.1f;
-        constexpr float WellZ = 1.75f;
+        constexpr float WellZ = 1.4f;
 
         // A tech well, one mesh: a short tube with a closed bottom, stone outside and a
         // bright cyan inside, so the shaft glows.

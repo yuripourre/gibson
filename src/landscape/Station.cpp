@@ -41,8 +41,8 @@ namespace Gibson
         constexpr float LocalColumnStep = 1.0f;
         constexpr float LocalPadMargin = 0.6f;
         constexpr size_t MaxDiskLabelChars = 8;
-        // Wide enough for three disk tanks clear of the pyramid and of each other.
-        constexpr float IslandPadWidth = 6.0f;
+        // Wide enough for three disk tanks clear of the pyramid, of each other and of the pad edge.
+        constexpr float IslandPadWidth = 6.8f;
         // Kept between neighbouring islands so the pads do not meet.
         constexpr float IslandPadGap = 1.0f;
         constexpr float IslandStep = IslandPadWidth + IslandPadGap;
