@@ -12,14 +12,14 @@ namespace Gibson
     {
         const StationScale scale = LocalScale();
         const Vec3 center = LocalStationCenter(district);
-        return {center.x + scale.memoryX, scale.padHeight, center.z + scale.pieceZ};
+        return {center.x + scale.memoryX, scale.padHeight, center.z + scale.tankZ};
     }
 
     Vec3 SwapPlace(const District& district)
     {
         const StationScale scale = LocalScale();
         const Vec3 center = LocalStationCenter(district);
-        return {center.x + scale.memoryX + scale.swapGapX, scale.padHeight, center.z + scale.pieceZ};
+        return {center.x + scale.memoryX + scale.swapGapX, scale.padHeight, center.z + scale.tankZ};
     }
 
     void BuildMemory(const District& district, const MemoryState& state, const SystemSnapshot& s, bool dark, LandGeometry& out)

@@ -32,9 +32,10 @@ namespace Gibson
         constexpr float VideoWarmSpan = 0.45f;
 
         constexpr float LocalPadDepth = 4.8f;
-        // The tanks (and the CPU beside them) stand a little toward the back, leaving the front
+        // The CPU stands a little toward the back, and the tanks well behind it, leaving the front
         // strip of the pad for the labels, the ports and the browser terminals.
         constexpr float LocalPieceZ = -0.35f;
+        constexpr float LocalTankZ = -1.7f;
         // Every tank a column of its own, the nearest clear of the outer core ring.
         constexpr float LocalColumnX = 2.35f;
         constexpr float LocalColumnStep = 1.0f;
@@ -49,6 +50,7 @@ namespace Gibson
         constexpr float PadHeight = 0.16f;
         constexpr float PadLighten = 0.06f;
         constexpr float PieceZ = -0.5f;
+        constexpr float TankZ = -1.55f;
         constexpr float MemoryX = -1.7f;
         constexpr float VideoX = -2.7f;
         constexpr float SwapGap = 1.1f;
@@ -70,7 +72,7 @@ namespace Gibson
                                 : std::max(StationMinHalfWidth, LocalColumnX + static_cast<float>(columns - 1) * LocalColumnStep + BaseTankWidth / 2 + LocalPadMargin);
         }
 
-        StationScale MakeScale(float size, float padWidth, float padDepth, float pieceZ, size_t maxDisks, float memoryX, float videoX, float swapGap, float diskX, float diskStep)
+        StationScale MakeScale(float size, float padWidth, float padDepth, float pieceZ, float tankZ, size_t maxDisks, float memoryX, float videoX, float swapGap, float diskX, float diskStep)
         {
             return {size,
                 padWidth,
@@ -78,6 +80,7 @@ namespace Gibson
                 PadHeight,
                 PadLighten,
                 pieceZ,
+                tankZ,
                 memoryX * size,
                 videoX * size,
                 swapGap * size,
@@ -95,12 +98,12 @@ namespace Gibson
 
     StationScale LocalScale()
     {
-        return MakeScale(1.0f, 2 * StationMinHalfWidth, LocalPadDepth, LocalPieceZ, 64, -LocalColumnX, LocalVideoX(false), -LocalColumnStep, LocalColumnX, LocalColumnStep);
+        return MakeScale(1.0f, 2 * StationMinHalfWidth, LocalPadDepth, LocalPieceZ, LocalTankZ, 64, -LocalColumnX, LocalVideoX(false), -LocalColumnStep, LocalColumnX, LocalColumnStep);
     }
 
     StationScale IslandScale()
     {
-        return MakeScale(0.8f, IslandPadWidth, IslandPadDepth, PieceZ, MaxIslandDisks, MemoryX, VideoX, SwapGap, DiskX, DiskStep);
+        return MakeScale(0.8f, IslandPadWidth, IslandPadDepth, PieceZ, TankZ, MaxIslandDisks, MemoryX, VideoX, SwapGap, DiskX, DiskStep);
     }
 
     float PeerIslandBackGap()
@@ -267,28 +270,29 @@ namespace Gibson
                 {namePrefix + " · CPU", cpuDetail, {x, top, pz}, 0, target}});
         }
 
+        const float tz = z + scale.tankZ;
         const float mx = x + scale.memoryX;
         const Vec3 memoryColor =
             lit ? Pressure(signals.trace, signals, (memoryFill - scale.memoryPressureFloor) / scale.memoryPressureSpan) : signals.stone;
-        BuildTank({mx, scale.padHeight, pz}, scale.tankWidth, scale.tankHeight, scale.tankDepth, scale.tankInset, memoryFill, signals.stone,
+        BuildTank({mx, scale.padHeight, tz}, scale.tankWidth, scale.tankHeight, scale.tankDepth, scale.tankInset, memoryFill, signals.stone,
             memoryColor, out);
         if (boxes != nullptr && !namePrefix.empty())
         {
-            boxes->push_back({{mx - scale.tankWidth / 2, scale.padHeight, pz - scale.tankDepth / 2},
-                {mx + scale.tankWidth / 2, scale.padHeight + scale.tankHeight, pz + scale.tankDepth / 2},
-                {namePrefix + " · Memory", memoryDetail, {mx, scale.padHeight + scale.tankHeight, pz}, 0, target}});
+            boxes->push_back({{mx - scale.tankWidth / 2, scale.padHeight, tz - scale.tankDepth / 2},
+                {mx + scale.tankWidth / 2, scale.padHeight + scale.tankHeight, tz + scale.tankDepth / 2},
+                {namePrefix + " · Memory", memoryDetail, {mx, scale.padHeight + scale.tankHeight, tz}, 0, target}});
         }
 
         if (swapFill >= 0)
         {
             const float sx = mx + scale.swapGapX;
-            BuildTank({sx, scale.padHeight, pz}, scale.tankWidth, scale.tankHeight, scale.tankDepth, scale.tankInset, swapFill, signals.stone,
+            BuildTank({sx, scale.padHeight, tz}, scale.tankWidth, scale.tankHeight, scale.tankDepth, scale.tankInset, swapFill, signals.stone,
                 Pressure(signals.trace, signals, (swapFill - scale.memoryPressureFloor) / scale.memoryPressureSpan), out);
             if (boxes != nullptr && !namePrefix.empty())
             {
-                boxes->push_back({{sx - scale.tankWidth / 2, scale.padHeight, pz - scale.tankDepth / 2},
-                    {sx + scale.tankWidth / 2, scale.padHeight + scale.tankHeight, pz + scale.tankDepth / 2},
-                    {namePrefix + " · Swap", swapDetail, {sx, scale.padHeight + scale.tankHeight, pz}, 0, target}});
+                boxes->push_back({{sx - scale.tankWidth / 2, scale.padHeight, tz - scale.tankDepth / 2},
+                    {sx + scale.tankWidth / 2, scale.padHeight + scale.tankHeight, tz + scale.tankDepth / 2},
+                    {namePrefix + " · Swap", swapDetail, {sx, scale.padHeight + scale.tankHeight, tz}, 0, target}});
             }
         }
         return top;
@@ -297,16 +301,16 @@ namespace Gibson
     void BuildStationVideo(float x, float z, const StationScale& scale, bool lit, float vramFill, const Signals& signals, LandGeometry& out,
         std::vector<LandBox>* boxes, const std::string& namePrefix, const std::string& target, const std::string& detail)
     {
-        const float pz = z + scale.pieceZ;
+        const float tz = z + scale.tankZ;
         const float vx = x + scale.videoX;
         const Vec3 color = lit ? VideoFillColor(signals, vramFill) : signals.stone;
-        BuildTank({vx, scale.padHeight, pz}, scale.tankWidth, scale.tankHeight, scale.tankDepth, scale.tankInset, vramFill, signals.stone, color,
+        BuildTank({vx, scale.padHeight, tz}, scale.tankWidth, scale.tankHeight, scale.tankDepth, scale.tankInset, vramFill, signals.stone, color,
             out);
         if (boxes != nullptr && !namePrefix.empty())
         {
-            boxes->push_back({{vx - scale.tankWidth / 2, scale.padHeight, pz - scale.tankDepth / 2},
-                {vx + scale.tankWidth / 2, scale.padHeight + scale.tankHeight, pz + scale.tankDepth / 2},
-                {namePrefix + " · Video", detail, {vx, scale.padHeight + scale.tankHeight, pz}, 0, target}});
+            boxes->push_back({{vx - scale.tankWidth / 2, scale.padHeight, tz - scale.tankDepth / 2},
+                {vx + scale.tankWidth / 2, scale.padHeight + scale.tankHeight, tz + scale.tankDepth / 2},
+                {namePrefix + " · Video", detail, {vx, scale.padHeight + scale.tankHeight, tz}, 0, target}});
         }
     }
 }

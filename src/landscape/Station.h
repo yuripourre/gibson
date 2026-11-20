@@ -31,6 +31,9 @@ namespace Gibson
         float padLighten{};
         // Where CPU, memory and disks sit on the pad (offsets from pad center).
         float pieceZ{};
+        // Where the tanks (memory, swap, video, disks) stand from the pad's center, toward the back
+        // of where the CPU stands.
+        float tankZ{};
         float memoryX{};
         float videoX{};
         float swapGapX{};

@@ -12,7 +12,7 @@ namespace Gibson
     {
         const StationScale scale = LocalScale();
         const Vec3 center = LocalStationCenter(district);
-        return {center.x + LocalVideoX(hasSwap), scale.padHeight, center.z + scale.pieceZ};
+        return {center.x + LocalVideoX(hasSwap), scale.padHeight, center.z + scale.tankZ};
     }
 
     void BuildVideo(const District& district, const VideoState& state, const SystemSnapshot& s, bool dark, LandGeometry& out)

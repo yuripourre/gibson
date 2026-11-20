@@ -96,7 +96,7 @@ namespace Gibson
             });
             disks.resize(std::min(disks.size(), scale.maxDisks));
         }
-        const float pz = z + scale.pieceZ;
+        const float pz = z + scale.tankZ;
         std::vector<StationDisk> stationDisks;
         for (size_t i = 0; i < disks.size(); ++i)
         {

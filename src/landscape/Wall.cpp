@@ -16,7 +16,7 @@ namespace Gibson
         const Signals& signals = SignalsFor(dark);
         const StationScale scale = LocalScale();
         const Vec3 center = LocalStationCenter(district);
-        const float rowZ = center.z + scale.pieceZ;
+        const float rowZ = center.z + scale.tankZ;
         const float baseY = scale.padHeight;
         const size_t count = std::min({disks.size(), fills.size(), io.size()});
         std::vector<StationDisk> stationDisks;
