@@ -23,6 +23,8 @@ namespace Gibson
         void PairDoor(const std::string& uri);
         void ForgetDoor(const std::string& uri);
         void BlockDoor(const std::string& uri);
+        // Opens the browser terminals page of a paired computer in the default browser.
+        void OpenWeb(const std::string& uri);
 
         // peer-open, peer-pair, peer-forget, peer-block.
         void Register(ActionRegistry& actions);

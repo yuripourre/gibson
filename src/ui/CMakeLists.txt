@@ -14,6 +14,13 @@ else()
     set(GIBSON_UI_PIPEWIRE PkgConfig::PIPEWIRE)
 endif()
 
+set(GIBSON_UI_WEB)
+set(GIBSON_UI_WEB_SOURCES)
+if(NOT WIN32)
+    set(GIBSON_UI_WEB gibson_web)
+    set(GIBSON_UI_WEB_SOURCES WebWindows.cpp)
+endif()
+
 gibson_package(ui
     SOURCES
         actions/ActionGroup.cpp
@@ -74,6 +81,8 @@ gibson_package(ui
         ThemeWatch.cpp
         Walking.cpp
         Window.cpp
+        WebTerminals.cpp
+        ${GIBSON_UI_WEB_SOURCES}
         WindowPreviews.cpp
         ${GIBSON_UI_STREAMS}
         WorldActions.cpp
@@ -82,6 +91,7 @@ gibson_package(ui
         gibson_formats
         gibson_landscape
         gibson_share
+        ${GIBSON_UI_WEB}
         gibson_world
         PkgConfig::GTK
         ${GIBSON_UI_PIPEWIRE})

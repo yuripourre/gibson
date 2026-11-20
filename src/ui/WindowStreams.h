@@ -43,7 +43,8 @@ namespace Gibson
         using FrameHandler = std::function<void(uint64_t id, std::shared_ptr<ThumbImage> image)>;
         using EndedHandler = std::function<void(uint64_t id)>;
 
-        WindowStreams(FrameHandler frame, EndedHandler ended);
+        // Frames are averaged down to at most `maxPixels` on their longest side.
+        WindowStreams(FrameHandler frame, EndedHandler ended, int maxPixels = MaxPreviewPixels);
         ~WindowStreams();
         WindowStreams(const WindowStreams&) = delete;
         WindowStreams& operator=(const WindowStreams&) = delete;
@@ -53,6 +54,7 @@ namespace Gibson
         void SetWanted(const std::vector<uint64_t>& ids);
 
         struct Stream;
+        int MaxPixels() const { return m_maxPixels; }
 
     private:
         void Open(uint64_t id);
@@ -69,6 +71,7 @@ namespace Gibson
 
         FrameHandler m_frame;
         EndedHandler m_ended;
+        int m_maxPixels;
         std::map<uint64_t, std::shared_ptr<Stream>> m_streams;
         // Ended by themselves, and still wanted.
         std::set<uint64_t> m_gone;

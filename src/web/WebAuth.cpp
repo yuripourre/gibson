@@ -1,0 +1,127 @@
+#include "WebAuth.h"
+
+#include <sys/random.h>
+
+#include <algorithm>
+#include <cstring>
+
+namespace Gibson
+{
+    namespace
+    {
+        constexpr size_t PinDigits = 8;
+        constexpr size_t TokenBytes = 32;
+        constexpr size_t MaxTokens = 64;
+
+        void Fill(void* out, size_t size)
+        {
+            auto* bytes = static_cast<unsigned char*>(out);
+            size_t done = 0;
+            while (done < size)
+            {
+                const ssize_t got = getrandom(bytes + done, size - done, 0);
+                if (got > 0)
+                {
+                    done += static_cast<size_t>(got);
+                }
+            }
+        }
+
+        std::string OnlyDigits(std::string_view text)
+        {
+            std::string out;
+            for (const char c : text)
+            {
+                if (c >= '0' && c <= '9')
+                {
+                    out.push_back(c);
+                }
+            }
+            return out;
+        }
+
+        // Compares without stopping at the first difference.
+        bool SameText(std::string_view a, std::string_view b)
+        {
+            unsigned char diff = a.size() == b.size() ? 0 : 1;
+            for (size_t i = 0; i < std::min(a.size(), b.size()); ++i)
+            {
+                diff |= static_cast<unsigned char>(a[i] ^ b[i]);
+            }
+            return diff == 0;
+        }
+
+        void Trim(std::deque<int64_t>& times, int64_t now)
+        {
+            while (!times.empty() && now - times.front() >= FailureWindowSeconds)
+            {
+                times.pop_front();
+            }
+        }
+    }
+
+    WebAuth::WebAuth(std::string pin)
+        : m_pin{OnlyDigits(pin)}
+    {
+        while (m_pin.size() < PinDigits)
+        {
+            unsigned char byte = 0;
+            Fill(&byte, 1);
+            // Rejection sampling keeps every digit equally likely.
+            if (byte < 250)
+            {
+                m_pin.push_back(static_cast<char>('0' + byte % 10));
+            }
+        }
+    }
+
+    std::string WebAuth::PinText() const
+    {
+        return m_pin.substr(0, 4) + "-" + m_pin.substr(4);
+    }
+
+    std::string WebAuth::RandomHex(size_t bytes)
+    {
+        std::string raw(bytes, '\0');
+        Fill(raw.data(), bytes);
+        static const char digits[] = "0123456789abcdef";
+        std::string out;
+        for (const char c : raw)
+        {
+            out.push_back(digits[static_cast<unsigned char>(c) >> 4]);
+            out.push_back(digits[static_cast<unsigned char>(c) & 0xF]);
+        }
+        return out;
+    }
+
+    LoginResult WebAuth::Login(const std::string& address, std::string_view pin, int64_t now, std::string& token)
+    {
+        std::lock_guard lock{m_mutex};
+        auto& mine = m_failures[address];
+        Trim(mine, now);
+        Trim(m_allFailures, now);
+        if (static_cast<int>(mine.size()) >= MaxFailuresPerAddress || static_cast<int>(m_allFailures.size()) >= MaxFailuresInAll)
+        {
+            return LoginResult::Locked;
+        }
+        if (!SameText(OnlyDigits(pin), m_pin))
+        {
+            mine.push_back(now);
+            m_allFailures.push_back(now);
+            return LoginResult::Wrong;
+        }
+        if (m_tokens.size() >= MaxTokens)
+        {
+            m_tokens.erase(m_tokens.begin());
+        }
+        token = RandomHex(TokenBytes);
+        m_tokens.insert(token);
+        return LoginResult::Ok;
+    }
+
+    bool WebAuth::Valid(std::string_view token) const
+    {
+        std::lock_guard lock{m_mutex};
+        return !token.empty() && m_tokens.count(std::string(token)) > 0;
+    }
+}

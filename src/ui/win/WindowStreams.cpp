@@ -265,9 +265,10 @@ namespace Gibson
         return true;
     }
 
-    WindowStreams::WindowStreams(FrameHandler frame, EndedHandler ended)
+    WindowStreams::WindowStreams(FrameHandler frame, EndedHandler ended, int maxPixels)
         : m_frame{std::move(frame)}
         , m_ended{std::move(ended)}
+        , m_maxPixels{maxPixels}
         , m_capture{std::make_unique<Capture>()}
     {
         m_capture->owner = this;

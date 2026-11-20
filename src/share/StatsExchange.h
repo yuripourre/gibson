@@ -59,6 +59,11 @@ namespace Gibson
         void SetPortNames(const std::vector<PeerPortName>& names);
         std::optional<Fields> SharedPortNamesFrame() const;
 
+        // Where this computer serves its browser terminals (WEBPORT), 0 when it does not:
+        // sent to watchers when it changes and to each computer that subscribes.
+        void SetWebPort(uint16_t port);
+        std::optional<Fields> SharedWebPortFrame() const;
+
     private:
         void PushStats();
         void PushGenJob(bool now);
@@ -82,5 +87,6 @@ namespace Gibson
         // Under m_mutex.
         std::vector<PeerWorker> m_workers;
         std::vector<PeerPortName> m_portNames;
+        uint16_t m_webPort{};
     };
 }

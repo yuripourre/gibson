@@ -53,6 +53,14 @@ namespace Gibson
         void Handle(ControlSession& session, const Fields& frame) override;
     };
 
+    // Where the other computer serves its browser terminals (WEBPORT).
+    class WebPortHandler : public ControlHandler
+    {
+    public:
+        std::string_view Verb() const override { return "WEBPORT"; }
+        void Handle(ControlSession& session, const Fields& frame) override;
+    };
+
     // The other computer's shared folder changed.
     class GenerationHandler : public ControlHandler
     {

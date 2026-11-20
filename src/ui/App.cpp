@@ -10,6 +10,7 @@
 #include "Sharing.h"
 #include "ShellBridge.h"
 #include "Walking.h"
+#include "WebTerminals.h"
 #include "LiveMarks.h"
 #include "Navigator.h"
 #include "WorldActions.h"
@@ -54,6 +55,7 @@ namespace Gibson
         , m_theme{[this](bool dark) { OnThemeChanged(dark); }}
         , m_pause{m_app, [this]() { m_keyboard->ReleaseKeys(); }, [this]() { OnResumed(); }}
         , m_sharing{std::make_unique<Sharing>(m_app)}
+        , m_web{std::make_unique<WebTerminals>(m_app)}
         , m_previews{std::make_unique<WindowPreviews>(m_app)}
     {
         m_app.frames = m_frames.get();
@@ -64,6 +66,7 @@ namespace Gibson
         m_app.worldActions = m_worldActions.get();
         m_app.sharing = m_sharing.get();
         m_app.previews = m_previews.get();
+        m_app.web = m_web.get();
 
         m_app.dark = m_theme.IsDark();
         m_app.landscape.SetTheme(m_app.dark);
@@ -122,6 +125,7 @@ namespace Gibson
         m_sharing->Register(m_actions);
         RegisterWalkAction(m_actions, m_app);
         m_previews->Register(m_actions);
+        m_web->Register(m_actions);
         InstallActions(GTK_WIDGET(m_app.window->Gtk()), m_actions, [this]() { return m_app.menuUri; });
 
         m_app.commands.SetChanged([this](const std::string&) {
@@ -156,12 +160,15 @@ namespace Gibson
 
         m_navigator->Start();
         m_sharing->Start();
+        m_web->Start();
     }
 
     App::~App()
     {
         m_previews.reset();
         m_app.previews = nullptr;
+        m_web.reset();
+        m_app.web = nullptr;
         m_sharing.reset();
         m_app.sharing = nullptr;
         m_highlights->CancelCard();
@@ -211,6 +218,7 @@ namespace Gibson
         ListWindows([this](std::optional<std::vector<OpenWindow>> windows) {
             if (windows)
             {
+                m_web->SetWindows(*windows);
                 m_app.landscape.SetWindows(std::move(*windows));
                 m_marks->SyncLandIcons();
                 m_previews->Sync();

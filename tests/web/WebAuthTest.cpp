@@ -1,0 +1,62 @@
+#include "WebAuth.h"
+
+#include <gtest/gtest.h>
+
+namespace Gibson
+{
+    TEST(WebAuth, MakesAnEightDigitPin)
+    {
+        WebAuth auth;
+        EXPECT_EQ(auth.Pin().size(), 8u);
+        EXPECT_EQ(auth.PinText().size(), 9u);
+        EXPECT_EQ(auth.PinText()[4], '-');
+        EXPECT_NE(WebAuth().Pin(), WebAuth().Pin());
+    }
+
+    TEST(WebAuth, AcceptsThePinWithOrWithoutTheDashAndGivesAToken)
+    {
+        WebAuth auth{"12345678"};
+        std::string token;
+        EXPECT_EQ(auth.Login("a", "1234-5678", 0, token), LoginResult::Ok);
+        EXPECT_EQ(token.size(), 64u);
+        EXPECT_TRUE(auth.Valid(token));
+        EXPECT_FALSE(auth.Valid(""));
+        EXPECT_FALSE(auth.Valid("nope"));
+        std::string other;
+        EXPECT_EQ(auth.Login("a", "12345678", 1, other), LoginResult::Ok);
+        EXPECT_NE(token, other);
+    }
+
+    TEST(WebAuth, RefusesAWrongPinAndGivesNoToken)
+    {
+        WebAuth auth{"12345678"};
+        std::string token;
+        EXPECT_EQ(auth.Login("a", "1234567", 0, token), LoginResult::Wrong);
+        EXPECT_EQ(auth.Login("a", "123456789", 0, token), LoginResult::Wrong);
+        EXPECT_TRUE(token.empty());
+    }
+
+    TEST(WebAuth, LocksAnAddressAfterTooManyWrongPinsEvenForTheRightOne)
+    {
+        WebAuth auth{"12345678"};
+        std::string token;
+        for (int i = 0; i < MaxFailuresPerAddress; ++i)
+        {
+            EXPECT_EQ(auth.Login("a", "00000000", i, token), LoginResult::Wrong);
+        }
+        EXPECT_EQ(auth.Login("a", "12345678", 10, token), LoginResult::Locked);
+        EXPECT_EQ(auth.Login("b", "12345678", 10, token), LoginResult::Ok);
+        EXPECT_EQ(auth.Login("a", "12345678", FailureWindowSeconds + 10, token), LoginResult::Ok);
+    }
+
+    TEST(WebAuth, LocksEveryoneWhenManyAddressesGuess)
+    {
+        WebAuth auth{"12345678"};
+        std::string token;
+        for (int i = 0; i < MaxFailuresInAll; ++i)
+        {
+            EXPECT_EQ(auth.Login("host" + std::to_string(i), "00000000", i, token), LoginResult::Wrong);
+        }
+        EXPECT_EQ(auth.Login("fresh", "12345678", 30, token), LoginResult::Locked);
+    }
+}

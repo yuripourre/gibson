@@ -75,7 +75,7 @@ namespace Gibson
     }
 
     std::optional<std::vector<std::string>> LaunchArgv(const std::string& terminal, const std::string& unit, const std::string& shell,
-        const std::string& script, std::string& error)
+        const std::string& script, std::string& error, bool inTmux)
     {
         gint argc = 0;
         g_auto(GStrv) prefix = nullptr;
@@ -89,11 +89,20 @@ namespace Gibson
 #ifdef _WIN32
         (void)unit;
         (void)shell;
+        (void)inTmux;
         argv.push_back("powershell.exe");
         argv.push_back("-NoProfile");
         argv.push_back("-Command");
         argv.push_back(script);
 #else
+        if (inTmux)
+        {
+            for (const std::string& arg : {std::string("tmux"), std::string("-L"), std::string(TmuxSocket), std::string("new-session"),
+                     std::string("-A"), std::string("-s"), unit})
+            {
+                argv.push_back(arg);
+            }
+        }
         for (const std::string& arg : {std::string("systemd-run"), std::string("--user"), std::string("--scope"), std::string("--quiet"),
                  std::string("--collect"), "--unit=" + unit, std::string("--"), shell, std::string("-ic"), script})
         {

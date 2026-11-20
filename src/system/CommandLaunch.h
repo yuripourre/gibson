@@ -21,11 +21,17 @@ namespace Gibson
     std::string CommandScript(const std::string& directory, const std::string& command, const std::string& exitPath,
         const std::string& name);
 
+    // The private tmux server (`tmux -L`) the commands run in when they can be
+    // mirrored in a browser, and the session name of the command in `unit`.
+    constexpr const char* TmuxSocket = "gibson";
+
     // The terminal prefix (e.g. "ptyxis --") followed by systemd-run starting
-    // `script` in `shell` inside its own scope `unit`. Nullopt, with `error`
-    // set, when the prefix cannot be parsed.
+    // `script` in `shell` inside its own scope `unit`. With `inTmux` the terminal
+    // shows a tmux session named `unit` that runs systemd-run, so the scope (and
+    // its cgroup) is still the command's own and the session can be attached
+    // elsewhere. Nullopt, with `error` set, when the prefix cannot be parsed.
     std::optional<std::vector<std::string>> LaunchArgv(const std::string& terminal, const std::string& unit, const std::string& shell,
-        const std::string& script, std::string& error);
+        const std::string& script, std::string& error, bool inTmux = false);
 
     // The exit code in an exit file, once it is completely written (ends in a newline).
     std::optional<int> ParseExitCode(std::string_view text);

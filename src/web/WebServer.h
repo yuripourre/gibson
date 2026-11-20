@@ -1,0 +1,58 @@
+#pragma once
+
+// Serves the terminal page on the local network. A browser logs in with the
+// PIN, lists the tmux sessions of Gibson's commands and attaches to one over a
+// WebSocket. Needs the main loop running.
+
+#include "WebAuth.h"
+#include "WebWindowFeed.h"
+
+#include <gio/gio.h>
+
+#include <atomic>
+#include <condition_variable>
+#include <map>
+#include <mutex>
+#include <string>
+
+namespace Gibson
+{
+    constexpr int MaxWebConnections = 16;
+    constexpr int MaxWebConnectionsPerAddress = 8;
+
+    class WebServer
+    {
+    public:
+        explicit WebServer(WebAuth& auth)
+            : m_auth{auth}
+        {
+        }
+        ~WebServer();
+        WebServer(const WebServer&) = delete;
+        WebServer& operator=(const WebServer&) = delete;
+
+        // Listens on `preferred`, or on any free port when that is taken; returns the port, or 0.
+        uint16_t Start(uint16_t preferred);
+        void Stop();
+        uint16_t Port() const { return m_port; }
+        // Where the terminal windows' pictures come from (null: none are offered). Set
+        // before Start; it must outlive the server.
+        void SetWindowFeed(WebWindowFeed* feed) { m_feed = feed; }
+
+    private:
+        static gboolean OnRun(GThreadedSocketService* service, GSocketConnection* connection, GObject* source, gpointer data);
+        void Serve(GSocketConnection* connection, const std::string& address);
+        bool Enter(const std::string& address);
+        void Leave(const std::string& address);
+
+        WebAuth& m_auth;
+        WebWindowFeed* m_feed{};
+        GSocketService* m_service{};
+        uint16_t m_port{};
+        std::atomic<bool> m_stopping{false};
+        std::mutex m_mutex;
+        std::condition_variable m_idle;
+        std::map<std::string, int> m_perAddress;
+        int m_total{};
+    };
+}

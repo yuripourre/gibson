@@ -38,6 +38,7 @@ gibson_package(landscape
         parts/RiverPart.cpp
         parts/SkyPart.cpp
         parts/ServicesPart.cpp
+        parts/WebPart.cpp
         parts/SocketsPart.cpp
         parts/SymlinksPart.cpp
         parts/WallPart.cpp

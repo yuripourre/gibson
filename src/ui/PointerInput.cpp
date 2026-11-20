@@ -6,6 +6,8 @@
 #include "Highlights.h"
 #include "Layout.h"
 #include "Menus.h"
+#include "WebTerminals.h"
+#include "parts/WebPart.h"
 #include "Navigator.h"
 #include "ShareUri.h"
 #include "Sharing.h"
@@ -80,6 +82,10 @@ namespace Gibson
             {
                 FocusApp(pick->appId);
             }
+            else if (pick->uri == WebBeaconUri)
+            {
+                m_app.web->ShowQr();
+            }
             return;
         }
         if (!m_app.options.windowed)
@@ -101,7 +107,11 @@ namespace Gibson
             // A door to another computer.
             if (const auto pick = m_app.landscape.Pick(ray); pick && !pick->uri.empty())
             {
-                if (IsRunUri(pick->uri))
+                if (pick->uri == WebBeaconUri)
+                {
+                    m_app.web->ShowQr();
+                }
+                else if (IsRunUri(pick->uri))
                 {
                     m_app.sharing->RunShared(pick->uri);
                 }
@@ -166,7 +176,7 @@ namespace Gibson
             {
                 return;
             }
-            menu = DoorMenu({peer->self, peer->paired, Reachable(*peer)});
+            menu = DoorMenu({peer->self, peer->paired, Reachable(*peer), peer->webPort != 0});
         }
         else if (index >= 0)
         {
@@ -205,7 +215,8 @@ namespace Gibson
             {
                 worldFloor = !InsidePad(m_app.scene.BrowsePad(), m_app.menuPoint->x, m_app.menuPoint->z);
             }
-            menu = FloorMenu({worldFloor, m_app.camera.Walking(), m_app.navigator->Stack().size() > 1, m_app.previews->Available(), m_app.previews->Shown()});
+            menu = FloorMenu({worldFloor, m_app.camera.Walking(), m_app.navigator->Stack().size() > 1, m_app.previews->Available(), m_app.previews->Shown(),
+                m_app.web->Available(), m_app.web->Active()});
         }
         ShowContextMenu(m_app.window->Overlay(), x, y, menu);
     }

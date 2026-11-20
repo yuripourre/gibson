@@ -24,6 +24,7 @@ namespace Gibson
         protocol.control.Add(std::make_unique<GenJobHandler>());
         protocol.control.Add(std::make_unique<WorkersHandler>());
         protocol.control.Add(std::make_unique<PortNamesHandler>());
+        protocol.control.Add(std::make_unique<WebPortHandler>());
         protocol.control.Add(std::make_unique<GenerationHandler>());
         protocol.control.Add(std::make_unique<GoodbyeHandler>());
     }

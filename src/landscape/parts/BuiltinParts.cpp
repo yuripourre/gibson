@@ -37,6 +37,7 @@ namespace Gibson
         parts.push_back(std::make_unique<SocketsPart>());
         parts.push_back(std::make_unique<ContainersPart>());
         parts.push_back(std::make_unique<ServicesPart>());
+        add(std::make_unique<WebPart>(), built.web);
         parts.push_back(std::make_unique<RiverPart>());
         parts.push_back(std::make_unique<LinksPart>());
         parts.push_back(std::make_unique<WallPart>());

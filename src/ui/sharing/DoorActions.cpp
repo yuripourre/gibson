@@ -104,11 +104,25 @@ namespace Gibson
         });
     }
 
+    void DoorActions::OpenWeb(const std::string& uri)
+    {
+        const auto ref = ParseShareUri(uri);
+        const PeerView* peer = ref ? m_peers.Find(ref->fingerprint) : nullptr;
+        if (!peer || peer->webPort == 0 || peer->address.empty())
+        {
+            return;
+        }
+        // The page asks for the PIN shown on that computer; the browser does the rest.
+        const std::string url = "http://" + peer->address + ":" + std::to_string(peer->webPort) + "/";
+        g_app_info_launch_default_for_uri_async(url.c_str(), nullptr, nullptr, nullptr, nullptr);
+    }
+
     void DoorActions::Register(ActionRegistry& actions)
     {
         actions.Add("peer-open", [this](const std::string& uri) { OpenDoor(uri); });
         actions.Add("peer-pair", [this](const std::string& uri) { OpenDoor(uri); });
         actions.Add("peer-forget", [this](const std::string& uri) { ForgetDoor(uri); });
         actions.Add("peer-block", [this](const std::string& uri) { BlockDoor(uri); });
+        actions.Add("peer-web", [this](const std::string& uri) { OpenWeb(uri); });
     }
 }

@@ -81,6 +81,8 @@ namespace Gibson
         void SetHoveredWorker(const std::string& uri, float now);
         // The services recognised by port, shown on the plates; must outlive the landscape.
         void SetServices(const ServiceCatalog* services);
+        // The beacon of browser terminals on this computer's pad; `detail` is what hovering it says.
+        void SetWebTerminals(bool on, std::string detail);
         // The desktop's open windows, for the apps' buildings.
         void SetWindows(std::vector<OpenWindow> windows);
         // The windows whose live picture is showing.
@@ -145,6 +147,7 @@ namespace Gibson
         SymlinksPart* m_symlinks{};
         AppsPart* m_appsPart{};
         PeersPart* m_peersPart{};
+        WebPart* m_webPart{};
 
         SkyColors m_sky{};
         LandGeometry m_geometry;

@@ -158,6 +158,29 @@ namespace Gibson
         return EncodePortNames(m_portNames);
     }
 
+    void StatsExchange::SetWebPort(uint16_t port)
+    {
+        {
+            std::lock_guard lock(m_mutex);
+            if (m_webPort == port)
+            {
+                return;
+            }
+            m_webPort = port;
+        }
+        m_links.SendToSubscribers(EncodeWebPort(port));
+    }
+
+    std::optional<Fields> StatsExchange::SharedWebPortFrame() const
+    {
+        std::lock_guard lock(m_mutex);
+        if (m_webPort == 0)
+        {
+            return std::nullopt;
+        }
+        return EncodeWebPort(m_webPort);
+    }
+
     std::optional<Fields> StatsExchange::SharedGenFrame() const
     {
         {

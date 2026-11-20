@@ -20,6 +20,9 @@ namespace Gibson
         // The windows' live pictures can be turned on and off, and whether they are on.
         bool canToggleWindows{};
         bool windowsShown{};
+        // Browser terminals can be turned on and off (not on Windows), and whether they are on.
+        bool canToggleWeb{};
+        bool webOn{};
     };
 
     // The floor's menu: adding things to the world, or acting on the folder.
@@ -31,6 +34,8 @@ namespace Gibson
         bool self{};
         bool paired{};
         bool reachable{};
+        // It serves browser terminals.
+        bool web{};
     };
     Menu DoorMenu(const DoorContext& context);
 

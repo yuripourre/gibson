@@ -46,6 +46,18 @@ namespace Gibson
 #endif
     }
 
+#ifndef _WIN32
+    TEST(LaunchArgv, RunsSystemdRunInsideATmuxSessionWhenAsked)
+    {
+        std::string error;
+        const auto argv = LaunchArgv("ptyxis --", "gibson-cmd-1-5", "/bin/bash", "echo hi", error, true);
+        ASSERT_TRUE(argv);
+        EXPECT_EQ(*argv, (std::vector<std::string>{"ptyxis", "--", "tmux", "-L", "gibson", "new-session", "-A", "-s", "gibson-cmd-1-5",
+                             "systemd-run", "--user", "--scope", "--quiet", "--collect", "--unit=gibson-cmd-1-5", "--", "/bin/bash", "-ic",
+                             "echo hi"}));
+    }
+#endif
+
     TEST(LaunchArgv, ReportsABadTerminalSetting)
     {
         std::string error;

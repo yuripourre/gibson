@@ -1,6 +1,8 @@
 set(GIBSON_SYSTEM_WIN)
+set(GIBSON_SYSTEM_POSIX Pty.cpp)
 if(WIN32)
     set(GIBSON_SYSTEM_WIN win/Probes.cpp win/TopWindows.cpp)
+    set(GIBSON_SYSTEM_POSIX)
 endif()
 
 gibson_package(system
@@ -33,6 +35,7 @@ gibson_package(system
         probes/ThermalProbe.cpp
         probes/VideoProbe.cpp
         ${GIBSON_SYSTEM_WIN}
+        ${GIBSON_SYSTEM_POSIX}
     DEPENDS
         gibson_util
         PkgConfig::GLIB)

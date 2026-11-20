@@ -33,6 +33,9 @@ namespace Gibson
         EXPECT_EQ(Actions(DoorMenu({false, false, true})), (std::vector<std::string>{"peer-pair", "peer-block"}));
         EXPECT_EQ(Actions(DoorMenu({false, true, true})), (std::vector<std::string>{"peer-open", "peer-terminal", "peer-update", "peer-forget"}));
         EXPECT_EQ(Actions(DoorMenu({false, true, false})), (std::vector<std::string>{"peer-forget"}));
+        // A computer that serves browser terminals offers to open them.
+        EXPECT_EQ(Actions(DoorMenu({false, true, true, true})),
+            (std::vector<std::string>{"peer-open", "peer-terminal", "peer-web", "peer-update", "peer-forget"}));
     }
 
     TEST(WorkerMenu, OffersWhatTheWorkerAllows)
@@ -71,6 +74,20 @@ namespace Gibson
         for (const std::string& action : Actions(FloorMenu({false, false, false, true, true})))
         {
             EXPECT_NE(action, "toggle-window-previews");
+        }
+    }
+
+    TEST(FloorMenu, TheWorldTogglesBrowserTerminals)
+    {
+        EXPECT_EQ(FloorMenu({true, false, false, false, false, true, false})[1].back().label, "Allow Browser _Terminals…");
+        EXPECT_EQ(FloorMenu({true, false, false, false, false, true, true})[1].back().label, "Stop Browser _Terminals");
+        EXPECT_EQ(FloorMenu({true, false, false, false, false, true, true})[1].back().action, "toggle-web-terminals");
+        EXPECT_EQ(FloorMenu({true, false, false, false, false, true, true})[1][FloorMenu({true, false, false, false, false, true, true})[1].size() - 2].action,
+            "show-web-qr");
+        // Without tmux (or on Windows) there is no item.
+        for (const std::string& action : Actions(FloorMenu({true, false, false, true, true, false, false})))
+        {
+            EXPECT_NE(action, "toggle-web-terminals");
         }
     }
 

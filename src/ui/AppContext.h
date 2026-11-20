@@ -32,6 +32,7 @@ namespace Gibson
     class LiveMarks;
     class Navigator;
     class Sharing;
+    class WebTerminals;
     class WindowPreviews;
     class WorldActions;
 
@@ -77,6 +78,7 @@ namespace Gibson
         FileActions* files{};
         WorldActions* worldActions{};
         WindowPreviews* previews{};
+        WebTerminals* web{};
         // Null when sharing is off or not running.
         Sharing* sharing{};
     };

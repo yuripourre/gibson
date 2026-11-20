@@ -230,6 +230,21 @@ namespace Gibson
         }
     }
 
+    Fields EncodeWebPort(uint16_t port)
+    {
+        return {"WEBPORT", std::to_string(port)};
+    }
+
+    std::optional<uint16_t> ParseWebPort(const Fields& fields)
+    {
+        unsigned long port = 0;
+        if (fields.size() != 2 || fields[0] != "WEBPORT" || !ParseNumber(fields[1], 65535, port))
+        {
+            return std::nullopt;
+        }
+        return static_cast<uint16_t>(port);
+    }
+
     Fields EncodePortNames(const std::vector<PeerPortName>& names)
     {
         const size_t count = std::min(names.size(), MaxPeerPorts);

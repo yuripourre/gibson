@@ -19,6 +19,9 @@ namespace Gibson
     //   sharing=true               be found by, and pair with, other Gibsons on the network
     //   share=~/Public             the one folder paired machines can browse and send into
     //   remote-commands=false      paired computers may run any command here (off until set)
+    //   web-terminals=false        commands run in tmux, and a browser on the network (with the
+    //                              PIN Gibson shows) can see and type into them (off until set)
+    //   web-port=47616             the port that page is served on
     //   updates=ask                a paired computer sends a new Gibson: ask, auto (build it
     //                              without asking) or off
     //   generate=false             paired computers may run generation jobs here (full access as you)
@@ -49,6 +52,9 @@ namespace Gibson
         std::string share;
         // Paired computers may run any command on this one, in a terminal they see.
         bool remoteCommands{false};
+        // A browser on the network may attach to the terminals of commands run here.
+        bool webTerminals{false};
+        int webPort{47616};
         // What to do with a new Gibson a paired computer sends: "ask", "auto" or "off".
         std::string updates{"ask"};
         // Paired computers may run asset generation jobs here, through `genCommand`
@@ -77,5 +83,8 @@ namespace Gibson
         // gibson.conf's text with that setting, the rest kept, comments too.
         // Nothing when the text is not a key file: it is the user's to fix.
         static std::optional<std::string> WithWindowPreviews(const std::string& data, bool shown);
+        // The same for web-terminals: `data` with that key set, for the file to be rewritten.
+        static std::optional<std::string> WithWebTerminals(const std::string& data, bool on);
+        static bool SaveWebTerminals(bool on);
     };
 }

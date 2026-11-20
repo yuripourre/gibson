@@ -139,6 +139,17 @@ namespace Gibson
         EXPECT_TRUE(parsed->ports.empty());
     }
 
+    TEST(WebPort, RoundTripsIncludingOff)
+    {
+        EXPECT_EQ(ParseWebPort(EncodeWebPort(47616)), std::optional<uint16_t>{47616});
+        EXPECT_EQ(ParseWebPort(EncodeWebPort(0)), std::optional<uint16_t>{0});
+        EXPECT_FALSE(ParseWebPort({"WEBPORT"}));
+        EXPECT_FALSE(ParseWebPort({"WEBPORT", "70000"}));
+        EXPECT_FALSE(ParseWebPort({"WEBPORT", "abc"}));
+        EXPECT_FALSE(ParseWebPort({"PORTNAMES", "80"}));
+        EXPECT_FALSE(ParseWebPort({"WEBPORT", "80", "extra"}));
+    }
+
     TEST(PortNames, RoundTripSortedByPort)
     {
         const std::vector<PeerPortName> names{{48577, "hermes", "hermes"}, {41389, "", "claude"}, {27500, "dns", ""}};

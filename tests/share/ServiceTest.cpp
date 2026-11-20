@@ -451,6 +451,18 @@ namespace Gibson
         EXPECT_EQ(pair.a.Other()->portNames[0].process, "claude");
     }
 
+    TEST(Service, TheWebPortReachesWatchersAndGoesWhenTurnedOff)
+    {
+        PairedPair pair;
+        ASSERT_TRUE(pair.Pair());
+        pair.b.service->SetLocalWebPort(47616);
+        pair.a.service->SetWatching(true);
+        ASSERT_TRUE(TestSupport::RunUntil([&] { return pair.a.Other() && pair.a.Other()->webPort == 47616; }, WaitMs));
+        // Turned off, it says so, and the other computer forgets it.
+        pair.b.service->SetLocalWebPort(0);
+        ASSERT_TRUE(TestSupport::RunUntil([&] { return pair.a.Other()->webPort == 0; }, WaitMs));
+    }
+
     TEST(Service, AGoodbyeShowsTheDoorAsTurnedOff)
     {
         PairedPair pair;

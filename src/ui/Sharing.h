@@ -41,6 +41,14 @@ namespace Gibson
         void Start();
         bool Active() const { return m_host.Active(); }
         ShareService* Service() { return m_host.Service(); }
+        // Tells the paired computers where this one serves browser terminals (0: nowhere).
+        void SetWebPort(uint16_t port)
+        {
+            if (m_host.Service())
+            {
+                m_host.Service()->SetLocalWebPort(port);
+            }
+        }
 
         // This computer's numbers, from the system monitor.
         void OnSnapshot(const SystemSnapshot& snapshot);

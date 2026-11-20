@@ -53,6 +53,8 @@ namespace Gibson
         // `terminal` is the command prefix that runs argv in a new terminal,
         // e.g. "ptyxis --".
         explicit CommandRunner(std::string terminal);
+        // Run commands in a tmux session, so a browser can attach to the terminal.
+        void SetTmux(bool inTmux) { m_tmux = inTmux; }
         ~CommandRunner();
 
         // Empty on success, else why it could not start.
@@ -75,6 +77,7 @@ namespace Gibson
         void Notify(const std::string& id);
 
         std::string m_terminal;
+        bool m_tmux{false};
         std::string m_exitDir;
         std::string m_cgroupBase;
         GFileMonitor* m_monitor{};

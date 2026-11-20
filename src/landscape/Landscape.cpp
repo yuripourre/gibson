@@ -27,6 +27,7 @@ namespace Gibson
         m_symlinks = built.symlinks;
         m_appsPart = built.apps;
         m_peersPart = built.peers;
+        m_webPart = built.web;
     }
 
     void Landscape::SetTheme(bool dark)
@@ -158,6 +159,12 @@ namespace Gibson
     {
         m_peersPart->SetHoveredWorker(uri, now);
         m_dirty = true;
+    }
+
+    void Landscape::SetWebTerminals(bool on, std::string detail)
+    {
+        m_webPart->Set(on, std::move(detail));
+        Refresh(m_context.now);
     }
 
     void Landscape::SetServices(const ServiceCatalog* services)

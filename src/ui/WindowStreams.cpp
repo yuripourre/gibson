@@ -130,13 +130,14 @@ namespace Gibson
             const auto* pixels = static_cast<const uint8_t*>(data.data) + data.chunk->offset;
             const size_t size = std::min<size_t>(data.chunk->size, data.maxsize - data.chunk->offset);
             const int stride = data.chunk->stride != 0 ? data.chunk->stride : width * 4;
-            return ScaleWindowFrame(pixels, size, stride, width, height, crop, self.format.format == SPA_VIDEO_FORMAT_BGRA);
+            return ScaleWindowFrame(pixels, size, stride, width, height, crop, self.format.format == SPA_VIDEO_FORMAT_BGRA, self.owner->MaxPixels());
         }
     }
 
-    WindowStreams::WindowStreams(FrameHandler frame, EndedHandler ended)
+    WindowStreams::WindowStreams(FrameHandler frame, EndedHandler ended, int maxPixels)
         : m_frame{std::move(frame)}
         , m_ended{std::move(ended)}
+        , m_maxPixels{maxPixels}
         , m_bus{g_bus_get_sync(G_BUS_TYPE_SESSION, nullptr, nullptr)}
     {
     }

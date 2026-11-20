@@ -82,7 +82,7 @@ namespace Gibson
 
         const std::string script = CommandScript(directory, command, exitPath, name);
         std::string parseError;
-        const auto args = LaunchArgv(m_terminal, unit, ChooseShell(g_getenv("SHELL")), script, parseError);
+        const auto args = LaunchArgv(m_terminal, unit, ChooseShell(g_getenv("SHELL")), script, parseError, m_tmux);
         if (!args)
         {
             return "bad terminal setting: " + parseError;

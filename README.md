@@ -100,6 +100,7 @@ layering fails to compile. Lowest first:
 | `src/system` | util | reading the machine: one `Probe` per source under `probes/` (through `HostFiles`, which tests fake), parsers per source (`MemoryParsers`, `NetParsers`, `CgroupParsers`…), `Advance` turning two samples into a snapshot, and `SystemMonitor` running the `Sampler` once a second; running commands (`CommandLaunch`, `CommandRunner`) |
 | `src/world` | model | the placed objects (`World`, a facade over `WorldStore`, `WorldPlacement`, `WorldFile` and `SaveDebounce`; what each kind of object is lives in the `ObjectKindRegistry` under `kinds/`; `WorldEntries`), config, the folder path (`Navigation`), and the file system: `EntryReader` (a file → an `Entry`), `DirectoryLister`, `EntryStat`, `FolderWatcher`, `FileOps`, `Thumbnails` |
 | `src/share` | model, system, util | other computers: identity (a self-signed certificate), the beacon and its `PeerTable` state machine, TLS channels pinned to a fingerprint, pairing, the live-stats links, and the file transfer (`ShareService`, a thin facade over the pieces: `Discovery`, `Pairing`, `LinkManager`, `SendQueues`, `FetchCache`…, with `ShareFs` doing every disk access under the shared folder, and the wire protocol as routers of handlers: `ConnectionRouter`, `BulkRouter`, `ControlRouter`, put together by `MakeBuiltinProtocol`) |
+| `src/web` | system | the terminal page for browsers (off until `web-terminals=true`): a tiny HTTP and WebSocket server (`WebServer`, `Http`, `WebSocket`), the PIN login (`WebAuth`), and the tmux sessions of Gibson's commands (`Tmux`) bridged to a pty; the page and xterm.js (`third_party/xterm`) are compiled in. Not built on Windows |
 | `src/attach` | | `gibson-attach`, run inside the terminal for a remote command: it joins the terminal to the stream over a private unix socket (no GTK; installed beside `gibson`) |
 | `src/gen` | share | `gibson-gen`, which runs asset generation jobs (attached or detached) on a paired computer: it asks the running Gibson who is paired over a private socket (`LocalApi`) and talks to them itself with this computer's identity (no GTK; installed beside `gibson`) |
 | `src/render` | model | layout and culling; the `Scene` (its parts under `scene/`: animation, blocks, shadows, labels, picking); the `Camera` (under `camera/`: inertia, glide, flights, walking); and the OpenGL `GlRenderer`, a list of passes under `passes/` (sky, floor, blocks, shadows, floor strips, textured quads) |
@@ -706,6 +707,47 @@ The shell extension's notifications (the pairing request, files arriving) need
 the extension of this version, which is picked up after logging out and in;
 until then a window appears instead.
 
+## Terminals in a browser
+
+Right-click the floor and choose "Allow Browser Terminals…" (or set `web-terminals=true`;
+`tmux` must be installed) to see and type into the terminals of
+the commands Gibson runs here from a browser or phone on the same network, with
+nothing to install on that device.
+
+- Commands then run inside a private tmux server (`tmux -L gibson`, one session per
+  command, still in its own systemd scope, so the gauges work as before). The
+  terminal window you see is a tmux client: you and the browser share one screen,
+  and closing the window only detaches, so the command keeps running (stop it from
+  Gibson, or `tmux -L gibson kill-session -t <name>`).
+- Turning it on shows a dialog with the address and an 8-digit PIN (at startup, a
+  notification does), and keeps them in `$XDG_RUNTIME_DIR/gibson/web-terminals.txt` (readable only by
+  you). "Stop Browser Terminals" in the same menu turns it off. Open `http://<address>:47616` (`web-port`), enter the PIN, pick a command and
+  type. The phone page has Esc, Tab, Ctrl and arrow buttons.
+- While it is on, a beacon of cyan signal bars stands on this computer's pad (front, right of
+  the CPU's label). Hover it for the address; click it for a window with a QR code that a
+  phone scans to open the page already signed in (the PIN rides after a `#`, which the page
+  reads and removes). "Show Browser Terminals QR Code…" in the floor menu does the same.
+- Paired computers learn the port (a `WEBPORT` control frame, like `PORTNAMES`: older Gibsons
+  ignore it), so right-clicking a door of a computer that serves terminals offers "Open
+  Terminals in Browser", which opens its page; type the PIN shown on that computer.
+- Terminal windows you opened yourself are listed under "Other terminal windows (view only)":
+  tap one for a live picture of it (JPEG, up to 2000 px, about 4 a second while someone looks;
+  nothing is captured when nobody does). Only windows of terminal apps are offered, never other
+  windows. While it is captured, GNOME shows its screen-sharing indicator. You cannot type there
+  or copy text: only commands run from Gibson are in tmux and can be typed into.
+- Only commands started by Gibson with this on can be mirrored. Terminals you opened
+  yourself, or commands started before the setting, cannot: tmux has to hold them.
+- If the phone times out while the PC is fine, the phone's browser probably lacks permission
+  to reach local addresses: allow **Local Network** (iPhone: Settings → Privacy & Security →
+  Local Network) or **Nearby devices** (Android: the browser's Permissions) for it.
+- **This is a shell as you, on your network.** The page is plain HTTP, so anyone who can
+  watch the traffic on your network can read the PIN and the screen; use it on a network
+  you trust. Wrong PINs are limited (5 per address, 20 in all, per 5 minutes), the login
+  cookie is `HttpOnly` and `SameSite=Strict`, the WebSocket requires a matching
+  `Origin`, and only `gibson-cmd-*` sessions can be attached. The PIN changes at every
+  start. If a firewall blocks the port, open it (for firewalld:
+  `sudo firewall-cmd --add-port=47616/tcp`).
+
 ## Configuration
 
 `~/.config/gibson/gibson.conf`:
@@ -723,6 +765,8 @@ models=~/.local/share/gibson/models # cached 3D looks
 sharing=true                     # the doors to other computers running Gibson
 share=~/Public                   # the folder other computers can browse and send into
 remote-commands=false            # let paired computers run commands here (full access as you)
+web-terminals=false              # commands run in tmux and a browser on the network, with a PIN, can use their terminals
+web-port=47616                   # the port of that page
 updates=ask                      # a paired computer sends a new Gibson: ask, auto (build it without asking) or off
 generate=false                   # let paired computers run jobs here (runs gen-command as you); make install sets it to true
 gen-command=                     # the worker those jobs run (make install: gen-dispatch); through your login shell

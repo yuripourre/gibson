@@ -1,0 +1,32 @@
+:root { color-scheme: dark; --bg:#14161a; --fg:#e6e6e6; --dim:#8b93a1; --line:#2a2e36; --accent:#6ab0ff; }
+* { box-sizing: border-box; }
+/* display:flex on an id would otherwise win over the hidden attribute */
+[hidden] { display: none !important; }
+html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); font: 16px system-ui, sans-serif; }
+body { display: flex; flex-direction: column; padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
+header { display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--line); }
+h1 { font-size: 17px; margin: 0; flex: 1; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#state { color: var(--dim); font-size: 13px; }
+main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+button { font: inherit; color: var(--fg); background: #22262d; border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; }
+button[aria-pressed="true"] { background: var(--accent); color: #000; }
+#login { padding: 24px 16px; display: flex; flex-direction: column; gap: 12px; max-width: 360px; }
+#login input { font-size: 22px; letter-spacing: .15em; padding: 10px; border-radius: 8px; border: 1px solid var(--line); background: #0e1013; color: var(--fg); }
+#loginError { color: #ff8a80; min-height: 1.2em; margin: 0; }
+#home { overflow-y: auto; }
+#home h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); margin: 16px 16px 4px; font-weight: 600; }
+#home h2 small { text-transform: none; letter-spacing: 0; }
+#sessions, #windows { list-style: none; margin: 0; padding: 0; }
+#windows .none, #sessions .none { padding: 12px 16px; color: var(--dim); font-size: 14px; }
+#winview { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+#shotbox { flex: 1; min-height: 0; overflow: auto; background: #000; display: flex; align-items: flex-start; justify-content: center; }
+#shotbox img { max-width: 100%; max-height: 100%; object-fit: contain; }
+#shotbox.full img { max-width: none; max-height: none; object-fit: none; }
+#shotWait { color: var(--dim); margin: 24px; }
+#winbar { display: flex; gap: 10px; align-items: center; padding: 6px 10px; border-top: 1px solid var(--line); color: var(--dim); font-size: 13px; }
+#sessions li button, #windows li button { width: 100%; text-align: left; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none; padding: 16px; }
+#sessions small { display: block; color: var(--dim); }
+#screen { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+#term { flex: 1; min-height: 0; padding: 4px; }
+#keys { display: flex; gap: 6px; padding: 6px; border-top: 1px solid var(--line); overflow-x: auto; }
+#keys button { flex: 1; min-width: 44px; padding: 10px 0; }

@@ -242,6 +242,11 @@ namespace Gibson
             {
                 view.portNames = names->second;
             }
+            const auto web = m_peerWebPort.find(view.fingerprint);
+            if (web != m_peerWebPort.end() && view.paired)
+            {
+                view.webPort = web->second;
+            }
             views.push_back(std::move(view));
         }
         return views;
@@ -404,6 +409,18 @@ namespace Gibson
             if (known != names)
             {
                 known = names;
+                Publish();
+            }
+        };
+        events.webPort = [this](const std::string& fingerprint, uint16_t port) {
+            if (!m_book.IsPaired(fingerprint))
+            {
+                return;
+            }
+            uint16_t& known = m_peerWebPort[fingerprint];
+            if (known != port)
+            {
+                known = port;
                 Publish();
             }
         };
@@ -744,6 +761,14 @@ namespace Gibson
         }
     }
 
+    void ShareService::SetLocalWebPort(uint16_t port)
+    {
+        if (m_running)
+        {
+            m_stats.SetWebPort(port);
+        }
+    }
+
     // ---- Who is paired ----
 
     void ShareService::SaveBook()
@@ -762,6 +787,7 @@ namespace Gibson
         m_peerCommands.erase(fingerprint);
         m_peerWorkers.erase(fingerprint);
         m_peerPortNames.erase(fingerprint);
+        m_peerWebPort.erase(fingerprint);
         Publish();
     }
 

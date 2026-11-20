@@ -23,6 +23,10 @@ namespace Gibson
         {
             session.link.Enqueue(*names);
         }
+        if (const auto web = session.services.stats.SharedWebPortFrame())
+        {
+            session.link.Enqueue(*web);
+        }
         ControlServices& services = session.services;
         session.Post([&services, peer = session.peer] {
             services.stats.CheckWatched();
@@ -105,6 +109,20 @@ namespace Gibson
                 services.events.goodbye(peer, asleep);
             }
         });
+    }
+
+    void WebPortHandler::Handle(ControlSession& session, const Fields& frame)
+    {
+        if (const auto port = ParseWebPort(frame))
+        {
+            ControlServices& services = session.services;
+            session.Post([&services, peer = session.peer, port = *port] {
+                if (services.events.webPort)
+                {
+                    services.events.webPort(peer, port);
+                }
+            });
+        }
     }
 
     void PortNamesHandler::Handle(ControlSession& session, const Fields& frame)

@@ -77,25 +77,49 @@ namespace Gibson
         return Parse(ReadText(path), Defaults(), g_get_home_dir());
     }
 
+    namespace
+    {
+        std::optional<std::string> WithBool(const std::string& data, const char* key, bool value)
+        {
+            g_autoptr(GKeyFile) file = g_key_file_new();
+            const auto flags = static_cast<GKeyFileFlags>(G_KEY_FILE_KEEP_COMMENTS | G_KEY_FILE_KEEP_TRANSLATIONS);
+            if (!data.empty() && !g_key_file_load_from_data(file, data.c_str(), data.size(), flags, nullptr))
+            {
+                return std::nullopt;
+            }
+            g_key_file_set_boolean(file, "gibson", key, value);
+            g_autofree char* text = g_key_file_to_data(file, nullptr, nullptr);
+            return std::string{text};
+        }
+
+        bool SaveBool(const char* key, bool value)
+        {
+            g_autofree char* folder = g_build_filename(g_get_user_config_dir(), "gibson", nullptr);
+            g_autofree char* path = g_build_filename(folder, "gibson.conf", nullptr);
+            const std::optional<std::string> text = WithBool(ReadText(path), key, value);
+            return text && g_mkdir_with_parents(folder, 0755) == 0 &&
+                g_file_set_contents(path, text->c_str(), static_cast<gssize>(text->size()), nullptr);
+        }
+    }
+
     std::optional<std::string> Config::WithWindowPreviews(const std::string& data, bool shown)
     {
-        g_autoptr(GKeyFile) file = g_key_file_new();
-        const auto flags = static_cast<GKeyFileFlags>(G_KEY_FILE_KEEP_COMMENTS | G_KEY_FILE_KEEP_TRANSLATIONS);
-        if (!data.empty() && !g_key_file_load_from_data(file, data.c_str(), data.size(), flags, nullptr))
-        {
-            return std::nullopt;
-        }
-        g_key_file_set_boolean(file, "gibson", "window-previews", shown);
-        g_autofree char* text = g_key_file_to_data(file, nullptr, nullptr);
-        return std::string{text};
+        return WithBool(data, "window-previews", shown);
+    }
+
+    std::optional<std::string> Config::WithWebTerminals(const std::string& data, bool on)
+    {
+        return WithBool(data, "web-terminals", on);
+    }
+
+    bool Config::SaveWebTerminals(bool on)
+    {
+        return SaveBool("web-terminals", on);
     }
 
     bool Config::SaveWindowPreviews(bool shown)
     {
-        g_autofree char* folder = g_build_filename(g_get_user_config_dir(), "gibson", nullptr);
-        g_autofree char* path = g_build_filename(folder, "gibson.conf", nullptr);
-        const std::optional<std::string> text = WithWindowPreviews(ReadText(path), shown);
-        return text && g_mkdir_with_parents(folder, 0755) == 0 && g_file_set_contents(path, text->c_str(), static_cast<gssize>(text->size()), nullptr);
+        return SaveBool("window-previews", shown);
     }
 
     Config Config::Parse(const std::string& data, Config config, const std::string& home)
@@ -169,6 +193,18 @@ namespace Gibson
         if (!error)
         {
             config.remoteCommands = remoteCommands;
+        }
+        g_clear_error(&error);
+        const gboolean webTerminals = g_key_file_get_boolean(file, "gibson", "web-terminals", &error);
+        if (!error)
+        {
+            config.webTerminals = webTerminals;
+        }
+        g_clear_error(&error);
+        const gint webPort = g_key_file_get_integer(file, "gibson", "web-port", &error);
+        if (!error && webPort > 0 && webPort < 65536)
+        {
+            config.webPort = webPort;
         }
         g_clear_error(&error);
         if (g_autofree char* updates = g_key_file_get_string(file, "gibson", "updates", nullptr))

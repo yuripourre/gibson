@@ -76,6 +76,19 @@ namespace Gibson
         EXPECT_FALSE(Config::Parse(*text, Defaults(), "/home/someone").windowPreviews);
     }
 
+    TEST(Config, RemembersWhetherBrowserTerminalsAreOn)
+    {
+        EXPECT_FALSE(Config::Parse("", Defaults(), "/home/someone").webTerminals);
+        const auto on = Config::WithWebTerminals("[gibson]\nwindow-previews=false\n", true);
+        ASSERT_TRUE(on);
+        const Config config = Config::Parse(*on, Defaults(), "/home/someone");
+        EXPECT_TRUE(config.webTerminals);
+        EXPECT_FALSE(config.windowPreviews);
+        EXPECT_FALSE(Config::Parse(*Config::WithWebTerminals(*on, false), Defaults(), "/home/someone").webTerminals);
+        EXPECT_EQ(Config::Parse("[gibson]\nweb-port=99999\n", Defaults(), "/h").webPort, 47616);
+        EXPECT_EQ(Config::Parse("[gibson]\nweb-port=8080\n", Defaults(), "/h").webPort, 8080);
+    }
+
     TEST(Config, LeavesABrokenFileAlone)
     {
         EXPECT_FALSE(Config::WithWindowPreviews("this is not a key file\n", false));

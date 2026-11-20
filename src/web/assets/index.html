@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<title>Gibson terminals</title>
+<link rel="stylesheet" href="/assets/xterm.css">
+<link rel="stylesheet" href="/assets/app.css">
+</head>
+<body>
+<header>
+  <button id="back" hidden>&larr;</button>
+  <h1 id="title">Gibson terminals</h1>
+  <span id="state"></span>
+</header>
+<main>
+  <form id="login" hidden>
+    <p>Enter the PIN shown in Gibson on this computer.</p>
+    <input id="pin" inputmode="numeric" autocomplete="off" placeholder="1234-5678" maxlength="9">
+    <button type="submit">Open</button>
+    <p id="loginError" role="alert"></p>
+  </form>
+  <div id="home" hidden>
+    <h2>Type in these</h2>
+    <ul id="sessions"></ul>
+    <h2>Other terminal windows <small>(view only)</small></h2>
+    <ul id="windows"></ul>
+  </div>
+  <section id="winview" hidden>
+    <div id="shotbox"><img id="shot" alt="Terminal window" hidden><p id="shotWait">Opening the window&hellip;</p></div>
+    <div id="winbar"><button id="fit" aria-pressed="true">Fit</button><span>View only: to type here, run the command from Gibson.</span></div>
+  </section>
+  <section id="screen" hidden>
+    <div id="term"></div>
+    <div id="keys">
+      <button data-send="&#27;">Esc</button>
+      <button data-send="&#9;">Tab</button>
+      <button id="ctrl" aria-pressed="false">Ctrl</button>
+      <button data-send="&#27;[D">&larr;</button>
+      <button data-send="&#27;[B">&darr;</button>
+      <button data-send="&#27;[A">&uarr;</button>
+      <button data-send="&#27;[C">&rarr;</button>
+      <button data-send="&#3;">^C</button>
+    </div>
+  </section>
+</main>
+<script src="/assets/xterm.js"></script>
+<script src="/assets/addon-fit.js"></script>
+<script src="/assets/app.js"></script>
+</body>
+</html>

@@ -59,6 +59,11 @@ namespace Gibson
     Fields EncodePortNames(const std::vector<PeerPortName>& names);
     std::optional<std::vector<PeerPortName>> ParsePortNames(const Fields& fields);
 
+    // A WEBPORT frame says where a computer serves its browser terminals (0: it does not,
+    // any more). Its own frame too, so an older Gibson passes it by.
+    Fields EncodeWebPort(uint16_t port);
+    std::optional<uint16_t> ParseWebPort(const Fields& fields);
+
     bool ValidFingerprint(std::string_view fingerprint);
     // First chars of a fingerprint, for names that clash.
     std::string ShortFingerprint(std::string_view fingerprint);

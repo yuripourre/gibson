@@ -31,6 +31,7 @@ namespace Gibson
     class KeyboardInput;
     class PointerInput;
     class Sharing;
+    class WebTerminals;
 
     class App
     {
@@ -81,6 +82,7 @@ namespace Gibson
         PauseControl m_pause;
         // Last, so that it goes first: its callbacks reach the parts above.
         std::unique_ptr<Sharing> m_sharing;
+        std::unique_ptr<WebTerminals> m_web;
         WindowWatch m_windows;
         // Its frames reach the window and the renderer, which outlive it.
         std::unique_ptr<WindowPreviews> m_previews;

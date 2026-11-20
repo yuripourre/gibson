@@ -34,6 +34,15 @@ gibson_tests(formats
     formats/MatchersTest.cpp
     formats/ModelsTest.cpp
     formats/ViewsTest.cpp)
+if(NOT WIN32)
+    gibson_tests(web
+        web/HttpTest.cpp
+        web/QrTest.cpp
+        web/TmuxTest.cpp
+        web/WebAuthTest.cpp
+        web/WebSocketTest.cpp
+        web/WebWindowFeedTest.cpp)
+endif()
 gibson_tests(system
     system/AdvanceTest.cpp
     system/CgroupParsersTest.cpp

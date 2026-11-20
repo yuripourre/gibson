@@ -5,6 +5,7 @@
 #include "PeersPart.h"
 #include "SkyPart.h"
 #include "SymlinksPart.h"
+#include "WebPart.h"
 
 #include <memory>
 #include <vector>
@@ -22,6 +23,7 @@ namespace Gibson
         SymlinksPart* symlinks{};
         AppsPart* apps{};
         PeersPart* peers{};
+        WebPart* web{};
     };
 
     BuiltinParts MakeBuiltinParts();

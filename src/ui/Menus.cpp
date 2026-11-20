@@ -14,6 +14,14 @@ namespace Gibson
             {
                 menu[1].push_back({context.windowsShown ? "Hide Window _Pictures" : "Show Window _Pictures", "toggle-window-previews"});
             }
+            if (context.canToggleWeb)
+            {
+                if (context.webOn)
+                {
+                    menu[1].push_back({"Show Browser Terminals _QR Code…", "show-web-qr"});
+                }
+                menu[1].push_back({context.webOn ? "Stop Browser _Terminals" : "Allow Browser _Terminals…", "toggle-web-terminals"});
+            }
             return menu;
         }
         Menu menu{{{"New _Folder…", "new-folder"}, {"Add This Folder to _World", "add-to-world"}},
@@ -40,6 +48,10 @@ namespace Gibson
         if (context.reachable)
         {
             menu.push_back({{"_Open", "peer-open"}, {"Open _Terminal There", "peer-terminal"}, {"_Update Gibson There", "peer-update"}});
+            if (context.web)
+            {
+                menu.back().insert(menu.back().begin() + 2, {"Open Terminals in _Browser", "peer-web"});
+            }
         }
         menu.push_back({{"_Forget This Computer", "peer-forget"}});
         return menu;

@@ -177,6 +177,8 @@ namespace Gibson
         std::vector<PeerWorker> workers;
         // Who listens on its ports, by port (empty: none named, or an older Gibson).
         std::vector<PeerPortName> portNames;
+        // The port it serves browser terminals on, for http://<address>:<webPort> (0: none, or an older Gibson).
+        uint16_t webPort{};
     };
 
     // Every generation job running on it, the one that has run longest first.
