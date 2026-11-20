@@ -79,10 +79,31 @@ namespace Gibson
         EXPECT_TRUE(has(FloorMenu(context), "Stop Remote _Commands"));
     }
 
+    TEST(FloorMenu, TheWorldTogglesLowPower)
+    {
+        auto label = [](bool on) {
+            FloorContext context{true, false, false};
+            context.lowPower = on;
+            for (const auto& section : FloorMenu(context))
+            {
+                for (const auto& item : section)
+                {
+                    if (item.action == "toggle-low-power")
+                    {
+                        return item.label;
+                    }
+                }
+            }
+            return std::string();
+        };
+        EXPECT_EQ(label(false), "Use _Low Power Mode");
+        EXPECT_EQ(label(true), "Leave _Low Power Mode");
+    }
+
     TEST(FloorMenu, TheWorldAddsThings)
     {
         const auto actions = Actions(FloorMenu({true, false, false}));
-        EXPECT_EQ(actions, (std::vector<std::string>{"add-file", "add-folder", "add-url", "add-command", "go-to", "toggle-figure-roaming", "refresh"}));
+        EXPECT_EQ(actions, (std::vector<std::string>{"add-file", "add-folder", "add-url", "add-command", "go-to", "toggle-figure-roaming", "toggle-low-power", "refresh"}));
     }
 
     TEST(FloorMenu, TheWorldTogglesFiguresRoaming)
@@ -104,7 +125,7 @@ namespace Gibson
         EXPECT_EQ(FloorMenu({true, false, false, true, false})[1].back().label, "Show Window _Pictures");
         EXPECT_EQ(FloorMenu({true, false, false, true, true})[1].back().action, "toggle-window-previews");
         // Without the live landscape there is nothing to toggle, and rooms have other things to offer.
-        EXPECT_EQ(FloorMenu({true, false, false, false, false})[1].size(), 2u);
+        EXPECT_EQ(FloorMenu({true, false, false, false, false})[1].size(), 3u);
         for (const std::string& action : Actions(FloorMenu({false, false, false, true, true})))
         {
             EXPECT_NE(action, "toggle-window-previews");

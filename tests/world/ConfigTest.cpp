@@ -99,6 +99,26 @@ namespace Gibson
         EXPECT_FALSE(Config::Parse(*Config::WithRemoteCommands(*on, false), Defaults(), "/h").remoteCommands);
     }
 
+    TEST(Config, LowPowerQuietsTheSceneUnlessAskedOtherwise)
+    {
+        EXPECT_FALSE(Config::Parse("", Defaults(), "/h").lowPower);
+        const Config quiet = Config::Parse("[gibson]\nlow-power=true\n", Defaults(), "/h");
+        EXPECT_TRUE(quiet.lowPower);
+        EXPECT_FALSE(quiet.figuresRoam);
+        EXPECT_FALSE(quiet.windowPreviews);
+        const Config asked = Config::Parse("[gibson]\nlow-power=true\nfigures-roam=true\nwindow-previews=true\n", Defaults(), "/h");
+        EXPECT_TRUE(asked.figuresRoam);
+        EXPECT_TRUE(asked.windowPreviews);
+    }
+
+    TEST(Config, RemembersLowPower)
+    {
+        const auto on = Config::WithLowPower("[gibson]\nsharing=true\n", true);
+        ASSERT_TRUE(on);
+        EXPECT_TRUE(Config::Parse(*on, Defaults(), "/h").lowPower);
+        EXPECT_FALSE(Config::Parse(*Config::WithLowPower(*on, false), Defaults(), "/h").lowPower);
+    }
+
     TEST(Config, RemembersWhetherFiguresRoam)
     {
         EXPECT_TRUE(Config::Parse("", Defaults(), "/home/someone").figuresRoam);

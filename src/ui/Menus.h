@@ -28,6 +28,8 @@ namespace Gibson
         // Sharing is on, so paired computers can be allowed to run commands here, and whether they are.
         bool canToggleCommands{};
         bool commandsOn{};
+        // Low-power mode: slower animation, and no roaming figures or window pictures.
+        bool lowPower{};
     };
 
     // The floor's menu: adding things to the world, or acting on the folder.

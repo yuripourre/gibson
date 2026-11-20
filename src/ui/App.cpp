@@ -125,14 +125,40 @@ namespace Gibson
         m_sharing->Register(m_actions);
         RegisterWalkAction(m_actions, m_app);
         m_previews->Register(m_actions);
+        m_app.landscape.SetLowPower(m_app.config.lowPower);
+        m_app.renderer.SetLowPower(m_app.config.lowPower);
         m_app.landscape.SetFiguresRoam(m_app.config.figuresRoam);
-        m_actions.Add("toggle-figure-roaming", [this](const std::string&) {
-            m_app.config.figuresRoam = !m_app.config.figuresRoam;
-            if (!Config::SaveFiguresRoam(m_app.config.figuresRoam))
+        auto setRoaming = [this](bool on) {
+            m_app.config.figuresRoam = on;
+            if (!Config::SaveFiguresRoam(on))
             {
                 std::cerr << "cannot save figures-roam to gibson.conf; it holds until Gibson restarts" << std::endl;
             }
-            m_app.landscape.SetFiguresRoam(m_app.config.figuresRoam);
+            m_app.landscape.SetFiguresRoam(on);
+            m_app.frames->Ambient();
+            m_app.frames->Invalidate();
+        };
+        m_actions.Add("toggle-figure-roaming", [this, setRoaming](const std::string&) { setRoaming(!m_app.config.figuresRoam); });
+        m_actions.Add("toggle-low-power", [this, setRoaming](const std::string&) {
+            m_app.config.lowPower = !m_app.config.lowPower;
+            if (!Config::SaveLowPower(m_app.config.lowPower))
+            {
+                std::cerr << "cannot save low-power to gibson.conf; it holds until Gibson restarts" << std::endl;
+            }
+            m_app.landscape.SetLowPower(m_app.config.lowPower);
+            m_app.renderer.SetLowPower(m_app.config.lowPower);
+            if (m_app.config.lowPower)
+            {
+                // The figures go home and the window pictures stop; they can be turned back on one by one.
+                if (m_app.config.figuresRoam)
+                {
+                    setRoaming(false);
+                }
+                if (m_previews->Shown())
+                {
+                    m_previews->Toggle();
+                }
+            }
             m_app.frames->Ambient();
             m_app.frames->Invalidate();
         });

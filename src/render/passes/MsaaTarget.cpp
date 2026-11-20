@@ -8,17 +8,41 @@ namespace Gibson
     namespace
     {
         constexpr int MaxSamples = 4;
+        // A low-power frame is drawn at this fraction of the window's size.
+        constexpr float LowPowerScale = 0.75f;
     }
 
-    void MsaaTarget::Begin(int width, int height)
+    int MsaaTarget::DrawWidth(int width) const
     {
+        return m_lowPower ? std::max(1, static_cast<int>(static_cast<float>(width) * LowPowerScale)) : width;
+    }
+
+    int MsaaTarget::DrawHeight(int height) const
+    {
+        return m_lowPower ? std::max(1, static_cast<int>(static_cast<float>(height) * LowPowerScale)) : height;
+    }
+
+    void MsaaTarget::SetLowPower(bool lowPower)
+    {
+        if (lowPower != m_lowPower)
+        {
+            m_lowPower = lowPower;
+            // Made again at the next frame.
+            m_width = m_height = 0;
+        }
+    }
+
+    void MsaaTarget::Begin(int windowWidth, int windowHeight)
+    {
+        const int width = DrawWidth(windowWidth);
+        const int height = DrawHeight(windowHeight);
         if (width != m_width || height != m_height || !m_fbo)
         {
             m_width = width;
             m_height = height;
             GLint maxSamples = 0;
             glGetIntegerv(GL_MAX_SAMPLES, &maxSamples);
-            const GLsizei samples = std::min(MaxSamples, static_cast<int>(maxSamples));
+            const GLsizei samples = m_lowPower ? 0 : std::min(MaxSamples, static_cast<int>(maxSamples));
             if (!m_fbo)
             {
                 glGenFramebuffers(1, &m_fbo);
@@ -45,7 +69,8 @@ namespace Gibson
     {
         glBindFramebuffer(GL_READ_FRAMEBUFFER, m_fbo);
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer);
-        glBlitFramebuffer(0, 0, width, height, 0, 0, width, height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+        // Stretching needs a plain (not multisampled) source; low power has one.
+        glBlitFramebuffer(0, 0, m_width, m_height, 0, 0, width, height, GL_COLOR_BUFFER_BIT, m_lowPower ? GL_LINEAR : GL_NEAREST);
         glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
     }
 

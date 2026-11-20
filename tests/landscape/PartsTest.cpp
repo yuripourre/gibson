@@ -339,6 +339,14 @@ namespace Gibson
         EXPECT_EQ(landscape.FrameIntervalMs(0), 83u);
         part->motion = Motion::Smooth;
         EXPECT_EQ(landscape.FrameIntervalMs(0), 50u);
+        // On a weak computer every beat is slower.
+        landscape.SetLowPower(true);
+        EXPECT_EQ(landscape.FrameIntervalMs(0), 100u);
+        part->motion = Motion::Heartbeat;
+        EXPECT_EQ(landscape.FrameIntervalMs(0), 249u);
+        part->motion = Motion::Slow;
+        EXPECT_EQ(landscape.FrameIntervalMs(0), 1000u);
+        landscape.SetLowPower(false);
         // A part that changes with time is rebuilt every step.
         part->changing = true;
         const int before = part->builds;

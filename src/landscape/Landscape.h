@@ -82,6 +82,8 @@ namespace Gibson
         void SetHoveredWorker(const std::string& uri, float now);
         // Services and workers wander the scene, or all stand at home.
         void SetFiguresRoam(bool roam);
+        // A weak computer: animation beats at a fraction of the pace.
+        void SetLowPower(bool lowPower) { m_lowPower = lowPower; }
         // Every figure runs home while this holds (Ctrl).
         void SetRecall(bool recall);
         // The services recognised by port, shown on the plates; must outlive the landscape.
@@ -155,6 +157,7 @@ namespace Gibson
         LandContext m_context;
         FigureWalkers m_walkers;
         bool m_roaming{true};
+        bool m_lowPower{false};
         bool m_recall{};
         // When the map of where figures may walk was last made (landscape clock).
         float m_walkMapAt{-1000};

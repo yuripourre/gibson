@@ -14,6 +14,10 @@ namespace Gibson
         constexpr unsigned SmoothMs = 50;
         constexpr unsigned HeartbeatMs = 83;
         constexpr unsigned SlowMs = 250;
+        // On a weak computer: how many times slower each beat is.
+        constexpr unsigned LowPowerSmoothFactor = 2;
+        constexpr unsigned LowPowerHeartbeatFactor = 3;
+        constexpr unsigned LowPowerSlowFactor = 4;
         // The walking map: its cells, the least half-width it covers, how far past the obelisk's z it
         // reaches toward the camera, its gap from the river, and how long it is kept.
         constexpr float WalkCell = 0.5f;
@@ -264,11 +268,11 @@ namespace Gibson
         switch (MotionAt(now))
         {
             case Motion::Smooth:
-                return SmoothMs;
+                return SmoothMs * (m_lowPower ? LowPowerSmoothFactor : 1);
             case Motion::Heartbeat:
-                return HeartbeatMs;
+                return HeartbeatMs * (m_lowPower ? LowPowerHeartbeatFactor : 1);
             default:
-                return SlowMs;
+                return SlowMs * (m_lowPower ? LowPowerSlowFactor : 1);
         }
     }
 

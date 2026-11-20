@@ -137,6 +137,16 @@ namespace Gibson
         return SaveBool("remote-commands", on);
     }
 
+    std::optional<std::string> Config::WithLowPower(const std::string& data, bool on)
+    {
+        return WithBool(data, "low-power", on);
+    }
+
+    bool Config::SaveLowPower(bool on)
+    {
+        return SaveBool("low-power", on);
+    }
+
     bool Config::SaveWindowPreviews(bool shown)
     {
         return SaveBool("window-previews", shown);
@@ -202,6 +212,25 @@ namespace Gibson
             config.windowPreviews = windowPreviews;
         }
         g_clear_error(&error);
+
+        const gboolean lowPower = g_key_file_get_boolean(file, "gibson", "low-power", &error);
+        if (!error)
+        {
+            config.lowPower = lowPower;
+        }
+        g_clear_error(&error);
+        if (config.lowPower)
+        {
+            // What is asked for by name still wins.
+            if (!g_key_file_has_key(file, "gibson", "window-previews", nullptr))
+            {
+                config.windowPreviews = false;
+            }
+            if (!g_key_file_has_key(file, "gibson", "figures-roam", nullptr))
+            {
+                config.figuresRoam = false;
+            }
+        }
 
         const gboolean figuresRoam = g_key_file_get_boolean(file, "gibson", "figures-roam", &error);
         if (!error)

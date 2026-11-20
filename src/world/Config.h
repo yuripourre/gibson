@@ -14,6 +14,8 @@ namespace Gibson
     //   max-items=2000
     //   telemetry=true             the live sky, obelisk, river and wall
     //   figures-roam=true          services and workers wander the scene (Ctrl sends them home)
+    //   low-power=false            for a weak computer: figures stay home, no window pictures (unless
+    //                              set below) and the animation beats slower
     //   window-previews=true       live pictures of the open windows above their buildings
     //   terminal=ptyxis --         what runs command objects
     //   world=~/.config/gibson/world.ini
@@ -44,6 +46,8 @@ namespace Gibson
         int maxItems{2000};
         bool telemetry{true};
         bool windowPreviews{true};
+        // A weak computer: slower animation, and no roaming figures or window pictures unless asked for.
+        bool lowPower{false};
         // Services and workers wander the scene (Ctrl sends them home).
         bool figuresRoam{true};
         std::string terminal;
@@ -93,6 +97,9 @@ namespace Gibson
         // The same for remote-commands.
         static std::optional<std::string> WithRemoteCommands(const std::string& data, bool on);
         static bool SaveRemoteCommands(bool on);
+        // The same for low-power.
+        static std::optional<std::string> WithLowPower(const std::string& data, bool on);
+        static bool SaveLowPower(bool on);
         static std::optional<std::string> WithWebTerminals(const std::string& data, bool on);
         static bool SaveWebTerminals(bool on);
     };

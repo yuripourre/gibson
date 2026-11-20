@@ -80,6 +80,8 @@ namespace Gibson
         // Draws into the currently bound framebuffer (the GLArea's), `width` x
         // `height` device pixels.
         void Render(const FrameParams& frame, int width, int height);
+        // A weak computer: no multisampling, and a smaller image stretched to the window.
+        void SetLowPower(bool lowPower) { m_target.SetLowPower(lowPower); }
 
         // Saves the frame just presented (read back from the GLArea's own
         // framebuffer) as a PNG. Call right after Render().
