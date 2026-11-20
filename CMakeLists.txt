@@ -112,7 +112,10 @@ if(WIN32)
 endif()
 
 option(GIBSON_TESTS "Build the unit tests (needs GoogleTest)" ON)
-if(GIBSON_TESTS)
+# An update, or a copy, may come without tests/: then there is nothing to build.
+if(GIBSON_TESTS AND NOT EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/tests/CMakeLists.txt)
+    message(STATUS "No tests/ folder; unit tests are off")
+elseif(GIBSON_TESTS)
     find_package(GTest)
     if(GTest_FOUND)
         enable_testing()
