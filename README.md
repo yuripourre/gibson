@@ -8,6 +8,8 @@ a web link (a pylon with a disc), or a command like `yolo` (a dark monolith
 that runs in your terminal). Folders are doors: fly in and the folder opens as
 a room. A gateway at the front of the world leads up to the folder above the
 one the world was made from. Glide around with WASD, or press Tab and walk.
+The world opens looking at this computer's own pad, with your objects in
+front of it.
 
 Around the world, the machine itself is laid out as a landscape:
 
@@ -16,13 +18,15 @@ Around the world, the machine itself is laid out as a landscape:
 | Sky | memory in use: calm, then amber, then red; swap shows as haze, memory pressure darkens it |
 | Obelisk | this machine on a station pad: a stepped CPU pyramid glowing with package temperature, a pillar per core in an arc behind it, the pad's rim reddening as tasks stall waiting for CPU; RAM, swap and video tanks to its left, disks to its right, each tank in a column of its own; listening-port plates in a row along the front; the pad is only as wide as what stands on it |
 | Memory | (on the station pad) a tank filled to memory in use, amber then red as it fills; swap in a second tank when present; a red line counts processes killed for lack of memory in the last hour |
-| Circuits | a trace from the app that opened each connection to its server, wearing that app's icon when it is the only one talking there; pulses run out for new connections and in for accepted ones, red sparks mark failed attempts and resets, dashed traces are still connecting |
+| Circuits | a trace from the app that opened each connection to its server, wearing that app's icon when it is the only one talking there; pulses run out for new connections and in for accepted ones, red sparks mark failed attempts and resets, dashed traces are still connecting. Traffic with another Gibson computer has one wire, the bus from this pad to that computer's door, and its pulses run along it, around every turn |
 | Sockets | small plates in a row along the front of the pad, one per listening port, with the port number painted on: green when only this machine can reach it, amber when it listens on the network; a port keeps its place while others come and go |
 | Apps | a building per app and session service (from the user's cgroups, a few tiny reads each), in a block to the right of the pad and as deep as it, as tall as its memory, hotter with CPU, named on the floor; an app keeps its place until it exits. A terminal wears the icon of the one command running in it, and an AppImage the icon from its mount. A window running Claude Code has a lamp on its front: cyan while it works, amber while it waits for an answer, green once done (from its title and `~/.claude/sessions`, nothing to set up) |
 | Containers | the same for Docker and podman containers, in a block to the left of the pad: long and low, with a lid in the engine's color and its mascot (a whale for Docker, a seal for podman) on the front; named by the engine only when a new one appears |
 | River | download (near lane) and upload (far lane), wider and faster with traffic, in a channel that never changes size, muddied amber as TCP retransmits; still below 32 kB/s |
 | Links | a lamp post per network interface on the near bank: lit while up, blue for a VPN, dark when down |
-| Computers | every other Gibson on the network as a smaller copy of the same station on a pad in front of the river: CPU pyramid, memory block and up to three disk blocks, with a door at the front edge for pairing, browsing and sending (see [Other computers](#other-computers)) |
+| Computers | every other Gibson on the network as a smaller copy of the same station on a pad in front of the river: CPU pyramid, memory block and up to three disk blocks, with a door at the front edge for pairing, browsing and sending (see [Other computers](#other-computers)), joined to this pad by a right-angled bus |
+| Figures | the system's services as small robots, and the generation workers in hard hats (see Worker figures). While figures roam (Let Figures Roam on the floor's menu, `figures-roam`, on by default) they wander their ground and pads, idle workers standing too; hold Ctrl and they all run home |
+| Stocks | an island past the far bank of the river: S&P 500 and MSFT, candles for 1, 3 or 7 days, green when a candle closed up and hot when it closed down; right-click the island for the range, how often it refreshes, and Refresh now. Off until Show Stocks on the floor's menu (`stocks` in `gibson.conf`) |
 | Wall | (on the station pad) one tank per disk in the row beside the CPU, filled to how full it is, brighter while busy, frames reddened by I/O stalls |
 | Commands | while running: a heartbeat plate, a memory column (right), a CPU column (left), lines to the hosts it talks to, and a status line; a green or red flash when it exits |
 
@@ -43,7 +47,10 @@ GPU, and never touches a discrete one. Blocks are drawn in runs (a grid row,
 a placed object, a part of the landscape) and a run out of view or past the
 fog is skipped. The landscape samples the system once a
 second and redraws only when a value moves a whole step; water, pulses and
-heartbeats animate on a capped timer only while there is real activity. The camera draws at
+heartbeats animate on a capped timer only while there is real activity. The
+list of system services is asked of systemd less often (the unit files once a
+minute, the loaded units every five seconds), since asking makes systemd scan
+every unit folder. The camera draws at
 most 120 frames a second, whatever the display's refresh. Labels
 are rasterized again at most every two seconds, and a spinner in a window's
 title does not count as a change. With
@@ -102,6 +109,7 @@ layering fails to compile. Lowest first:
 | `src/share` | model, system, util | other computers: identity (a self-signed certificate), the beacon and its `PeerTable` state machine, TLS channels pinned to a fingerprint, pairing, the live-stats links, and the file transfer (`ShareService`, a thin facade over the pieces: `Discovery`, `Pairing`, `LinkManager`, `SendQueues`, `FetchCache`…, with `ShareFs` doing every disk access under the shared folder, and the wire protocol as routers of handlers: `ConnectionRouter`, `BulkRouter`, `ControlRouter`, put together by `MakeBuiltinProtocol`) |
 | `src/web` | system | the terminal page for browsers (off until `web-terminals=true`): a tiny HTTP and WebSocket server (`WebServer`, `Http`, `WebSocket`), the PIN login (`WebAuth`), and the tmux sessions of Gibson's commands (`Tmux`) bridged to a pty; the page and xterm.js (`third_party/xterm`) are compiled in. Not built on Windows |
 | `src/attach` | | `gibson-attach`, run inside the terminal for a remote command: it joins the terminal to the stream over a private unix socket (no GTK; installed beside `gibson`) |
+| `src/exec` | gen | `gibson-exec`, which runs a command on a paired computer from a terminal, the way `gibson-gen` runs jobs: it finds the computer through the running Gibson and connects with this computer's identity (no GTK; not on Windows) |
 | `src/gen` | share | `gibson-gen`, which runs asset generation jobs (attached or detached) on a paired computer: it asks the running Gibson who is paired over a private socket (`LocalApi`) and talks to them itself with this computer's identity (no GTK; installed beside `gibson`) |
 | `src/render` | model | layout and culling; the `Scene` (its parts under `scene/`: animation, blocks, shadows, labels, picking); the `Camera` (under `camera/`: inertia, glide, flights, walking); and the OpenGL `GlRenderer`, a list of passes under `passes/` (sky, floor, blocks, shadows, floor strips, textured quads) |
 | `src/landscape` | render, system | the live system as a list of `LandPart`s under `parts/` (sky, CPU, memory, circuits, apps, containers, sockets, river, links, doors, wall, commands, symlinks), each quantizing its slice of a snapshot and drawing it with the builders beside them (`Obelisk`, `MemoryTank`, `River`…); `MakeBuiltinParts` lists them, `Landscape` runs them and decides when to redraw (`RedrawTracker`), and `LandAtlas` holds the label and icon pictures; a door and an island come from `PeerSlots`, `DoorBuilder`, `IslandBuilder` and `PeerText` |
@@ -293,13 +301,17 @@ Allow UDP `47615` and inbound TCP in Windows Defender Firewall, or other Gibsons
 ## Run
 
 ```sh
-make test                             # unit tests (GoogleTest: sudo dnf install gtest-devel)
+make test                             # builds and runs the unit tests (GoogleTest: sudo dnf install gtest-devel)
 make test-asan                        # the same with AddressSanitizer and UBSan, in build-asan/ (low priority, half the cores)
 make dev                              # in a normal window
 make dev ARGS=--root=$HOME/Downloads  # another folder
 make install                          # binaries (gibson, gibson-attach, gibson-gen) + GNOME extension (Windows: gibson-desktop)
 make reload                           # install, and restart the desktop on the new build
 ```
+
+`make build`, `make install` and `make reload` leave the tests out (so an update
+does not compile them); `make test` turns them on, as does `TESTS=ON make build`.
+A source tree without a `tests/` folder builds too, with the tests off.
 
 After the first `make install`, log out and back in once (GNOME Wayland only
 loads new extensions at login), then:
@@ -363,6 +375,28 @@ Gibson there answers "does not know detached jobs yet (update it first)". One
 from before several jobs could run side by side takes jobs as before, one at
 a time, and leaves out `--needs` (`gibson-gen` says so).
 
+### Running a command on another computer from a terminal
+
+`gibson-exec` (in `build/` after `make build`; `make install` does not install it
+yet) runs a command on a paired computer that allows remote commands (see Run
+commands there, under Other computers), with its output here and its exit code
+as its own. Gibson must be running here with sharing on.
+
+```sh
+build/gibson-exec peers [--json]                       # paired computers, as gibson-gen lists them
+build/gibson-exec --peer conan -T 'uptime; free -m'    # one command; -T without a terminal
+build/gibson-exec --peer conan                         # an interactive shell there
+build/gibson-exec --peer conan --cwd '~/git' -- git status  # quoted: ~ is their home
+```
+
+`--peer` is a computer's name or the start of its fingerprint. The arguments
+are joined with spaces into one shell command line there, as with ssh. A
+terminal is used when standard input is one (`-t` forces it, `-T` never), and
+typed input goes over. It exits with the command's status, or 70 when it could
+not run (not paired, offline, remote commands off there). Allowing remote
+commands is per computer and one way: a computer that leaves it off runs
+nothing for the others, even while it runs commands on them.
+
 ### Updating another computer from a terminal
 
 Without the door menu (see Other computers), over SSH and without Git (as the user that runs the desktop there; it needs
@@ -384,7 +418,8 @@ gibson-update --peer Hunyuan             # send this source, build there, restar
 gibson-update --peer Hunyuan --no-wait   # start it there and return
 ```
 
-It packs the source as the door's Update Gibson There does (`--source DIR`
+It packs the source as the door's Update Gibson There does, leaving out
+`build/`, every other `build-*` folder, `.git/` and `.cache/` (`--source DIR`
 picks another tree) and sends it as a job, which starts the same installer
 there detached so it outlives the restart. The build log streams here until
 Gibson restarts there; `gibson-update` then waits for it to come back and
@@ -412,7 +447,10 @@ world never touches the file.
 | Hover | lift the block and show what it is: size and date, address, or command status |
 | Click / double-click | select / open (folders fly in, links open in the browser, commands run in a terminal) |
 | Click the bare floor | deselect, and minimize the windows on this workspace, like clicking a wallpaper |
-| Right-click the floor | Add File, Add Folder, Add Web Link, Add Command, Walk Around, Refresh |
+| Right-click the floor | Add File, Add Folder, Add Web Link, Add Command, Go to Folder, Let Figures Roam / Stop Figures Roaming, Use / Leave Low Power Mode, Show / Hide Window Pictures, Allow / Stop Browser Terminals, Allow / Stop Remote Commands (with sharing on), Refresh |
+| Ctrl (held) | the roaming services and workers run home |
+| Show Stocks | on the world's floor menu: an island past the river with S&P 500 and MSFT; Hide Stocks turns it off |
+| Right-click the stock island | 1 day, 3 days or 7 days; refresh every hour, every minute or every 5 seconds; Refresh now |
 | Right-click an object | Open or Run, Edit or Rename Label, Remove from World, Copy Path/Address/Command, Show in Files |
 | Drop files or links | from Files or a browser, onto the floor |
 | Drop 3D models | `.stl`, `.obj`, `.glb` or `.gltf` onto the floor (or onto an object to change its look): an unassigned icon appears until you assign it |
@@ -462,17 +500,21 @@ else needs setting up: each one appears as a smaller station pad in front of the
   block and fullest disks live, but only while your window is showing, and a computer
   that is off, asleep or out of reach is shown grey with that said, with when
   it was last seen.
-- **Run commands there.** Off until you set `remote-commands=true` on the
-  computer that should obey. Then any paired computer can run commands on it,
+- **Run commands there.** Off until you choose Allow Remote Commands on the
+  floor's menu of the computer that should obey (it asks first, and takes
+  effect at once; Stop Remote Commands turns it off), or set
+  `remote-commands=true` there. Then any paired computer can run commands on it,
   in a live terminal on its own screen (streamed like ssh, with typed input and
   resizing; closing the terminal ends the command). Right-click a command and
   choose "Run on <computer>", drag it onto a door, or right-click a door for
   "Open Terminal There". Tick "Show to other computers" when editing a
   command and it stands as a monolith on your island, and in your room, where
-  paired computers can double-click it to run it on their own side.
+  paired computers can double-click it to run it on their own side. From a
+  terminal, `gibson-exec` does the same (see Run).
 - **Update Gibson there.** Right-click a paired computer's door and choose
   Update Gibson There: this Gibson packs the source it was built from (found
-  where `make install` ran), sends it over the paired link, and the other
+  where `make install` ran, without its `build*` folders, `.git/` or `.cache/`,
+  which keeps it under the 256 MiB an update may be), sends it over the paired link, and the other
   computer asks its user ("Update" or "Decline"), then builds it, keeps the
   old binary as `gibson.prev`, installs the new one and restarts on it, all in
   the background and logged in `~/.local/share/gibson/update/update.log`. It
@@ -480,6 +522,9 @@ else needs setting up: each one appears as a smaller station pad in front of the
   needs MSYS2's (the `pacman` line), keeps `gibson.prev.exe`, logs in
   `%LOCALAPPDATA%\gibson\update\update.log`, and `gibson-desktop` restarts
   Gibson on the new build.
+  While it builds, a red worker in a hard hat stands at work on that
+  computer's pad, and on its island on the others' screens, with a bar
+  sweeping over its head, until the installer's log says it is done or failed.
   Set `updates=auto` on a computer nobody sits at to skip the question, or
   `updates=off` to refuse. Like `remote-commands`, `auto` lets any paired
   computer run code (the build) as you. A changed GNOME extension still needs
@@ -631,14 +676,17 @@ else needs setting up: each one appears as a smaller station pad in front of the
   most four stand; "+2" counts the rest.
 
   - **Colors are worker types.** The default worker (`gen-dispatch`'s built-in
-    `run`) is yellow with a green plus. Every other worker has a hue of its
-    own (cyan, magenta, orange, blue, pink or violet, picked by its name, the
-    same on every computer) with a dark plus, and its name under the figure.
-    Free slots are yellow, since any job may land there.
+    `run`) is yellow with a green plus. An update being installed is red.
+    Every other worker has a hue of its own (cyan, magenta, orange, blue, pink
+    or violet, picked by its name, the same on every computer) with a dark
+    plus, and its name under the figure. Free slots are yellow, since any job
+    may land there.
   - **A job:** the worker stands and bobs, with its own bar and "42%" over
-    its head; its title is the job's label.
+    its head; its title is the job's label. A job that reports no progress
+    still has its bar, with a short glowing piece sweeping along it.
   - **A free slot:** only its hat, lying on the floor. Point at a hat and its
-    worker pops up from under it; it goes back when the pointer leaves.
+    worker pops up from under it; it goes back when the pointer leaves. While
+    figures roam, free workers stand and walk about their pad instead.
   - **Not ready:** a free slot's hat is greyed out when the default worker's
     `caps` failed. Hover to see why.
   - **Computer away:** the hats are grey like the rest of that island.
@@ -666,7 +714,8 @@ else needs setting up: each one appears as a smaller station pad in front of the
   `WORKER <name>` stderr line so its figure takes that worker's color (until
   it says, the first worker listed stands for it). A gen-command without
   `workers` counts as one worker named after its program. Older Gibsons send
-  no list, so they show no figures.
+  no list, so they show no figures; nor does a computer with `generate=false`,
+  but for the red worker of an update it is installing.
 - **Right-click a door** for Pair and Open, Forget This Computer or Never Allow
   This Computer.
 
@@ -706,6 +755,26 @@ To turn it all off set `sharing=false`: nothing is sent, opened or listened on.
 The shell extension's notifications (the pairing request, files arriving) need
 the extension of this version, which is picked up after logging out and in;
 until then a window appears instead.
+
+## On a weak computer
+
+Use Low Power Mode on the floor's menu (`low-power=true`) on a computer that
+struggles with Gibson, for example one with no GPU, where Mesa draws every frame
+on the CPU. It takes effect at once and is remembered:
+
+- Frames are drawn without multisampling at three quarters of the window's
+  size, stretched to fit, and every animation beats two to four times slower.
+- Figures stop roaming and the window pictures stop (each can be turned back
+  on from the menu).
+- The services, and the world's files, folders and links, are left out, with
+  the "World" heading and the empty-floor hint: only the live landscape and
+  the other computers remain, seen from above this computer's pad. Folders you
+  open still show their files.
+
+Leave Low Power Mode brings the files, services and full drawing back; roaming
+and window pictures come back from their own menu items. On a computer you cannot easily sit
+at, set it once in `gibson.conf` (with `updates=auto`, so updates install
+without anyone there) and restart Gibson.
 
 ## Terminals in a browser
 
@@ -759,6 +828,8 @@ show-hidden=false
 max-items=2000
 telemetry=true                   # the live sky, obelisk, circuits, river and wall
 window-previews=true             # live pictures of the open windows above their buildings
+figures-roam=true                # services and workers wander the scene (Ctrl sends them home)
+low-power=false                  # for a weak computer (see On a weak computer); turns roaming and pictures off unless set
 terminal=ptyxis --               # runs commands; default: the first of ptyxis, gnome-terminal, kgx, konsole found
 world=~/.config/gibson/world.ini # the placed objects
 models=~/.local/share/gibson/models # cached 3D looks
