@@ -100,9 +100,18 @@ export default class GibsonExtension extends Extension {
         ];
         this._workspaceSignal = global.workspace_manager.connect('active-workspace-changed',
             () => this._scheduleCheck());
+        // Closing the lid without an external screen leaves no monitors for a
+        // moment; moving a window then crashes mutter (and the whole session).
+        // Wait for the monitor rebuild to finish before refitting.
         this._monitorsSignal = Main.layoutManager.connect('monitors-changed', () => {
-            this._fitDesktop();
             this._fitCover();
+            if (this._fitIdle)
+                return;
+            this._fitIdle = GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
+                this._fitIdle = 0;
+                this._fitDesktop();
+                return GLib.SOURCE_REMOVE;
+            });
         });
         this._sessionSignal = Main.sessionMode.connect('updated', () => this._scheduleCheck());
 
@@ -141,11 +150,11 @@ export default class GibsonExtension extends Extension {
 
     disable() {
         this._enabled = false;
-        for (const id of [this._checkId, this._restartId, this._windowsChangedId]) {
+        for (const id of [this._checkId, this._restartId, this._windowsChangedId, this._fitIdle]) {
             if (id)
                 GLib.source_remove(id);
         }
-        this._checkId = this._restartId = this._windowsChangedId = 0;
+        this._checkId = this._restartId = this._windowsChangedId = this._fitIdle = 0;
         for (const id of this._displaySignals)
             global.display.disconnect(id);
         global.workspace_manager.disconnect(this._workspaceSignal);
@@ -310,7 +319,10 @@ export default class GibsonExtension extends Extension {
         const window = this._desktopWindow;
         if (!window || window !== this._shownWindow)
             return;
-        const rect = global.display.get_monitor_geometry(global.display.get_primary_monitor());
+        const primary = global.display.get_primary_monitor();
+        if (global.display.get_n_monitors() === 0 || primary < 0)
+            return;
+        const rect = global.display.get_monitor_geometry(primary);
         window.move_resize_frame(false, rect.x, rect.y, rect.width, rect.height);
     }
 
