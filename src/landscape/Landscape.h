@@ -47,6 +47,7 @@ namespace Gibson
     //   wall      in front of the river, a section per disk, filled to how full it is, frames reddened by I/O
     //             stalls
     //   commands  memory and CPU gauges, a heartbeat while running, a flash on exit
+    //   stocks    an island past the far bank: S&P 500 and MSFT candles, off until asked
     //
     // Each part is a LandPart under parts/ (SkyPart, CpuPart, MemoryPart,
     // CircuitsPart, AppsPart, ...), drawing with the builders beside this
@@ -95,6 +96,8 @@ namespace Gibson
         void SetServices(const ServiceCatalog* services);
         // The beacon of browser terminals on this computer's pad; `detail` is what hovering it says.
         void SetWebTerminals(bool on, std::string detail);
+        // S&P 500 and MSFT candles for the island past the river. Empty draws nothing.
+        void SetStocks(StockCharts charts);
         // The desktop's open windows, for the apps' buildings.
         void SetWindows(std::vector<OpenWindow> windows);
         // The windows whose live picture is showing.
@@ -174,6 +177,7 @@ namespace Gibson
         AppsPart* m_appsPart{};
         PeersPart* m_peersPart{};
         WebPart* m_webPart{};
+        StocksPart* m_stocksPart{};
 
         SkyColors m_sky{};
         LandGeometry m_geometry;

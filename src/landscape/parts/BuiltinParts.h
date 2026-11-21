@@ -4,6 +4,7 @@
 #include "LandPart.h"
 #include "PeersPart.h"
 #include "SkyPart.h"
+#include "StocksPart.h"
 #include "SymlinksPart.h"
 #include "WebPart.h"
 
@@ -24,6 +25,7 @@ namespace Gibson
         AppsPart* apps{};
         PeersPart* peers{};
         WebPart* web{};
+        StocksPart* stocks{};
     };
 
     BuiltinParts MakeBuiltinParts();

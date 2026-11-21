@@ -25,6 +25,9 @@ namespace Gibson
     //   web-terminals=false        commands run in tmux, and a browser on the network (with the
     //                              PIN Gibson shows) can see and type into them (off until set)
     //   web-port=47616             the port that page is served on
+    //   stocks=false               S&P 500 and MSFT on an island past the river (off until set)
+    //   stocks-range=1d            how far back the candles go: 1d, 3d or 7d
+    //   stocks-pace=1h             how often they are fetched: 1h, 1m or 5s
     //   updates=ask                a paired computer sends a new Gibson: ask, auto (build it
     //                              without asking) or off
     //   generate=false             paired computers may run generation jobs here (full access as you)
@@ -62,6 +65,12 @@ namespace Gibson
         // A browser on the network may attach to the terminals of commands run here.
         bool webTerminals{false};
         int webPort{47616};
+        // S&P 500 and MSFT candles on an island past the river.
+        bool stocks{false};
+        // "1d", "3d" or "7d". How far back those candles go.
+        std::string stockSpan{"1d"};
+        // "1h", "1m" or "5s". How often they are fetched.
+        std::string stockPace{"1h"};
         // What to do with a new Gibson a paired computer sends: "ask", "auto" or "off".
         std::string updates{"ask"};
         // Paired computers may run asset generation jobs here, through `genCommand`
@@ -102,5 +111,13 @@ namespace Gibson
         static bool SaveLowPower(bool on);
         static std::optional<std::string> WithWebTerminals(const std::string& data, bool on);
         static bool SaveWebTerminals(bool on);
+        // The same for stocks.
+        static std::optional<std::string> WithStocks(const std::string& data, bool on);
+        static bool SaveStocks(bool on);
+        // The same for stocks-range ("1d", "3d", "7d") and stocks-pace ("1h", "1m", "5s").
+        static std::optional<std::string> WithStockSpan(const std::string& data, const std::string& span);
+        static bool SaveStockSpan(const std::string& span);
+        static std::optional<std::string> WithStockPace(const std::string& data, const std::string& pace);
+        static bool SaveStockPace(const std::string& pace);
     };
 }

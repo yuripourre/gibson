@@ -42,6 +42,7 @@ namespace Gibson
         m_appsPart = built.apps;
         m_peersPart = built.peers;
         m_webPart = built.web;
+        m_stocksPart = built.stocks;
     }
 
     void Landscape::SetTheme(bool dark)
@@ -197,6 +198,14 @@ namespace Gibson
     {
         m_webPart->Set(on, std::move(detail));
         Refresh(m_context.now);
+    }
+
+    void Landscape::SetStocks(StockCharts charts)
+    {
+        if (m_stocksPart->Set(std::move(charts)))
+        {
+            Refresh(m_context.now);
+        }
     }
 
     void Landscape::SetServices(const ServiceCatalog* services)

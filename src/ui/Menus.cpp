@@ -1,6 +1,7 @@
 #include "Menus.h"
 
 #include "FormatNames.h"
+#include "Stocks.h"
 
 namespace Gibson
 {
@@ -12,6 +13,7 @@ namespace Gibson
                 {{"_Go to Folder…", "go-to"}}, {{"_Refresh", "refresh"}}};
             menu[1].push_back({context.figuresRoam ? "Stop Figures Ro_aming" : "Let Figures Ro_am", "toggle-figure-roaming"});
             menu[1].push_back({context.lowPower ? "Leave _Low Power Mode" : "Use _Low Power Mode", "toggle-low-power"});
+            menu[1].push_back({context.stocksOn ? "Hide _Stocks" : "Show _Stocks", "toggle-stocks"});
             if (context.canToggleWindows)
             {
                 menu[1].push_back({context.windowsShown ? "Hide Window _Pictures" : "Show Window _Pictures", "toggle-window-previews"});
@@ -37,6 +39,20 @@ namespace Gibson
             menu.back().push_back({"_Up", "up"});
         }
         menu.back().push_back({"_Refresh", "refresh"});
+        return menu;
+    }
+
+    Menu StockMenu(const std::string& span, const std::string& pace)
+    {
+        const auto mark = [](bool on, const char* label) { return std::string(on ? "● " : "") + label; };
+        Menu menu;
+        menu.push_back({{mark(span == StockSpanToken(StockSpan::Day), "1 _day"), StockSpanDayAction},
+            {mark(span == StockSpanToken(StockSpan::ThreeDays), "3 _days"), StockSpanThreeDaysAction},
+            {mark(span == StockSpanToken(StockSpan::Week), "7 _days"), StockSpanWeekAction}});
+        menu.push_back({{mark(pace == StockPaceToken(StockPace::Hour), "Every _hour"), StockPaceHourAction},
+            {mark(pace == StockPaceToken(StockPace::Minute), "Every _minute"), StockPaceMinuteAction},
+            {mark(pace == StockPaceToken(StockPace::FiveSeconds), "Every 5 _seconds"), StockPaceFiveSecondsAction}});
+        menu.push_back({{"_Refresh now", StockRefreshAction}});
         return menu;
     }
 

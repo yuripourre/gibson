@@ -30,6 +30,8 @@ namespace Gibson
         bool commandsOn{};
         // Low-power mode: slower animation, and no roaming figures or window pictures.
         bool lowPower{};
+        // The stock island is showing.
+        bool stocksOn{};
     };
 
     // The floor's menu: adding things to the world, or acting on the folder.
@@ -45,6 +47,11 @@ namespace Gibson
         bool web{};
     };
     Menu DoorMenu(const DoorContext& context);
+
+    // The stock island: how far back the candles go, how often they are fetched,
+    // and a fetch right now. `span` is "1d", "3d" or "7d"; `pace` is "1h", "1m" or "5s".
+    // The current choice is marked.
+    Menu StockMenu(const std::string& span, const std::string& pace);
 
     // A generation worker's figure, on another computer's island or our own pad.
     struct WorkerContext

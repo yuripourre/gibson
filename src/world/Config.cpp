@@ -100,6 +100,28 @@ namespace Gibson
             return text && g_mkdir_with_parents(folder, 0755) == 0 &&
                 g_file_set_contents(path, text->c_str(), static_cast<gssize>(text->size()), nullptr);
         }
+
+        std::optional<std::string> WithString(const std::string& data, const char* key, const std::string& value)
+        {
+            g_autoptr(GKeyFile) file = g_key_file_new();
+            const auto flags = static_cast<GKeyFileFlags>(G_KEY_FILE_KEEP_COMMENTS | G_KEY_FILE_KEEP_TRANSLATIONS);
+            if (!data.empty() && !g_key_file_load_from_data(file, data.c_str(), data.size(), flags, nullptr))
+            {
+                return std::nullopt;
+            }
+            g_key_file_set_string(file, "gibson", key, value.c_str());
+            g_autofree char* text = g_key_file_to_data(file, nullptr, nullptr);
+            return std::string{text};
+        }
+
+        bool SaveString(const char* key, const std::string& value)
+        {
+            g_autofree char* folder = g_build_filename(g_get_user_config_dir(), "gibson", nullptr);
+            g_autofree char* path = g_build_filename(folder, "gibson.conf", nullptr);
+            const std::optional<std::string> text = WithString(ReadText(path), key, value);
+            return text && g_mkdir_with_parents(folder, 0755) == 0 &&
+                g_file_set_contents(path, text->c_str(), static_cast<gssize>(text->size()), nullptr);
+        }
     }
 
     std::optional<std::string> Config::WithWindowPreviews(const std::string& data, bool shown)
@@ -150,6 +172,36 @@ namespace Gibson
     bool Config::SaveWindowPreviews(bool shown)
     {
         return SaveBool("window-previews", shown);
+    }
+
+    std::optional<std::string> Config::WithStocks(const std::string& data, bool on)
+    {
+        return WithBool(data, "stocks", on);
+    }
+
+    bool Config::SaveStocks(bool on)
+    {
+        return SaveBool("stocks", on);
+    }
+
+    std::optional<std::string> Config::WithStockSpan(const std::string& data, const std::string& span)
+    {
+        return WithString(data, "stocks-range", span);
+    }
+
+    bool Config::SaveStockSpan(const std::string& span)
+    {
+        return SaveString("stocks-range", span);
+    }
+
+    std::optional<std::string> Config::WithStockPace(const std::string& data, const std::string& pace)
+    {
+        return WithString(data, "stocks-pace", pace);
+    }
+
+    bool Config::SaveStockPace(const std::string& pace)
+    {
+        return SaveString("stocks-pace", pace);
     }
 
     Config Config::Parse(const std::string& data, Config config, const std::string& home)
@@ -257,6 +309,28 @@ namespace Gibson
             config.webTerminals = webTerminals;
         }
         g_clear_error(&error);
+        const gboolean stocks = g_key_file_get_boolean(file, "gibson", "stocks", &error);
+        if (!error)
+        {
+            config.stocks = stocks;
+        }
+        g_clear_error(&error);
+        if (g_autofree char* span = g_key_file_get_string(file, "gibson", "stocks-range", nullptr))
+        {
+            const std::string value = span;
+            if (value == "1d" || value == "3d" || value == "7d")
+            {
+                config.stockSpan = value;
+            }
+        }
+        if (g_autofree char* pace = g_key_file_get_string(file, "gibson", "stocks-pace", nullptr))
+        {
+            const std::string value = pace;
+            if (value == "1h" || value == "1m" || value == "5s")
+            {
+                config.stockPace = value;
+            }
+        }
         const gint webPort = g_key_file_get_integer(file, "gibson", "web-port", &error);
         if (!error && webPort > 0 && webPort < 65536)
         {

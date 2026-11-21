@@ -387,13 +387,15 @@ namespace Gibson
     std::string ServiceHatIcon(const std::string& name)
     {
         // Service name -> picture under data/icons.
-        static const std::array<std::pair<const char*, const char*>, 6> Known{{
+        static const std::array<std::pair<const char*, const char*>, 8> Known{{
             {"keyd", "icons/keyboard.svg"},
             {"thermald", "icons/fire.svg"},
+            {"bluetooth", "icons/bluetooth.svg"},
             {"bluetoothd", "icons/bluetooth.svg"},
             {"joycond", "icons/gamepad.svg"},
             {"nvidia-powerd", "icons/nvidia.svg"},
             {"abrt-xorg", "icons/xorg.svg"},
+            {"ollama", "icons/ollama.svg"},
         }};
         // Looked up on disk once per name: the figures are rebuilt every frame.
         static std::map<std::string, std::string> found;

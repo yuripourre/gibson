@@ -21,6 +21,7 @@ gibson_package(system
         VideoParsers.cpp
         WindowRules.cpp
         Sampler.cpp
+        Stocks.cpp
         SystemMonitor.cpp
         probes/AppProbe.cpp
         probes/ContainerProbe.cpp

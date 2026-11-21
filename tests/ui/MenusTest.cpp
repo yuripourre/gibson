@@ -1,5 +1,6 @@
 #include "ContextMenu.h"
 #include "Menus.h"
+#include "Stocks.h"
 
 #include "Entries.h"
 
@@ -103,7 +104,8 @@ namespace Gibson
     TEST(FloorMenu, TheWorldAddsThings)
     {
         const auto actions = Actions(FloorMenu({true, false, false}));
-        EXPECT_EQ(actions, (std::vector<std::string>{"add-file", "add-folder", "add-url", "add-command", "go-to", "toggle-figure-roaming", "toggle-low-power", "refresh"}));
+        EXPECT_EQ(actions, (std::vector<std::string>{"add-file", "add-folder", "add-url", "add-command", "go-to", "toggle-figure-roaming", "toggle-low-power",
+            "toggle-stocks", "refresh"}));
     }
 
     TEST(FloorMenu, TheWorldTogglesFiguresRoaming)
@@ -125,7 +127,7 @@ namespace Gibson
         EXPECT_EQ(FloorMenu({true, false, false, true, false})[1].back().label, "Show Window _Pictures");
         EXPECT_EQ(FloorMenu({true, false, false, true, true})[1].back().action, "toggle-window-previews");
         // Without the live landscape there is nothing to toggle, and rooms have other things to offer.
-        EXPECT_EQ(FloorMenu({true, false, false, false, false})[1].size(), 3u);
+        EXPECT_EQ(FloorMenu({true, false, false, false, false})[1].size(), 4u);
         for (const std::string& action : Actions(FloorMenu({false, false, false, true, true})))
         {
             EXPECT_NE(action, "toggle-window-previews");
@@ -144,6 +146,49 @@ namespace Gibson
         {
             EXPECT_NE(action, "toggle-web-terminals");
         }
+    }
+
+    TEST(FloorMenu, TheWorldTogglesTheStockChart)
+    {
+        auto item = [](bool on) {
+            FloorContext context{true, false, false};
+            context.stocksOn = on;
+            for (const auto& section : FloorMenu(context))
+            {
+                for (const auto& entry : section)
+                {
+                    if (entry.action == "toggle-stocks")
+                    {
+                        return entry;
+                    }
+                }
+            }
+            return MenuItem{};
+        };
+        EXPECT_EQ(item(false).label, "Show _Stocks");
+        EXPECT_EQ(item(false).action, "toggle-stocks");
+        EXPECT_EQ(item(true).label, "Hide _Stocks");
+        for (const std::string& action : Actions(FloorMenu({false, false, false})))
+        {
+            EXPECT_NE(action, "toggle-stocks");
+        }
+    }
+
+    TEST(StockMenu, OffersTheRangeThePaceAndARefresh)
+    {
+        const Menu menu = StockMenu("3d", "5s");
+        ASSERT_EQ(menu.size(), 3u);
+        EXPECT_EQ(menu[0][0].label, "1 _day");
+        EXPECT_EQ(menu[0][0].action, StockSpanDayAction);
+        EXPECT_EQ(menu[0][1].label, "● 3 _days");
+        EXPECT_EQ(menu[0][1].action, StockSpanThreeDaysAction);
+        EXPECT_EQ(menu[0][2].action, StockSpanWeekAction);
+        EXPECT_EQ(menu[1][0].label, "Every _hour");
+        EXPECT_EQ(menu[1][0].action, StockPaceHourAction);
+        EXPECT_EQ(menu[1][2].label, "● Every 5 _seconds");
+        EXPECT_EQ(menu[1][2].action, StockPaceFiveSecondsAction);
+        EXPECT_EQ(menu[2][0].label, "_Refresh now");
+        EXPECT_EQ(menu[2][0].action, StockRefreshAction);
     }
 
     TEST(FloorMenu, ARoomActsOnItsFolder)

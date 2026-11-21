@@ -9,6 +9,8 @@
 #include "PointerInput.h"
 #include "Sharing.h"
 #include "ShellBridge.h"
+#include "Stocks.h"
+#include "StocksFeed.h"
 #include "Walking.h"
 #include "WebTerminals.h"
 #include "LiveMarks.h"
@@ -164,6 +166,23 @@ namespace Gibson
             m_app.frames->Ambient();
             m_app.frames->Invalidate();
         });
+        m_stocks = std::make_unique<StocksFeed>(m_app);
+        m_actions.Add("toggle-stocks", [this](const std::string&) {
+            const bool on = !m_app.config.stocks;
+            m_app.config.stocks = on;
+            if (!Config::SaveStocks(on))
+            {
+                std::cerr << "cannot save stocks to gibson.conf; it holds until Gibson restarts" << std::endl;
+            }
+            m_stocks->SetOn(on);
+        });
+        m_actions.Add(StockSpanDayAction, [this](const std::string&) { m_stocks->SetSpan(StockSpan::Day); });
+        m_actions.Add(StockSpanThreeDaysAction, [this](const std::string&) { m_stocks->SetSpan(StockSpan::ThreeDays); });
+        m_actions.Add(StockSpanWeekAction, [this](const std::string&) { m_stocks->SetSpan(StockSpan::Week); });
+        m_actions.Add(StockPaceHourAction, [this](const std::string&) { m_stocks->SetPace(StockPace::Hour); });
+        m_actions.Add(StockPaceMinuteAction, [this](const std::string&) { m_stocks->SetPace(StockPace::Minute); });
+        m_actions.Add(StockPaceFiveSecondsAction, [this](const std::string&) { m_stocks->SetPace(StockPace::FiveSeconds); });
+        m_actions.Add(StockRefreshAction, [this](const std::string&) { m_stocks->Refresh(); });
         m_web->Register(m_actions);
         InstallActions(GTK_WIDGET(m_app.window->Gtk()), m_actions, [this]() { return m_app.menuUri; });
 
@@ -200,10 +219,18 @@ namespace Gibson
         m_navigator->Start();
         m_sharing->Start();
         m_web->Start();
+        if (m_app.config.stocks)
+        {
+            m_stocks->SetOn(true);
+        }
     }
 
     App::~App()
     {
+        if (m_stocks)
+        {
+            m_stocks->SetOn(false);
+        }
         m_previews.reset();
         m_app.previews = nullptr;
         m_web.reset();

@@ -11,6 +11,7 @@
 #include "Navigator.h"
 #include "ShareUri.h"
 #include "Sharing.h"
+#include "Stocks.h"
 #include "parts/WorkersBuilder.h"
 #include "WorkerFigure.h"
 #include "ShellBridge.h"
@@ -142,12 +143,17 @@ namespace Gibson
         m_app.highlights->Select(index);
         m_app.menuPoint = m_app.scene.PickFloor(ray);
         Menu menu;
-        const auto door = index < 0 && m_app.sharing && (m_app.navigator->InWorld() || m_app.scene.HasBrowsePad())
-            ? m_app.landscape.Pick(ray) : std::nullopt;
-        if (door && IsWorkerUri(door->uri))
+        const bool landVisible = index < 0 && (m_app.navigator->InWorld() || m_app.scene.HasBrowsePad());
+        const auto land = landVisible ? m_app.landscape.Pick(ray) : std::nullopt;
+        if (land && land->uri == StockIslandUri)
         {
-            m_app.menuUri = door->uri;
-            const auto ref = ParseWorkerUri(door->uri);
+            m_app.menuUri = land->uri;
+            menu = StockMenu(m_app.config.stockSpan, m_app.config.stockPace);
+        }
+        else if (land && m_app.sharing && IsWorkerUri(land->uri))
+        {
+            m_app.menuUri = land->uri;
+            const auto ref = ParseWorkerUri(land->uri);
             const auto& peers = m_app.sharing->Peers();
             const auto peer = std::find_if(peers.begin(), peers.end(), [&](const PeerView& p) { return ref && p.fingerprint == ref->fingerprint; });
             if (peer == peers.end())
@@ -155,7 +161,7 @@ namespace Gibson
                 return;
             }
             // A figure has one job (its menu is that job's) or is a free slot.
-            const std::optional<PadFigure> figure = FindPadFigure(*peer, door->uri);
+            const std::optional<PadFigure> figure = FindPadFigure(*peer, land->uri);
             if (!figure)
             {
                 return;
@@ -166,10 +172,10 @@ namespace Gibson
                 return;
             }
         }
-        else if (door && !door->uri.empty())
+        else if (land && m_app.sharing && !land->uri.empty())
         {
-            m_app.menuUri = door->uri;
-            const auto ref = ParseShareUri(door->uri);
+            m_app.menuUri = land->uri;
+            const auto ref = ParseShareUri(land->uri);
             const auto& peers = m_app.sharing->Peers();
             const auto peer = std::find_if(peers.begin(), peers.end(), [&](const PeerView& p) { return ref && p.fingerprint == ref->fingerprint; });
             if (peer == peers.end())
@@ -217,7 +223,8 @@ namespace Gibson
             }
             menu = FloorMenu({worldFloor, m_app.camera.Walking(), m_app.navigator->Stack().size() > 1, m_app.previews->Available(), m_app.previews->Shown(),
                 m_app.web->Available(), m_app.web->Active(), m_app.config.figuresRoam,
-                m_app.sharing && m_app.sharing->Service(), m_app.sharing && m_app.sharing->Service() && m_app.sharing->Service()->RemoteCommands(), m_app.config.lowPower});
+                m_app.sharing && m_app.sharing->Service(), m_app.sharing && m_app.sharing->Service() && m_app.sharing->Service()->RemoteCommands(), m_app.config.lowPower,
+                m_app.config.stocks});
         }
         ShowContextMenu(m_app.window->Overlay(), x, y, menu);
     }

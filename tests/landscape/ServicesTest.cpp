@@ -56,6 +56,16 @@ namespace Gibson
         EXPECT_TRUE(differs);
     }
 
+    TEST(ServiceHatIcon, KnowsTheUnitNames)
+    {
+        // The names come from the unit files: bluetooth.service, not the bluetoothd process.
+        for (const char* name : {"bluetooth", "bluetooth.service", "ollama", "ollama.service", "keyd"})
+        {
+            EXPECT_FALSE(ServiceHatIcon(name).empty()) << name;
+        }
+        EXPECT_TRUE(ServiceHatIcon("no-such-service").empty());
+    }
+
     TEST(ServiceLampColor, UsesIndicatorColors)
     {
         const std::vector<std::pair<std::string, Vec3>> cases{{"active", LampGreen}, {"activating", LampAmber}, {"deactivating", LampAmber},

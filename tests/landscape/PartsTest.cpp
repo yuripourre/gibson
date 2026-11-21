@@ -10,6 +10,8 @@
 #include "parts/SkyPart.h"
 #include "parts/SocketsPart.h"
 #include "parts/SymlinksPart.h"
+#include "parts/PeerSlots.h"
+#include "parts/StocksPart.h"
 #include "parts/WallPart.h"
 #include "parts/WebPart.h"
 #include "Station.h"
@@ -355,5 +357,91 @@ namespace Gibson
         EXPECT_EQ(part->builds, before + 2);
         // Its blocks are a culling range of their own.
         EXPECT_EQ(landscape.Geometry().blockRanges.back().count, 1u);
+    }
+
+    TEST(StocksPart, DrawsNothingUntilItHasBars)
+    {
+        Fixture f;
+        StocksPart part;
+        const LandGeometry empty = f.Build(part);
+        EXPECT_TRUE(empty.blocks.empty());
+        EXPECT_TRUE(empty.pads.empty());
+        EXPECT_TRUE(empty.boxes.empty());
+        EXPECT_FALSE(part.Set({}));
+    }
+
+    TEST(StocksPart, BuildsBothPanelsPastTheRiver)
+    {
+        Fixture f;
+        f.context.dark = true;
+        StockCharts charts;
+        charts.index = {{"2024-11-20 10:00", 1, 100, 110, 90, 108}, {"2024-11-20 10:05", 2, 104, 112, 100, 110}};
+        charts.msft = {{"2024-11-20 10:00", 1, 400, 410, 390, 395}};
+        StocksPart part;
+        EXPECT_TRUE(part.Set(charts));
+        EXPECT_FALSE(part.Set(charts));
+        const LandGeometry out = f.Build(part);
+
+        ASSERT_EQ(out.pads.size(), 1u);
+        EXPECT_LT(out.pads[0].maxZ, RiverFarEdge(f.context.district));
+        const float centerZ = (out.pads[0].minZ + out.pads[0].maxZ) / 2;
+        const float centerX = (out.pads[0].minX + out.pads[0].maxX) / 2;
+        const Vec3 island = StockIslandCenter(f.context.district);
+        EXPECT_FLOAT_EQ(centerX, island.x);
+        EXPECT_FLOAT_EQ(centerZ, island.z);
+        const float stockHalf = (out.pads[0].maxZ - out.pads[0].minZ) / 2;
+        const float peerHalf = IslandScale().padDepth / 2;
+        for (size_t slot = 0; slot < PeerSlots::MaxDoors; ++slot)
+        {
+            const Vec3 peer = IslandCenter(f.context.district, slot, PeerSlots::MaxDoors);
+            EXPECT_GT(std::abs(centerZ - peer.z), stockHalf + peerHalf);
+        }
+
+        const Signals& signals = SignalsFor(true);
+        int ups = 0;
+        int downs = 0;
+        for (const BlockInstance& block : out.blocks)
+        {
+            const bool up = block.color[0] == signals.ok.x && block.color[1] == signals.ok.y && block.color[2] == signals.ok.z;
+            const bool down = block.color[0] == signals.hot.x && block.color[1] == signals.hot.y && block.color[2] == signals.hot.z;
+            ups += up ? 1 : 0;
+            downs += down ? 1 : 0;
+        }
+        // A wick and a body: two up candles on the index, one down candle for MSFT.
+        EXPECT_EQ(ups, 4);
+        EXPECT_EQ(downs, 2);
+
+        int candles = 0;
+        bool deck = false;
+        for (const LandBox& box : out.boxes)
+        {
+            EXPECT_EQ(box.pick.uri, StockIslandUri);
+            if (box.pick.detail.find("Open") != std::string::npos)
+            {
+                ++candles;
+            }
+            deck = deck || box.pick.title == "Stocks";
+        }
+        EXPECT_EQ(candles, 3);
+        EXPECT_TRUE(deck);
+        ASSERT_EQ(out.labels.size(), 2u);
+        EXPECT_NE(out.labels[0].text.find("S&P 500"), std::string::npos);
+        EXPECT_NE(out.labels[0].text.find(FormatQuote(charts.index.back().close)), std::string::npos);
+        EXPECT_NE(out.labels[0].text.find(FormatRangeChange(charts.index.front().open, charts.index.back().close)), std::string::npos);
+        EXPECT_NE(out.labels[1].text.find("MSFT"), std::string::npos);
+        EXPECT_NE(out.labels[1].text.find(FormatQuote(charts.msft.back().close)), std::string::npos);
+        EXPECT_NE(out.labels[1].text.find(FormatRangeChange(charts.msft.front().open, charts.msft.back().close)), std::string::npos);
+        const TextColors& labelColors = TextColorsFor(true);
+        EXPECT_FLOAT_EQ(out.labels[0].color.x, labelColors.ok.x);
+        EXPECT_FLOAT_EQ(out.labels[0].color.y, labelColors.ok.y);
+        EXPECT_FLOAT_EQ(out.labels[0].color.z, labelColors.ok.z);
+        EXPECT_FLOAT_EQ(out.labels[1].color.x, labelColors.alert.x);
+        EXPECT_FLOAT_EQ(out.labels[1].color.y, labelColors.alert.y);
+        EXPECT_FLOAT_EQ(out.labels[1].color.z, labelColors.alert.z);
+        EXPECT_LT(out.labels[0].x, centerX);
+        EXPECT_GT(out.labels[1].x, centerX);
+        EXPECT_GT(out.labels[0].z, out.pads[0].maxZ + TankLabelGap);
+        EXPECT_GT(out.labels[1].z, out.pads[0].maxZ + TankLabelGap);
+        EXPECT_LT(out.labels[0].z, RiverFarEdge(f.context.district));
     }
 }

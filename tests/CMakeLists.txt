@@ -54,6 +54,7 @@ gibson_tests(system
     system/ProcessParsersTest.cpp
     system/ProbesTest.cpp
     system/ServiceCatalogTest.cpp
+    system/StocksTest.cpp
     system/ServicesTest.cpp
     system/VideoParsersTest.cpp
     system/WindowRulesTest.cpp

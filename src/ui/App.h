@@ -31,6 +31,7 @@ namespace Gibson
     class KeyboardInput;
     class PointerInput;
     class Sharing;
+    class StocksFeed;
     class WebTerminals;
 
     class App
@@ -86,5 +87,7 @@ namespace Gibson
         WindowWatch m_windows;
         // Its frames reach the window and the renderer, which outlive it.
         std::unique_ptr<WindowPreviews> m_previews;
+        // Destroyed while the landscape and the frame loop still exist.
+        std::unique_ptr<StocksFeed> m_stocks;
     };
 }

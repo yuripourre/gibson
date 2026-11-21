@@ -166,6 +166,31 @@ namespace Gibson
         EXPECT_EQ(config.icons.count("blank"), 0u);
     }
 
+    TEST(Config, StocksStayOffUntilAsked)
+    {
+        EXPECT_FALSE(Config::Parse("", Defaults(), "/h").stocks);
+        EXPECT_FALSE(Config::Parse("[gibson]\nstocks=sure\n", Defaults(), "/h").stocks);
+        const auto on = Config::WithStocks("[gibson]\nfigures-roam=false\n", true);
+        ASSERT_TRUE(on);
+        const Config config = Config::Parse(*on, Defaults(), "/h");
+        EXPECT_TRUE(config.stocks);
+        EXPECT_FALSE(config.figuresRoam);
+        EXPECT_FALSE(Config::Parse(*Config::WithStocks(*on, false), Defaults(), "/h").stocks);
+        const Config fresh = Config::Parse("", Defaults(), "/h");
+        EXPECT_EQ(fresh.stockSpan, "1d");
+        EXPECT_EQ(fresh.stockPace, "1h");
+        EXPECT_EQ(Config::Parse("[gibson]\nstocks-range=nope\nstocks-pace=2h\n", Defaults(), "/h").stockSpan, "1d");
+        EXPECT_EQ(Config::Parse("[gibson]\nstocks-pace=2h\n", Defaults(), "/h").stockPace, "1h");
+        const auto span = Config::WithStockSpan("[gibson]\nstocks=false\n", "7d");
+        ASSERT_TRUE(span);
+        EXPECT_EQ(Config::Parse(*span, Defaults(), "/h").stockSpan, "7d");
+        EXPECT_FALSE(Config::Parse(*span, Defaults(), "/h").stocks);
+        const auto pace = Config::WithStockPace(*span, "5s");
+        ASSERT_TRUE(pace);
+        EXPECT_EQ(Config::Parse(*pace, Defaults(), "/h").stockPace, "5s");
+        EXPECT_EQ(Config::Parse(*pace, Defaults(), "/h").stockSpan, "7d");
+    }
+
     TEST(Config, RemoteCommandsAreOnlyOnWhenAsked)
     {
         EXPECT_TRUE(Config::Parse("[gibson]\nremote-commands=true\n", Defaults(), "/h").remoteCommands);

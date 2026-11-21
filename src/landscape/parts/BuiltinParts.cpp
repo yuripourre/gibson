@@ -41,6 +41,7 @@ namespace Gibson
         parts.push_back(std::make_unique<RiverPart>());
         parts.push_back(std::make_unique<LinksPart>());
         parts.push_back(std::make_unique<WallPart>());
+        add(std::make_unique<StocksPart>(), built.stocks);
         return built;
     }
 }
