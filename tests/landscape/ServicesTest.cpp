@@ -59,11 +59,29 @@ namespace Gibson
     TEST(ServiceHatIcon, KnowsTheUnitNames)
     {
         // The names come from the unit files: bluetooth.service, not the bluetoothd process.
-        for (const char* name : {"bluetooth", "bluetooth.service", "ollama", "ollama.service", "keyd"})
+        for (const char* name : {"bluetooth", "bluetooth.service", "ollama", "ollama.service", "keyd", "crond", "crond.service"})
         {
             EXPECT_FALSE(ServiceHatIcon(name).empty()) << name;
         }
+        EXPECT_TRUE(ServiceHatIcon("crond").ends_with("/cron.svg"));
         EXPECT_TRUE(ServiceHatIcon("no-such-service").empty());
+    }
+
+    TEST(ServiceHatIcon, VendorNamesWearTheirMark)
+    {
+        for (const char* name : {"nvidia-powerd", "nvidia-persistenced.service", "nvidia_uvm"})
+        {
+            const std::string icon = ServiceHatIcon(name);
+            EXPECT_TRUE(icon.ends_with("/nvidia.svg")) << name << " " << icon;
+        }
+        for (const char* name : {"intel-lpmd", "intel_gpu.service"})
+        {
+            const std::string icon = ServiceHatIcon(name);
+            EXPECT_TRUE(icon.ends_with("/intel.svg")) << name << " " << icon;
+        }
+        EXPECT_TRUE(ServiceHatIcon("nvidia").empty());
+        EXPECT_TRUE(ServiceHatIcon("intel").empty());
+        EXPECT_TRUE(ServiceHatIcon("nvidiapowerd").empty());
     }
 
     TEST(ServiceLampColor, UsesIndicatorColors)

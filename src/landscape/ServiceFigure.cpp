@@ -386,16 +386,21 @@ namespace Gibson
 
     std::string ServiceHatIcon(const std::string& name)
     {
-        // Service name -> picture under data/icons.
+        // An exact unit name, then a picture under data/icons.
         static const std::array<std::pair<const char*, const char*>, 8> Known{{
             {"keyd", "icons/keyboard.svg"},
             {"thermald", "icons/fire.svg"},
             {"bluetooth", "icons/bluetooth.svg"},
             {"bluetoothd", "icons/bluetooth.svg"},
             {"joycond", "icons/gamepad.svg"},
-            {"nvidia-powerd", "icons/nvidia.svg"},
             {"abrt-xorg", "icons/xorg.svg"},
             {"ollama", "icons/ollama.svg"},
+            {"crond", "icons/cron.svg"},
+        }};
+        // A name that continues with '-' or '_' wears that picture: nvidia-*, nvidia_*, intel-*, intel_*.
+        static const std::array<std::pair<const char*, const char*>, 2> Prefixed{{
+            {"nvidia", "icons/nvidia.svg"},
+            {"intel", "icons/intel.svg"},
         }};
         // Looked up on disk once per name: the figures are rebuilt every frame.
         static std::map<std::string, std::string> found;
@@ -415,6 +420,19 @@ namespace Gibson
             {
                 file = ShareDataFile(icon);
                 break;
+            }
+        }
+        if (file.empty())
+        {
+            for (const auto& [stem, icon] : Prefixed)
+            {
+                const size_t length = std::char_traits<char>::length(stem);
+                const bool prefixed = key.size() > length && key.compare(0, length, stem) == 0 && (key[length] == '-' || key[length] == '_');
+                if (prefixed)
+                {
+                    file = ShareDataFile(icon);
+                    break;
+                }
             }
         }
         found[key] = file;
