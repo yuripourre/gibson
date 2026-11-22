@@ -5,6 +5,7 @@
 #include "Tmux.h"
 #include "WebAssets.h"
 #include "WebSocket.h"
+#include "WebStream.h"
 
 #include <gio/gunixsocketaddress.h>
 #include <poll.h>
@@ -27,13 +28,15 @@ namespace Gibson
         constexpr int MaxCols = 500;
         constexpr int MinRows = 3;
         constexpr int MaxRows = 200;
-        constexpr const char* CookieName = "gibson_web";
+        // __Host-: the browser keeps it to this exact origin, over https only.
+        constexpr const char* CookieName = "__Host-gibson_web";
 
         int64_t NowSeconds()
         {
             return g_get_monotonic_time() / G_USEC_PER_SEC;
         }
 
+        // Plain socket I/O, only for answering an http:// request with the https:// address.
         bool SendAll(int fd, std::string_view data)
         {
             size_t done = 0;
@@ -58,13 +61,14 @@ namespace Gibson
             return true;
         }
 
-        // Appends what arrives to `buffer`; false on timeout or close.
+        // Appends what arrives to `buffer` within `timeoutMs`; false once the client
+        // has closed or the socket broke (a FIN sets no POLLHUP, so it is told here).
         bool ReceiveSome(int fd, std::string& buffer, int timeoutMs)
         {
             pollfd wait{fd, POLLIN, 0};
             if (poll(&wait, 1, timeoutMs) <= 0)
             {
-                return false;
+                return true;
             }
             char chunk[4096];
             const ssize_t got = recv(fd, chunk, sizeof chunk, MSG_DONTWAIT);
@@ -93,14 +97,8 @@ namespace Gibson
             return out + "\"";
         }
 
-        // The host of an Origin ("http://pc:47616") or Host header, without scheme.
-        std::string HostOf(const std::string& value)
-        {
-            const size_t scheme = value.find("://");
-            return scheme == std::string::npos ? value : value.substr(scheme + 3);
-        }
-
         // A page from another site must not drive the terminal with the user's cookie.
+        // The page is only ever served over https, so that is its origin's scheme.
         bool SameOrigin(const HttpRequest& request)
         {
             const auto origin = request.headers.find("origin");
@@ -109,7 +107,68 @@ namespace Gibson
                 return true; // not a browser page: scripts and curl send none
             }
             const auto host = request.headers.find("host");
-            return host != request.headers.end() && HostOf(origin->second) == host->second;
+            return host != request.headers.end() && !host->second.empty() && origin->second == "https://" + host->second;
+        }
+
+        // A Host header fit to put back in a Location: a name or address and a port.
+        bool PlainHost(const std::string& host)
+        {
+            return !host.empty() && host.size() <= 255 &&
+                host.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-:[]") == std::string::npos;
+        }
+
+        // Someone typed http://: point them at the same page over https. Nothing else
+        // is ever answered without TLS.
+        void RedirectToHttps(int fd)
+        {
+            std::string data;
+            size_t headEnd = std::string::npos;
+            const auto deadline = g_get_monotonic_time() + HeaderTimeoutMs * 1000;
+            while ((headEnd = HeaderEnd(data)) == std::string::npos)
+            {
+                if (data.size() > MaxHeaderBytes || g_get_monotonic_time() > deadline)
+                {
+                    return;
+                }
+                if (!ReceiveSome(fd, data, PollMs))
+                {
+                    return;
+                }
+            }
+            const auto request = ParseHttpRequest(std::string_view(data).substr(0, headEnd));
+            const auto host = request ? request->headers.find("host") : std::map<std::string, std::string>::const_iterator{};
+            if (!request || host == request->headers.end() || !PlainHost(host->second))
+            {
+                SendAll(fd, HttpResponse(400, "text/plain", "this page is served over https"));
+                return;
+            }
+            // Only the root: a path from an unencrypted request is not worth keeping.
+            SendAll(fd, HttpResponse(301, "text/plain", "this page is served over https", {{"Location", "https://" + host->second + "/"}}));
+        }
+
+        // Waits for the first byte without taking it: a TLS handshake or plain http.
+        int PeekFirstByte(int fd)
+        {
+            const auto deadline = g_get_monotonic_time() + HeaderTimeoutMs * 1000;
+            while (g_get_monotonic_time() < deadline)
+            {
+                pollfd wait{fd, POLLIN, 0};
+                if (poll(&wait, 1, PollMs) <= 0)
+                {
+                    continue;
+                }
+                unsigned char byte = 0;
+                const ssize_t got = recv(fd, &byte, 1, MSG_PEEK | MSG_DONTWAIT);
+                if (got == 1)
+                {
+                    return byte;
+                }
+                if (got == 0 || (errno != EAGAIN && errno != EINTR))
+                {
+                    return -1;
+                }
+            }
+            return -1;
         }
 
         bool IsLoggedIn(const WebAuth& auth, const HttpRequest& request)
@@ -177,14 +236,14 @@ namespace Gibson
             return static_cast<int>(std::clamp<gint64>(value, low, high));
         }
 
-        void RunWebSocket(int fd, const std::string& session, int cols, int rows, const std::atomic<bool>& stopping)
+        void RunWebSocket(WebStream& stream, const std::string& session, int cols, int rows, const std::atomic<bool>& stopping)
         {
             RunQuietly(WindowSizeArgv());
 
             Pty pty;
             if (!pty.Start(AttachArgv(session), cols, rows))
             {
-                SendAll(fd, EncodeWsFrame(WsOpcode::Close, std::string("\x03\xf3", 2)));
+                stream.SendAll(EncodeWsFrame(WsOpcode::Close, std::string("\x03\xf3", 2)));
                 return;
             }
             WsReader reader;
@@ -192,26 +251,28 @@ namespace Gibson
             bool open = true;
             while (open && !stopping)
             {
-                pollfd waits[2] = {{fd, POLLIN, 0}, {pty.Master(), POLLIN, 0}};
+                pollfd waits[2] = {{stream.Fd(), POLLIN, 0}, {pty.Master(), POLLIN, 0}};
                 poll(waits, 2, PollMs);
                 if (waits[1].revents & (POLLIN | POLLHUP | POLLERR))
                 {
                     const long got = pty.Read(buffer, sizeof buffer);
                     if (got > 0)
                     {
-                        open = SendAll(fd, EncodeWsFrame(WsOpcode::Binary, std::string_view(buffer, static_cast<size_t>(got))));
+                        open = stream.SendAll(EncodeWsFrame(WsOpcode::Binary, std::string_view(buffer, static_cast<size_t>(got))));
                     }
                     else if (got < 0)
                     {
                         // The tmux client ended: the command did, or the session was killed.
-                        SendAll(fd, EncodeWsFrame(WsOpcode::Close, std::string("\x03\xe8", 2)));
+                        stream.SendAll(EncodeWsFrame(WsOpcode::Close, std::string("\x03\xe8", 2)));
                         break;
                     }
                 }
                 if (waits[0].revents & (POLLIN | POLLHUP | POLLERR))
                 {
+                    // A part of a TLS record may come alone: only a close ends it.
                     std::string bytes;
-                    if (!ReceiveSome(fd, bytes, 0) || bytes.empty())
+                    stream.ReceiveSome(bytes, 0);
+                    if (stream.Closed())
                     {
                         break;
                     }
@@ -243,10 +304,10 @@ namespace Gibson
                         }
                         break;
                     case WsOpcode::Ping:
-                        open = SendAll(fd, EncodeWsFrame(WsOpcode::Pong, frame->payload));
+                        open = stream.SendAll(EncodeWsFrame(WsOpcode::Pong, frame->payload));
                         break;
                     case WsOpcode::Close:
-                        SendAll(fd, EncodeWsFrame(WsOpcode::Close, ""));
+                        stream.SendAll(EncodeWsFrame(WsOpcode::Close, ""));
                         open = false;
                         break;
                     default:
@@ -266,6 +327,17 @@ namespace Gibson
     WebServer::~WebServer()
     {
         Stop();
+        g_clear_object(&m_certificate);
+    }
+
+    void WebServer::SetCertificate(GTlsCertificate* certificate)
+    {
+        if (certificate)
+        {
+            g_object_ref(certificate);
+        }
+        g_clear_object(&m_certificate);
+        m_certificate = certificate;
     }
 
     uint16_t WebServer::Start(uint16_t preferred)
@@ -273,6 +345,11 @@ namespace Gibson
         if (m_service)
         {
             return m_port;
+        }
+        if (!m_certificate)
+        {
+            std::cerr << "web terminals: no certificate, so not served" << std::endl;
+            return 0;
         }
         m_stopping = false;
         GSocketService* service = g_threaded_socket_service_new(ThreadsMax);
@@ -363,36 +440,40 @@ namespace Gibson
     void WebServer::Serve(GSocketConnection* connection, const std::string& address)
     {
         const int fd = g_socket_get_fd(g_socket_connection_get_socket(connection));
+        const int first = PeekFirstByte(fd);
+        if (first < 0)
+        {
+            return;
+        }
+        if (first != TlsHandshakeByte)
+        {
+            RedirectToHttps(fd);
+            return;
+        }
+        const auto stream = WebStream::Accept(connection, m_certificate, HeaderTimeoutMs, WriteTimeoutMs);
+        if (!stream)
+        {
+            return;
+        }
         std::string data;
         size_t headEnd = std::string::npos;
         const auto deadline = g_get_monotonic_time() + HeaderTimeoutMs * 1000;
         while ((headEnd = HeaderEnd(data)) == std::string::npos)
         {
-            if (data.size() > MaxHeaderBytes || g_get_monotonic_time() > deadline || !ReceiveSome(fd, data, PollMs))
+            if (data.size() > MaxHeaderBytes || g_get_monotonic_time() > deadline || stream->Closed() || m_stopping)
             {
-                if (data.size() > MaxHeaderBytes || g_get_monotonic_time() > deadline)
-                {
-                    return;
-                }
-                pollfd probe{fd, POLLIN | POLLHUP, 0};
-                if (poll(&probe, 1, 0) > 0 && (probe.revents & POLLHUP))
-                {
-                    return;
-                }
-                if (m_stopping)
-                {
-                    return;
-                }
+                return;
             }
+            stream->ReceiveSome(data, PollMs);
         }
         const auto request = ParseHttpRequest(std::string_view(data).substr(0, headEnd));
         if (!request || !SameOrigin(*request))
         {
-            SendAll(fd, HttpResponse(400, "text/plain", "bad request"));
+            stream->SendAll(HttpResponse(400, "text/plain", "bad request"));
             return;
         }
         auto reply = [&](int status, std::string_view type, std::string_view body, const std::map<std::string, std::string>& extra = {}) {
-            SendAll(fd, HttpResponse(status, type, body, extra));
+            stream->SendAll(HttpResponse(status, type, body, extra));
         };
 
         if (request->method == "POST" && request->path == "/api/login")
@@ -405,9 +486,10 @@ namespace Gibson
                 return;
             }
             std::string body = data.substr(headEnd);
-            for (const auto until = g_get_monotonic_time() + HeaderTimeoutMs * 1000; body.size() < size && g_get_monotonic_time() < until;)
+            for (const auto until = g_get_monotonic_time() + HeaderTimeoutMs * 1000;
+                 body.size() < size && g_get_monotonic_time() < until && !stream->Closed();)
             {
-                ReceiveSome(fd, body, PollMs);
+                stream->ReceiveSome(body, PollMs);
             }
             if (body.size() < size)
             {
@@ -426,7 +508,7 @@ namespace Gibson
             {
             case LoginResult::Ok:
                 reply(200, "application/json", "{}",
-                    {{"Set-Cookie", std::string(CookieName) + "=" + token + "; Path=/; HttpOnly; SameSite=Strict"}});
+                    {{"Set-Cookie", std::string(CookieName) + "=" + token + "; Path=/; Secure; HttpOnly; SameSite=Strict"}});
                 break;
             case LoginResult::Locked:
                 std::cerr << "web terminals: too many wrong PINs from " << address << std::endl;
@@ -546,10 +628,10 @@ namespace Gibson
             }
             const int cols = ClampedNumber(request->query.count("cols") ? request->query.at("cols") : "", MinCols, MaxCols, 80);
             const int rows = ClampedNumber(request->query.count("rows") ? request->query.at("rows") : "", MinRows, MaxRows, 24);
-            SendAll(fd, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " +
-                    WebSocketAccept(key->second) + "\r\n\r\n");
+            stream->SendAll("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " +
+                WebSocketAccept(key->second) + "\r\n\r\n");
             std::cout << "web terminals: " << address << " attached to " << session << std::endl;
-            RunWebSocket(fd, session, cols, rows, m_stopping);
+            RunWebSocket(*stream, session, cols, rows, m_stopping);
             return;
         }
         if (const WebAsset* asset = FindWebAsset(request->path))

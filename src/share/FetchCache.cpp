@@ -1,5 +1,7 @@
 #include "FetchCache.h"
 
+#include "Names.h"
+#include "Peer.h"
 #include "ShareFs.h"
 #include "Wire.h"
 
@@ -9,6 +11,7 @@
 #else
 #include <ftw.h>
 #include <sys/statvfs.h>
+#include <sys/xattr.h>
 #include <unistd.h>
 #endif
 
@@ -68,6 +71,11 @@ namespace Gibson
         }
         const size_t slash = relative.rfind('/');
         const std::string name = relative.substr(slash == std::string::npos ? 0 : slash + 1);
+        if (!ValidFileName(name))
+        {
+            pathOrError = "That name cannot be saved here.";
+            return false;
+        }
         char token[32];
         std::snprintf(token, sizeof(token), "%08x%08x", g_random_int(), g_random_int());
         const std::string folder = m_folder + "/" + ShortFingerprint(fingerprint) + "-" + token;
@@ -79,6 +87,10 @@ namespace Gibson
             pathOrError = "Cannot write the download.";
             return false;
         }
+#ifndef _WIN32
+        // From that computer, wherever it is copied to: never launched as a program.
+        fsetxattr(fd, FromAttribute, fingerprint.data(), fingerprint.size(), 0);
+#endif
         std::vector<char> buffer(ChunkBytes);
         uint64_t left = size;
         bool ok = true;

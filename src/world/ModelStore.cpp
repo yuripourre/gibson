@@ -6,6 +6,8 @@
 
 #include <gio/gio.h>
 #include <glib.h>
+#include <glib/gstdio.h>
+#include <sys/stat.h>
 
 #include <fstream>
 #include <vector>
@@ -34,10 +36,31 @@ namespace Gibson
             return hex ? hex : std::string{};
         }
 
+        // The biggest file beside a model read with it (a .mtl, a texture).
+        constexpr goffset MaxSiblingBytes = 256 * 1024 * 1024;
+
+        // Files beside the model, by a plain name: nothing above it or elsewhere (a
+        // model may name any path, /dev/zero or ~/.ssh/id_ed25519 too), and only a
+        // regular file of a sane size.
         ReadSiblingFn SiblingReader(const std::string& directory)
         {
             return [directory](std::string_view relative) -> std::optional<std::vector<uint8_t>> {
-                g_autofree char* path = g_build_filename(directory.c_str(), std::string(relative).c_str(), nullptr);
+                std::string name(relative);
+                while (!name.empty() && (name.back() == '\r' || name.back() == ' '))
+                {
+                    name.pop_back();
+                }
+                if (name.empty() || name == "." || name == ".." || name.find_first_of("/\\:") != std::string::npos ||
+                    name.find('\0') != std::string::npos)
+                {
+                    return std::nullopt;
+                }
+                g_autofree char* path = g_build_filename(directory.c_str(), name.c_str(), nullptr);
+                GStatBuf info{};
+                if (g_lstat(path, &info) != 0 || !S_ISREG(info.st_mode) || info.st_size > MaxSiblingBytes)
+                {
+                    return std::nullopt;
+                }
                 const auto bytes = ReadBytes(path);
                 if (bytes.empty())
                 {

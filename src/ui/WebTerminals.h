@@ -55,5 +55,7 @@ namespace Gibson
         std::string m_where;
         std::string m_qrUrl;
         std::string m_pin;
+        // The page's certificate, as a browser shows it (SHA-256, "AB:CD:…"), to check against.
+        std::string m_fingerprint;
     };
 }

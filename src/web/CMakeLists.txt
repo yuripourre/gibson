@@ -30,6 +30,7 @@ gibson_package(web
         WebAuth.cpp
         WebServer.cpp
         WebSocket.cpp
+        WebStream.cpp
         WebWindowFeed.cpp
         ${GIBSON_WEB_GENERATED}
     DEPENDS

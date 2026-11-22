@@ -89,8 +89,9 @@ namespace Gibson
         Peer& peer = Touch(beacon.fingerprint);
         if (beacon.goodbye)
         {
-            // Only a peer's own connection can say a paired one is gone.
-            if (!peer.paired)
+            // Only a peer's own connection can say a paired one is gone, and only
+            // the address an unpaired one was heard from can take it off the row.
+            if (!peer.paired && (isNew || peer.address == FormatIpv4(address)))
             {
                 m_peers.erase(beacon.fingerprint);
                 return !isNew;
@@ -99,6 +100,11 @@ namespace Gibson
         }
         const PeerState before = peer.state;
         const std::string nameBefore = peer.name;
+        if (peer.paired && peer.linked && !peer.address.empty() && peer.address != FormatIpv4(address))
+        {
+            // A beacon in its name from elsewhere while its own link is up: not it.
+            return false;
+        }
         peer.lastBeacon = now;
         peer.address = FormatIpv4(address);
         peer.port = beacon.port;
@@ -121,7 +127,7 @@ namespace Gibson
         return isNew || before != peer.state || nameBefore != peer.name;
     }
 
-    bool PeerTable::OnLinkUp(const std::string& fingerprint, double now)
+    bool PeerTable::OnLinkUp(const std::string& fingerprint, double now, const std::string& address)
     {
         const auto found = m_peers.find(fingerprint);
         if (found == m_peers.end() || !found->second.paired)
@@ -129,13 +135,20 @@ namespace Gibson
             return false;
         }
         Peer& peer = found->second;
+        // An IPv4 peer reaching a dual-stack socket shows as ::ffff:a.b.c.d.
+        const std::string plain = address.rfind("::ffff:", 0) == 0 ? address.substr(7) : address;
+        const bool moved = !plain.empty() && plain != peer.address;
+        if (!plain.empty())
+        {
+            peer.address = plain;
+        }
         peer.linked = true;
         peer.dialing = false;
         peer.backoff = 0;
         peer.lastSeen = now;
         // A link is a sign of life too; silence is counted from here.
         peer.lastBeacon = std::max(peer.lastBeacon, now);
-        const bool changed = peer.state != PeerState::Online;
+        const bool changed = peer.state != PeerState::Online || moved;
         peer.state = PeerState::Online;
         return changed;
     }

@@ -3,6 +3,7 @@
 #include <glib/gstdio.h>
 
 #include <fcntl.h>
+#include <cstdio>
 #include <unistd.h>
 #ifdef _WIN32
 #include "WinPort.h"
@@ -95,6 +96,21 @@ namespace Gibson
             return false;
         }
         m_done = true;
+        // Earlier arrivals go: whatever asked about them can no longer build them.
+        const std::string folder = m_finished.substr(0, m_finished.rfind('/'));
+        const std::string mine = m_finished.substr(m_finished.rfind('/') + 1);
+        if (GDir* dir = g_dir_open(folder.c_str(), 0, nullptr))
+        {
+            while (const char* name = g_dir_read_name(dir))
+            {
+                if (mine != name && g_str_has_suffix(name, UpdateArchiveSuffix) &&
+                    (g_str_has_prefix(name, UpdateArchivePrefix) || g_strcmp0(name, "incoming.tar.gz") == 0))
+                {
+                    g_unlink((folder + "/" + name).c_str());
+                }
+            }
+            g_dir_close(dir);
+        }
         return true;
     }
 
@@ -116,12 +132,14 @@ namespace Gibson
             error = "another update is arriving";
             return nullptr;
         }
-        const std::string finished = ArchivePath();
+        char token[32];
+        std::snprintf(token, sizeof token, "%08x%08x", g_random_int(), g_random_int());
+        const std::string finished = m_settings.folder + "/" + UpdateArchivePrefix + token + UpdateArchiveSuffix;
         const std::string partial = finished + PartialSuffix;
         int fd = -1;
         if (g_mkdir_with_parents(m_settings.folder.c_str(), FolderMode) == 0)
         {
-            fd = open(partial.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW | O_CLOEXEC, FileMode);
+            fd = open(partial.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, FileMode);
         }
         if (fd < 0)
         {
@@ -132,16 +150,11 @@ namespace Gibson
         return std::unique_ptr<UpdateReceiving>(new UpdateReceiving(*this, fd, size, partial, finished));
     }
 
-    std::string UpdateInbox::ArchivePath() const
-    {
-        return m_settings.folder + "/" + UpdateArchiveName;
-    }
-
-    void UpdateInbox::Announce(const std::string& peer) const
+    void UpdateInbox::Announce(const std::string& peer, const std::string& archive) const
     {
         if (m_arrived)
         {
-            m_arrived(peer, ArchivePath());
+            m_arrived(peer, archive);
         }
     }
 }

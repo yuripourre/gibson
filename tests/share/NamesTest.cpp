@@ -27,6 +27,26 @@ namespace Gibson
         EXPECT_FALSE(ValidFileName("invoice\xE2\x80\xAE" "fdp.exe"));
         EXPECT_FALSE(ValidFileName(std::string(MaxNameBytes + 1, 'a')));
         EXPECT_TRUE(ValidFileName(std::string(MaxNameBytes, 'a')));
+        // A Windows folder separator, which walks out of the shared folder there.
+        EXPECT_FALSE(ValidFileName("a\\..\\..\\secret.docx"));
+    }
+
+    TEST(Names, RefusesWhatWindowsReadsAsSomethingElse)
+    {
+        EXPECT_TRUE(ValidWindowsFileName("photo.jpg"));
+        EXPECT_TRUE(ValidWindowsFileName("console.log"));
+        EXPECT_TRUE(ValidWindowsFileName("COM10.txt"));
+        EXPECT_FALSE(ValidWindowsFileName("a\\b"));
+        EXPECT_FALSE(ValidWindowsFileName("C:evil"));
+        EXPECT_FALSE(ValidWindowsFileName("file.txt:stream"));
+        EXPECT_FALSE(ValidWindowsFileName("what?.txt"));
+        EXPECT_FALSE(ValidWindowsFileName("trailing."));
+        EXPECT_FALSE(ValidWindowsFileName("trailing "));
+        EXPECT_FALSE(ValidWindowsFileName("CON"));
+        EXPECT_FALSE(ValidWindowsFileName("nul.txt"));
+        EXPECT_FALSE(ValidWindowsFileName("Com1.tar.gz"));
+        EXPECT_FALSE(ValidWindowsFileName("lpt9"));
+        EXPECT_FALSE(ValidWindowsFileName("AUX .txt"));
     }
 
     TEST(Names, RelativePathsNeedEveryPartValid)

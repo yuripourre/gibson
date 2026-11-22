@@ -107,7 +107,7 @@ layering fails to compile. Lowest first:
 | `src/system` | util | reading the machine: one `Probe` per source under `probes/` (through `HostFiles`, which tests fake), parsers per source (`MemoryParsers`, `NetParsers`, `CgroupParsers`…), `Advance` turning two samples into a snapshot, and `SystemMonitor` running the `Sampler` once a second; running commands (`CommandLaunch`, `CommandRunner`) |
 | `src/world` | model | the placed objects (`World`, a facade over `WorldStore`, `WorldPlacement`, `WorldFile` and `SaveDebounce`; what each kind of object is lives in the `ObjectKindRegistry` under `kinds/`; `WorldEntries`), config, the folder path (`Navigation`), and the file system: `EntryReader` (a file → an `Entry`), `DirectoryLister`, `EntryStat`, `FolderWatcher`, `FileOps`, `Thumbnails` |
 | `src/share` | model, system, util | other computers: identity (a self-signed certificate), the beacon and its `PeerTable` state machine, TLS channels pinned to a fingerprint, pairing, the live-stats links, and the file transfer (`ShareService`, a thin facade over the pieces: `Discovery`, `Pairing`, `LinkManager`, `SendQueues`, `FetchCache`…, with `ShareFs` doing every disk access under the shared folder, and the wire protocol as routers of handlers: `ConnectionRouter`, `BulkRouter`, `ControlRouter`, put together by `MakeBuiltinProtocol`) |
-| `src/web` | system | the terminal page for browsers (off until `web-terminals=true`): a tiny HTTP and WebSocket server (`WebServer`, `Http`, `WebSocket`), the PIN login (`WebAuth`), and the tmux sessions of Gibson's commands (`Tmux`) bridged to a pty; the page and xterm.js (`third_party/xterm`) are compiled in. Not built on Windows |
+| `src/web` | system | the terminal page for browsers (off until `web-terminals=true`): a tiny HTTPS and WebSocket server (`WebServer`, `WebStream` for the TLS, `Http`, `WebSocket`), the PIN login (`WebAuth`), and the tmux sessions of Gibson's commands (`Tmux`) bridged to a pty; the page and xterm.js (`third_party/xterm`) are compiled in. Not built on Windows |
 | `src/attach` | | `gibson-attach`, run inside the terminal for a remote command: it joins the terminal to the stream over a private unix socket (no GTK; installed beside `gibson`) |
 | `src/exec` | gen | `gibson-exec`, which runs a command on a paired computer from a terminal, the way `gibson-gen` runs jobs: it finds the computer through the running Gibson and connects with this computer's identity (no GTK; not on Windows) |
 | `src/gen` | share | `gibson-gen`, which runs asset generation jobs (attached or detached) on a paired computer: it asks the running Gibson who is paired over a private socket (`LocalApi`) and talks to them itself with this computer's identity (no GTK; installed beside `gibson`) |
@@ -484,7 +484,8 @@ Run Gibson on two or more Linux computers on the same Wi-Fi or LAN and nothing
 else needs setting up: each one appears as a smaller station pad in front of the river, with a door at its front edge.
 
 - **Browse.** Double-click a door (the first time it asks the other computer to
-  pair, and both screens show the same six digits: accept only if they match)
+  pair, and both screens show the same six digits: accept only if they match;
+  both computers need a Gibson from after the pairing change below)
   to fly into that computer's shared folder, `~/Public` by default. Open a file
   and it is fetched to a cache and opened; right-click a file for Save to My
   Public. Nothing on the other computer can be renamed, trashed or added to
@@ -761,9 +762,23 @@ computer, programs of yours can ask the running Gibson who is paired over
 and nothing else; the keys never leave their files). Pairing is mutual
 and confirmed by hand with the code; each computer is its own authority (a
 self-signed certificate in `~/.local/share/gibson/`, pinned by fingerprint),
-and who is paired is kept in `~/.config/gibson/peers.ini`. Anything received
-is shown as a plain file and a `.desktop` file from another computer is opened
-as text, never run. The ports are chosen by the system; Fedora Workstation's
+and who is paired is kept in `~/.config/gibson/peers.ini`. The six digits come
+from both fingerprints and a fresh nonce from each side: the asker sends the
+SHA-256 of its nonce (`PAIR <name> <commitment>`), the other answers with its
+own (`NONCE`), and only then is the first revealed (`REVEAL`), so neither side,
+nor anyone making certificates offline, can steer the code to match another
+computer's; a stranger gets one guess in a million per prompt someone answers.
+A Gibson that pairs the old way (no commitment) is refused ("too old to pair
+safely"); computers already paired are not affected. A stranger's prompts are
+limited by certificate and by address, a paired computer keeps the name it was
+paired under, and while its link is up no beacon can move its address (anyone
+can broadcast a beacon with any fingerprint in it). Anything received, fetched
+or saved from another computer carries its mark (`user.gibson.from`) and is
+shown as a plain file: a `.desktop` launcher or a script is opened as text,
+never run, and a program or package (an executable, an AppImage, a `.jar`, an
+installer…) is not opened at all. Each update that arrives is kept under a name
+of its own, and a later one removes the earlier, so "Update" on a prompt builds
+the archive it asked about or nothing. The ports are chosen by the system; Fedora Workstation's
 default firewall already allows them. A computer whose beacon is heard but
 cannot be connected to is shown as blocked by a firewall; allow the Gibson
 beacon port (UDP 47615) and TCP between the computers there.
@@ -807,8 +822,16 @@ nothing to install on that device.
   Gibson, or `tmux -L gibson kill-session -t <name>`).
 - Turning it on from the menu shows a dialog with the address and an 8-digit PIN (at startup
   nothing is shown), and both are kept in `$XDG_RUNTIME_DIR/gibson/web-terminals.txt` (readable only by
-  you). "Stop Browser Terminals" in the same menu turns it off. Open `http://<address>:47616` (`web-port`), enter the PIN, pick a command and
+  you). "Stop Browser Terminals" in the same menu turns it off. Open `https://<address>:47616` (`web-port`), enter the PIN, pick a command and
   type. The phone page has Esc, Tab, Ctrl and arrow buttons.
+- The page is served over https only, so the PIN, the session cookie and everything typed are
+  encrypted on the network; an `http://` address is sent on to the `https://` one, and nothing
+  else is answered without TLS. The certificate is this computer's own (made once, in
+  `~/.local/share/gibson/web-identity/`, apart from the pairing identity), so the browser warns
+  about it the first time. Accept it only if the SHA-256 fingerprint the browser shows (in the
+  certificate's details) matches the one in Gibson's dialog, QR window and `web-terminals.txt`;
+  after that the browser remembers it. The session cookie is `__Host-`, `Secure`, `HttpOnly` and
+  `SameSite=Strict`, and no other site may frame the page.
 - "New terminal" on the page starts your login shell (`$SHELL -l`, in your home folder) in a new
   tmux session (`gibson-cmd-web-…`) and opens it. It stays in the list until you `exit` it,
   so you can leave it and come back. Back, the page's arrow or the browser's own, returns to the list.

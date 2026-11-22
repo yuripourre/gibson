@@ -39,8 +39,9 @@ namespace Gibson
             return BulkNext::End;
         }
         // Release the inbox before telling anyone, so a quick second update is not refused.
+        const std::string archive = receiving->Path();
         receiving.reset();
-        session.services.updates.Announce(session.peer);
+        session.services.updates.Announce(session.peer, archive);
         return channel.WriteFrame({"OK"}) ? BulkNext::Continue : BulkNext::End;
     }
 }

@@ -50,13 +50,55 @@ namespace Gibson
         return out.empty() ? "?" : out;
     }
 
-    bool ValidFileName(std::string_view name)
+    bool ValidWindowsFileName(std::string_view name)
     {
-        if (name.empty() || name.size() > MaxNameBytes || name[0] == '.' || name.find('/') != std::string_view::npos ||
-            name.find('\0') != std::string_view::npos)
+        if (name.empty() || name.find_first_of("\\:*?\"<>|") != std::string_view::npos || name.back() == '.' || name.back() == ' ')
         {
             return false;
         }
+        // The device names are reserved whatever follows the first dot.
+        std::string stem{name.substr(0, name.find('.'))};
+        while (!stem.empty() && stem.back() == ' ')
+        {
+            stem.pop_back();
+        }
+        for (char& c : stem)
+        {
+            c = static_cast<char>(g_ascii_toupper(c));
+        }
+        static const char* const devices[] = {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"};
+        for (const char* device : devices)
+        {
+            if (stem == device)
+            {
+                return false;
+            }
+        }
+        // COM1-9, LPT1-9, and their superscript forms (¹ ² ³).
+        if (stem.size() >= 4 && (stem.rfind("COM", 0) == 0 || stem.rfind("LPT", 0) == 0))
+        {
+            const std::string rest = stem.substr(3);
+            if ((rest.size() == 1 && rest[0] >= '0' && rest[0] <= '9') || rest == "\xC2\xB9" || rest == "\xC2\xB2" || rest == "\xC2\xB3")
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    bool ValidFileName(std::string_view name)
+    {
+        if (name.empty() || name.size() > MaxNameBytes || name[0] == '.' || name.find('/') != std::string_view::npos ||
+            name.find('\\') != std::string_view::npos || name.find('\0') != std::string_view::npos)
+        {
+            return false;
+        }
+#ifdef _WIN32
+        if (!ValidWindowsFileName(name))
+        {
+            return false;
+        }
+#endif
         if (!g_utf8_validate(name.data(), static_cast<gssize>(name.size()), nullptr))
         {
             return false;

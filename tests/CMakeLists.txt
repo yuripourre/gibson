@@ -41,7 +41,10 @@ if(NOT WIN32)
         web/TmuxTest.cpp
         web/WebAuthTest.cpp
         web/WebSocketTest.cpp
-        web/WebWindowFeedTest.cpp)
+        web/WebServerTest.cpp
+        web/WebStreamTest.cpp
+        web/WebWindowFeedTest.cpp
+        USES gibson_share)
 endif()
 gibson_tests(system
     system/AdvanceTest.cpp

@@ -18,6 +18,11 @@ namespace Gibson
     // slash, NUL or control characters, no leading dot, valid UTF-8, at most
     // MaxNameBytes.
     bool ValidFileName(std::string_view name);
+    // What Windows adds to that: no `\` (a folder there), `:` (a drive or a hidden
+    // data stream), `*?"<>|`, trailing dot or space (dropped, so two names meet),
+    // or a device name (CON, NUL, COM1…, with any extension). ValidFileName asks
+    // it on Windows; `\` is refused everywhere.
+    bool ValidWindowsFileName(std::string_view name);
 
     // A relative path of valid names joined by "/" (empty is the root).
     bool ValidRelativePath(std::string_view path);

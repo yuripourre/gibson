@@ -4,6 +4,7 @@
 #include "Names.h"
 #include "ShareFiles.h"
 #include "ShareUri.h"
+#include "Untrusted.h"
 
 #include <iostream>
 #include <memory>
@@ -116,7 +117,8 @@ namespace Gibson
         }
         const std::string name = ref->path.substr(ref->path.rfind('/') == std::string::npos ? 0 : ref->path.rfind('/') + 1);
         const std::string folder = service->ShareFolder();
-        service->Fetch(ref->fingerprint, ref->path, [this, name, folder, alive = m_host.Alive()](bool ok, const std::string& pathOrError) {
+        service->Fetch(ref->fingerprint, ref->path,
+            [this, name, folder, fingerprint = ref->fingerprint, alive = m_host.Alive()](bool ok, const std::string& pathOrError) {
             if (alive.expired())
             {
                 return;
@@ -136,6 +138,8 @@ namespace Gibson
             g_autoptr(GError) error = nullptr;
             if (g_file_copy(from, to, G_FILE_COPY_NONE, nullptr, nullptr, nullptr, &error))
             {
+                // Still from that computer, wherever it is kept: never launched as a program.
+                MarkFromAnotherComputer(destination, fingerprint);
                 m_notifier.Note("Saved " + SanitizeText(target, MaxNameBytes), "It is in your shared folder.", {}, nullptr);
             }
             else

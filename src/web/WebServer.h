@@ -1,6 +1,7 @@
 #pragma once
 
-// Serves the terminal page on the local network. A browser logs in with the
+// Serves the terminal page on the local network, over https only (a plain
+// http:// request is sent to the https:// address). A browser logs in with the
 // PIN, lists the tmux sessions of Gibson's commands and attaches to one over a
 // WebSocket. Needs the main loop running.
 
@@ -31,6 +32,9 @@ namespace Gibson
         WebServer(const WebServer&) = delete;
         WebServer& operator=(const WebServer&) = delete;
 
+        // The certificate (with its key) the page is served with. Set before Start;
+        // Start refuses without one.
+        void SetCertificate(GTlsCertificate* certificate);
         // Listens on `preferred`, or on any free port when that is taken; returns the port, or 0.
         uint16_t Start(uint16_t preferred);
         void Stop();
@@ -47,6 +51,7 @@ namespace Gibson
 
         WebAuth& m_auth;
         WebWindowFeed* m_feed{};
+        GTlsCertificate* m_certificate{};
         GSocketService* m_service{};
         uint16_t m_port{};
         std::atomic<bool> m_stopping{false};

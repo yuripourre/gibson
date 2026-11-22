@@ -36,8 +36,11 @@ namespace Gibson
         void Ask(const std::string& fingerprint, const std::string& address, uint16_t port, std::function<void(const PairProgress&)> progress);
 
     private:
-        // Shows the prompt and waits for the answer, up to a minute.
-        bool Prompt(const std::string& peer, const std::string& name);
+        // Shows the prompt with `code` and waits for the answer, up to a minute.
+        bool Prompt(const std::string& peer, const std::string& name, const std::string& code);
+        // The nonces of one attempt, as the answerer: ours out, theirs checked against
+        // their commitment. The code both screens show, or empty when it went wrong.
+        static std::string ExchangeNonces(Channel& channel, const std::string& peer, const std::string& self, const std::string& commit);
 
         WorkerPool& m_pool;
         GuardedPeerBook& m_book;

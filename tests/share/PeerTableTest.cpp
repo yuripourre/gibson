@@ -74,6 +74,41 @@ namespace Gibson
         EXPECT_TRUE(table.Views().empty());
     }
 
+    TEST(PeerTable, AGoodbyeFromAnotherAddressLeavesAnUnpairedDoor)
+    {
+        PeerTable table;
+        table.SetSelf(Me);
+        table.OnBeacon(BeaconFrom(Low), Address, 0);
+        Beacon bye = BeaconFrom(Low);
+        bye.goodbye = true;
+        EXPECT_FALSE(table.OnBeacon(bye, Address + 1, 1));
+        EXPECT_EQ(table.Views().size(), 1u);
+    }
+
+    TEST(PeerTable, ALinkedPeerKeepsItsLinksAddressWhateverBeaconsSay)
+    {
+        PeerTable table = PairedTable();
+        table.OnLinkUp(High, 1, "::ffff:192.168.1.100");
+        // Someone else broadcasts its fingerprint from their own address.
+        EXPECT_FALSE(table.OnBeacon(BeaconFrom(High), Address + 7, 2));
+        std::string address;
+        uint16_t port = 0;
+        ASSERT_TRUE(table.Views().size() == 1);
+        EXPECT_EQ(table.Views()[0].address, "192.168.1.100");
+        // Its own beacons still count.
+        table.OnBeacon(BeaconFrom(High), Address, 3);
+        ASSERT_TRUE(table.Where(High, address, port));
+        EXPECT_EQ(address, "192.168.1.100");
+        EXPECT_EQ(port, 4000);
+    }
+
+    TEST(PeerTable, ALinkFromANewAddressMovesThePeer)
+    {
+        PeerTable table = PairedTable();
+        EXPECT_TRUE(table.OnLinkUp(High, 1, "192.168.1.120"));
+        EXPECT_EQ(table.Views()[0].address, "192.168.1.120");
+    }
+
     TEST(PeerTable, ABroadcastGoodbyeCannotTurnOffAPairedPeer)
     {
         PeerTable table = PairedTable();

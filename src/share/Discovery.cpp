@@ -5,6 +5,7 @@
 #include "PeerTable.h"
 
 #include <iostream>
+#include <iterator>
 
 namespace Gibson
 {
@@ -183,6 +184,11 @@ namespace Gibson
     void Discovery::AnswerQuery(const std::string& fingerprint, uint32_t address)
     {
         const double now = Now();
+        // Replies older than the gap are of no use; letting them go keeps this small.
+        for (auto it = m_lastReply.begin(); it != m_lastReply.end();)
+        {
+            it = now - it->second >= QueryReplyMinGapSeconds ? m_lastReply.erase(it) : std::next(it);
+        }
         double& last = m_lastReply[fingerprint];
         if (now - last < QueryReplyMinGapSeconds)
         {

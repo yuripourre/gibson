@@ -1,0 +1,134 @@
+#include "WebServer.h"
+
+#include "Identity.h"
+#include "MainLoop.h"
+
+#include <glib/gstdio.h>
+#include <gtest/gtest.h>
+
+#include <atomic>
+#include <thread>
+#include <vector>
+
+namespace Gibson
+{
+    namespace
+    {
+        constexpr int WaitMs = 15000;
+
+        struct Reply
+        {
+            int status{};
+            std::string headers;
+            std::string body;
+        };
+
+        // curl against the server, off the main thread so its loop keeps accepting.
+        Reply Curl(const std::vector<std::string>& args)
+        {
+            g_autofree char* headerFile = g_build_filename(g_get_tmp_dir(), "gibson-web-test-headers", nullptr);
+            std::vector<std::string> all{"curl", "-s", "-k", "--max-time", "10", "-D", headerFile, "-o", "-", "-w", "\n%{http_code}"};
+            all.insert(all.end(), args.begin(), args.end());
+            std::vector<char*> argv;
+            for (std::string& arg : all)
+            {
+                argv.push_back(arg.data());
+            }
+            argv.push_back(nullptr);
+            std::atomic<bool> finished{false};
+            g_autofree char* out = nullptr;
+            std::thread worker([&] {
+                g_spawn_sync(nullptr, argv.data(), nullptr, G_SPAWN_SEARCH_PATH, nullptr, nullptr, &out, nullptr, nullptr, nullptr);
+                finished = true;
+            });
+            TestSupport::RunUntil([&] { return finished.load(); }, WaitMs);
+            worker.join();
+            Reply reply;
+            const std::string text = out ? out : "";
+            const size_t cut = text.rfind('\n');
+            reply.body = cut == std::string::npos ? text : text.substr(0, cut);
+            reply.status = cut == std::string::npos ? 0 : std::atoi(text.c_str() + cut + 1);
+            g_autofree char* headers = nullptr;
+            if (g_file_get_contents(headerFile, &headers, nullptr, nullptr))
+            {
+                reply.headers = headers;
+            }
+            g_remove(headerFile);
+            return reply;
+        }
+
+        struct Served
+        {
+            WebAuth auth{"12345678"};
+            WebServer server{auth};
+            uint16_t port{};
+            std::string base;
+
+            Served()
+            {
+                std::string certPem, keyPem;
+                EXPECT_TRUE(Identity::Generate(certPem, keyPem));
+                const std::string both = certPem + keyPem;
+                GTlsCertificate* certificate = g_tls_certificate_new_from_pem(both.c_str(), static_cast<gssize>(both.size()), nullptr);
+                server.SetCertificate(certificate);
+                g_clear_object(&certificate);
+                port = server.Start(0);
+                base = "127.0.0.1:" + std::to_string(port);
+            }
+        };
+    }
+
+    TEST(WebServer, RefusesToServeWithoutACertificate)
+    {
+        WebAuth auth;
+        WebServer server{auth};
+        EXPECT_EQ(server.Start(0), 0);
+    }
+
+    TEST(WebServer, ServesThePageOverHttpsWithFramingAndSniffingOff)
+    {
+        Served served;
+        ASSERT_NE(served.port, 0);
+        const Reply page = Curl({"https://" + served.base + "/"});
+        EXPECT_EQ(page.status, 200);
+        EXPECT_NE(page.body.find("<html"), std::string::npos);
+        EXPECT_NE(page.headers.find("X-Frame-Options: DENY"), std::string::npos);
+        EXPECT_NE(page.headers.find("frame-ancestors 'none'"), std::string::npos);
+        EXPECT_NE(page.headers.find("X-Content-Type-Options: nosniff"), std::string::npos);
+    }
+
+    TEST(WebServer, SendsPlainHttpToTheHttpsAddressAndNothingElse)
+    {
+        Served served;
+        ASSERT_NE(served.port, 0);
+        const Reply plain = Curl({"http://" + served.base + "/api/sessions"});
+        EXPECT_EQ(plain.status, 301);
+        EXPECT_NE(plain.headers.find("Location: https://" + served.base + "/\r\n"), std::string::npos) << plain.headers;
+        // A Host that could inject a header is not echoed back.
+        const Reply odd = Curl({"-H", "Host: evil.example/\"x", "http://" + served.base + "/"});
+        EXPECT_EQ(odd.status, 400);
+        // Logging in over plain http is impossible: the PIN never reaches a handler.
+        const Reply login = Curl({"--data", "pin=12345678", "http://" + served.base + "/api/login"});
+        EXPECT_EQ(login.status, 301);
+        EXPECT_EQ(login.headers.find("Set-Cookie"), std::string::npos);
+    }
+
+    TEST(WebServer, LogsInOverHttpsWithASecureHostCookieAndChecksTheOrigin)
+    {
+        Served served;
+        ASSERT_NE(served.port, 0);
+        const std::string https = "https://" + served.base;
+        EXPECT_EQ(Curl({"--data", "pin=00000000", https + "/api/login"}).status, 401);
+        const Reply ok = Curl({"--data", "pin=1234-5678", https + "/api/login"});
+        EXPECT_EQ(ok.status, 200);
+        EXPECT_NE(ok.headers.find("Set-Cookie: __Host-gibson_web="), std::string::npos) << ok.headers;
+        EXPECT_NE(ok.headers.find("; Secure; HttpOnly; SameSite=Strict"), std::string::npos) << ok.headers;
+
+        // Another site's page, or the page's own origin over plain http, is turned away.
+        EXPECT_EQ(Curl({"-H", "Origin: https://evil.example", "--data", "pin=12345678", https + "/api/login"}).status, 400);
+        EXPECT_EQ(Curl({"-H", "Origin: http://" + served.base, "--data", "pin=12345678", https + "/api/login"}).status, 400);
+        EXPECT_EQ(Curl({"-H", "Origin: " + https, "--data", "pin=12345678", https + "/api/login"}).status, 200);
+        // Without the cookie nothing is listed.
+        EXPECT_EQ(Curl({https + "/api/sessions"}).status, 401);
+    }
+}

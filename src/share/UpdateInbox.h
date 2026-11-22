@@ -16,7 +16,11 @@ namespace Gibson
 {
     // The biggest archive taken in (the source tree is a few megabytes).
     constexpr uint64_t MaxUpdateBytes = 256ull * 1024 * 1024;
-    constexpr const char* UpdateArchiveName = "incoming.tar.gz";
+    // Each arrival gets a name of its own, "incoming-<random>.tar.gz", and the one a
+    // prompt asks about is the one built: a later arrival never takes its place,
+    // and it removes the earlier ones, so an old prompt then has nothing to build.
+    constexpr const char* UpdateArchivePrefix = "incoming-";
+    constexpr const char* UpdateArchiveSuffix = ".tar.gz";
 
     enum class UpdatePolicy
     {
@@ -50,6 +54,8 @@ namespace Gibson
         bool Write(const char* data, size_t length);
         // Puts the archive in place, true when the whole size arrived.
         bool Commit();
+        // Where it is once committed.
+        const std::string& Path() const { return m_finished; }
 
     private:
         friend class UpdateInbox;
@@ -79,9 +85,8 @@ namespace Gibson
         // Room for one archive of `size` bytes: null (and `error`) when updates
         // are off, the size is out of range or another one is arriving.
         std::unique_ptr<UpdateReceiving> Begin(uint64_t size, std::string& error);
-        // Tells the owner that the archive from `peer` is in place.
-        void Announce(const std::string& peer) const;
-        std::string ArchivePath() const;
+        // Tells the owner that the archive from `peer` is in place at `archive`.
+        void Announce(const std::string& peer, const std::string& archive) const;
 
     private:
         friend class UpdateReceiving;

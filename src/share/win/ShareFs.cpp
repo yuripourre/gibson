@@ -212,7 +212,7 @@ namespace Gibson
         do
         {
             const std::string name = Narrow(found.cFileName);
-            if (!ValidFileName(name) || (relative.empty() && name == ReceivedFolder))
+            if (!ValidFileName(name) || (relative.empty() && g_ascii_strcasecmp(name.c_str(), ReceivedFolder) == 0))
             {
                 continue;
             }
@@ -247,12 +247,17 @@ namespace Gibson
         const size_t slash = relative.rfind('/');
         const std::string folderPath = slash == std::string::npos ? std::string{} : relative.substr(0, slash);
         const std::string name = slash == std::string::npos ? relative : relative.substr(slash + 1);
-        if (folderPath.empty() && name == ReceivedFolder)
+        // NTFS does not tell received/ from Received/.
+        const auto received = [](const std::string& text) {
+            return g_ascii_strncasecmp(text.c_str(), ReceivedFolder, std::strlen(ReceivedFolder)) == 0 &&
+                (text.size() == std::strlen(ReceivedFolder) || text[std::strlen(ReceivedFolder)] == '/');
+        };
+        if (folderPath.empty() && g_ascii_strcasecmp(name.c_str(), ReceivedFolder) == 0)
         {
             error = "not shared";
             return -1;
         }
-        if (folderPath.rfind(std::string(ReceivedFolder) + "/", 0) == 0 || folderPath == ReceivedFolder)
+        if (received(folderPath))
         {
             error = "not shared";
             return -1;

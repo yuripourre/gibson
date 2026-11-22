@@ -76,8 +76,21 @@ namespace Gibson
     bool ValidFingerprint(std::string_view fingerprint);
     // First chars of a fingerprint, for names that clash.
     std::string ShortFingerprint(std::string_view fingerprint);
-    // The 6 digits both screens show while pairing: the same from either side.
-    std::string PairingCode(const std::string& fingerprintA, const std::string& fingerprintB);
+    // The 6 digits both screens show while pairing, from both fingerprints and the
+    // nonce each side chose for this attempt. The asker commits to its nonce
+    // (PairingCommit) before it hears the answerer's, and the answerer picks its
+    // own before the asker's is revealed, so neither side, nor anyone making
+    // certificates offline, can steer the code: a stranger gets one guess in a
+    // million for each prompt a person has to answer.
+    std::string PairingCode(const std::string& askerFingerprint, const std::string& answererFingerprint, const std::string& askerNonce,
+        const std::string& answererNonce);
+    constexpr size_t PairingNonceChars = 64;
+    // A fresh nonce for one pairing attempt: 32 random bytes as lowercase hex.
+    std::string PairingNonce();
+    // What the asker sends first: the SHA-256 of its nonce.
+    std::string PairingCommit(const std::string& nonce);
+    // A nonce or commitment as they travel: 64 lowercase hex digits.
+    bool ValidPairingHex(std::string_view text);
     // Lowercase hex SHA-256 of `bytes`.
     std::string Sha256Hex(std::string_view bytes);
 }

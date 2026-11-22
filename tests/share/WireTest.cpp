@@ -83,12 +83,36 @@ namespace Gibson
         EXPECT_FALSE(FrameLength(header));
     }
 
-    TEST(Pairing, CodeIsTheSameFromEitherSide)
+    TEST(Pairing, CodeDependsOnBothFingerprintsAndBothNonces)
     {
-        const std::string code = PairingCode(FingerprintA, FingerprintB);
+        const std::string n1 = PairingNonce();
+        const std::string n2 = PairingNonce();
+        ASSERT_TRUE(ValidPairingHex(n1));
+        ASSERT_TRUE(ValidPairingHex(n2));
+        EXPECT_NE(n1, n2);
+        const std::string code = PairingCode(FingerprintA, FingerprintB, n1, n2);
         EXPECT_EQ(code.size(), 6u);
-        EXPECT_EQ(code, PairingCode(FingerprintB, FingerprintA));
-        EXPECT_NE(code, PairingCode(FingerprintA, std::string(FingerprintChars, 'c')));
+        EXPECT_EQ(code, PairingCode(FingerprintA, FingerprintB, n1, n2));
+        // A different certificate, or either side's fresh nonce, gives another code
+        // (by chance the same once in a million; these are fixed, so they differ).
+        const std::string other(FingerprintChars, 'c');
+        const std::string n3(PairingNonceChars, '1');
+        EXPECT_NE(PairingCode(FingerprintA, FingerprintB, n3, n2), PairingCode(FingerprintA, other, n3, n2));
+        EXPECT_NE(PairingCode(FingerprintA, FingerprintB, n3, n2), PairingCode(FingerprintA, FingerprintB, n3, std::string(PairingNonceChars, '2')));
+        EXPECT_NE(PairingCode(FingerprintA, FingerprintB, n3, n2), PairingCode(FingerprintA, FingerprintB, std::string(PairingNonceChars, '3'), n2));
+    }
+
+    TEST(Pairing, ACommitmentHidesItsNonceAndOnlyFitsIt)
+    {
+        const std::string nonce = PairingNonce();
+        const std::string commit = PairingCommit(nonce);
+        EXPECT_TRUE(ValidPairingHex(commit));
+        EXPECT_NE(commit, nonce);
+        EXPECT_EQ(commit, PairingCommit(nonce));
+        EXPECT_NE(commit, PairingCommit(PairingNonce()));
+        EXPECT_FALSE(ValidPairingHex(""));
+        EXPECT_FALSE(ValidPairingHex(std::string(PairingNonceChars, 'G')));
+        EXPECT_FALSE(ValidPairingHex(std::string(PairingNonceChars - 1, 'a')));
     }
 
     TEST(OnLink, MatchesTheInterfaceNetwork)

@@ -45,6 +45,7 @@ namespace Gibson
         std::string m_pin;
         mutable std::mutex m_mutex;
         std::set<std::string> m_tokens;
+        std::deque<std::string> m_tokenOrder; // oldest first, to let go of when full
         std::map<std::string, std::deque<int64_t>> m_failures;
         std::deque<int64_t> m_allFailures;
     };

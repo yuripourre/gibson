@@ -4,6 +4,7 @@
 #include "VideoParsers.h"
 
 #include <glib.h>
+#include <openssl/rand.h>
 
 #include <algorithm>
 #include <cstdio>
@@ -55,16 +56,43 @@ namespace Gibson
         return hex;
     }
 
-    std::string PairingCode(const std::string& a, const std::string& b)
+    std::string PairingCode(const std::string& askerFingerprint, const std::string& answererFingerprint, const std::string& askerNonce,
+        const std::string& answererNonce)
     {
-        const std::string& low = a < b ? a : b;
-        const std::string& high = a < b ? b : a;
-        const std::string digest = Sha256Hex(low + high);
+        const std::string digest =
+            Sha256Hex("gibson-pair-2\n" + askerFingerprint + "\n" + answererFingerprint + "\n" + askerNonce + "\n" + answererNonce);
         // Eight hex digits is plenty for a number below a million.
         const unsigned long value = std::stoul(digest.substr(0, 8), nullptr, 16);
         char text[16];
         std::snprintf(text, sizeof(text), "%0*lu", PairingDigits, value % PairingModulus);
         return text;
+    }
+
+    std::string PairingNonce()
+    {
+        unsigned char bytes[PairingNonceChars / 2];
+        if (RAND_bytes(bytes, sizeof bytes) != 1)
+        {
+            return {};
+        }
+        static const char digits[] = "0123456789abcdef";
+        std::string out;
+        for (const unsigned char byte : bytes)
+        {
+            out.push_back(digits[byte >> 4]);
+            out.push_back(digits[byte & 0xF]);
+        }
+        return out;
+    }
+
+    std::string PairingCommit(const std::string& nonce)
+    {
+        return Sha256Hex("gibson-pair-commit\n" + nonce);
+    }
+
+    bool ValidPairingHex(std::string_view text)
+    {
+        return text.size() == PairingNonceChars && text.find_first_not_of("0123456789abcdef") == std::string_view::npos;
     }
 
     namespace
@@ -194,8 +222,9 @@ namespace Gibson
             return std::nullopt;
         }
         PeerStats stats;
-        stats.cpuPercent = std::clamp(static_cast<int>(ClampedBytes(body[1])), 0, MaxPercent);
-        stats.cores = std::clamp(static_cast<int>(ClampedBytes(body[2])), 0, MaxCores);
+        // Clamped as doubles first: a number past int's range is undefined to convert.
+        stats.cpuPercent = static_cast<int>(std::clamp(ClampedBytes(body[1]), 0.0, static_cast<double>(MaxPercent)));
+        stats.cores = static_cast<int>(std::clamp(ClampedBytes(body[2]), 0.0, static_cast<double>(MaxCores)));
         stats.memTotal = ClampedBytes(body[4]);
         stats.memUsed = std::min(ClampedBytes(body[3]), stats.memTotal);
         for (size_t i = StatsHeaderFields; i + DiskFields <= body.size() && stats.disks.size() < MaxPeerDisks; i += DiskFields)

@@ -49,6 +49,7 @@ namespace Gibson
             case 200: return "OK";
             case 101: return "Switching Protocols";
             case 204: return "No Content";
+            case 301: return "Moved Permanently";
             case 304: return "Not Modified";
             case 400: return "Bad Request";
             case 401: return "Unauthorized";
@@ -142,6 +143,9 @@ namespace Gibson
         out += "Content-Type: " + std::string(contentType) + "\r\n";
         out += "Content-Length: " + std::to_string(body.size()) + "\r\n";
         out += "Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n";
+        // No other site may frame the terminal (to trick clicks or keys into it), and
+        // nothing the page links to learns its address.
+        out += "X-Frame-Options: DENY\r\nContent-Security-Policy: frame-ancestors 'none'\r\nReferrer-Policy: no-referrer\r\n";
         for (const auto& [name, value] : extra)
         {
             out += name + ": " + value + "\r\n";

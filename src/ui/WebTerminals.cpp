@@ -6,6 +6,7 @@
 #include "sharing/ShareNotifier.h"
 
 #ifndef _WIN32
+#include "Identity.h"
 #include "Qr.h"
 #include "WebAuth.h"
 #include "WebServer.h"
@@ -62,6 +63,25 @@ namespace Gibson
             }
             freeifaddrs(list);
             return found;
+        }
+
+        // "ab12cd…" as browsers show a certificate's SHA-256: "AB:12:CD:…".
+        std::string BrowserFingerprint(const std::string& hex)
+        {
+            std::string out;
+            for (size_t i = 0; i + 1 < hex.size(); i += 2)
+            {
+                out += (out.empty() ? "" : ":") + std::string{static_cast<char>(g_ascii_toupper(hex[i])), static_cast<char>(g_ascii_toupper(hex[i + 1]))};
+            }
+            return out;
+        }
+
+        // The two halves of a fingerprint on two lines, so a dialog stays narrow.
+        std::string FingerprintLines(const std::string& fingerprint)
+        {
+            const size_t half = fingerprint.size() / 2;
+            const size_t cut = fingerprint.find(':', half);
+            return cut == std::string::npos ? fingerprint : fingerprint.substr(0, cut + 1) + "\n" + fingerprint.substr(cut + 1);
         }
     }
 
@@ -152,12 +172,15 @@ namespace Gibson
             matrix, nullptr);
         gtk_box_append(GTK_BOX(box), area);
 
-        const std::string text = m_where + "\nPIN " + m_pin;
+        const std::string text = m_where + "\nPIN " + m_pin + "\n\nCertificate (SHA-256):\n" + FingerprintLines(m_fingerprint);
         GtkWidget* details = gtk_label_new(text.c_str());
         gtk_label_set_selectable(GTK_LABEL(details), TRUE);
         gtk_label_set_justify(GTK_LABEL(details), GTK_JUSTIFY_CENTER);
         gtk_box_append(GTK_BOX(box), details);
-        GtkWidget* warning = gtk_label_new("Anyone on the network with the PIN can type as you.");
+        GtkWidget* warning = gtk_label_new(
+            "The browser warns about the certificate the first time: it is this computer's own.\nAccept it only if its SHA-256 "
+            "fingerprint matches the one above.\nAnyone on the network with the PIN can type as you.");
+        gtk_label_set_justify(GTK_LABEL(warning), GTK_JUSTIFY_CENTER);
         gtk_widget_add_css_class(warning, "dim-label");
         gtk_box_append(GTK_BOX(box), warning);
         GtkWidget* close = gtk_button_new_with_mnemonic("_Close");
@@ -219,6 +242,7 @@ namespace Gibson
         m_where.clear();
         m_qrUrl.clear();
         m_pin.clear();
+        m_fingerprint.clear();
         m_app.landscape.SetWebTerminals(false, {});
         if (m_app.sharing)
         {
@@ -244,8 +268,18 @@ namespace Gibson
             }
             return false;
         }
+        // The page's own certificate, kept apart from the pairing identity and made once,
+        // so a browser that accepted it keeps accepting it after a restart.
+        g_autofree char* identityFolder = g_build_filename(g_get_user_data_dir(), "gibson", "web-identity", nullptr);
+        Identity identity;
+        if (!identity.LoadOrCreate(identityFolder))
+        {
+            std::cerr << "web terminals: cannot make or read the certificate in " << identityFolder << std::endl;
+            return false;
+        }
         m_auth = std::make_unique<WebAuth>();
         m_server = std::make_unique<WebServer>(*m_auth);
+        m_server->SetCertificate(identity.Certificate());
         m_windows = std::make_unique<WebWindows>();
         m_server->SetWindowFeed(m_windows.get());
         const uint16_t port = m_server->Start(static_cast<uint16_t>(m_app.config.webPort));
@@ -264,15 +298,16 @@ namespace Gibson
         std::string where;
         for (const std::string& address : LanAddresses())
         {
-            where += (where.empty() ? "" : "  ") + std::string("http://") + address + ":" + std::to_string(port);
+            where += (where.empty() ? "" : "  ") + std::string("https://") + address + ":" + std::to_string(port);
         }
         if (where.empty())
         {
-            where = "http://" + std::string(g_get_host_name()) + ":" + std::to_string(port);
+            where = "https://" + std::string(g_get_host_name()) + ":" + std::to_string(port);
         }
         const std::string pin = m_auth->PinText();
         m_where = where;
         m_pin = pin;
+        m_fingerprint = BrowserFingerprint(identity.Fingerprint());
         // The first address, and the PIN after a # that the page reads and removes.
         m_qrUrl = where.substr(0, where.find(' ')) + "/#" + m_auth->Pin();
         m_app.landscape.SetWebTerminals(true, "Click for the QR code\n" + where);
@@ -280,7 +315,8 @@ namespace Gibson
         {
             m_app.sharing->SetWebPort(port);
         }
-        std::cout << "web terminals: open " << where << " and enter the PIN " << pin << std::endl;
+        std::cout << "web terminals: open " << where << " and enter the PIN " << pin << " (certificate SHA-256 " << m_fingerprint << ")"
+                  << std::endl;
 
         // Kept where only this user can read it, to look up later.
         g_autofree char* folder = g_build_filename(g_get_user_runtime_dir(), "gibson", nullptr);
@@ -288,11 +324,12 @@ namespace Gibson
         g_autofree char* file = g_build_filename(folder, "web-terminals.txt", nullptr);
         {
             std::ofstream out{file, std::ios::trunc};
-            out << where << "\nPIN " << pin << "\n";
+            out << where << "\nPIN " << pin << "\nCertificate SHA-256 " << m_fingerprint << "\n";
         }
         chmod(file, 0600);
 
-        const std::string body = where + "\nPIN " + pin;
+        const std::string body = where + "\nPIN " + pin + "\n\nThe browser will warn about the certificate the first time: it is this computer's "
+            "own. Accept it only if its SHA-256 fingerprint is\n" + FingerprintLines(m_fingerprint);
         if (announce)
         {
             // Turned on from the menu: the one time the PIN is shown on screen.

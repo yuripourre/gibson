@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <iterator>
 
 namespace Gibson
 {
@@ -97,9 +98,15 @@ namespace Gibson
     LoginResult WebAuth::Login(const std::string& address, std::string_view pin, int64_t now, std::string& token)
     {
         std::lock_guard lock{m_mutex};
-        auto& mine = m_failures[address];
-        Trim(mine, now);
+        // Addresses whose wrong PINs have all aged out are forgotten, so the table
+        // stays as small as the last few minutes of guessing.
+        for (auto it = m_failures.begin(); it != m_failures.end();)
+        {
+            Trim(it->second, now);
+            it = it->second.empty() ? m_failures.erase(it) : std::next(it);
+        }
         Trim(m_allFailures, now);
+        auto& mine = m_failures[address];
         if (static_cast<int>(mine.size()) >= MaxFailuresPerAddress || static_cast<int>(m_allFailures.size()) >= MaxFailuresInAll)
         {
             return LoginResult::Locked;
@@ -112,10 +119,12 @@ namespace Gibson
         }
         if (m_tokens.size() >= MaxTokens)
         {
-            m_tokens.erase(m_tokens.begin());
+            m_tokens.erase(m_tokenOrder.front());
+            m_tokenOrder.pop_front();
         }
         token = RandomHex(TokenBytes);
         m_tokens.insert(token);
+        m_tokenOrder.push_back(token);
         return LoginResult::Ok;
     }
 

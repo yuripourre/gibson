@@ -59,4 +59,34 @@ namespace Gibson
         }
         EXPECT_EQ(auth.Login("fresh", "12345678", 30, token), LoginResult::Locked);
     }
+
+    TEST(WebAuth, LetsGoOfTheOldestSessionWhenFull)
+    {
+        WebAuth auth{"12345678"};
+        std::string first;
+        ASSERT_EQ(auth.Login("a", "12345678", 0, first), LoginResult::Ok);
+        std::string last;
+        for (int i = 0; i < 64; ++i)
+        {
+            ASSERT_EQ(auth.Login("a", "12345678", 0, last), LoginResult::Ok);
+        }
+        EXPECT_FALSE(auth.Valid(first));
+        EXPECT_TRUE(auth.Valid(last));
+    }
+
+    TEST(WebAuth, ForgetsGuessesOnceTheyAgeOut)
+    {
+        WebAuth auth{"12345678"};
+        std::string token;
+        for (int i = 0; i < MaxFailuresInAll - 1; ++i)
+        {
+            EXPECT_EQ(auth.Login("host" + std::to_string(i), "00000000", 0, token), LoginResult::Wrong);
+        }
+        // Long after, the old guesses count for nothing, from anyone.
+        for (int i = 0; i < MaxFailuresPerAddress - 1; ++i)
+        {
+            EXPECT_EQ(auth.Login("host0", "00000000", FailureWindowSeconds + 1, token), LoginResult::Wrong);
+        }
+        EXPECT_EQ(auth.Login("host0", "12345678", FailureWindowSeconds + 2, token), LoginResult::Ok);
+    }
 }

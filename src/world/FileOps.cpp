@@ -36,10 +36,17 @@ namespace Gibson
         g_autoptr(GFile) file = g_file_new_for_uri(uri.c_str());
         g_autofree char* path = g_file_get_path(file);
 
-        // Launchers on the desktop run their app instead of opening in an editor.
-        if (path && g_str_has_suffix(path, ".desktop") && FromAnotherComputer(path))
+        // From another computer: a program is not opened at all (its handler might
+        // run it: Wine, Java, an installer), a launcher or script is read, never run.
+        const ForeignKind foreign = path && FromAnotherComputer(path) ? KindOfForeignFile(path) : ForeignKind::Plain;
+        if (foreign == ForeignKind::Program)
         {
-            // From another computer: read it, never run it.
+            done("This is a program from another computer, so Gibson will not open it. Look at it in its folder instead.");
+            return;
+        }
+        // Launchers on the desktop run their app instead of opening in an editor.
+        if (foreign == ForeignKind::Text)
+        {
             g_autoptr(GAppInfo) editor = g_app_info_get_default_for_type("text/plain", FALSE);
             GList* files = g_list_append(nullptr, file);
             g_autoptr(GError) error = nullptr;

@@ -162,6 +162,8 @@ namespace Gibson
         struct PairedPair
         {
             Machine a, b;
+            // The code a's screen showed while asking.
+            std::string code;
             explicit PairedPair(UpdatePolicy policyOfB = UpdatePolicy::Ask)
                 : b{true, policyOfB}
             {
@@ -187,6 +189,10 @@ namespace Gibson
                 a.service->Pair(b.service->Fingerprint(), [&](const PairProgress& progress) {
                     finished = progress.finished;
                     accepted = progress.accepted;
+                    if (!progress.code.empty())
+                    {
+                        code = progress.code;
+                    }
                 });
                 return TestSupport::RunUntil([&] { return finished; }, WaitMs) && accepted &&
                        TestSupport::RunUntil([&] { return Sees(a, PeerState::Online) && Sees(b, PeerState::Online); }, WaitMs);
@@ -212,7 +218,8 @@ namespace Gibson
         PairedPair pair;
         ASSERT_TRUE(pair.Pair());
         ASSERT_EQ(pair.b.prompts.size(), 1u);
-        EXPECT_EQ(pair.b.prompts[0].code, PairingCode(pair.a.service->Fingerprint(), pair.b.service->Fingerprint()));
+        EXPECT_EQ(pair.b.prompts[0].code.size(), 6u);
+        EXPECT_EQ(pair.b.prompts[0].code, pair.code);
         EXPECT_TRUE(pair.a.Other()->paired);
         EXPECT_TRUE(pair.b.Other()->paired);
     }
@@ -665,6 +672,45 @@ namespace Gibson
         }
     }
 
+    TEST(Service, PairingTheOldWayOrWithAWrongRevealIsRefusedWithoutAPrompt)
+    {
+        Machine a, b;
+        ASSERT_TRUE(a.service->Start());
+        ASSERT_TRUE(b.service->Start());
+        ASSERT_TRUE(TestSupport::RunUntil([&] { return a.Other() && b.Other(); }, WaitMs));
+
+        // No commitment: a code an asker could steer.
+        Fields reply;
+        ASSERT_TRUE(Ask(a, b, {"PAIR", "Mallory"}, reply));
+        EXPECT_EQ(reply, (Fields{"ERR", "outdated"}));
+
+        // A reveal that does not fit the commitment.
+        std::atomic<bool> finished{false};
+        Fields nonce, last;
+        std::thread worker([&] {
+            Identity identity;
+            if (identity.LoadOrCreate(a.home / "data/identity"))
+            {
+                std::string error;
+                std::unique_ptr<Channel> channel(Channel::Connect("127.0.0.1", b.service->Port(), identity, b.service->Fingerprint(), error));
+                if (channel && channel->WriteFrame({"PAIR", "Mallory", PairingCommit(PairingNonce())}) && channel->ReadFrame(nonce))
+                {
+                    channel->WriteFrame({"REVEAL", PairingNonce()});
+                    channel->ReadFrame(last);
+                }
+            }
+            finished = true;
+        });
+        ASSERT_TRUE(TestSupport::RunUntil([&] { return finished.load(); }, WaitMs));
+        worker.join();
+        ASSERT_EQ(nonce.size(), 2u);
+        EXPECT_EQ(nonce[0], "NONCE");
+        EXPECT_TRUE(ValidPairingHex(nonce[1]));
+        EXPECT_EQ(last, (Fields{"ERR", "failed"}));
+        EXPECT_TRUE(b.prompts.empty());
+        EXPECT_FALSE(b.Other()->paired);
+    }
+
     TEST(Service, ACustomBulkHandlerAnswersPairedComputersOnly)
     {
         Machine a, b;
@@ -925,8 +971,12 @@ namespace Gibson
         std::string error;
         ASSERT_TRUE(SendUpdateFromA(pair, UpdateContents, error)) << error;
         ASSERT_TRUE(TestSupport::RunUntil([&] { return !pair.b.updates.empty(); }, WaitMs));
-        const std::string archive = pair.b.home / "update/incoming.tar.gz";
-        EXPECT_EQ(pair.b.updates[0], pair.b.Other()->name + ":" + archive + ":ask");
+        // "<name>:<archive>:ask", the archive one of its own in the private folder.
+        const std::string prefix = pair.b.Other()->name + ":" + (pair.b.home / "update/incoming-");
+        ASSERT_EQ(pair.b.updates[0].rfind(prefix, 0), 0u) << pair.b.updates[0];
+        ASSERT_TRUE(g_str_has_suffix(pair.b.updates[0].c_str(), ".tar.gz:ask")) << pair.b.updates[0];
+        const std::string archive = pair.b.updates[0].substr(pair.b.Other()->name.size() + 1,
+            pair.b.updates[0].size() - pair.b.Other()->name.size() - 1 - std::string(":ask").size());
         g_autofree char* contents = nullptr;
         ASSERT_TRUE(g_file_get_contents(archive.c_str(), &contents, nullptr, nullptr));
         EXPECT_STREQ(contents, UpdateContents);
@@ -951,7 +1001,11 @@ namespace Gibson
         EXPECT_NE(error.find("off"), std::string::npos);
         TestSupport::RunUntil([] { return false; }, 300);
         EXPECT_TRUE(pair.b.updates.empty());
-        EXPECT_FALSE(g_file_test((pair.b.home / "update/incoming.tar.gz").c_str(), G_FILE_TEST_EXISTS));
+        g_autoptr(GDir) dir = g_dir_open((pair.b.home / "update").c_str(), 0, nullptr);
+        while (const char* name = dir ? g_dir_read_name(dir) : nullptr)
+        {
+            EXPECT_FALSE(g_str_has_prefix(name, "incoming")) << name;
+        }
     }
 
     TEST(Service, AStrangerCannotSendAnUpdate)

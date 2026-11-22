@@ -42,6 +42,10 @@ namespace Gibson
             {
                 return "The other computer is busy. Try again in a minute.";
             }
+            if (why == "outdated" || why == "unknown request")
+            {
+                return "One of the two Gibsons is too old to pair safely. Update both.";
+            }
             return "Pairing failed (" + why + ").";
         }
     }
@@ -56,10 +60,9 @@ namespace Gibson
     {
     }
 
-    bool Pairing::Prompt(const std::string& peer, const std::string& name)
+    bool Pairing::Prompt(const std::string& peer, const std::string& name, const std::string& code)
     {
         auto pending = std::make_shared<PendingPair>();
-        const std::string code = PairingCode(m_identity.Fingerprint(), peer);
         m_pool.Post([this, pending, peer, name, code] {
             if (!m_hooks.ask)
             {
@@ -89,8 +92,10 @@ namespace Gibson
         const std::string name = SanitizeText(request.size() > 1 ? request[1] : "", MaxPeerNameBytes);
         if (m_book.IsPaired(peer))
         {
-            // Already trusted (they forgot us): nothing to ask.
-            m_book.Pair(peer, name, address, Now());
+            // Already trusted (they forgot us): nothing to ask. It keeps the name it
+            // was paired under, so it cannot take another computer's without a prompt.
+            const std::string known = m_book.NameOf(peer);
+            m_book.Pair(peer, known.empty() ? name : known, address, Now());
             channel.WriteFrame({"OK", m_selfName});
             return;
         }
@@ -99,14 +104,29 @@ namespace Gibson
             channel.WriteFrame({"ERR", "refused"});
             return;
         }
-        // One prompt at a time, a few a minute, none for one just declined.
-        if (!m_throttle.TryBegin(peer, Now()))
+        // PAIR <name> <commitment>. One without the commitment is from a Gibson
+        // that pairs the old way, whose code a stranger could steer: refused.
+        const std::string commit = request.size() > 2 ? request[2] : "";
+        if (!ValidPairingHex(commit))
+        {
+            channel.WriteFrame({"ERR", "outdated"});
+            return;
+        }
+        // One prompt at a time, a few a minute, none for one just declined, and
+        // a few from one address however many certificates it makes up.
+        if (!m_throttle.TryBegin(peer, address, Now()))
         {
             channel.WriteFrame({"ERR", "busy"});
             return;
         }
-        const bool accepted = Prompt(peer, name);
-        m_throttle.End(peer, accepted, Now());
+        const std::string code = ExchangeNonces(channel, peer, m_identity.Fingerprint(), commit);
+        const bool accepted = !code.empty() && Prompt(peer, name, code);
+        m_throttle.End(peer, address, accepted, Now());
+        if (code.empty())
+        {
+            channel.WriteFrame({"ERR", "failed"});
+            return;
+        }
         if (!accepted)
         {
             channel.WriteFrame({"ERR", "declined"});
@@ -115,6 +135,18 @@ namespace Gibson
         m_book.Pair(peer, name, address, Now());
         m_pool.Post([this, peer, name] { m_hooks.paired(peer, name); });
         channel.WriteFrame({"OK", m_selfName});
+    }
+
+    std::string Pairing::ExchangeNonces(Channel& channel, const std::string& peer, const std::string& self, const std::string& commit)
+    {
+        const std::string ours = PairingNonce();
+        Fields reveal;
+        if (ours.empty() || !channel.WriteFrame({"NONCE", ours}) || !channel.ReadFrame(reveal) || reveal.size() != 2 || reveal[0] != "REVEAL" ||
+            !ValidPairingHex(reveal[1]) || PairingCommit(reveal[1]) != commit)
+        {
+            return {};
+        }
+        return PairingCode(peer, self, reveal[1], ours);
     }
 
     void Pairing::Ask(const std::string& fingerprint, const std::string& address, uint16_t port, std::function<void(const PairProgress&)> progress)
@@ -127,11 +159,41 @@ namespace Gibson
                 m_pool.Post([progress] { progress({"", true, false, "Could not connect."}); });
                 return;
             }
-            const std::string code = PairingCode(m_identity.Fingerprint(), fingerprint);
+            // Commit to our nonce, hear theirs, then reveal ours: only now is the code fixed.
+            const std::string ours = PairingNonce();
+            Fields nonce;
+            if (ours.empty() || !channel->WriteFrame({"PAIR", m_selfName, PairingCommit(ours)}) || !channel->ReadFrame(nonce) || nonce.empty())
+            {
+                m_pool.Post([progress] { progress({"", true, false, "Pairing failed (no answer)."}); });
+                return;
+            }
+            if (nonce[0] != "NONCE" || nonce.size() != 2 || !ValidPairingHex(nonce[1]))
+            {
+                // Already paired there (OK), refused, busy, or a Gibson too old to pair safely.
+                if (nonce[0] == "OK")
+                {
+                    const std::string name = SanitizeText(nonce.size() > 1 ? nonce[1] : "", MaxPeerNameBytes);
+                    m_book.Pair(fingerprint, name, address, Now());
+                    m_pool.Post([this, fingerprint, name, progress] {
+                        m_hooks.paired(fingerprint, name);
+                        progress({"", true, true, ""});
+                    });
+                    return;
+                }
+                const std::string text = PairFailure(BulkClient::ReasonOf(nonce, "no answer"));
+                m_pool.Post([progress, text] { progress({"", true, false, text}); });
+                return;
+            }
+            const std::string code = PairingCode(m_identity.Fingerprint(), fingerprint, ours, nonce[1]);
+            if (!channel->WriteFrame({"REVEAL", ours}))
+            {
+                m_pool.Post([progress] { progress({"", true, false, "Pairing failed (no answer)."}); });
+                return;
+            }
             m_pool.Post([progress, code] { progress({code, false, false, ""}); });
             channel->SetTimeout(PairPromptSeconds + PairReplyExtraSeconds);
             Fields reply;
-            const bool answered = channel->WriteFrame({"PAIR", m_selfName}) && channel->ReadFrame(reply) && !reply.empty();
+            const bool answered = channel->ReadFrame(reply) && !reply.empty();
             channel.Reset();
             if (answered && reply[0] == "OK")
             {

@@ -311,7 +311,9 @@ namespace Gibson
         }
         const bool known = m_table.Knows(beacon.fingerprint);
         const bool changed = m_table.OnBeacon(beacon, address, Now());
-        if (beacon.query && !known && !beacon.goodbye)
+        // Answered only when it took a place: made-up fingerprints past the limits
+        // get nothing back, and cost nothing to remember.
+        if (beacon.query && !known && !beacon.goodbye && m_table.Knows(beacon.fingerprint))
         {
             m_discovery.AnswerQuery(beacon.fingerprint, address);
         }
@@ -369,8 +371,8 @@ namespace Gibson
     PeerEvents ShareService::MakePeerEvents()
     {
         PeerEvents events;
-        events.linkUp = [this](const std::string& fingerprint) {
-            if (m_table.OnLinkUp(fingerprint, Now()))
+        events.linkUp = [this](const std::string& fingerprint, const std::string& address) {
+            if (m_table.OnLinkUp(fingerprint, Now(), address))
             {
                 Publish();
             }

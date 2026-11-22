@@ -113,7 +113,7 @@ namespace Gibson
             return;
         }
         // The page asks for the PIN shown on that computer; the browser does the rest.
-        const std::string url = "http://" + peer->address + ":" + std::to_string(peer->webPort) + "/";
+        const std::string url = "https://" + peer->address + ":" + std::to_string(peer->webPort) + "/";
         g_app_info_launch_default_for_uri_async(url.c_str(), nullptr, nullptr, nullptr, nullptr);
     }
 
