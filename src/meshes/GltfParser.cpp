@@ -1,6 +1,11 @@
 #include "GltfParser.h"
 
+#include <gdk-pixbuf/gdk-pixbuf.h>
+
+#include <algorithm>
+#include <cmath>
 #include <cstring>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -18,7 +23,261 @@ namespace Gibson
             out[2] = m[2] * x + m[6] * y + m[10] * z + m[14];
         }
 
-        void AppendMesh(cgltf_mesh* mesh, const float* transform, ModelMesh& out)
+        // glTF's sampler wrap modes (the GL enums).
+        constexpr int Repeat = 10497;
+        constexpr int ClampToEdge = 33071;
+        constexpr int MirroredRepeat = 33648;
+
+        // A decoded picture, RGB in 0..1.
+        struct Picture
+        {
+            int width{};
+            int height{};
+            std::vector<float> rgb;
+        };
+
+        // A picture and how its texture wraps.
+        struct Texture
+        {
+            const Picture* picture{};
+            int wrapS{Repeat};
+            int wrapT{Repeat};
+        };
+
+        std::optional<Picture> DecodePicture(const uint8_t* bytes, size_t size)
+        {
+            g_autoptr(GdkPixbufLoader) loader = gdk_pixbuf_loader_new();
+            const bool written = gdk_pixbuf_loader_write(loader, bytes, size, nullptr);
+            // Closed either way, as the loader wants.
+            const bool closed = gdk_pixbuf_loader_close(loader, nullptr);
+            GdkPixbuf* pixbuf = written && closed ? gdk_pixbuf_loader_get_pixbuf(loader) : nullptr;
+            if (pixbuf == nullptr || gdk_pixbuf_get_bits_per_sample(pixbuf) != 8)
+            {
+                return std::nullopt;
+            }
+            Picture picture;
+            picture.width = gdk_pixbuf_get_width(pixbuf);
+            picture.height = gdk_pixbuf_get_height(pixbuf);
+            const int channels = gdk_pixbuf_get_n_channels(pixbuf);
+            const int stride = gdk_pixbuf_get_rowstride(pixbuf);
+            const guchar* pixels = gdk_pixbuf_read_pixels(pixbuf);
+            if (picture.width <= 0 || picture.height <= 0 || channels < 3)
+            {
+                return std::nullopt;
+            }
+            picture.rgb.resize(static_cast<size_t>(picture.width) * picture.height * 3);
+            for (int y = 0; y < picture.height; ++y)
+            {
+                for (int x = 0; x < picture.width; ++x)
+                {
+                    const guchar* px = pixels + static_cast<size_t>(y) * stride + static_cast<size_t>(x) * channels;
+                    float* to = &picture.rgb[(static_cast<size_t>(y) * picture.width + x) * 3];
+                    to[0] = px[0] / 255.0f;
+                    to[1] = px[1] / 255.0f;
+                    to[2] = px[2] / 255.0f;
+                }
+            }
+            return picture;
+        }
+
+        // The bytes of an image: in the .glb's buffer, a data: URI, or a file beside the .gltf.
+        std::optional<Picture> LoadPicture(const cgltf_image* image, const ReadSiblingFn& readSibling)
+        {
+            if (image->buffer_view != nullptr)
+            {
+                const cgltf_buffer_view* view = image->buffer_view;
+                if (view->buffer == nullptr || view->buffer->data == nullptr || view->offset + view->size > view->buffer->size)
+                {
+                    return std::nullopt;
+                }
+                return DecodePicture(static_cast<const uint8_t*>(view->buffer->data) + view->offset, view->size);
+            }
+            if (image->uri == nullptr)
+            {
+                return std::nullopt;
+            }
+            const std::string uri = image->uri;
+            if (uri.rfind("data:", 0) == 0)
+            {
+                const size_t comma = uri.find(";base64,");
+                if (comma == std::string::npos)
+                {
+                    return std::nullopt;
+                }
+                const std::string encoded = uri.substr(comma + 8);
+                gsize length = 0;
+                g_autofree guchar* decoded = g_base64_decode(encoded.c_str(), &length);
+                return decoded != nullptr ? DecodePicture(decoded, length) : std::nullopt;
+            }
+            if (!readSibling)
+            {
+                return std::nullopt;
+            }
+            std::string relative = uri;
+            cgltf_decode_uri(relative.data());
+            relative.resize(std::strlen(relative.c_str()));
+            const auto bytes = readSibling(relative);
+            return bytes ? DecodePicture(bytes->data(), bytes->size()) : std::nullopt;
+        }
+
+        float Wrap(float t, int mode)
+        {
+            // Anything else repeats.
+            if (mode == ClampToEdge)
+            {
+                return std::clamp(t, 0.0f, 1.0f);
+            }
+            if (mode == MirroredRepeat)
+            {
+                const float period = t - 2 * std::floor(t / 2);
+                return period > 1 ? 2 - period : period;
+            }
+            return t - std::floor(t);
+        }
+
+        void Sample(const Texture& texture, float u, float v, float out[3])
+        {
+            const Picture& picture = *texture.picture;
+            if (!std::isfinite(u) || !std::isfinite(v))
+            {
+                u = 0;
+                v = 0;
+            }
+            // Texel centres sit at half steps; v runs down the image, as glTF's does.
+            const float x = Wrap(u, texture.wrapS) * picture.width - 0.5f;
+            const float y = Wrap(v, texture.wrapT) * picture.height - 0.5f;
+            const float fx = std::floor(x);
+            const float fy = std::floor(y);
+            const float ax = x - fx;
+            const float ay = y - fy;
+            auto at = [&](int px, int py) {
+                const bool repeatX = texture.wrapS == Repeat;
+                const bool repeatY = texture.wrapT == Repeat;
+                px = repeatX ? ((px % picture.width) + picture.width) % picture.width : std::clamp(px, 0, picture.width - 1);
+                py = repeatY ? ((py % picture.height) + picture.height) % picture.height : std::clamp(py, 0, picture.height - 1);
+                return &picture.rgb[(static_cast<size_t>(py) * picture.width + px) * 3];
+            };
+            const int x0 = static_cast<int>(fx);
+            const int y0 = static_cast<int>(fy);
+            const float* c00 = at(x0, y0);
+            const float* c10 = at(x0 + 1, y0);
+            const float* c01 = at(x0, y0 + 1);
+            const float* c11 = at(x0 + 1, y0 + 1);
+            for (int i = 0; i < 3; ++i)
+            {
+                out[i] = (c00[i] * (1 - ax) + c10[i] * ax) * (1 - ay) + (c01[i] * (1 - ax) + c11[i] * ax) * ay;
+            }
+        }
+
+        // Decoded once per image: the primitives of one model mostly share theirs.
+        struct Pictures
+        {
+            const ReadSiblingFn& readSibling;
+            std::map<const cgltf_image*, std::optional<Picture>> decoded;
+
+            std::optional<Texture> Of(const cgltf_texture* texture)
+            {
+                if (texture == nullptr || texture->image == nullptr)
+                {
+                    return std::nullopt;
+                }
+                auto found = decoded.find(texture->image);
+                if (found == decoded.end())
+                {
+                    found = decoded.emplace(texture->image, LoadPicture(texture->image, readSibling)).first;
+                }
+                if (!found->second)
+                {
+                    return std::nullopt;
+                }
+                const cgltf_sampler* sampler = texture->sampler;
+                return Texture{&*found->second, sampler ? sampler->wrap_s : Repeat, sampler ? sampler->wrap_t : Repeat};
+            }
+        };
+
+        // The base colour texture, baked into the vertices: each vertex takes the
+        // average of the texture over the corners of its triangles, sampled a
+        // little inside each triangle so that an island's padding past its edge
+        // does not bleed in. Multiplies `colors` (RGB per vertex, from `first`).
+        void BakeTexture(const Texture& texture, const cgltf_texture_view& view, cgltf_accessor* uvAcc, const std::vector<uint32_t>& indices,
+            size_t firstIndex, uint32_t first, std::vector<ModelVertex>& vertices)
+        {
+            const size_t count = vertices.size() - first;
+            std::vector<float> uv(count * 2);
+            for (size_t i = 0; i < count; ++i)
+            {
+                float t[2] = {0, 0};
+                cgltf_accessor_read_float(uvAcc, i, t, 2);
+                if (view.has_transform)
+                {
+                    // KHR_texture_transform: scale, then rotate, then offset.
+                    const cgltf_texture_transform& tr = view.transform;
+                    const float sx = t[0] * tr.scale[0];
+                    const float sy = t[1] * tr.scale[1];
+                    const float c = std::cos(tr.rotation);
+                    const float s = std::sin(tr.rotation);
+                    t[0] = c * sx + s * sy + tr.offset[0];
+                    t[1] = -s * sx + c * sy + tr.offset[1];
+                }
+                uv[i * 2] = t[0];
+                uv[i * 2 + 1] = t[1];
+            }
+            std::vector<float> sum(count * 3, 0.0f);
+            std::vector<uint32_t> samples(count, 0);
+            // Toward the corner, but inside the triangle.
+            constexpr float Near = 0.6f;
+            constexpr float Far = (1 - Near) / 2;
+            for (size_t t = firstIndex; t + 2 < indices.size(); t += 3)
+            {
+                const uint32_t corner[3] = {indices[t] - first, indices[t + 1] - first, indices[t + 2] - first};
+                for (int k = 0; k < 3; ++k)
+                {
+                    const uint32_t a = corner[k];
+                    const uint32_t b = corner[(k + 1) % 3];
+                    const uint32_t c = corner[(k + 2) % 3];
+                    const float u = Near * uv[a * 2] + Far * (uv[b * 2] + uv[c * 2]);
+                    const float v = Near * uv[a * 2 + 1] + Far * (uv[b * 2 + 1] + uv[c * 2 + 1]);
+                    float rgb[3];
+                    Sample(texture, u, v, rgb);
+                    sum[a * 3] += rgb[0];
+                    sum[a * 3 + 1] += rgb[1];
+                    sum[a * 3 + 2] += rgb[2];
+                    ++samples[a];
+                }
+            }
+            for (size_t i = 0; i < count; ++i)
+            {
+                float rgb[3];
+                if (samples[i] > 0)
+                {
+                    rgb[0] = sum[i * 3] / samples[i];
+                    rgb[1] = sum[i * 3 + 1] / samples[i];
+                    rgb[2] = sum[i * 3 + 2] / samples[i];
+                }
+                else
+                {
+                    Sample(texture, uv[i * 2], uv[i * 2 + 1], rgb);
+                }
+                float* color = vertices[first + i].color;
+                color[0] *= rgb[0];
+                color[1] *= rgb[1];
+                color[2] *= rgb[2];
+            }
+        }
+
+        cgltf_accessor* TexCoords(const cgltf_primitive& prim, int set)
+        {
+            for (cgltf_size a = 0; a < prim.attributes_count; ++a)
+            {
+                if (prim.attributes[a].type == cgltf_attribute_type_texcoord && prim.attributes[a].index == set)
+                {
+                    return prim.attributes[a].data;
+                }
+            }
+            return nullptr;
+        }
+
+        void AppendMesh(cgltf_mesh* mesh, const float* transform, ModelMesh& out, Pictures& pictures)
         {
             for (cgltf_size p = 0; p < mesh->primitives_count; ++p)
             {
@@ -55,6 +314,7 @@ namespace Gibson
                     continue;
                 }
                 const uint32_t base = static_cast<uint32_t>(out.vertices.size());
+                const size_t firstIndex = out.indices.size();
                 const cgltf_size vCount = posAcc->count;
                 for (cgltf_size vi = 0; vi < vCount; ++vi)
                 {
@@ -80,9 +340,9 @@ namespace Gibson
                     {
                         float c[4];
                         cgltf_accessor_read_float(colAcc, vi, c, 4);
-                        v.color[0] = c[0];
-                        v.color[1] = c[1];
-                        v.color[2] = c[2];
+                        v.color[0] = baseColor[0] * c[0];
+                        v.color[1] = baseColor[1] * c[1];
+                        v.color[2] = baseColor[2] * c[2];
                         out.colored = true;
                     }
                     else
@@ -108,27 +368,38 @@ namespace Gibson
                         out.indices.push_back(base + static_cast<uint32_t>(ii));
                     }
                 }
+                // Only triangles carry a texture onto their corners.
+                if (prim.type == cgltf_primitive_type_triangles && prim.material && prim.material->has_pbr_metallic_roughness)
+                {
+                    const cgltf_texture_view& view = prim.material->pbr_metallic_roughness.base_color_texture;
+                    const int set = view.has_transform && view.transform.has_texcoord ? view.transform.texcoord : view.texcoord;
+                    cgltf_accessor* uvAcc = TexCoords(prim, set);
+                    const std::optional<Texture> texture = pictures.Of(view.texture);
+                    if (texture && uvAcc != nullptr && uvAcc->count >= vCount)
+                    {
+                        BakeTexture(*texture, view, uvAcc, out.indices, firstIndex, base, out.vertices);
+                    }
+                }
             }
         }
 
-        void WalkNode(cgltf_node* node, ModelMesh& out)
+        void WalkNode(cgltf_node* node, ModelMesh& out, Pictures& pictures)
         {
             float transform[16];
             cgltf_node_transform_world(node, transform);
             if (node->mesh)
             {
-                AppendMesh(node->mesh, transform, out);
+                AppendMesh(node->mesh, transform, out, pictures);
             }
             for (cgltf_size i = 0; i < node->children_count; ++i)
             {
-                WalkNode(node->children[i], out);
+                WalkNode(node->children[i], out, pictures);
             }
         }
     }
 
     std::optional<ModelMesh> ParseGltf(std::span<const uint8_t> data, std::string_view pathHint, ReadSiblingFn readSibling)
     {
-        (void)readSibling;
         cgltf_options options{};
         cgltf_data* gltf = nullptr;
         if (cgltf_parse(&options, data.data(), data.size(), &gltf) != cgltf_result_success || gltf == nullptr)
@@ -144,19 +415,20 @@ namespace Gibson
 
         ModelMesh mesh;
         mesh.colored = true;
+        Pictures pictures{readSibling, {}};
         cgltf_scene* scene = gltf->scene ? gltf->scene : (gltf->scenes_count > 0 ? &gltf->scenes[0] : nullptr);
         if (scene)
         {
             for (cgltf_size n = 0; n < scene->nodes_count; ++n)
             {
-                WalkNode(scene->nodes[n], mesh);
+                WalkNode(scene->nodes[n], mesh, pictures);
             }
         }
         if (mesh.vertices.empty())
         {
             for (cgltf_size m = 0; m < gltf->meshes_count; ++m)
             {
-                AppendMesh(&gltf->meshes[m], nullptr, mesh);
+                AppendMesh(&gltf->meshes[m], nullptr, mesh, pictures);
             }
         }
         cgltf_free(gltf);

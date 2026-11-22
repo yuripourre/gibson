@@ -25,6 +25,8 @@ else()
     pkg_check_modules(GLIB REQUIRED IMPORTED_TARGET glib-2.0 gio-2.0 gio-unix-2.0)
 endif()
 pkg_check_modules(GRAPHICS REQUIRED IMPORTED_TARGET epoxy pangocairo gdk-pixbuf-2.0)
+# Decoding a 3D model's textures (meshes), without the rest of GRAPHICS.
+pkg_check_modules(PIXBUF REQUIRED IMPORTED_TARGET gdk-pixbuf-2.0)
 pkg_check_modules(GTK REQUIRED IMPORTED_TARGET gtk4)
 # Making this machine's certificate (the TLS itself is Gio's, through glib-networking).
 pkg_check_modules(CRYPTO REQUIRED IMPORTED_TARGET libcrypto)

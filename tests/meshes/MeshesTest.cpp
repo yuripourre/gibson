@@ -1,3 +1,4 @@
+#include "GltfParser.h"
 #include "MeshCache.h"
 #include "MeshFit.h"
 #include "MeshLimits.h"
@@ -42,6 +43,41 @@ endsolid test
         mesh.indices = {0, 1, 2};
         FitModelMesh(mesh);
         EXPECT_LE(mesh.size.x, ModelFootprint + 0.01f);
+    }
+
+    TEST(Meshes, GltfBakesItsBaseColorTextureIntoTheVertices)
+    {
+        // Two triangles over a 2x1 picture, red then blue: the first's corners
+        // all sit on the red texel, the second's on the blue one. The material
+        // halves the green and blue, as baseColorFactor multiplies the texture.
+        const std::string text = R"({
+  "asset": {"version": "2.0"},
+  "buffers": [{"byteLength": 120, "uri": "data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAQAAAAAAAAAAAAABAQAAAAAAAAAAAAAAAQAAAgD8AAAAAAACAPgAAAD8AAIA+AAAAPwAAgD4AAAA/AABAPwAAAD8AAEA/AAAAPwAAQD8AAAA/"}],
+  "bufferViews": [{"buffer": 0, "byteOffset": 0, "byteLength": 72}, {"buffer": 0, "byteOffset": 72, "byteLength": 48}],
+  "accessors": [
+    {"bufferView": 0, "componentType": 5126, "count": 6, "type": "VEC3", "min": [0, 0, 0], "max": [3, 1, 0]},
+    {"bufferView": 1, "componentType": 5126, "count": 6, "type": "VEC2"}],
+  "images": [{"uri": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAAD0lEQVR4nGP4z8DAwPAfAAcAAf9+CLHQAAAAAElFTkSuQmCC"}],
+  "samplers": [{"wrapS": 33071, "wrapT": 33071}],
+  "textures": [{"source": 0, "sampler": 0}],
+  "materials": [{"pbrMetallicRoughness": {"baseColorTexture": {"index": 0}, "baseColorFactor": [1, 0.5, 0.5, 1]}}],
+  "meshes": [{"primitives": [{"attributes": {"POSITION": 0, "TEXCOORD_0": 1}, "material": 0}]}],
+  "nodes": [{"mesh": 0}],
+  "scenes": [{"nodes": [0]}],
+  "scene": 0
+})";
+        const std::vector<uint8_t> data(text.begin(), text.end());
+        const auto mesh = ParseGltf(data, "test.gltf", {});
+        ASSERT_TRUE(mesh);
+        ASSERT_EQ(mesh->vertices.size(), 6u);
+        for (size_t i = 0; i < 6; ++i)
+        {
+            const float* color = mesh->vertices[i].color;
+            const bool red = i < 3;
+            EXPECT_NEAR(color[0], red ? 1.0f : 0.0f, 1e-3f) << i;
+            EXPECT_NEAR(color[1], 0.0f, 1e-3f) << i;
+            EXPECT_NEAR(color[2], red ? 0.0f : 0.5f, 1e-3f) << i;
+        }
     }
 
     TEST(Meshes, CacheRoundTrip)

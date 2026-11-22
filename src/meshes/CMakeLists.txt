@@ -10,4 +10,5 @@ gibson_package(meshes
         StlParser.cpp
     DEPENDS
         gibson_model
-        gibson_util)
+        gibson_util
+        PkgConfig::PIXBUF)
