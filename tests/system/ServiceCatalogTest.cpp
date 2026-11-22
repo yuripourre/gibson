@@ -22,6 +22,9 @@ namespace Gibson
         EXPECT_EQ(spec->icon, "/x/ollama.svg");
         EXPECT_TRUE(spec->model.empty());
         EXPECT_EQ(ParseServiceSpec("id=ollama\nports=11434\nmodel=/x/ollama.glb\n")->model, "/x/ollama.glb");
+        EXPECT_FALSE(ParseServiceSpec("id=ollama\nports=11434\n")->roams);
+        EXPECT_TRUE(ParseServiceSpec("id=claude\nprocesses=claude\nroams=yes\n")->roams);
+        EXPECT_FALSE(ParseServiceSpec("id=claude\nprocesses=claude\nroams=no\n")->roams);
     }
 
     TEST(ServiceCatalog, ManifestNeedsAnIdAndAValidPort)

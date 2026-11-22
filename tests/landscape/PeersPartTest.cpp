@@ -1,3 +1,4 @@
+#include "Apps.h"
 #include "Landscape.h"
 #include "parts/IslandBuilder.h"
 #include "parts/PeerSlots.h"
@@ -712,6 +713,116 @@ namespace Gibson
         EXPECT_NE(dns.boxes[0].pick.title.find("DNS"), std::string::npos);
     }
 
+    TEST(LocalPorts, ClaudeCodeStandsAsItsModelOnAnyPortItTakes)
+    {
+        const ServiceCatalog catalog = LoadServiceCatalog({GIBSON_DATA_DIR "/services"}, HostFiles());
+        const ServiceSpec* claude = catalog.ForProcess("claude");
+        ASSERT_NE(claude, nullptr);
+        EXPECT_EQ(claude->label, "Claude Code");
+        const std::shared_ptr<const ModelMesh> model = ServiceModel(claude->model);
+        ASSERT_TRUE(model);
+        EXPECT_TRUE(model->colored);
+        EXPECT_LE(model->indices.size() / 3, MaxModelTriangles);
+        // Standing as drawn, a front view: wider than deep, not lying on its back.
+        EXPECT_GT(model->size.y, model->size.z);
+        LandGeometry out;
+        BuildSockets(District{}, {"42375"}, {}, true, out, &catalog, {{"42375", {"claude", {}}}});
+        EXPECT_TRUE(out.icons.empty());
+        ASSERT_EQ(out.models.size(), 1u);
+        EXPECT_EQ(out.models[0].mesh, model);
+        EXPECT_NE(out.boxes[0].pick.title.find("Claude Code"), std::string::npos);
+    }
+
+    TEST(BuildApps, ATerminalRunningClaudeWearsItsModel)
+    {
+        const ServiceCatalog catalog = LoadServiceCatalog({GIBSON_DATA_DIR "/services"}, HostFiles());
+        std::vector<LandApp> apps(2);
+        apps[0] = {"Terminal", 1.0f, 0, {"Terminal", 2e8, 0, 2, "org.gnome.Terminal", "claude", {}}, "", 11};
+        apps[1] = {"Terminal", 1.0f, 0, {"Terminal", 2e8, 0, 2, "org.gnome.Terminal", "vim", {}}, "", 13};
+        const std::vector<OpenWindow> windows{{11, "session", "org.gnome.Terminal", true, false}, {13, "notes", "org.gnome.Terminal", false, false}};
+        LandGeometry out;
+        BuildApps(District{}, apps, windows, true, out, {}, &catalog);
+        // Claude's terminal wears the model; the other keeps its command's icon.
+        ASSERT_EQ(out.models.size(), 1u);
+        EXPECT_EQ(out.models[0].mesh, ServiceModel(catalog.ForProcess("claude")->model));
+        ASSERT_EQ(out.icons.size(), 1u);
+        EXPECT_EQ(out.icons[0].appId, "vim");
+        // Clicking the model still focuses the terminal.
+        EXPECT_GT(out.boxes[0].max.y, apps[0].height + 0.06f + 0.03f);
+        EXPECT_EQ(out.boxes[0].pick.windowId, 11u);
+        // Without a catalog, the icon as before.
+        LandGeometry plain;
+        BuildApps(District{}, apps, windows, true, plain);
+        EXPECT_TRUE(plain.models.empty());
+        EXPECT_EQ(plain.icons.size(), 2u);
+    }
+
+    // Places every figure it is asked about a step to the right of its home, walking.
+    struct StepAside
+    {
+        std::vector<std::string> asked;
+        FigurePlacer Placer()
+        {
+            return [this](const std::string& id, float x, float y, float z, bool mobile, const FigureBounds&) {
+                asked.push_back(id);
+                return mobile ? FigurePose{x + 1, 0, z, 0.5f, true} : FigurePose{x, y, z, 0, false};
+            };
+        }
+    };
+
+    TEST(LocalPorts, ClaudeCodesModelWalksOffItsPlateWithItsCard)
+    {
+        const ServiceCatalog catalog = LoadServiceCatalog({GIBSON_DATA_DIR "/services"}, HostFiles());
+        ASSERT_TRUE(catalog.ForProcess("claude")->roams);
+        EXPECT_FALSE(catalog.ForPort(53)->roams);
+        StepAside walker;
+        LandGeometry home;
+        BuildSockets(District{}, {"42375", "53"}, {}, true, home, &catalog, {{"42375", {"claude", {}}}});
+        LandGeometry out;
+        BuildSockets(District{}, {"42375", "53"}, {}, true, out, &catalog, {{"42375", {"claude", {}}}}, {walker.Placer(), 0, {}});
+        // Only the model that roams is walked; the globe stays on its plate.
+        ASSERT_EQ(walker.asked.size(), 1u);
+        const std::shared_ptr<const ModelMesh> claude = ServiceModel(catalog.ForId("claude")->model);
+        const auto first = [](const LandGeometry& g, const std::shared_ptr<const ModelMesh>& mesh) {
+            return std::find_if(g.models.begin(), g.models.end(), [&](const ModelDrawBatch& b) { return b.mesh == mesh; })->instances.at(0);
+        };
+        const ModelInstance at = first(home, claude);
+        const ModelInstance walked = first(out, claude);
+        EXPECT_FLOAT_EQ(walked.position[0], at.position[0] + 1);
+        EXPECT_FLOAT_EQ(walked.yaw, 0.5f);
+        // It takes its card along: a box of its own, as the port's.
+        ASSERT_EQ(out.boxes.size(), home.boxes.size() + 1);
+        const auto own = std::find_if(out.boxes.begin(), out.boxes.end(), [&](const LandBox& b) { return b.min.x > at.position[0] + 0.5f; });
+        ASSERT_NE(own, out.boxes.end());
+        EXPECT_NE(own->pick.title.find("Claude Code"), std::string::npos);
+        // The plate's own box no longer reaches up through where it stood.
+        EXPECT_LT(out.boxes[0].max.y, home.boxes[0].max.y);
+    }
+
+    TEST(BuildApps, ClaudeCodesModelWalksOffItsTerminalAndStillFocusesIt)
+    {
+        const ServiceCatalog catalog = LoadServiceCatalog({GIBSON_DATA_DIR "/services"}, HostFiles());
+        std::vector<LandApp> apps(1);
+        apps[0] = {"Terminal", 1.0f, 0, {"Terminal", 2e8, 0, 2, "org.gnome.Terminal", "claude", {}}, "Terminal", 11};
+        const std::vector<OpenWindow> windows{{11, "session", "org.gnome.Terminal", true, false}};
+        LandGeometry home;
+        BuildApps(District{}, apps, windows, true, home, {}, &catalog);
+        StepAside walker;
+        LandGeometry out;
+        BuildApps(District{}, apps, windows, true, out, {}, &catalog, {walker.Placer(), 0, {}});
+        ASSERT_EQ(walker.asked.size(), 1u);
+        EXPECT_FLOAT_EQ(out.models[0].instances[0].position[0], home.models[0].instances[0].position[0] + 1);
+        // On the floor, and clicking it there still focuses the terminal's window.
+        // (the walker put it at height 0, and at time 0 the walking bob is nothing).
+        EXPECT_FLOAT_EQ(out.models[0].instances[0].position[1], 0);
+        ASSERT_EQ(out.boxes.size(), 2u);
+        EXPECT_EQ(out.boxes[1].pick.windowId, 11u);
+        EXPECT_LT(out.boxes[0].max.y, home.boxes[0].max.y);
+        // Its live picture stays put over the roof.
+        ASSERT_EQ(out.screens.size(), 1u);
+        EXPECT_FLOAT_EQ(out.screens[0].y, home.screens[0].y);
+    }
+
     TEST(LocalPorts, ComfyUiOnlyWhenTheProgramIsComfyUi)
     {
         const ServiceCatalog catalog = LoadServiceCatalog({GIBSON_DATA_DIR "/services"}, HostFiles());
@@ -812,14 +923,18 @@ namespace Gibson
         EXPECT_EQ(box("Bob · Port 48577")->pick.title, "Bob · Port 48577 · Hermes");
         EXPECT_NE(box("Bob · Port 41389")->pick.detail.find("Opened by claude"), std::string::npos);
         EXPECT_EQ(box("Bob · Port 50000")->pick.detail.find("Opened by"), std::string::npos);
-        // Hermes's mark, and claude's own icon; nothing over the port nobody named.
+        // Hermes's mark, Claude Code's model (known by the process it told,
+        // though it named no service); nothing over the port nobody named.
         std::vector<std::string> icons;
         for (const LandIcon& icon : out.icons)
         {
             icons.push_back(icon.appId);
         }
         EXPECT_EQ(std::count(icons.begin(), icons.end(), ServiceIconId(*catalog.ForId("hermes"))), 1);
-        EXPECT_EQ(std::count(icons.begin(), icons.end(), "claude"), 1);
+        EXPECT_EQ(std::count(icons.begin(), icons.end(), "claude"), 0);
+        EXPECT_EQ(box("Bob · Port 41389")->pick.title, "Bob · Port 41389 · Claude Code");
+        const std::shared_ptr<const ModelMesh> claude = ServiceModel(catalog.ForId("claude")->model);
+        EXPECT_TRUE(std::any_of(out.models.begin(), out.models.end(), [&](const ModelDrawBatch& batch) { return batch.mesh == claude; }));
     }
 
     TEST(LocalPorts, TheShippedLlamaLoadsWhole)

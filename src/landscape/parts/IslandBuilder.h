@@ -1,6 +1,7 @@
 #pragma once
 
 #include "LandParts.h"
+#include "RoamingModel.h"
 #include "Peer.h"
 #include "ServiceCatalog.h"
 #include "Station.h"
@@ -16,6 +17,7 @@ namespace Gibson
     // The computer itself, standing on a pad: its CPU prism, memory block and
     // disk blocks like the ones of this machine, in stone while it is off or
     // has told nothing. All of it answers to the door's address (`target`).
+    // A port's model that roams walks as `roam` says.
     void BuildIsland(const PeerView& peer, float x, float z, bool lit, const std::string& target, const std::string& detail, const Signals& signals,
-        bool dark, const ServiceCatalog* services, LandGeometry& out);
+        bool dark, const ServiceCatalog* services, LandGeometry& out, const ModelRoam& roam = {});
 }

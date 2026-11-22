@@ -2,6 +2,7 @@
 
 #include "Apps.h"
 
+#include <algorithm>
 #include <set>
 
 namespace Gibson
@@ -74,6 +75,10 @@ namespace Gibson
         }
         m_claude.SeeSessions(s.apps, context.wallUs / 1000);
         UpdateLamps();
+        m_roams = std::any_of(m_apps.begin(), m_apps.end(), [&](const LandApp& app) {
+            const ServiceSpec* service = app.name.empty() ? nullptr : CommandService(context.services, app.exact);
+            return service != nullptr && service->roams;
+        });
         context.district.appColumns = AppColumnsUsed(m_apps);
         context.appWireOrigins.clear();
         std::set<std::string> published;
@@ -94,6 +99,6 @@ namespace Gibson
     {
         // The area may have been set anew since the last sample.
         context.district.appColumns = AppColumnsUsed(m_apps);
-        BuildApps(context.district, m_apps, m_windows, context.dark, out, m_previewed);
+        BuildApps(context.district, m_apps, m_windows, context.dark, out, m_previewed, context.services, {context.Placer(), context.now, {}});
     }
 }

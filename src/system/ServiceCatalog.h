@@ -40,10 +40,13 @@ namespace Gibson
         // A 3D model (.glb, .gltf, .obj, .stl) stood in the picture's place,
         // which stays the fallback when it cannot be read. Found like `icon`.
         std::string model;
+        // The model walks the scene with the roaming figures, off its plate
+        // or its terminal's roof and back (Claude Code).
+        bool roams{};
     };
 
     // The manifest `text`: lines of key=value (id, label, ports, processes,
-    // users, binaries, cmdline, icon, model; lists comma separated), # for comments.
+    // users, binaries, cmdline, icon, model, roams (yes or no); lists comma separated), # for comments.
     // Needs an id and a port, a process or a user.
     std::optional<ServiceSpec> ParseServiceSpec(const std::string& text);
 

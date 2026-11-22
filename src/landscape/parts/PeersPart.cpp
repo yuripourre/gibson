@@ -218,10 +218,13 @@ namespace Gibson
             // Each island has its door at the front edge.
             BuildDoor(peer, island.x, IslandFrontEdge(island), IslandScale().padHeight, lit, target, detail, drop, palette, signals,
                 TextColorsFor(context.dark), out);
-            BuildIsland(peer, island.x, island.z, lit, target, detail, signals, context.dark, context.services, out);
+            const FigureBounds islandPad =
+                PadBounds(island.x - IslandScale().padWidth / 2, island.x + IslandScale().padWidth / 2, island.z, IslandScale().padDepth);
+            // A port's model that roams keeps to its island, as the workers do.
+            BuildIsland(peer, island.x, island.z, lit, target, detail, signals, context.dark, context.services, out,
+                {lit ? context.Placer() : FigurePlacer{}, context.now, islandPad});
             const float padTop = IslandScale().padHeight;
-            BuildWorkers(peer, {island.x + IslandWorkerX, island.z + IslandWorkerZ, IslandWorkerStep, IslandWorkerHeight, padTop,
-                           PadBounds(island.x - IslandScale().padWidth / 2, island.x + IslandScale().padWidth / 2, island.z, IslandScale().padDepth)}, lit,
+            BuildWorkers(peer, {island.x + IslandWorkerX, island.z + IslandWorkerZ, IslandWorkerStep, IslandWorkerHeight, padTop, islandPad}, lit,
                 context.now, now, context.dark, out, raised, context.Placer(), context.walkers && context.walkers->Roaming());
             BuildBus(context, slot, lit, out);
         }

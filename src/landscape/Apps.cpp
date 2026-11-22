@@ -2,6 +2,7 @@
 
 #include "CommandGauges.h"
 #include "Format.h"
+#include "ServiceModel.h"
 #include "Theme.h"
 
 #include <glib.h>
@@ -31,6 +32,8 @@ namespace Gibson
         constexpr float ScreenGlow = 0.35f;
         constexpr float IconSize = 0.4f;
         constexpr float IconLift = 0.05f;
+        // A command's model in the icon's place: no taller than the icon, no wider than the building.
+        constexpr float CommandModelHeight = 0.4f;
         // The Claude lamp on the building's front, just under its lit plate.
         constexpr float LampWidth = 0.14f;
         constexpr float LampHeight = 0.07f;
@@ -153,6 +156,12 @@ namespace Gibson
             command ? app.desktopId : std::string{}};
     }
 
+    const ServiceSpec* CommandService(const ServiceCatalog* services, const RunningApp& app)
+    {
+        const ServiceSpec* service = services != nullptr && !app.foreground.empty() ? services->ForProcess(app.foreground) : nullptr;
+        return service != nullptr && !service->model.empty() ? service : nullptr;
+    }
+
     std::vector<uint64_t> WantedPreviews(const std::vector<LandScreen>& screens, size_t max, const std::function<bool(const LandScreen&)>& visible)
     {
         std::vector<const LandScreen*> shown;
@@ -174,7 +183,7 @@ namespace Gibson
 
     void BuildApps(const District& district, const std::vector<LandApp>& apps, const std::vector<OpenWindow>& windows, bool dark,
         LandGeometry& out,
-        const std::set<uint64_t>& previewed)
+        const std::set<uint64_t>& previewed, const ServiceCatalog* services, const ModelRoam& roam)
     {
         const Palette& palette = PaletteFor(dark);
         const Signals& signals = SignalsFor(dark);
@@ -234,8 +243,25 @@ namespace Gibson
                 out.blocks.push_back(Block(x, app.height + CapGap, z, Footprint, CapHeight, Footprint, color));
             }
             float pickTop = app.height + (window ? CapGap + CapHeight : 0);
+            // What the building's own box reaches: all of pickTop, but for a model off walking.
+            float boxTop = 0;
+            const LandPick pick{title, detail, {x, app.height, z}, window ? window->id : 0, {}, exact.desktopId};
             const AppIconChoice icon = AppIconChoiceFor(exact);
-            if (!icon.id.empty())
+            // A terminal running a service with a model (Claude Code, say) wears the model.
+            const ServiceSpec* command = CommandService(services, exact);
+            const std::shared_ptr<const ModelMesh> model = command != nullptr ? ServiceModel(command->model) : nullptr;
+            if (model)
+            {
+                // On the building's top, facing the front, as the icon would;
+                // one that roams walks off it, a click on it still focusing the window.
+                const float scale = std::min(CommandModelHeight / model->size.y, Footprint / std::max({model->size.x, model->size.z, 1e-3f}));
+                const float stand = pickTop + IconLift;
+                const ModelRoam still{};
+                const bool away = AddRoamingModel(out, model, "app:" + app.key, {x, stand, z}, scale, {1, 1, 1}, true, command->roams ? roam : still, pick);
+                pickTop = stand + scale * model->size.y;
+                boxTop = away ? stand : pickTop;
+            }
+            else if (!icon.id.empty())
             {
                 // Standing on the building's top, facing the front. A terminal
                 // wears the command it is running; the desktop id stays what a
@@ -245,11 +271,11 @@ namespace Gibson
                 // The icon sits above the cap; clicks on it should still focus the app.
                 pickTop += IconLift + IconSize;
             }
-            const LandPick pick{title, detail, {x, app.height, z}, window ? window->id : 0, {}, exact.desktopId};
-            out.boxes.push_back({{x - Footprint / 2, 0, z - Footprint / 2}, {x + Footprint / 2, pickTop, z + Footprint / 2}, pick});
+            out.boxes.push_back({{x - Footprint / 2, 0, z - Footprint / 2}, {x + Footprint / 2, model ? boxTop : pickTop, z + Footprint / 2}, pick});
             if (window)
             {
-                // Above the icon, which stays put whether or not a picture has come.
+                // Above the icon, which stays put whether or not a picture has come
+                // (or the model is home).
                 const float bottom = pickTop + IconLift;
                 out.screens.push_back({window->id, x, bottom, z, static_cast<size_t>(window - windows.data())});
                 if (previewed.count(window->id) != 0)

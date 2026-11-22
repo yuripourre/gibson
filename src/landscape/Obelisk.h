@@ -2,6 +2,7 @@
 
 #include "LandParts.h"
 #include "Peer.h"
+#include "RoamingModel.h"
 #include "ServiceCatalog.h"
 #include "SystemMonitor.h"
 
@@ -44,9 +45,10 @@ namespace Gibson
     // from other machines) are amber, the rest green.
     // A port the catalog knows (`services`), by its number or by the process
     // in `owners` that listens on it, also shows its picture over the plate.
-    // `owners` (by port) say on the hover card who listens.
+    // `owners` (by port) say on the hover card who listens. A model that
+    // roams (ServiceSpec::roams) walks as `roam` says.
     void BuildSockets(const District& district, const std::vector<std::string>& slots, const std::set<std::string>& exposed, bool dark,
-        LandGeometry& out, const ServiceCatalog* services = nullptr, const std::map<std::string, ListenerOwner>& owners = {});
+        LandGeometry& out, const ServiceCatalog* services = nullptr, const std::map<std::string, ListenerOwner>& owners = {}, const ModelRoam& roam = {});
 
     // The service `port` stands for: by its number (and, when the service asks,
     // by the listener's command), else by who listens on it (its process, then
@@ -64,7 +66,9 @@ namespace Gibson
     // plate, or shows its picture there. `owner` (a computer's name) leads the
     // hover card. `listener`, who listens, ends it (HolderText); without a
     // service picture, its process's own icon (as an app's) stands there,
-    // drawn once one is found for that name.
+    // drawn once one is found for that name. A service whose model roams
+    // walks it off the plate while it listens, as `roam` says (FigureWalk),
+    // its hover card going with it.
     void BuildPortPlate(float px, float pz, float padHeight, int port, uint8_t flags, const ServiceSpec* service, bool dark, const std::string& owner,
-        LandGeometry& out, const ListenerOwner* listener = nullptr, const std::string& uri = {});
+        LandGeometry& out, const ListenerOwner* listener = nullptr, const std::string& uri = {}, const ModelRoam& roam = {});
 }

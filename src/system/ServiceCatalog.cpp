@@ -157,6 +157,10 @@ namespace Gibson
             {
                 spec.model = value;
             }
+            else if (key == "roams")
+            {
+                spec.roams = value == "yes" || value == "true" || value == "1";
+            }
             else if (key == "processes")
             {
                 spec.processes = Split(value);

@@ -1,6 +1,7 @@
 #include "Obelisk.h"
 
 #include "Format.h"
+#include "RoamingModel.h"
 #include "ServiceModel.h"
 #include "Station.h"
 #include "Theme.h"
@@ -149,7 +150,7 @@ namespace Gibson
     }
 
     void BuildPortPlate(float px, float pz, float padHeight, int port, uint8_t flags, const ServiceSpec* service, bool dark, const std::string& owner,
-        LandGeometry& out, const ListenerOwner* listener, const std::string& uri)
+        LandGeometry& out, const ListenerOwner* listener, const std::string& uri, const ModelRoam& roam)
     {
         const Signals& signals = SignalsFor(dark);
         const TextColors& text = TextColorsFor(dark);
@@ -163,18 +164,6 @@ namespace Gibson
         out.labels.push_back({number, px, pz + PlateDepth / 2 + NumberGap, NumberHeight, !listening ? text.muted : open ? text.warn : text.ok, 1, true,
             plateY + PlateHeight / 2 + NumberRaise});
         float top = plateY + PlateHeight;
-        const std::shared_ptr<const ModelMesh> model = service != nullptr ? ServiceModel(service->model) : nullptr;
-        if (model)
-        {
-            const float scale = std::min(ServiceModelHeight / model->size.y, PlateWidth / std::max({model->size.x, model->size.z, 1e-3f}));
-            const float dim = listening ? 1.0f : ServiceModelDim;
-            out.blocks.push_back(Block(px, top, pz, PlateWidth, LedgeHeight, LedgeDepth, signals.stone));
-            const float stand = top + LedgeHeight;
-            AddModelInstance(out, model, {{px, stand, pz}, scale, {dim, dim, dim}, 0});
-            const float half = scale * std::max(model->size.x, model->size.z) * 0.4f;
-            out.shadows.push_back({{px, pz}, {half, half}, half, 0.35f, 0.2f, stand});
-            top = stand + scale * model->size.y;
-        }
         std::string title = owner.empty() ? "Port " + number : owner + " · Port " + number;
         if (service != nullptr)
         {
@@ -184,6 +173,20 @@ namespace Gibson
         if (const std::string holder = listener != nullptr ? HolderText(*listener) : std::string{}; !holder.empty())
         {
             detail += "\n" + holder;
+        }
+        const std::shared_ptr<const ModelMesh> model = service != nullptr ? ServiceModel(service->model) : nullptr;
+        if (model)
+        {
+            const float scale = std::min(ServiceModelHeight / model->size.y, PlateWidth / std::max({model->size.x, model->size.z, 1e-3f}));
+            const float dim = listening ? 1.0f : ServiceModelDim;
+            out.blocks.push_back(Block(px, top, pz, PlateWidth, LedgeHeight, LedgeDepth, signals.stone));
+            const float stand = top + LedgeHeight;
+            // One that roams walks off while its service runs; installed only, it stays.
+            const ModelRoam still{};
+            const std::string id = "port:" + owner + ":" + number;
+            const bool away = AddRoamingModel(out, model, id, {px, stand, pz}, scale, {dim, dim, dim}, listening, service->roams ? roam : still,
+                {title, detail, {px, stand + scale * model->size.y, pz}, 0, uri});
+            top = away ? stand : stand + scale * model->size.y;
         }
         out.boxes.push_back({{px - PlateWidth / 2, 0, pz - PlateDepth}, {px + PlateWidth / 2, top, pz + PlateDepth}, {title, detail, {px, top, pz}, 0, uri}});
         if (service != nullptr && !model && !service->icon.empty())
@@ -202,7 +205,7 @@ namespace Gibson
     }
 
     void BuildSockets(const District& district, const std::vector<std::string>& slots, const std::set<std::string>& exposed, bool dark,
-        LandGeometry& out, const ServiceCatalog* services, const std::map<std::string, ListenerOwner>& owners)
+        LandGeometry& out, const ServiceCatalog* services, const std::map<std::string, ListenerOwner>& owners, const ModelRoam& roam)
     {
         const StationScale scale = LocalScale();
         const Vec3 center = LocalStationCenter(district);
@@ -219,7 +222,7 @@ namespace Gibson
             const uint8_t flags = PortListening | (exposed.count(port) > 0 ? PortExposed : 0);
             const auto found = owners.find(port);
             const ListenerOwner* listener = found != owners.end() ? &found->second : nullptr;
-            BuildPortPlate(px, pz, scale.padHeight, number, flags, PortService(services, number, listener), dark, {}, out, listener);
+            BuildPortPlate(px, pz, scale.padHeight, number, flags, PortService(services, number, listener), dark, {}, out, listener, {}, roam);
         }
     }
 }

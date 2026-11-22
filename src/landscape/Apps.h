@@ -3,6 +3,8 @@
 #include "ClaudeLamps.h"
 #include "LandParts.h"
 #include "OpenWindows.h"
+#include "RoamingModel.h"
+#include "ServiceCatalog.h"
 #include "SystemMonitor.h"
 
 #include <cstdint>
@@ -77,8 +79,14 @@ namespace Gibson
     // Clicking a building focuses its window, or the app's latest. Each place
     // stands still while others come and go.
     // A window in `previewed` has a live picture showing, which a click on also focuses.
+    // A terminal whose command is a service in `services` with a model
+    // (Claude Code) wears that model in place of the command's icon; one
+    // that roams walks off the roof and back as `roam` says.
     void BuildApps(const District& district, const std::vector<LandApp>& apps, const std::vector<OpenWindow>& windows, bool dark,
-        LandGeometry& out, const std::set<uint64_t>& previewed = {});
+        LandGeometry& out, const std::set<uint64_t>& previewed = {}, const ServiceCatalog* services = nullptr, const ModelRoam& roam = {});
+
+    // The service with a model that `app`'s terminal is running, or null.
+    const ServiceSpec* CommandService(const ServiceCatalog* services, const RunningApp& app);
 
     // The windows to stream: of the screens `visible` says can be seen, the
     // `max` used most recently.

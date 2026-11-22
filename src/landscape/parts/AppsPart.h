@@ -21,6 +21,9 @@ namespace Gibson
 
         void Update(const SystemSnapshot& snapshot, LandContext& context) override;
         void Build(LandContext& context, LandGeometry& out) const override;
+        // A terminal's model that roams (Claude Code's) walks while figures do.
+        bool ChangesOverTime(const LandContext& context, float) const override { return m_roams && context.hasArea && context.FiguresMove(); }
+        Motion MotionAt(const LandContext& context, float now) const override { return ChangesOverTime(context, now) ? Motion::Smooth : Motion::None; }
 
     private:
         // Each place's Claude lamp, from the pairing.
@@ -31,6 +34,8 @@ namespace Gibson
         std::vector<LandApp> m_apps;
         std::vector<OpenWindow> m_windows;
         std::set<uint64_t> m_previewed;
+        // Whether a shown terminal runs a service whose model roams.
+        bool m_roams{};
     };
 
     // Apps or containers into their places: quantized for drawing, exact for

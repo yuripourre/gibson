@@ -52,7 +52,7 @@ namespace Gibson
     }
 
     void BuildIsland(const PeerView& peer, float x, float z, bool lit, const std::string& target, const std::string& detail, const Signals& signals,
-        bool dark, const ServiceCatalog* services, LandGeometry& out)
+        bool dark, const ServiceCatalog* services, LandGeometry& out, const ModelRoam& roam)
     {
         const bool known = lit && peer.stats.known;
         const StationScale scale = IslandScale();
@@ -143,7 +143,7 @@ namespace Gibson
                     }
                 }
                 // Its computer's address, as the pad's: its right-click menu is the door's.
-                BuildPortPlate(px, pz, scale.padHeight, port.port, port.flags, service, dark, peer.name, out, listener ? &*listener : nullptr, target);
+                BuildPortPlate(px, pz, scale.padHeight, port.port, port.flags, service, dark, peer.name, out, listener ? &*listener : nullptr, target, roam);
             }
         }
 

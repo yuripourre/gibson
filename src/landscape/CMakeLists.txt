@@ -15,6 +15,7 @@ gibson_package(landscape
         OpenWindows.cpp
         RedrawTracker.cpp
         River.cpp
+        RoamingModel.cpp
         ServiceFigure.cpp
         ServiceModel.cpp
         ServiceYard.cpp
