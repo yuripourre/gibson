@@ -1,7 +1,6 @@
 #include "WebTerminals.h"
 
 #include "Sharing.h"
-#include "WebWindows.h"
 #include "Window.h"
 #include "sharing/ShareNotifier.h"
 
@@ -10,6 +9,7 @@
 #include "Qr.h"
 #include "WebAuth.h"
 #include "WebServer.h"
+#include "WebWindows.h"
 
 #include <glib/gstdio.h>
 #include <arpa/inet.h>
@@ -25,6 +25,18 @@
 namespace Gibson
 {
 #ifdef _WIN32
+    // The web package is not built on Windows, and these stay empty here: the
+    // destructor only needs the types complete to destroy nothing.
+    class WebAuth
+    {
+    };
+    class WebServer
+    {
+    };
+    class WebWindows
+    {
+    };
+
     WebTerminals::WebTerminals(AppContext& app)
         : m_app{app}
     {
