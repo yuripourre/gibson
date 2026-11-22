@@ -114,4 +114,24 @@ namespace Gibson
         // A user alone is enough for a manifest.
         EXPECT_TRUE(ParseServiceSpec("id=cache\nusers=passim\n").has_value());
     }
+
+    TEST(ServiceCatalog, ACommandLineClaimNeedsTheProgram)
+    {
+        ServiceCatalog catalog;
+        catalog.Add(*ParseServiceSpec("id=comfyui\nlabel=ComfyUI\nports=8188\ncmdline=*Comfy*\nbinaries=/opt/ComfyUI/main.py\n"));
+        catalog.Add(*ParseServiceSpec("id=ollama\nports=11434\n"));
+        catalog.Add(*ParseServiceSpec("id=hermes\nprocesses=hermes\n"));
+        EXPECT_EQ(catalog.ForPort(8188)->cmdline, (std::vector<std::string>{"*Comfy*"}));
+        // The folder or the arguments say ComfyUI, in any case.
+        EXPECT_EQ(catalog.ForListener(8188, "python3", "", "/home/x/ComfyUI python main.py")->id, "comfyui");
+        EXPECT_EQ(catalog.ForListener(8188, "python3", "", "python -m comfyui")->id, "comfyui");
+        // Another program on the same port is not ComfyUI. A port with no such claim still is its service.
+        EXPECT_EQ(catalog.ForListener(8188, "python3", "", "python main.py"), nullptr);
+        EXPECT_EQ(catalog.ForListener(8188, "hermes", "", "python main.py")->id, "hermes");
+        EXPECT_EQ(catalog.ForListener(11434, "python3", "", "")->id, "ollama");
+        TestSupport::FakeFiles files;
+        EXPECT_TRUE(catalog.InstalledPorts(files).empty());
+        files.Add("/opt/ComfyUI/main.py", "py");
+        EXPECT_EQ(catalog.InstalledPorts(files), (std::vector<int>{8188}));
+    }
 }

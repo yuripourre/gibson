@@ -119,19 +119,31 @@ namespace Gibson
                 const PeerPort& port = peer.stats.ports[i];
                 const float px = x + (static_cast<float>(i) - static_cast<float>(count - 1) / 2.0f) * PortStep;
                 // Who listens, as it told (PORTNAMES): a port it took at random still shows what it is.
+                // A service that must see the command was checked there; the name is that check.
+                // While it is only installed, the port number is enough, as it is for any other service.
                 const auto named = std::find_if(peer.portNames.begin(), peer.portNames.end(), [&](const PeerPortName& n) { return n.port == port.port; });
+                const PeerPortName* told = named != peer.portNames.end() ? &*named : nullptr;
                 std::optional<ListenerOwner> listener;
                 const ServiceSpec* service = services != nullptr ? services->ForPort(port.port) : nullptr;
-                if (named != peer.portNames.end())
+                const bool listening = (port.flags & PortListening) != 0;
+                if (service != nullptr && !service->cmdline.empty() && listening && (told == nullptr || told->service != service->id))
                 {
-                    listener = ListenerOwner{named->process, {}};
+                    service = nullptr;
+                }
+                if (told != nullptr)
+                {
+                    listener = ListenerOwner{told->process, {}};
                     if (service == nullptr && services != nullptr)
                     {
-                        service = services->ForId(named->service);
-                        service = service != nullptr ? service : services->ForProcess(named->process);
+                        if (!told->service.empty())
+                        {
+                            service = services->ForId(told->service);
+                        }
+                        service = service != nullptr ? service : services->ForProcess(told->process);
                     }
                 }
-                BuildPortPlate(px, pz, scale.padHeight, port.port, port.flags, service, dark, peer.name, out, listener ? &*listener : nullptr);
+                // Its computer's address, as the pad's: its right-click menu is the door's.
+                BuildPortPlate(px, pz, scale.padHeight, port.port, port.flags, service, dark, peer.name, out, listener ? &*listener : nullptr, target);
             }
         }
 

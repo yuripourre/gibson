@@ -120,9 +120,8 @@ namespace Gibson
             {
                 continue;
             }
-            const ServiceSpec* service = services.ForPort(port.port);
-            service = service != nullptr ? service : services.ForProcess(owner->second.process);
-            service = service != nullptr ? service : services.ForUser(owner->second.user);
+            const ListenerOwner& ownerOf = owner->second;
+            const ServiceSpec* service = services.ForListener(port.port, ownerOf.process, ownerOf.user, ownerOf.command);
             if (service != nullptr || !owner->second.process.empty())
             {
                 names.push_back({port.port, service != nullptr ? service->id : std::string{}, owner->second.process});

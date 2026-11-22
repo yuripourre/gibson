@@ -200,6 +200,7 @@ namespace Gibson
         bob.stats.memUsed = 4e9;
         bob.stats.memTotal = 16e9;
         bob.stats.disks = {{"/", 50e9, 100e9}, {"/home", 90e9, 100e9}, {"/data", 10e9, 100e9}, {"/boot", 1e9, 2e9}, {"/mnt", 20e9, 100e9}};
+        bob.stats.ports = {{22, PortListening}};
         PeersPart part;
         part.Set({Peer("a", "Me", PeerState::Online, true, true), bob});
         LandGeometry out;
@@ -216,7 +217,8 @@ namespace Gibson
         EXPECT_NE(titled("Bob · /boot"), out.boxes.end());
         EXPECT_EQ(titled("Bob · /data"), out.boxes.end());
         EXPECT_EQ(titled("Bob · /mnt"), out.boxes.end());
-        // Every piece of the island, and the door, answer to the same address.
+        ASSERT_NE(titled("Bob · Port 22"), out.boxes.end());
+        // Every piece of the island (its port plates too), and the door, answer to the same address.
         for (const LandBox& box : out.boxes)
         {
             if (box.pick.title.find("Bob") == 0)
@@ -708,6 +710,66 @@ namespace Gibson
         LandGeometry dns;
         BuildSockets(District{}, {"53"}, {}, true, dns, &catalog, {{"53", {"hermes", {}}}});
         EXPECT_NE(dns.boxes[0].pick.title.find("DNS"), std::string::npos);
+    }
+
+    TEST(LocalPorts, ComfyUiOnlyWhenTheProgramIsComfyUi)
+    {
+        const ServiceCatalog catalog = LoadServiceCatalog({GIBSON_DATA_DIR "/services"}, HostFiles());
+        const ServiceSpec* spec = catalog.ForPort(8188);
+        ASSERT_NE(spec, nullptr);
+        EXPECT_EQ(spec->label, "ComfyUI");
+        EXPECT_NE(spec->icon.find("comfyui-light.svg"), std::string::npos);
+        EXPECT_TRUE(g_file_test(spec->icon.c_str(), G_FILE_TEST_IS_REGULAR));
+
+        LandGeometry running;
+        BuildSockets(District{}, {"8188"}, {}, true, running, &catalog, {{"8188", {"python3", {}, "/home/x/ComfyUI python main.py"}}});
+        ASSERT_EQ(running.icons.size(), 1u);
+        EXPECT_EQ(running.icons[0].appId, ServiceIconId(*spec));
+        EXPECT_NE(running.boxes[0].pick.title.find("ComfyUI"), std::string::npos);
+
+        LandGeometry other;
+        BuildSockets(District{}, {"8188"}, {}, true, other, &catalog, {{"8188", {"python3", {}, "python main.py"}}});
+        ASSERT_EQ(other.icons.size(), 1u);
+        EXPECT_EQ(other.icons[0].appId, "python3");
+        EXPECT_EQ(other.boxes[0].pick.title.find("ComfyUI"), std::string::npos);
+    }
+
+    TEST(PeerPorts, APeerShowsComfyUiWhenItIsRunningOrInstalled)
+    {
+        const ServiceCatalog catalog = LoadServiceCatalog({GIBSON_DATA_DIR "/services"}, HostFiles());
+        const ServiceSpec* spec = catalog.ForId("comfyui");
+        ASSERT_NE(spec, nullptr);
+        PeerView peer = Peer("a", "Bob", PeerState::Online, true);
+        peer.stats.known = true;
+        peer.stats.ports = {{8188, PortListening}};
+        peer.portNames = {{8188, "comfyui", "python3"}};
+        const auto titled = [](const LandGeometry& out, const std::string& text) {
+            return std::find_if(out.boxes.begin(), out.boxes.end(), [&](const LandBox& box) { return box.pick.title.find(text) != std::string::npos; });
+        };
+        LandGeometry running;
+        BuildIsland(peer, 0, 0, true, "t", "d", SignalsFor(true), true, &catalog, running);
+        ASSERT_EQ(running.icons.size(), 1u);
+        EXPECT_EQ(running.icons[0].appId, ServiceIconId(*spec));
+        EXPECT_FLOAT_EQ(running.icons[0].alpha, 1.0f);
+        EXPECT_NE(titled(running, "ComfyUI"), running.boxes.end());
+
+        peer.portNames = {{8188, "", "python3"}};
+        LandGeometry stranger;
+        BuildIsland(peer, 0, 0, true, "t", "d", SignalsFor(true), true, &catalog, stranger);
+        for (const LandIcon& icon : stranger.icons)
+        {
+            EXPECT_NE(icon.appId, ServiceIconId(*spec));
+        }
+        EXPECT_NE(titled(stranger, "8188"), stranger.boxes.end());
+        EXPECT_EQ(titled(stranger, "ComfyUI"), stranger.boxes.end());
+
+        peer.stats.ports = {{8188, PortInstalled}};
+        peer.portNames.clear();
+        LandGeometry installed;
+        BuildIsland(peer, 0, 0, true, "t", "d", SignalsFor(true), true, &catalog, installed);
+        ASSERT_EQ(installed.icons.size(), 1u);
+        EXPECT_EQ(installed.icons[0].appId, ServiceIconId(*spec));
+        EXPECT_LT(installed.icons[0].alpha, 1.0f);
     }
 
     TEST(LocalPorts, PassimIsDnsAndGibsonsTestsAreGibson)

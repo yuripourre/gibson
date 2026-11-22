@@ -16,6 +16,8 @@ button[aria-pressed="true"] { background: var(--accent); color: #000; }
 #home { overflow-y: auto; }
 #home h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); margin: 16px 16px 4px; font-weight: 600; }
 #home h2 small { text-transform: none; letter-spacing: 0; }
+#newTerm { margin: 8px 16px; background: var(--accent); color: #000; border: 0; font-weight: 600; }
+#newError { color: #ff8a80; margin: 0 16px 8px; font-size: 14px; }
 #sessions, #windows { list-style: none; margin: 0; padding: 0; }
 #windows .none, #sessions .none { padding: 12px 16px; color: var(--dim); font-size: 14px; }
 #winview { flex: 1; min-height: 0; display: flex; flex-direction: column; }

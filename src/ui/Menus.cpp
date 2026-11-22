@@ -114,6 +114,7 @@ namespace Gibson
         {
             menu.push_back({{"_Update Gibson Through This Worker", "worker-update"}});
         }
+        menu.push_back({{"Open _Terminal There", "peer-terminal"}});
         return menu;
     }
 

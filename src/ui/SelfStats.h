@@ -25,7 +25,9 @@ namespace Gibson
 
     // Who listens on each port in `stats.ports` (ApplyPorts) that has a
     // process or a service to name: the process, and the service `services`
-    // takes the port for (by its number, process, or user). Users are not told.
+    // takes the port for (by its number and command, else its process or user).
+    // Users are not told. A service that must see the command is named only
+    // when this machine's listener matches, so peers hear that it is running.
     std::vector<PeerPortName> PortNames(const PeerStats& stats, const SystemSnapshot& snapshot, const ServiceCatalog& services);
 
     // Whether `next` differs enough from `sent`: never sent, a different

@@ -27,10 +27,13 @@ namespace Gibson
 
     // Who listens on a port: the process, or, when its files cannot be read
     // (it belongs to another user, root say), only the user it runs as.
+    // `command` is the program, the folder it was started in and its
+    // arguments, so a service can tell itself from another program on its port.
     struct ListenerOwner
     {
         std::string process;
         std::string user;
+        std::string command{};
     };
 
     struct Disk

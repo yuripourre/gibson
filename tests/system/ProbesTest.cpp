@@ -220,6 +220,24 @@ namespace Gibson
         EXPECT_EQ(sample.listenerOwners.at(22).process, "sshd");
     }
 
+    TEST(SocketOwnerProbe, RemembersTheCommandOfWhoListens)
+    {
+        FakeFiles files;
+        files.Add("/proc/42/comm", "python3\n");
+        files.AddLink("/proc/42/exe", "/home/x/ComfyUI/venv/bin/python");
+        files.AddLink("/proc/42/cwd", "/home/x/ComfyUI");
+        files.Add("/proc/42/cmdline", std::string("python\0main.py", sizeof("python\0main.py") - 1));
+        files.AddLink("/proc/42/fd/5", "socket:[300]");
+        SystemSample sample;
+        sample.listeners = {{8188, 300, 1000}};
+        SocketOwnerProbe probe{files, Manager};
+        probe.Read(sample);
+        ASSERT_TRUE(sample.listenerOwners.contains(8188));
+        EXPECT_EQ(sample.listenerOwners.at(8188).process, "python3");
+        EXPECT_NE(sample.listenerOwners.at(8188).command.find("ComfyUI"), std::string::npos);
+        EXPECT_NE(sample.listenerOwners.at(8188).command.find("main.py"), std::string::npos);
+    }
+
     TEST(LinkProbe, ShowsRealInterfacesAndSpotsVpns)
     {
         FakeFiles files;

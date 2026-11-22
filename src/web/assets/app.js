@@ -61,7 +61,7 @@ async function loadSessions() {
   if (!list.length) {
     const li = document.createElement("li");
     li.className = "none";
-    li.textContent = "No commands run in tmux yet. Commands started from Gibson while browser terminals are on appear here.";
+    li.textContent = "No terminals yet. Open a new one above, or run a command from Gibson while browser terminals are on.";
     ul.appendChild(li);
   }
   show("home");
@@ -73,9 +73,39 @@ function send(data) {
   if (socket && socket.readyState === 1) socket.send(new TextEncoder().encode(data));
 }
 
+// A terminal or window view is a history entry of its own, so Back (the browser's or ours) returns to the list.
+function enter(view) {
+  if (history.state && history.state.view) history.replaceState({ view }, "");
+  else history.pushState({ view }, "");
+}
+
+function leave() {
+  close();
+  $("state").textContent = "";
+  loadSessions().catch(() => { $("state").textContent = "offline"; });
+}
+
+async function newTerminal() {
+  const button = $("newTerm");
+  button.disabled = true;
+  $("newError").hidden = true;
+  try {
+    const reply = await fetch("/api/new-session", { method: "POST", credentials: "same-origin" });
+    if (reply.status === 401) { show("login"); return; }
+    if (!reply.ok) throw new Error();
+    open((await reply.json()).name, "New terminal");
+  } catch (e) {
+    $("newError").textContent = "Could not open a terminal on this computer.";
+    $("newError").hidden = false;
+  } finally {
+    button.disabled = false;
+  }
+}
+
 function open(name, label) {
   clearTimeout(timer);
   close();
+  enter("screen");
   show("screen", label);
   term = new Terminal({ cursorBlink: true, fontSize: 15, scrollback: 5000, theme: { background: "#000000" } });
   fit = new FitAddon.FitAddon();
@@ -106,6 +136,7 @@ function open(name, label) {
 function openWindow(id, title) {
   clearTimeout(timer);
   close();
+  enter("winview");
   shotId = id; shotSeq = "0";
   $("shot").hidden = true;
   $("shotWait").hidden = false;
@@ -153,7 +184,9 @@ function setCtrl(on) { ctrl = on; $("ctrl").setAttribute("aria-pressed", String(
 
 window.addEventListener("resize", () => { if (fit) fit.fit(); });
 if (window.visualViewport) window.visualViewport.addEventListener("resize", () => { if (fit) fit.fit(); });
-$("back").onclick = () => { close(); $("state").textContent = ""; loadSessions(); };
+$("back").onclick = () => { if (history.state && history.state.view) history.back(); else leave(); };
+window.addEventListener("popstate", () => { if (!$("screen").hidden || !$("winview").hidden) leave(); });
+$("newTerm").onclick = newTerminal;
 $("fit").onclick = () => {
   const full = $("shotbox").classList.toggle("full");
   $("fit").setAttribute("aria-pressed", String(!full));

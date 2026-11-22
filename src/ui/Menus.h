@@ -64,6 +64,7 @@ namespace Gibson
         bool runsCode{};
     };
     // Empty when it offers nothing (another computer out of reach, our own idle worker).
+    // Another computer's also opens a terminal there (peer-terminal, on the figure's uri).
     Menu WorkerMenu(const WorkerContext& context);
 
     // "Run on <computer>" for a command, one item per computer (run-on-0, run-on-1...).

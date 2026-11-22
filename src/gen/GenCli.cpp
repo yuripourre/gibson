@@ -22,6 +22,14 @@ namespace Gibson
             return g_strcmp0(left, right) == 0;
         }
 
+        // The user part of a "user on host" device name (DeviceName), or the
+        // whole name when it has no host.
+        std::string ShortName(const std::string& name)
+        {
+            const size_t on = name.rfind(" on ");
+            return on == std::string::npos || on == 0 ? name : name.substr(0, on);
+        }
+
         // The one peer `matches` picks, or null; `several` when more than one does.
         template <typename Match>
         const ApiPeer* Only(const std::vector<ApiPeer>& peers, Match&& matches, bool& several)
@@ -215,7 +223,7 @@ namespace Gibson
                "       gibson-gen remove --peer <name> <id>\n"
                "\n"
                "Runs asset generation jobs on a paired computer that has generate=true and a gen-command in its\n"
-               "gibson.conf. <name> is a computer's name or the start of its fingerprint. `run` exits with the\n"
+               "gibson.conf. <name> is a computer's name (or its user part) or the start of its fingerprint. `run` exits with the\n"
                "worker's exit code, or 70 when the job could not run; Ctrl+C cancels the job there. `status`\n"
                "says what that computer's jobs are doing (their workers' PROGRESS lines), from any paired computer.\n"
                "\n"
@@ -244,6 +252,13 @@ namespace Gibson
             if (const ApiPeer* named = Only(peers, [&](const ApiPeer& peer) { return SameIgnoringCase(peer.name, query); }, several))
             {
                 return named;
+            }
+        }
+        if (!several)
+        {
+            if (const ApiPeer* user = Only(peers, [&](const ApiPeer& peer) { return SameIgnoringCase(ShortName(peer.name), query); }, several))
+            {
+                return user;
             }
         }
         if (!several && query.size() >= MinFingerprintPrefix)

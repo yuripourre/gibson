@@ -234,6 +234,11 @@ A service is one file, no code: `data/services/<name>.ini`
     binaries=/usr/bin/ollama, ~/.local/bin/ollama
     icon=icons/ollama.svg
 
+A service may also list `cmdline` patterns (`*comfy*`). The port still means it
+is installed, and it means it is running only when the program, its folder or
+its arguments match, so another program on that port is not taken for it. The
+computer that checked tells the others the service's id.
+
 Files are read once at start from the system data folders, `~/.local/share/gibson/services/`
 and `~/.config/gibson/services/` (later ones replace earlier ones of the same id).
 Ports travel in the `STATS` frame as a trailer (`SVC <n> <port> <flags>...`, two
@@ -341,7 +346,7 @@ gibson-gen status --peer studio [--json]  # what its jobs are doing: progress, t
 gibson-gen run --peer studio --spec spec.json --input key.png --out out/ [--label fire-wall-clip] [--needs gpu]
 ```
 
-`--peer` is a computer's name or the start of its fingerprint. `run` prints the
+`--peer` is a computer's name (or just its user, `yuri` for "Yuri on fedora") or the start of its fingerprint. `run` prints the
 worker's log lines on stderr, writes the files it made into `--out`, and exits
 with the worker's exit code, or 70 when the job could not run (not paired,
 offline, refused, cancelled, connection lost); Ctrl+C cancels the job there.
@@ -389,7 +394,7 @@ build/gibson-exec --peer conan                         # an interactive shell th
 build/gibson-exec --peer conan --cwd '~/git' -- git status  # quoted: ~ is their home
 ```
 
-`--peer` is a computer's name or the start of its fingerprint. The arguments
+`--peer` is a computer's name (or just its user, `yuri` for "Yuri on fedora") or the start of its fingerprint. The arguments
 are joined with spaces into one shell command line there, as with ssh. A
 terminal is used when standard input is one (`-t` forces it, `-T` never), and
 typed input goes over. It exits with the command's status, or 70 when it could
@@ -506,8 +511,8 @@ else needs setting up: each one appears as a smaller station pad in front of the
   `remote-commands=true` there. Then any paired computer can run commands on it,
   in a live terminal on its own screen (streamed like ssh, with typed input and
   resizing; closing the terminal ends the command). Right-click a command and
-  choose "Run on <computer>", drag it onto a door, or right-click a door for
-  "Open Terminal There". Tick "Show to other computers" when editing a
+  choose "Run on <computer>", drag it onto a door, or right-click its door or
+  anything on its island (a figure too) for "Open Terminal There". Tick "Show to other computers" when editing a
   command and it stands as a monolith on your island, and in your room, where
   paired computers can double-click it to run it on their own side. From a
   terminal, `gibson-exec` does the same (see Run).
@@ -705,6 +710,7 @@ else needs setting up: each one appears as a smaller station pad in front of the
     refreshed in a terminal).
   - **Update Gibson Through This Worker** on another computer's `run` figure
     (`gibson-update` in a terminal).
+  - **Open Terminal There** on another computer's figure, as on its door.
 
   Double-click a figure to open its computer's door. Gibson asks
   `<gen-command> workers` for the list when it starts, and again at most
@@ -792,6 +798,9 @@ nothing to install on that device.
   nothing is shown), and both are kept in `$XDG_RUNTIME_DIR/gibson/web-terminals.txt` (readable only by
   you). "Stop Browser Terminals" in the same menu turns it off. Open `http://<address>:47616` (`web-port`), enter the PIN, pick a command and
   type. The phone page has Esc, Tab, Ctrl and arrow buttons.
+- "New terminal" on the page starts your login shell (`$SHELL -l`, in your home folder) in a new
+  tmux session (`gibson-cmd-web-…`) and opens it. It stays in the list until you `exit` it,
+  so you can leave it and come back. Back, the page's arrow or the browser's own, returns to the list.
 - While it is on, a tech well (a tube of stone around a glowing shaft) stands at the front right of
   this computer's pad. Hover it for the address; click it for a window with a QR code that a
   phone scans to open the page already signed in (the PIN rides after a `#`, which the page

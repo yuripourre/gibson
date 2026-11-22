@@ -137,10 +137,19 @@ namespace Gibson
                 RunCommand(targets[slot].fingerprint, m_app.scene.Entries()[static_cast<size_t>(index)].id);
             });
         }
+        // The door's, a figure's on its pad, or a command it shares on its island.
         actions.Add("peer-terminal", [this](const std::string& uri) {
             if (const auto ref = ParseShareUri(uri))
             {
                 OpenTerminal(ref->fingerprint);
+            }
+            else if (const auto worker = ParseWorkerUri(uri))
+            {
+                OpenTerminal(worker->fingerprint);
+            }
+            else if (const auto run = ParseRunUri(uri))
+            {
+                OpenTerminal(run->fingerprint);
             }
         });
     }

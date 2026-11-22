@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <string_view>
 
 namespace Gibson
 {
@@ -50,6 +51,72 @@ namespace Gibson
                 return std::string(g_get_home_dir()) + path.substr(1);
             }
             return path;
+        }
+
+        std::string AsciiLower(std::string_view text)
+        {
+            std::string lower(text);
+            for (char& c : lower)
+            {
+                if (c >= 'A' && c <= 'Z')
+                {
+                    c = static_cast<char>(c - 'A' + 'a');
+                }
+            }
+            return lower;
+        }
+
+        // `pattern` uses * and ? as a shell does. Both sides are already lower case.
+        bool GlobMatch(std::string_view pattern, std::string_view text)
+        {
+            size_t from = std::string_view::npos;
+            size_t mark = 0;
+            size_t pi = 0;
+            size_t ti = 0;
+            while (ti < text.size())
+            {
+                if (pi < pattern.size() && (pattern[pi] == '?' || pattern[pi] == text[ti]))
+                {
+                    ++pi;
+                    ++ti;
+                }
+                else if (pi < pattern.size() && pattern[pi] == '*')
+                {
+                    from = pi++;
+                    mark = ti;
+                }
+                else if (from != std::string_view::npos)
+                {
+                    pi = from + 1;
+                    ti = ++mark;
+                }
+                else
+                {
+                    return false;
+                }
+            }
+            while (pi < pattern.size() && pattern[pi] == '*')
+            {
+                ++pi;
+            }
+            return pi == pattern.size();
+        }
+
+        bool CommandMatches(std::string_view command, const std::vector<std::string>& patterns)
+        {
+            if (command.empty())
+            {
+                return false;
+            }
+            const std::string lower = AsciiLower(command);
+            for (const std::string& pattern : patterns)
+            {
+                if (GlobMatch(AsciiLower(pattern), lower))
+                {
+                    return true;
+                }
+            }
+            return false;
         }
     }
 
@@ -101,6 +168,10 @@ namespace Gibson
             else if (key == "binaries")
             {
                 spec.binaries = Split(value);
+            }
+            else if (key == "cmdline")
+            {
+                spec.cmdline = Split(value);
             }
             else if (key == "ports")
             {
@@ -159,6 +230,22 @@ namespace Gibson
     {
         const auto found = std::lower_bound(m_byPort.begin(), m_byPort.end(), port, [](const auto& entry, int wanted) { return entry.first < wanted; });
         return found != m_byPort.end() && found->first == port ? &m_specs[found->second] : nullptr;
+    }
+
+    const ServiceSpec* ServiceCatalog::ForListener(int port, std::string_view process, std::string_view user, std::string_view command) const
+    {
+        if (const ServiceSpec* service = ForPort(port); service != nullptr && (service->cmdline.empty() || CommandMatches(command, service->cmdline)))
+        {
+            return service;
+        }
+        if (!process.empty())
+        {
+            if (const ServiceSpec* service = ForProcess(std::string(process)))
+            {
+                return service;
+            }
+        }
+        return user.empty() ? nullptr : ForUser(std::string(user));
     }
 
     const ServiceSpec* ServiceCatalog::ForProcess(const std::string& process) const

@@ -48,8 +48,9 @@ namespace Gibson
     void BuildSockets(const District& district, const std::vector<std::string>& slots, const std::set<std::string>& exposed, bool dark,
         LandGeometry& out, const ServiceCatalog* services = nullptr, const std::map<std::string, ListenerOwner>& owners = {});
 
-    // The service `port` stands for: by its number, else by who listens on
-    // it (its process, then the user it runs as). Null when none, or no catalog.
+    // The service `port` stands for: by its number (and, when the service asks,
+    // by the listener's command), else by who listens on it (its process, then
+    // the user it runs as). Null when none, or no catalog.
     const ServiceSpec* PortService(const ServiceCatalog* services, int port, const ListenerOwner* listener);
 
     // Who listens on a port, for its hover card: "Opened by python3", or the
@@ -65,5 +66,5 @@ namespace Gibson
     // service picture, its process's own icon (as an app's) stands there,
     // drawn once one is found for that name.
     void BuildPortPlate(float px, float pz, float padHeight, int port, uint8_t flags, const ServiceSpec* service, bool dark, const std::string& owner,
-        LandGeometry& out, const ListenerOwner* listener = nullptr);
+        LandGeometry& out, const ListenerOwner* listener = nullptr, const std::string& uri = {});
 }

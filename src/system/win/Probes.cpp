@@ -101,6 +101,25 @@ namespace Gibson
             return name;
         }
 
+        // The executable's path, so a service can be told from its folder.
+        std::string ProcessImage(DWORD pid)
+        {
+            const HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+            if (process == nullptr)
+            {
+                return {};
+            }
+            wchar_t path[MAX_PATH];
+            DWORD length = MAX_PATH;
+            std::string image;
+            if (QueryFullProcessImageNameW(process, 0, path, &length))
+            {
+                image = Narrow(std::wstring(path, length));
+            }
+            CloseHandle(process);
+            return image;
+        }
+
         bool HiddenAddress(uint32_t address)
         {
             return address == Loopback || (address >> 24) == 127;
@@ -396,6 +415,7 @@ namespace Gibson
                 continue;
             }
             const DWORD pid = static_cast<DWORD>(listener.inode);
+            const std::string image = ProcessImage(pid);
             std::string name = ProcessName(pid);
             if (name.empty())
             {
@@ -406,7 +426,7 @@ namespace Gibson
                 const auto found = snapshotNames->find(pid);
                 name = found != snapshotNames->end() ? found->second : "pid " + std::to_string(pid);
             }
-            m_listeners[listener.inode] = {name, {}};
+            m_listeners[listener.inode] = {name, {}, image};
         }
 
         sample.listenerOwners.clear();

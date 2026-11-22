@@ -31,4 +31,13 @@ namespace Gibson
     {
         EXPECT_EQ(AttachArgv("gibson-cmd-1"), (std::vector<std::string>{"tmux", "-L", "gibson", "attach-session", "-t", "=gibson-cmd-1"}));
     }
+
+    TEST(NewShell, IsOneOfOurSessions)
+    {
+        const std::string name = NewShellSessionName(1700000000123456);
+        EXPECT_EQ(name, "gibson-cmd-web-1700000000123456");
+        EXPECT_TRUE(IsGibsonSession(name));
+        EXPECT_EQ(NewShellArgv(name, "/bin/zsh", "/home/me"), (std::vector<std::string>{"tmux", "-L", "gibson", "new-session", "-d", "-s",
+                                                                  name, "-c", "/home/me", "--", "/bin/zsh", "-l"}));
+    }
 }

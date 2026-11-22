@@ -4,12 +4,15 @@
 // or by the process that listens or the user it runs as (Hermes, whose
 // ports change),
 // read once from small manifests (data/services/*.ini), so a new one needs
-// a file and no code. Immutable once loaded: lookups take no locks.
+// a file and no code. A port can also require the listener's command line
+// (ComfyUI, which shares its port with whatever else might take it).
+// Immutable once loaded: lookups take no locks.
 
 #include "HostFiles.h"
 
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace Gibson
@@ -27,6 +30,11 @@ namespace Gibson
         std::vector<std::string> users;
         // Where its program may be found; a leading ~ is the home folder.
         std::vector<std::string> binaries;
+        // Shell patterns (* and ?) for the listener's command (the program,
+        // its folder and its arguments). Empty means the port is enough.
+        // Compared without regard to case. A listening port counts only when
+        // one matches; installed-but-not-running still uses the port alone.
+        std::vector<std::string> cmdline;
         // A picture: absolute, or relative to the data folders.
         std::string icon;
         // A 3D model (.glb, .gltf, .obj, .stl) stood in the picture's place,
@@ -35,7 +43,7 @@ namespace Gibson
     };
 
     // The manifest `text`: lines of key=value (id, label, ports, processes,
-    // users, binaries, icon, model; lists comma separated), # for comments.
+    // users, binaries, cmdline, icon, model; lists comma separated), # for comments.
     // Needs an id and a port, a process or a user.
     std::optional<ServiceSpec> ParseServiceSpec(const std::string& text);
 
@@ -46,6 +54,10 @@ namespace Gibson
         void Add(ServiceSpec spec);
         // The service that owns `port`, or null.
         const ServiceSpec* ForPort(int port) const;
+        // The service listening on `port`. The one that claims the number,
+        // when it names no command line or `command` matches one it names;
+        // otherwise the one `process` is, then the one `user` runs.
+        const ServiceSpec* ForListener(int port, std::string_view process, std::string_view user, std::string_view command) const;
         // The service that `process` is (the first that names it), or null.
         const ServiceSpec* ForProcess(const std::string& process) const;
         // The service whose processes run as `user`, or null.

@@ -126,6 +126,25 @@ namespace Gibson
         EXPECT_EQ(FindPeer(Peers, Peers[1].fingerprint, error), &Peers[1]);
     }
 
+    TEST(GenCli, APeerIsFoundByTheUserPartOfItsName)
+    {
+        const std::vector<ApiPeer> peers{
+            {"Yuri on fedora", "ab12" + std::string(60, '0'), true, "192.168.1.20", 40211},
+            {"Conan on fedora", "ab34" + std::string(60, '1'), false, "", 0},
+            {"conan on fedora 2", "cd56" + std::string(60, '2'), true, "", 0},
+        };
+        std::string error;
+        EXPECT_EQ(FindPeer(peers, "Yuri on fedora", error), &peers[0]);
+        EXPECT_EQ(FindPeer(peers, "yuri", error), &peers[0]);
+        // Two computers of the same user: not guessed, the full name still works.
+        EXPECT_EQ(FindPeer(peers, "conan", error), nullptr);
+        EXPECT_NE(error.find("More than one"), std::string::npos);
+        EXPECT_EQ(FindPeer(peers, "Conan on fedora", error), &peers[1]);
+        // The host alone is not a name.
+        EXPECT_EQ(FindPeer(peers, "fedora", error), nullptr);
+        EXPECT_NE(error.find("No paired computer"), std::string::npos);
+    }
+
     TEST(GenCli, AnUnclearOrUnknownPeerIsNotGuessed)
     {
         std::string error;

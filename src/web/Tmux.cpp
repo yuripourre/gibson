@@ -57,6 +57,16 @@ namespace Gibson
         return {"tmux", "-L", TmuxSocket, "attach-session", "-t", "=" + name};
     }
 
+    std::string NewShellSessionName(int64_t microseconds)
+    {
+        return std::string(Prefix) + "web-" + std::to_string(microseconds);
+    }
+
+    std::vector<std::string> NewShellArgv(const std::string& name, const std::string& shell, const std::string& directory)
+    {
+        return {"tmux", "-L", TmuxSocket, "new-session", "-d", "-s", name, "-c", directory, "--", shell, "-l"};
+    }
+
     std::vector<std::string> WindowSizeArgv()
     {
         return {"tmux", "-L", TmuxSocket, "set-option", "-g", "window-size", "latest"};

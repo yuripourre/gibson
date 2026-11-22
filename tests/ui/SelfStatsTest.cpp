@@ -114,6 +114,22 @@ namespace Gibson
         EXPECT_EQ(names[2], (PeerPortName{48577, "hermes", "hermes"}));
     }
 
+    TEST(PortNames, ComfyUiIsNamedOnlyWhenTheCommandIsComfyUi)
+    {
+        SystemSnapshot snapshot = Snapshot(0, 0);
+        snapshot.listening = {8188, 8189};
+        snapshot.listenerOwners[8188] = {"python3", {}, "/home/x/ComfyUI python main.py"};
+        snapshot.listenerOwners[8189] = {"python3", {}, "python main.py"};
+        ServiceCatalog catalog;
+        catalog.Add(*ParseServiceSpec("id=comfyui\nports=8188, 8189\ncmdline=*comfy*\n"));
+        PeerStats stats = StatsFromSnapshot(snapshot);
+        ApplyPorts(stats, snapshot, {});
+        const std::vector<PeerPortName> names = PortNames(stats, snapshot, catalog);
+        ASSERT_EQ(names.size(), 2u);
+        EXPECT_EQ(names[0], (PeerPortName{8188, "comfyui", "python3"}));
+        EXPECT_EQ(names[1], (PeerPortName{8189, "", "python3"}));
+    }
+
     TEST(ApplyPorts, InstalledOnlyWhenNotRunning)
     {
         SystemSnapshot snapshot = Snapshot(0, 0);

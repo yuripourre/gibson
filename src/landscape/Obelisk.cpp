@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <string>
+#include <string_view>
 
 namespace Gibson
 {
@@ -134,13 +135,8 @@ namespace Gibson
         {
             return nullptr;
         }
-        const ServiceSpec* service = services->ForPort(port);
-        if (service == nullptr && listener != nullptr)
-        {
-            service = services->ForProcess(listener->process);
-            service = service != nullptr ? service : services->ForUser(listener->user);
-        }
-        return service;
+        return services->ForListener(port, listener != nullptr ? listener->process : std::string_view{}, listener != nullptr ? listener->user : std::string_view{},
+            listener != nullptr ? listener->command : std::string_view{});
     }
 
     std::string HolderText(const ListenerOwner& owner)
@@ -153,7 +149,7 @@ namespace Gibson
     }
 
     void BuildPortPlate(float px, float pz, float padHeight, int port, uint8_t flags, const ServiceSpec* service, bool dark, const std::string& owner,
-        LandGeometry& out, const ListenerOwner* listener)
+        LandGeometry& out, const ListenerOwner* listener, const std::string& uri)
     {
         const Signals& signals = SignalsFor(dark);
         const TextColors& text = TextColorsFor(dark);
@@ -189,7 +185,7 @@ namespace Gibson
         {
             detail += "\n" + holder;
         }
-        out.boxes.push_back({{px - PlateWidth / 2, 0, pz - PlateDepth}, {px + PlateWidth / 2, top, pz + PlateDepth}, {title, detail, {px, top, pz}}});
+        out.boxes.push_back({{px - PlateWidth / 2, 0, pz - PlateDepth}, {px + PlateWidth / 2, top, pz + PlateDepth}, {title, detail, {px, top, pz}, 0, uri}});
         if (service != nullptr && !model && !service->icon.empty())
         {
             // A black mark on a clear ground: drawn in the text color, so it

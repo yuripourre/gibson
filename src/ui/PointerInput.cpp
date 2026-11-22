@@ -174,8 +174,10 @@ namespace Gibson
         }
         else if (land && m_app.sharing && !land->uri.empty())
         {
-            m_app.menuUri = land->uri;
-            const auto ref = ParseShareUri(land->uri);
+            // A command another computer shares stands on its island: the menu is its door's.
+            const auto run = ParseRunUri(land->uri);
+            m_app.menuUri = run ? ShareScheme + run->fingerprint : land->uri;
+            const auto ref = ParseShareUri(m_app.menuUri);
             const auto& peers = m_app.sharing->Peers();
             const auto peer = std::find_if(peers.begin(), peers.end(), [&](const PeerView& p) { return ref && p.fingerprint == ref->fingerprint; });
             if (peer == peers.end())

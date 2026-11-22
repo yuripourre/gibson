@@ -44,9 +44,9 @@ namespace Gibson
         // Ours: only a running job can be stopped.
         EXPECT_EQ(Actions(WorkerMenu({true, true, true, false})), (std::vector<std::string>{"worker-stop"}));
         EXPECT_TRUE(WorkerMenu({true, true, false, true}).empty());
-        // Another computer's: its log, and Gibson updated through the run worker.
-        EXPECT_EQ(Actions(WorkerMenu({false, true, false, false})), (std::vector<std::string>{"worker-log"}));
-        EXPECT_EQ(Actions(WorkerMenu({false, true, true, true})), (std::vector<std::string>{"worker-log", "worker-update"}));
+        // Another computer's: its log, Gibson updated through the run worker, and a terminal there.
+        EXPECT_EQ(Actions(WorkerMenu({false, true, false, false})), (std::vector<std::string>{"worker-log", "peer-terminal"}));
+        EXPECT_EQ(Actions(WorkerMenu({false, true, true, true})), (std::vector<std::string>{"worker-log", "worker-update", "peer-terminal"}));
         EXPECT_TRUE(WorkerMenu({false, false, false, true}).empty());
     }
 

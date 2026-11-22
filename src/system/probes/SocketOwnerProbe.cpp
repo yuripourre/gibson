@@ -18,6 +18,8 @@ namespace Gibson
             std::string app;
         };
         constexpr int MaxPpidSteps = 8;
+        // The program, its folder and its arguments, kept for matching a service.
+        constexpr size_t MaxCommandChars = 4096;
 
         std::string Trimmed(std::string_view text)
         {
@@ -125,9 +127,55 @@ namespace Gibson
             return !name.empty() && name.find_first_not_of("0123456789") == std::string::npos;
         }
 
+        // The program, the folder it was started in, and its arguments, one line.
+        std::string ListenerCommand(const HostFiles& files, const std::string& pid, const std::string& exe)
+        {
+            std::string args = files.Read("/proc/" + pid + "/cmdline");
+            for (char& c : args)
+            {
+                if (c == '\0')
+                {
+                    c = ' ';
+                }
+            }
+            while (!args.empty() && (args.back() == ' ' || args.back() == '\n' || args.back() == '\r'))
+            {
+                args.pop_back();
+            }
+            const std::string cwd = files.Link("/proc/" + pid + "/cwd");
+            std::string command = exe;
+            if (!cwd.empty())
+            {
+                if (!command.empty())
+                {
+                    command += ' ';
+                }
+                command += cwd;
+            }
+            if (!args.empty())
+            {
+                if (!command.empty())
+                {
+                    command += ' ';
+                }
+                command += args;
+            }
+            if (command.size() > MaxCommandChars)
+            {
+                command.resize(MaxCommandChars);
+            }
+            return command;
+        }
+
+        struct HeldListener
+        {
+            std::string process;
+            std::string command;
+        };
+
         // Walks the fds of each of `pids` once, naming the process that holds
         // each of `wanted`; what is found leaves `wanted`.
-        void FindHolders(const HostFiles& files, const std::vector<std::string>& pids, std::set<uint64_t>& wanted, std::map<uint64_t, std::string>& found)
+        void FindHolders(const HostFiles& files, const std::vector<std::string>& pids, std::set<uint64_t>& wanted, std::map<uint64_t, HeldListener>& found)
         {
             for (const std::string& pid : pids)
             {
@@ -141,10 +189,11 @@ namespace Gibson
                     const auto inode = SocketInode(files.Link(fdDir + "/" + fd));
                     if (inode && wanted.count(*inode))
                     {
-                        const std::string process = ProcessName(files.Read("/proc/" + pid + "/comm"), files.Link("/proc/" + pid + "/exe"));
+                        const std::string exe = files.Link("/proc/" + pid + "/exe");
+                        const std::string process = ProcessName(files.Read("/proc/" + pid + "/comm"), exe);
                         if (!process.empty())
                         {
-                            found[*inode] = process;
+                            found[*inode] = {process, ListenerCommand(files, pid, exe)};
                             wanted.erase(*inode);
                         }
                     }
@@ -187,11 +236,11 @@ namespace Gibson
                     pids.push_back(name);
                 }
             }
-            std::map<uint64_t, std::string> found;
+            std::map<uint64_t, HeldListener> found;
             FindHolders(m_files, pids, wanted, found);
-            for (const auto& [inode, process] : found)
+            for (const auto& [inode, held] : found)
             {
-                m_listeners[inode] = {process, {}};
+                m_listeners[inode] = {held.process, {}, held.command};
             }
             // The rest belong to processes whose files we cannot read.
             if (!wanted.empty())

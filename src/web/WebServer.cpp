@@ -144,6 +144,29 @@ namespace Gibson
             return "{\"sessions\":[" + sessions + "]}";
         }
 
+        bool RunQuietly(const std::vector<std::string>& args)
+        {
+            std::vector<char*> argv;
+            for (const std::string& arg : args)
+            {
+                argv.push_back(const_cast<char*>(arg.c_str()));
+            }
+            argv.push_back(nullptr);
+            gint status = 0;
+            return g_spawn_sync(nullptr, argv.data(), nullptr,
+                       static_cast<GSpawnFlags>(G_SPAWN_SEARCH_PATH | G_SPAWN_STDOUT_TO_DEV_NULL | G_SPAWN_STDERR_TO_DEV_NULL), nullptr, nullptr,
+                       nullptr, nullptr, &status, nullptr) &&
+                g_spawn_check_wait_status(status, nullptr);
+        }
+
+        // A new tmux session running the user's shell in their home folder; its name, or empty.
+        std::string StartShell()
+        {
+            const char* shell = g_getenv("SHELL");
+            const std::string name = NewShellSessionName(g_get_real_time());
+            return RunQuietly(NewShellArgv(name, shell && *shell ? shell : "/bin/sh", g_get_home_dir())) ? name : "";
+        }
+
         int ClampedNumber(const std::string& text, int low, int high, int fallback)
         {
             if (text.empty())
@@ -156,16 +179,7 @@ namespace Gibson
 
         void RunWebSocket(int fd, const std::string& session, int cols, int rows, const std::atomic<bool>& stopping)
         {
-            const auto sizeArgs = WindowSizeArgv();
-            std::vector<char*> sizeArgv;
-            for (const std::string& arg : sizeArgs)
-            {
-                sizeArgv.push_back(const_cast<char*>(arg.c_str()));
-            }
-            sizeArgv.push_back(nullptr);
-            g_spawn_sync(nullptr, sizeArgv.data(), nullptr,
-                static_cast<GSpawnFlags>(G_SPAWN_SEARCH_PATH | G_SPAWN_STDOUT_TO_DEV_NULL | G_SPAWN_STDERR_TO_DEV_NULL), nullptr, nullptr,
-                nullptr, nullptr, nullptr, nullptr);
+            RunQuietly(WindowSizeArgv());
 
             Pty pty;
             if (!pty.Start(AttachArgv(session), cols, rows))
@@ -423,6 +437,30 @@ namespace Gibson
                 reply(401, "application/json", "{}");
                 break;
             }
+            return;
+        }
+        if (request->method == "POST" && request->path == "/api/new-session")
+        {
+            if (!IsLoggedIn(m_auth, *request))
+            {
+                reply(401, "application/json", "{}");
+                return;
+            }
+            // Starting a shell is as much as typing into one: only the page itself may ask.
+            if (!request->headers.count("origin"))
+            {
+                reply(403, "application/json", "{}");
+                return;
+            }
+            const std::string name = StartShell();
+            if (name.empty())
+            {
+                std::cerr << "web terminals: cannot start a shell for " << address << std::endl;
+                reply(500, "application/json", "{}");
+                return;
+            }
+            std::cout << "web terminals: " << address << " started " << name << std::endl;
+            reply(200, "application/json", "{\"name\":" + JsonString(name) + "}");
             return;
         }
         if (request->method != "GET")
