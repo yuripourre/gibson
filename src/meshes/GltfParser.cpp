@@ -23,6 +23,43 @@ namespace Gibson
             out[2] = m[2] * x + m[6] * y + m[10] * z + m[14];
         }
 
+        // A normal carried through `m` (column-major): by its cofactor matrix,
+        // the inverse transpose up to scale, so a stretched node keeps its
+        // normals square to the surface; flipped back when `m` mirrors.
+        void TransformNormal(const float m[16], const float n[3], float out[3])
+        {
+            const float a0[3] = {m[0], m[1], m[2]};
+            const float a1[3] = {m[4], m[5], m[6]};
+            const float a2[3] = {m[8], m[9], m[10]};
+            auto cross = [](const float u[3], const float v[3], float w[3]) {
+                w[0] = u[1] * v[2] - u[2] * v[1];
+                w[1] = u[2] * v[0] - u[0] * v[2];
+                w[2] = u[0] * v[1] - u[1] * v[0];
+            };
+            float c0[3];
+            float c1[3];
+            float c2[3];
+            cross(a1, a2, c0);
+            cross(a2, a0, c1);
+            cross(a0, a1, c2);
+            const float det = a0[0] * c0[0] + a0[1] * c0[1] + a0[2] * c0[2];
+            const float sign = det < 0 ? -1.0f : 1.0f;
+            float length = 0;
+            for (int i = 0; i < 3; ++i)
+            {
+                out[i] = sign * (n[0] * c0[i] + n[1] * c1[i] + n[2] * c2[i]);
+                length += out[i] * out[i];
+            }
+            length = std::sqrt(length);
+            if (length > 1e-12f)
+            {
+                for (int i = 0; i < 3; ++i)
+                {
+                    out[i] /= length;
+                }
+            }
+        }
+
         // glTF's sampler wrap modes (the GL enums).
         constexpr int Repeat = 10497;
         constexpr int ClampToEdge = 33071;
@@ -340,6 +377,12 @@ namespace Gibson
                     {
                         float n[3];
                         cgltf_accessor_read_float(nrmAcc, vi, n, 3);
+                        if (transform)
+                        {
+                            float turned[3];
+                            TransformNormal(transform, n, turned);
+                            std::copy(turned, turned + 3, n);
+                        }
                         v.normal[0] = n[0];
                         v.normal[1] = n[1];
                         v.normal[2] = n[2];

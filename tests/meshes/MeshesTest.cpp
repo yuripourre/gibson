@@ -160,6 +160,36 @@ endsolid test
         EXPECT_NEAR(mesh->vertices[0].color[2], 0.0f, 1e-6f);
     }
 
+    TEST(Meshes, GltfNormalsTurnWithTheirNode)
+    {
+        // A triangle facing +z on a node turned -90 degrees about x, as
+        // Blender's z-up exports are: it faces up (+y) once placed.
+        const std::string text = R"({
+  "asset": {"version": "2.0"},
+  "buffers": [{"byteLength": 72, "uri": "data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/"}],
+  "bufferViews": [{"buffer": 0, "byteOffset": 0, "byteLength": 36}, {"buffer": 0, "byteOffset": 36, "byteLength": 36}],
+  "accessors": [
+    {"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "min": [0, 0, 0], "max": [1, 1, 0]},
+    {"bufferView": 1, "componentType": 5126, "count": 3, "type": "VEC3"}],
+  "meshes": [{"primitives": [{"attributes": {"POSITION": 0, "NORMAL": 1}}]}],
+  "nodes": [{"mesh": 0, "rotation": [-0.70710678, 0, 0, 0.70710678], "scale": [2, 2, 2]}],
+  "scenes": [{"nodes": [0]}],
+  "scene": 0
+})";
+        const std::vector<uint8_t> data(text.begin(), text.end());
+        const auto mesh = ParseGltf(data, "test.gltf", {});
+        ASSERT_TRUE(mesh);
+        ASSERT_EQ(mesh->vertices.size(), 3u);
+        for (const ModelVertex& v : mesh->vertices)
+        {
+            EXPECT_NEAR(v.normal[0], 0.0f, 1e-4f);
+            EXPECT_NEAR(v.normal[1], 1.0f, 1e-4f);
+            EXPECT_NEAR(v.normal[2], 0.0f, 1e-4f);
+        }
+        // The positions turned the same way: (0, 1, 0) went to (0, 0, -2).
+        EXPECT_NEAR(mesh->vertices[2].position[2], -2.0f, 1e-4f);
+    }
+
     TEST(Meshes, SimplifyKeepsTheShapeUnderTheLimit)
     {
         // A standing sheet as big as a fitted model, 20000 triangles.
