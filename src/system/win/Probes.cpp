@@ -27,11 +27,14 @@
 #include <dxgi.h>
 #include <iphlpapi.h>
 #include <netioapi.h>
+#include <pdh.h>
+#include <pdhmsg.h>
 #include <psapi.h>
 #include <tlhelp32.h>
 #include <wbemidl.h>
 
 #include <algorithm>
+#include <cwchar>
 #include <map>
 #include <optional>
 #include <set>
@@ -321,6 +324,81 @@ namespace Gibson
         sample.throttles = 0;
     }
 
+    namespace
+    {
+        constexpr UINT NvidiaVendor = 0x10DE;
+        constexpr size_t LuidPrefixSize = 40;
+
+        // Dedicated memory in use on each adapter by every process, from the
+        // "GPU Adapter Memory" counters (what Task Manager shows). The query
+        // is opened once; the wildcard picks up adapters that appear later.
+        class AdapterMemoryCounters
+        {
+        public:
+            AdapterMemoryCounters()
+            {
+                if (PdhOpenQueryW(nullptr, 0, &m_query) != ERROR_SUCCESS)
+                {
+                    m_query = nullptr;
+                    return;
+                }
+                if (PdhAddEnglishCounterW(m_query, L"\\GPU Adapter Memory(*)\\Dedicated Usage", 0, &m_counter) != ERROR_SUCCESS)
+                {
+                    PdhCloseQuery(m_query);
+                    m_query = nullptr;
+                }
+            }
+            ~AdapterMemoryCounters()
+            {
+                if (m_query != nullptr)
+                {
+                    PdhCloseQuery(m_query);
+                }
+            }
+            AdapterMemoryCounters(const AdapterMemoryCounters&) = delete;
+            AdapterMemoryCounters& operator=(const AdapterMemoryCounters&) = delete;
+
+            // Bytes in use on the adapter `luid`: its instances are named
+            // luid_0x<high>_0x<low>_phys_<n>.
+            double Used(const LUID& luid)
+            {
+                if (m_query == nullptr || PdhCollectQueryData(m_query) != ERROR_SUCCESS)
+                {
+                    return 0;
+                }
+                DWORD size = 0;
+                DWORD count = 0;
+                if (PdhGetFormattedCounterArrayW(m_counter, PDH_FMT_LARGE, &size, &count, nullptr) != static_cast<PDH_STATUS>(PDH_MORE_DATA))
+                {
+                    return 0;
+                }
+                std::vector<BYTE> buffer(size);
+                auto* items = reinterpret_cast<PDH_FMT_COUNTERVALUE_ITEM_W*>(buffer.data());
+                if (PdhGetFormattedCounterArrayW(m_counter, PDH_FMT_LARGE, &size, &count, items) != ERROR_SUCCESS)
+                {
+                    return 0;
+                }
+                wchar_t prefix[LuidPrefixSize]{};
+                swprintf(prefix, LuidPrefixSize, L"luid_0x%08lX_0x%08lX", static_cast<unsigned long>(luid.HighPart),
+                         static_cast<unsigned long>(luid.LowPart));
+                const size_t prefixLength = wcslen(prefix);
+                double used = 0;
+                for (DWORD i = 0; i < count; ++i)
+                {
+                    if (_wcsnicmp(items[i].szName, prefix, prefixLength) == 0 && items[i].FmtValue.CStatus == ERROR_SUCCESS)
+                    {
+                        used += static_cast<double>(items[i].FmtValue.largeValue);
+                    }
+                }
+                return used;
+            }
+
+        private:
+            PDH_HQUERY m_query{};
+            PDH_HCOUNTER m_counter{};
+        };
+    }
+
     void VideoProbe::Read(SystemSample& sample)
     {
         sample.vramTotal = 0;
@@ -331,6 +409,8 @@ namespace Gibson
         {
             return;
         }
+        LUID luid{};
+        UINT vendor = 0;
         IDXGIAdapter1* adapter = nullptr;
         for (UINT index = 0; factory->EnumAdapters1(index, &adapter) != DXGI_ERROR_NOT_FOUND; ++index)
         {
@@ -340,10 +420,27 @@ namespace Gibson
             {
                 sample.vramTotal = static_cast<double>(desc.DedicatedVideoMemory);
                 sample.vramName = Narrow(desc.Description);
+                luid = desc.AdapterLuid;
+                vendor = desc.VendorId;
             }
             adapter->Release();
         }
         factory->Release();
+        if (sample.vramTotal <= 0)
+        {
+            return;
+        }
+        if (vendor == NvidiaVendor)
+        {
+            if (const std::optional<GpuMemory> memory = m_nvidia->Largest())
+            {
+                sample.vramTotal = memory->total;
+                sample.vramUsed = memory->used;
+                return;
+            }
+        }
+        static AdapterMemoryCounters counters;
+        sample.vramUsed = std::min(counters.Used(luid), sample.vramTotal);
     }
 
     void NetworkProbe::Read(SystemSample& sample)

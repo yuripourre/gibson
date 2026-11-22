@@ -2,7 +2,9 @@
 
 #include "VideoParsers.h"
 
+#include <algorithm>
 #include <cctype>
+#include <optional>
 
 #include <string>
 
@@ -41,7 +43,7 @@ namespace Gibson
             std::string name;
         };
 
-        CardVram ReadCard(const HostFiles& files, FdinfoVram& fdinfo, const std::string& cardName)
+        CardVram ReadCard(const HostFiles& files, NvidiaMemory& nvidia, FdinfoVram& fdinfo, const std::string& cardName)
         {
             CardVram card;
             const std::string cardPath = DrmClass + cardName;
@@ -71,6 +73,15 @@ namespace Gibson
             {
                 return card;
             }
+            if (const std::optional<GpuMemory> memory = nvidia.Card(pdev))
+            {
+                card.total = memory->total;
+                card.used = memory->used;
+                card.name = memory->name;
+                return card;
+            }
+            // No NVML: the BAR is the card's memory only with Resizable BAR,
+            // and fdinfo holds what is drawn, not what CUDA has.
             const uint64_t bar = LargestPciBarBytes(files.Read(device + "/resource"));
             if (bar == 0)
             {
@@ -97,7 +108,7 @@ namespace Gibson
             {
                 continue;
             }
-            const CardVram card = ReadCard(m_files, m_fdinfo, name);
+            const CardVram card = ReadCard(m_files, *m_nvidia, m_fdinfo, name);
             if (card.total > best.total)
             {
                 best = card;

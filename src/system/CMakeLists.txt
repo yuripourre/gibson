@@ -16,6 +16,7 @@ gibson_package(system
         HostFiles.cpp
         MemoryParsers.cpp
         NetParsers.cpp
+        Nvml.cpp
         ServiceCatalog.cpp
         ProcessParsers.cpp
         VideoParsers.cpp
@@ -39,4 +40,5 @@ gibson_package(system
         ${GIBSON_SYSTEM_POSIX}
     DEPENDS
         gibson_util
-        PkgConfig::GLIB)
+        PkgConfig::GLIB
+        ${CMAKE_DL_LIBS})

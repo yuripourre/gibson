@@ -32,6 +32,43 @@ namespace Gibson
             files.Add(dir + "memory.current", std::to_string(memory) + "\n");
         }
 
+        // NVML as a driver would answer it, or not at all.
+        class FakeNvidia : public NvidiaMemory
+        {
+        public:
+            explicit FakeNvidia(std::optional<GpuMemory> card, std::string* asked = nullptr)
+                : m_card{std::move(card)}
+                , m_asked{asked}
+            {
+            }
+            std::optional<GpuMemory> Card(const std::string& pciBusId) override
+            {
+                if (m_asked != nullptr)
+                {
+                    *m_asked = pciBusId;
+                }
+                return m_card;
+            }
+            std::optional<GpuMemory> Largest() override
+            {
+                return m_card;
+            }
+
+        private:
+            std::optional<GpuMemory> m_card;
+            std::string* m_asked;
+        };
+
+        void AddNvidiaCard(FakeFiles& files)
+        {
+            files.AddLink("/sys/class/drm/card1/device", "/sys/devices/pci/0000:01:00.0");
+            files.Add("/sys/devices/pci/0000:01:00.0", "");
+            files.AddLink("/sys/devices/pci/0000:01:00.0/driver", "nvidia");
+            // A 256 MiB BAR (no Resizable BAR) and the desktop's 64 MiB in fdinfo.
+            files.Add("/sys/devices/pci/0000:01:00.0/resource", "0x00000000e0000000 0x00000000efffffff 0x0000000000042208\n");
+            files.Add("/proc/7/fdinfo/3", "drm-pdev:\t0000:01:00.0\ndrm-client-id:\t1\ndrm-memory-vram:\t65536 KiB\n");
+        }
+
         SystemSample ReadWith(Gibson::Probe&& probe)
         {
             SystemSample sample;
@@ -63,6 +100,43 @@ namespace Gibson
         EXPECT_DOUBLE_EQ(sample.vramTotal, 8589934592);
         EXPECT_DOUBLE_EQ(sample.vramUsed, 1073741824);
         EXPECT_EQ(sample.vramName, "amdgpu");
+    }
+
+    TEST(VideoProbe, AsksNvmlForNvidiaCardsSoCudaCounts)
+    {
+        FakeFiles files;
+        AddNvidiaCard(files);
+        std::string asked;
+        const GpuMemory card{.total = 25769803776.0, .used = 20401094656.0, .name = "NVIDIA GeForce RTX 3090"};
+        const SystemSample sample = ReadWith(VideoProbe{files, std::make_unique<FakeNvidia>(card, &asked)});
+        EXPECT_EQ(asked, "0000:01:00.0");
+        EXPECT_DOUBLE_EQ(sample.vramTotal, card.total);
+        EXPECT_DOUBLE_EQ(sample.vramUsed, card.used);
+        EXPECT_EQ(sample.vramName, card.name);
+    }
+
+    TEST(VideoProbe, WithoutNvmlFallsBackToTheBarAndFdinfo)
+    {
+        FakeFiles files;
+        AddNvidiaCard(files);
+        const SystemSample sample = ReadWith(VideoProbe{files, std::make_unique<FakeNvidia>(std::nullopt)});
+        EXPECT_DOUBLE_EQ(sample.vramTotal, 256.0 * 1024 * 1024);
+        EXPECT_DOUBLE_EQ(sample.vramUsed, 64.0 * 1024 * 1024);
+        EXPECT_EQ(sample.vramName, "NVIDIA");
+    }
+
+    TEST(VideoProbe, AmdCardsNeverAskNvml)
+    {
+        FakeFiles files;
+        files.AddLink("/sys/class/drm/card0/device", "/sys/devices/pci/0000:03:00.0");
+        files.Add("/sys/devices/pci/0000:03:00.0", "");
+        files.Add("/sys/devices/pci/0000:03:00.0/mem_info_vram_total", "100\n");
+        files.Add("/sys/devices/pci/0000:03:00.0/mem_info_vram_used", "40\n");
+        files.AddLink("/sys/devices/pci/0000:03:00.0/driver", "amdgpu");
+        std::string asked = "none";
+        const SystemSample sample = ReadWith(VideoProbe{files, std::make_unique<FakeNvidia>(GpuMemory{1, 0, "NVIDIA"}, &asked)});
+        EXPECT_EQ(asked, "none");
+        EXPECT_DOUBLE_EQ(sample.vramUsed, 40);
     }
 
     TEST(PressureProbe, ReadsAllThreeStalls)
