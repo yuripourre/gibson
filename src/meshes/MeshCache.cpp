@@ -1,11 +1,17 @@
 #include "MeshCache.h"
 
+#include "MeshLimits.h"
+
+#include <cmath>
 #include <cstring>
 
 namespace Gibson
 {
     namespace
     {
+        // Position, normal and color: nine floats a vertex.
+        constexpr size_t VertexBytes = 9 * 4;
+
         void WriteU32(std::vector<uint8_t>& out, uint32_t v)
         {
             out.push_back(static_cast<uint8_t>(v));
@@ -105,9 +111,23 @@ namespace Gibson
         {
             return std::nullopt;
         }
+        // A mesh may come from another computer: what it claims must be there,
+        // and fit what a model may be, before anything is allocated for it.
+        for (float extent : {mesh.size.x, mesh.size.y, mesh.size.z})
+        {
+            if (!std::isfinite(extent) || extent < 0)
+            {
+                return std::nullopt;
+            }
+        }
         uint32_t vCount = 0;
         uint32_t iCount = 0;
         if (!ReadU32(p, end, vCount) || !ReadU32(p, end, iCount))
+        {
+            return std::nullopt;
+        }
+        const size_t left = static_cast<size_t>(end - p);
+        if (iCount % 3 != 0 || iCount / 3 > MaxModelTriangles || static_cast<uint64_t>(vCount) * VertexBytes + static_cast<uint64_t>(iCount) * 4 != left)
         {
             return std::nullopt;
         }
@@ -139,9 +159,19 @@ namespace Gibson
         mesh.indices.resize(iCount);
         for (uint32_t& idx : mesh.indices)
         {
-            if (!ReadU32(p, end, idx))
+            if (!ReadU32(p, end, idx) || idx >= vCount)
             {
                 return std::nullopt;
+            }
+        }
+        for (const ModelVertex& v : mesh.vertices)
+        {
+            for (int k = 0; k < 3; ++k)
+            {
+                if (!std::isfinite(v.position[k]) || !std::isfinite(v.normal[k]) || !std::isfinite(v.color[k]))
+                {
+                    return std::nullopt;
+                }
             }
         }
         return mesh;

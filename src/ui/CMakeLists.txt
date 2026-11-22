@@ -36,11 +36,13 @@ gibson_package(ui
         sharing/RemoteSessions.cpp
         sharing/ShareFiles.cpp
         sharing/ShareHost.cpp
+        sharing/PrismModels.cpp
         sharing/ShareNotifier.cpp
         sharing/UpdateActions.cpp
         sharing/WorkerActions.cpp
         sharing/UpdateCommands.cpp
         CommandActions.cpp
+        CpuModelActions.cpp
         LookActions.cpp
         ObjectAssigner.cpp
         ObjectEditor.cpp

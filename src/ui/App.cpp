@@ -7,6 +7,7 @@
 #include "Highlights.h"
 #include "KeyboardInput.h"
 #include "PointerInput.h"
+#include "CpuModelActions.h"
 #include "Sharing.h"
 #include "ShellBridge.h"
 #include "Stocks.h"
@@ -56,6 +57,7 @@ namespace Gibson
         , m_keyboard{std::make_unique<KeyboardInput>(m_app)}
         , m_theme{[this](bool dark) { OnThemeChanged(dark); }}
         , m_pause{m_app, [this]() { m_keyboard->ReleaseKeys(); }, [this]() { OnResumed(); }}
+        , m_cpuModel{std::make_unique<CpuModelActions>(m_app)}
         , m_sharing{std::make_unique<Sharing>(m_app)}
         , m_web{std::make_unique<WebTerminals>(m_app)}
         , m_previews{std::make_unique<WindowPreviews>(m_app)}
@@ -125,6 +127,10 @@ namespace Gibson
         m_navigator->Register(m_actions);
         m_worldActions->Register(m_actions);
         m_sharing->Register(m_actions);
+        m_cpuModel->Register(m_actions);
+        // Paired computers show our prism's model, and one that may run commands here can set it.
+        m_cpuModel->SetChanged([this](const std::string& key) { m_sharing->SetLocalPrism(key); });
+        m_sharing->SetPrismApplier([this](const std::string& key) { return m_cpuModel->Apply(key); });
         RegisterWalkAction(m_actions, m_app);
         m_previews->Register(m_actions);
         m_app.landscape.SetLowPower(m_app.config.lowPower);
@@ -217,6 +223,7 @@ namespace Gibson
         }
 
         m_navigator->Start();
+        m_cpuModel->Start();
         m_sharing->Start();
         m_web->Start();
         if (m_app.config.stocks)

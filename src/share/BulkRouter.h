@@ -8,6 +8,7 @@
 #include "GenJobs.h"
 #include "Generation.h"
 #include "GuardedPeerBook.h"
+#include "PrismMeshes.h"
 #include "RemoteExec.h"
 #include "ShareFolderWatch.h"
 #include "ShareFs.h"
@@ -32,6 +33,7 @@ namespace Gibson
         UpdateInbox& updates;
         const GenSettings& gen;
         GenJobs& jobs;
+        const PrismMeshes& prism;
     };
 
     // One connection's requests, from one paired computer.

@@ -221,8 +221,9 @@ namespace Gibson
             const FigureBounds islandPad =
                 PadBounds(island.x - IslandScale().padWidth / 2, island.x + IslandScale().padWidth / 2, island.z, IslandScale().padDepth);
             // A port's model that roams keeps to its island, as the workers do.
+            const auto chosen = context.peerCpuModels.find(peer.fingerprint);
             BuildIsland(peer, island.x, island.z, lit, target, detail, signals, context.dark, context.services, out,
-                {lit ? context.Placer() : FigurePlacer{}, context.now, islandPad});
+                {lit ? context.Placer() : FigurePlacer{}, context.now, islandPad}, chosen != context.peerCpuModels.end() ? chosen->second : nullptr);
             const float padTop = IslandScale().padHeight;
             BuildWorkers(peer, {island.x + IslandWorkerX, island.z + IslandWorkerZ, IslandWorkerStep, IslandWorkerHeight, padTop, islandPad}, lit,
                 context.now, now, context.dark, out, raised, context.Placer(), context.walkers && context.walkers->Roaming());

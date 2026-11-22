@@ -109,6 +109,96 @@ namespace Gibson
         });
     }
 
+    void ShareService::FetchPrismMesh(const std::string& fingerprint, const std::string& key,
+        std::function<void(bool ok, std::vector<uint8_t> mesh, const std::string& error)> done)
+    {
+        std::string address;
+        uint16_t port = 0;
+        if (!m_running || !ValidMeshKey(key) || !m_table.Paired(fingerprint) || !m_table.Where(fingerprint, address, port))
+        {
+            done(false, {}, Unreachable);
+            return;
+        }
+        m_pool.Spawn([this, fingerprint, key, address, port, done] {
+            auto fail = [this, done](const std::string& why) {
+                m_pool.Post([done, why] { done(false, {}, why); });
+            };
+            std::string error;
+            TrackedChannel channel = m_client.Connect(address, port, fingerprint, error);
+            if (!channel)
+            {
+                fail("Could not connect.");
+                return;
+            }
+            Fields reply;
+            if (!channel->WriteFrame({"PRISMMESH", key}) || !channel->ReadFrame(reply) || reply.size() < 2 || reply[0] != "OK")
+            {
+                fail(BulkClient::ReasonOf(reply));
+                return;
+            }
+            const uint64_t size = Number(reply[1]);
+            if (size == 0 || size > MaxPrismMeshBytes)
+            {
+                fail("That model is too big for a prism.");
+                return;
+            }
+            std::vector<uint8_t> mesh(static_cast<size_t>(size));
+            if (!channel->ReadExactly(reinterpret_cast<char*>(mesh.data()), mesh.size()))
+            {
+                fail("The model did not arrive whole.");
+                return;
+            }
+            if (Sha256Hex(std::string_view(reinterpret_cast<const char*>(mesh.data()), mesh.size())) != key)
+            {
+                fail("The model did not arrive whole.");
+                return;
+            }
+            m_pool.Post([done, mesh = std::move(mesh)]() mutable { done(true, std::move(mesh), {}); });
+        });
+    }
+
+    void ShareService::SetPeerPrism(const std::string& fingerprint, const std::string& key, std::vector<uint8_t> mesh,
+        std::function<void(bool ok, const std::string& error)> done)
+    {
+        std::string address;
+        uint16_t port = 0;
+        const bool clearing = key.empty() && mesh.empty();
+        if (!m_running || (!clearing && (!ValidMeshKey(key) || mesh.empty() || mesh.size() > MaxPrismMeshBytes)) || !m_table.Paired(fingerprint) ||
+            !m_table.Where(fingerprint, address, port))
+        {
+            done(false, Unreachable);
+            return;
+        }
+        m_pool.Spawn([this, fingerprint, key, mesh = std::move(mesh), clearing, address, port, done] {
+            auto finish = [this, done](bool ok, const std::string& why) {
+                m_pool.Post([done, ok, why] { done(ok, why); });
+            };
+            std::string error;
+            TrackedChannel channel = m_client.Connect(address, port, fingerprint, error);
+            if (!channel)
+            {
+                finish(false, "Could not connect.");
+                return;
+            }
+            Fields reply;
+            if (clearing)
+            {
+                const bool ok = channel->WriteFrame({"SETPRISM"}) && channel->ReadFrame(reply) && !reply.empty() && reply[0] == "OK";
+                finish(ok, ok ? std::string{} : BulkClient::ReasonOf(reply));
+                return;
+            }
+            if (!channel->WriteFrame({"SETPRISM", key, std::to_string(mesh.size())}) || !channel->ReadFrame(reply) || reply.empty() || reply[0] != "OK")
+            {
+                finish(false, BulkClient::ReasonOf(reply));
+                return;
+            }
+            reply.clear();
+            const bool ok = channel->WriteAll(reinterpret_cast<const char*>(mesh.data()), mesh.size()) && channel->ReadFrame(reply) && !reply.empty() &&
+                reply[0] == "OK";
+            finish(ok, ok ? std::string{} : BulkClient::ReasonOf(reply));
+        });
+    }
+
     void ShareService::Send(const std::string& fingerprint, std::vector<std::string> paths, std::function<void(const SendProgress&)> progress)
     {
         std::string address;

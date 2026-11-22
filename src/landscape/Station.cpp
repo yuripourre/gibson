@@ -255,19 +255,35 @@ namespace Gibson
             Lighten(signals.stone, scale.padLighten)));
     }
 
+    float AddPrismModel(LandGeometry& out, const std::shared_ptr<const ModelMesh>& model, float x, float apexY, float z, float size, bool lit)
+    {
+        // Unlit, it greys as the prism does.
+        constexpr float Unlit = 0.5f;
+        if (!model || model->size.y <= 0)
+        {
+            return apexY;
+        }
+        const float scale = std::min(PrismModelHeight * size / model->size.y, PrismModelWidth * size / std::max({model->size.x, model->size.z, 1e-3f}));
+        const float tint = lit ? 1.0f : Unlit;
+        AddModelInstance(out, model, {{x, apexY, z}, scale, {tint, tint, tint}, 0});
+        return apexY + scale * model->size.y;
+    }
+
     float BuildStationCore(float x, float z, const StationScale& scale, bool lit, PadRim pad, float cpuLoad, float memoryFill, float swapFill,
         const Signals& signals, LandGeometry& out, std::vector<LandBox>* boxes, const std::string& namePrefix, const std::string& target,
-        const std::string& cpuDetail, const std::string& memoryDetail, const std::string& swapDetail)
+        const std::string& cpuDetail, const std::string& memoryDetail, const std::string& swapDetail, const std::shared_ptr<const ModelMesh>& prismModel)
     {
         BuildStationPad(x, z, scale, pad, out);
         const float pz = z + scale.pieceZ;
         const Vec3 cpuGlow = lit ? LoadColor(signals, cpuLoad) : signals.stone;
         const float top = BuildPyramid(x, scale.padHeight, pz, scale.size, cpuGlow, out, lit ? 0.15f + 0.35f * cpuLoad : 0);
+        // The CPU's hover box reaches through the model on it.
+        const float crown = AddPrismModel(out, prismModel, x, top, pz, scale.size, lit);
         const float half = PyramidBaseWidth * scale.size / 2;
         if (boxes != nullptr && !namePrefix.empty())
         {
-            boxes->push_back({{x - half, scale.padHeight, pz - half}, {x + half, top, pz + half},
-                {namePrefix + " · CPU", cpuDetail, {x, top, pz}, 0, target}});
+            boxes->push_back({{x - half, scale.padHeight, pz - half}, {x + half, crown, pz + half},
+                {namePrefix + " · CPU", cpuDetail, {x, crown, pz}, 0, target}});
         }
 
         const float tz = z + scale.tankZ;

@@ -71,4 +71,7 @@ namespace Gibson
     // GENATTACH, GENFETCH, GENCANCEL, GENREMOVE (the detached jobs kept here),
     // gated by `generate` alone.
     std::unique_ptr<Plugin> MakeGenPlugin();
+    // The model on the CPU prism: PRISMMESH (the mesh shown, open to every
+    // paired computer) and SETPRISM (a new one, or none), gated by `remote-commands`.
+    std::unique_ptr<Plugin> MakePrismPlugin();
 }

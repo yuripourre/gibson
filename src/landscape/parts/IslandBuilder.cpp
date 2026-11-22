@@ -52,7 +52,7 @@ namespace Gibson
     }
 
     void BuildIsland(const PeerView& peer, float x, float z, bool lit, const std::string& target, const std::string& detail, const Signals& signals,
-        bool dark, const ServiceCatalog* services, LandGeometry& out, const ModelRoam& roam)
+        bool dark, const ServiceCatalog* services, LandGeometry& out, const ModelRoam& roam, const std::shared_ptr<const ModelMesh>& prismModel)
     {
         const bool known = lit && peer.stats.known;
         const StationScale scale = IslandScale();
@@ -64,7 +64,7 @@ namespace Gibson
                                           : std::string("CPU");
         const std::string memoryText = known ? FormatSize(peer.stats.memUsed) + " of " + FormatSize(peer.stats.memTotal) : std::string("Memory");
         std::vector<LandBox> boxes;
-        BuildStationCore(x, z, scale, lit, pad, cpu, memory, -1, signals, out, &boxes, peer.name, target, cpuText, memoryText, {});
+        BuildStationCore(x, z, scale, lit, pad, cpu, memory, -1, signals, out, &boxes, peer.name, target, cpuText, memoryText, {}, prismModel);
         out.boxes.push_back({{x - scale.padWidth / 2, 0, z - scale.padDepth / 2}, {x + scale.padWidth / 2, scale.padHeight, z + scale.padDepth / 2},
             {peer.name, detail, {x, scale.padHeight, z}, 0, target}});
         for (LandBox& box : boxes)

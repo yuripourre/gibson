@@ -61,6 +61,14 @@ namespace Gibson
         void Handle(ControlSession& session, const Fields& frame) override;
     };
 
+    // The model on the other computer's CPU prism (PRISMMODEL).
+    class PrismModelHandler : public ControlHandler
+    {
+    public:
+        std::string_view Verb() const override { return "PRISMMODEL"; }
+        void Handle(ControlSession& session, const Fields& frame) override;
+    };
+
     // The other computer's shared folder changed.
     class GenerationHandler : public ControlHandler
     {

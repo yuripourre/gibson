@@ -18,6 +18,6 @@ namespace Gibson
 
     void CpuPart::Build(LandContext& context, LandGeometry& out) const
     {
-        BuildObelisk(context.district, m_state, *context.snapshot, context.dark, out);
+        BuildObelisk(context.district, m_state, *context.snapshot, context.dark, out, context.cpuModel);
     }
 }

@@ -32,6 +32,7 @@ namespace Gibson
         , m_runs{app, m_host, m_directory, m_notifier}
         , m_updates{app, m_host, m_directory, m_notifier}
         , m_workers{app, m_host, m_notifier}
+        , m_prisms{app, m_host, m_notifier}
     {
     }
 
@@ -61,6 +62,9 @@ namespace Gibson
         callbacks.updateReceived = [this](const std::string& sender, const std::string& archive, bool needsApproval) {
             m_updates.OnReceived(sender, archive, needsApproval);
         };
+        callbacks.prismSet = [this](const std::string& sender, const std::string& key, const std::vector<uint8_t>& mesh) {
+            m_prisms.OnSet(sender, key, mesh);
+        };
         callbacks.watchedChanged = [this](bool) { m_app.marks->ApplyRunning(); };
         callbacks.shareChanged = [this](const std::string& fingerprint) {
             const Folder& here = m_app.navigator->Stack().back();
@@ -78,6 +82,7 @@ namespace Gibson
             return m_remote.ListRemote(uri, showHidden, maxItems, std::move(done));
         });
         m_notifier.Start();
+        m_prisms.Start();
         m_app.world.SetChanged([this] { PushSharedCommands(); });
         PushSharedCommands();
         SetWatching(!m_app.paused);
@@ -183,6 +188,7 @@ namespace Gibson
             std::cout << std::endl;
         }
         m_directory.Set(peers);
+        m_prisms.OnPeers(peers);
         m_app.landscape.SetPeers(std::move(peers));
         m_app.frames->Ambient();
     }
@@ -194,6 +200,7 @@ namespace Gibson
         m_runs.Register(actions);
         m_updates.Register(actions);
         m_workers.Register(actions);
+        m_prisms.Register(actions);
         actions.Add("toggle-remote-commands", [this](const std::string&) { ToggleRemoteCommands(); });
     }
 

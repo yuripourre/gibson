@@ -63,6 +63,7 @@ set(GIBSON_WORLD_TESTS
     world/ConfigTest.cpp
     world/ThumbnailsTest.cpp
     world/FileSystemTest.cpp
+    world/ModelStoreTest.cpp
     world/NavigationTest.cpp
     world/ObjectKindsTest.cpp
     world/ReceivedPathTest.cpp

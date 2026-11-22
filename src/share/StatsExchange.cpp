@@ -171,6 +171,31 @@ namespace Gibson
         m_links.SendToSubscribers(EncodeWebPort(port));
     }
 
+    void StatsExchange::SetPrismModel(const std::string& key)
+    {
+        {
+            std::lock_guard lock(m_mutex);
+            if (m_prismModel == key)
+            {
+                return;
+            }
+            m_prismModel = key;
+        }
+        m_links.SendToSubscribers(EncodePrismModel(key));
+    }
+
+    Fields StatsExchange::SharedPrismModelFrame() const
+    {
+        std::lock_guard lock(m_mutex);
+        return EncodePrismModel(m_prismModel);
+    }
+
+    std::string StatsExchange::PrismModel() const
+    {
+        std::lock_guard lock(m_mutex);
+        return m_prismModel;
+    }
+
     std::optional<Fields> StatsExchange::SharedWebPortFrame() const
     {
         std::lock_guard lock(m_mutex);

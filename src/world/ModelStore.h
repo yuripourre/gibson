@@ -32,6 +32,20 @@ namespace Gibson
 
         std::shared_ptr<const ModelMesh> Get(const std::string& key) const;
 
+        // Whether `<key>.mesh` is here.
+        bool Has(const std::string& key) const;
+        // The stored mesh's bytes, as another computer is sent them; empty when not here.
+        std::vector<uint8_t> Bytes(const std::string& key) const;
+        // Keeps a mesh another computer sent: only when `bytes` are what `key`
+        // names (their SHA-256), no bigger than MaxMeshBytes, and decode to a
+        // sound mesh (DecodeMesh). Writes `<key>.mesh`; false otherwise.
+        bool Adopt(const std::string& key, const std::vector<uint8_t>& bytes);
+
+        // A stored mesh is at most this big; 8000 triangles take well under it.
+        static constexpr size_t MaxMeshBytes = 2 * 1024 * 1024;
+        // Whether `text` could be a key: 64 lowercase hex digits.
+        static bool IsKey(const std::string& text);
+
     private:
         std::shared_ptr<const ModelMesh> LoadOne(const std::string& key);
         void Remember(const std::unordered_map<std::string, std::shared_ptr<const ModelMesh>>& loaded);

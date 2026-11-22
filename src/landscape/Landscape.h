@@ -94,6 +94,10 @@ namespace Gibson
         void SetRecall(bool recall);
         // The services recognised by port, shown on the plates; must outlive the landscape.
         void SetServices(const ServiceCatalog* services);
+        // The model on this computer's CPU prism; null for a plain one.
+        void SetCpuModel(std::shared_ptr<const ModelMesh> model);
+        // The model each other computer chose for its prism, by fingerprint.
+        void SetPeerCpuModels(std::map<std::string, std::shared_ptr<const ModelMesh>> models);
         // The beacon of browser terminals on this computer's pad; `detail` is what hovering it says.
         void SetWebTerminals(bool on, std::string detail);
         // S&P 500 and MSFT candles for the island past the river. Empty draws nothing.

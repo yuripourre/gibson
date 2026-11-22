@@ -139,6 +139,20 @@ namespace Gibson
         EXPECT_TRUE(parsed->ports.empty());
     }
 
+    TEST(PrismModel, RoundTripsAKeyOrNone)
+    {
+        const std::string key(64, 'c');
+        EXPECT_EQ(ParsePrismModel(EncodePrismModel(key)), std::optional<std::string>{key});
+        EXPECT_EQ(ParsePrismModel(EncodePrismModel("")), std::optional<std::string>{""});
+        // Fields past the key are for later versions.
+        EXPECT_EQ(ParsePrismModel({"PRISMMODEL", key, "later"}), std::optional<std::string>{key});
+        // Not a key: refused, so nothing but 64 hex digits is ever looked up or fetched.
+        EXPECT_FALSE(ParsePrismModel({"PRISMMODEL", "../../etc/passwd"}));
+        EXPECT_FALSE(ParsePrismModel({"PRISMMODEL", std::string(64, 'C')}));
+        EXPECT_FALSE(ParsePrismModel({"PRISMMODEL", std::string(63, 'c')}));
+        EXPECT_FALSE(ParsePrismModel({"WEBPORT", key}));
+    }
+
     TEST(WebPort, RoundTripsIncludingOff)
     {
         EXPECT_EQ(ParseWebPort(EncodeWebPort(47616)), std::optional<uint16_t>{47616});

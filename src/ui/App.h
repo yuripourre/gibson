@@ -30,6 +30,7 @@ namespace Gibson
     // PauseControl, the ActionRegistry, and the development hooks.
     class KeyboardInput;
     class PointerInput;
+    class CpuModelActions;
     class Sharing;
     class StocksFeed;
     class WebTerminals;
@@ -81,6 +82,8 @@ namespace Gibson
         std::unique_ptr<KeyboardInput> m_keyboard;
         ThemeWatch m_theme;
         PauseControl m_pause;
+        // The model on the CPU prism; sharing's callbacks reach it, so it is above.
+        std::unique_ptr<CpuModelActions> m_cpuModel;
         // Last, so that it goes first: its callbacks reach the parts above.
         std::unique_ptr<Sharing> m_sharing;
         std::unique_ptr<WebTerminals> m_web;

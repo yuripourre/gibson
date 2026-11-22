@@ -27,6 +27,7 @@ namespace Gibson
         {
             session.link.Enqueue(*web);
         }
+        session.link.Enqueue(session.services.stats.SharedPrismModelFrame());
         ControlServices& services = session.services;
         session.Post([&services, peer = session.peer] {
             services.stats.CheckWatched();
@@ -120,6 +121,20 @@ namespace Gibson
                 if (services.events.webPort)
                 {
                     services.events.webPort(peer, port);
+                }
+            });
+        }
+    }
+
+    void PrismModelHandler::Handle(ControlSession& session, const Fields& frame)
+    {
+        if (auto key = ParsePrismModel(frame))
+        {
+            ControlServices& services = session.services;
+            session.Post([&services, peer = session.peer, key = std::move(*key)] {
+                if (services.events.prismModel)
+                {
+                    services.events.prismModel(peer, key);
                 }
             });
         }

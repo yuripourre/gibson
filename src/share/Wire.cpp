@@ -245,6 +245,38 @@ namespace Gibson
         return static_cast<uint16_t>(port);
     }
 
+    Fields EncodePrismModel(const std::string& key)
+    {
+        if (key.empty())
+        {
+            return {"PRISMMODEL"};
+        }
+        return {"PRISMMODEL", key};
+    }
+
+    std::optional<std::string> ParsePrismModel(const Fields& fields)
+    {
+        if (fields.empty() || fields[0] != "PRISMMODEL")
+        {
+            return std::nullopt;
+        }
+        if (fields.size() == 1 || fields[1].empty())
+        {
+            return std::string{};
+        }
+        if (!ValidMeshKey(fields[1]))
+        {
+            return std::nullopt;
+        }
+        return fields[1];
+    }
+
+    bool ValidMeshKey(std::string_view key)
+    {
+        constexpr size_t Sha256HexChars = 64;
+        return key.size() == Sha256HexChars && std::all_of(key.begin(), key.end(), [](char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); });
+    }
+
     Fields EncodePortNames(const std::vector<PeerPortName>& names)
     {
         const size_t count = std::min(names.size(), MaxPeerPorts);

@@ -28,6 +28,8 @@ namespace Gibson
     //   stocks=false               S&P 500 and MSFT on an island past the river (off until set)
     //   stocks-range=1d            how far back the candles go: 1d, 3d or 7d
     //   stocks-pace=1h             how often they are fetched: 1h, 1m or 5s
+    //   cpu-model=                 a model on top of the CPU prism, shown to paired computers too:
+    //                              a model file (~/models/robot.glb), or the key Gibson saved it as
     //   updates=ask                a paired computer sends a new Gibson: ask, auto (build it
     //                              without asking) or off
     //   generate=false             paired computers may run generation jobs here (full access as you)
@@ -71,6 +73,9 @@ namespace Gibson
         std::string stockSpan{"1d"};
         // "1h", "1m" or "5s". How often they are fetched.
         std::string stockPace{"1h"};
+        // The model on the CPU prism: a model file (home expanded), or a
+        // ModelStore key; empty for a plain prism.
+        std::string cpuModel;
         // What to do with a new Gibson a paired computer sends: "ask", "auto" or "off".
         std::string updates{"ask"};
         // Paired computers may run asset generation jobs here, through `genCommand`
@@ -119,5 +124,8 @@ namespace Gibson
         static bool SaveStockSpan(const std::string& span);
         static std::optional<std::string> WithStockPace(const std::string& data, const std::string& pace);
         static bool SaveStockPace(const std::string& pace);
+        // The same for cpu-model (empty clears it).
+        static std::optional<std::string> WithCpuModel(const std::string& data, const std::string& model);
+        static bool SaveCpuModel(const std::string& model);
     };
 }

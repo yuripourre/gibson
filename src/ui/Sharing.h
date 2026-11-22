@@ -5,6 +5,7 @@
 #include "actions/ActionRegistry.h"
 #include "sharing/DoorActions.h"
 #include "sharing/PeerDirectory.h"
+#include "sharing/PrismModels.h"
 #include "sharing/RemoteFiles.h"
 #include "sharing/RemoteRuns.h"
 #include "sharing/ShareHost.h"
@@ -12,6 +13,7 @@
 #include "sharing/UpdateActions.h"
 #include "sharing/WorkerActions.h"
 
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -87,6 +89,11 @@ namespace Gibson
         std::string OwnShareUri() const { return m_host.OwnShareUri(); }
         const std::vector<PeerView>& Peers() const { return m_directory.All(); }
 
+        // The model on our CPU prism, for paired computers to show (empty: plain).
+        void SetLocalPrism(const std::string& key) { m_prisms.SetLocal(key); }
+        // How a model a paired computer sets on our prism is worn here.
+        void SetPrismApplier(std::function<bool(const std::string& key)> apply) { m_prisms.SetApplier(std::move(apply)); }
+
     private:
         void OnPeers(std::vector<PeerView> peers);
         // Hands the service the commands marked as shared.
@@ -102,6 +109,7 @@ namespace Gibson
         RemoteRuns m_runs;
         UpdateActions m_updates;
         WorkerActions m_workers;
+        PrismModels m_prisms;
         // What was last handed to the service.
         PeerStats m_sent;
         // Ports of services installed here, rechecked now and then while watched.

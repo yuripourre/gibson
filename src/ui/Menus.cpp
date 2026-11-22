@@ -74,9 +74,27 @@ namespace Gibson
             {
                 menu.back().insert(menu.back().begin() + 2, {"Open Terminals in _Browser", "peer-web"});
             }
+            MenuSection prism;
+            prism.push_back({"Set _Model on Its Prism…", "peer-cpu-model-set"});
+            if (context.prismModel)
+            {
+                prism.push_back({"P_lain Prism There", "peer-cpu-model-clear"});
+            }
+            menu.push_back(std::move(prism));
         }
         menu.push_back({{"_Forget This Computer", "peer-forget"}});
         return menu;
+    }
+
+    Menu CpuMenu(bool hasModel)
+    {
+        MenuSection section;
+        section.push_back({"Set _Model on the Prism…", "cpu-model-set"});
+        if (hasModel)
+        {
+            section.push_back({"_Plain Prism", "cpu-model-clear"});
+        }
+        return {section};
     }
 
     MenuSection RunOnSection(const std::vector<std::string>& computers)
@@ -103,7 +121,12 @@ namespace Gibson
     {
         if (context.self)
         {
-            return context.busy ? Menu{{{"_Stop the Job", "worker-stop"}}} : Menu{};
+            Menu menu;
+            if (context.busy)
+            {
+                menu.push_back({{"_Stop the Job", "worker-stop"}});
+            }
+            return menu;
         }
         if (!context.reachable)
         {

@@ -182,6 +182,9 @@ namespace Gibson
         std::vector<PeerPortName> portNames;
         // The port it serves browser terminals on, for http://<address>:<webPort> (0: none, or an older Gibson).
         uint16_t webPort{};
+        // The model it chose for its CPU prism: the key (SHA-256) of its mesh,
+        // fetched with PRISMMESH (empty: a plain prism, or an older Gibson).
+        std::string prismModel;
     };
 
     // Every generation job running on it, the one that has run longest first.

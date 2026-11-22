@@ -9,7 +9,9 @@
 
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <optional>
+#include <string>
 #include <vector>
 
 namespace Gibson
@@ -34,6 +36,10 @@ namespace Gibson
         Random* random{};
         // What a listening port is known as (Ollama...); may be null.
         const ServiceCatalog* services{};
+        // The model on this computer's CPU prism (cpu-model), and on each
+        // other computer's, by fingerprint, as it chose; none for a plain prism.
+        std::shared_ptr<const ModelMesh> cpuModel;
+        std::map<std::string, std::shared_ptr<const ModelMesh>> peerCpuModels;
 
         // Owned by the landscape; parts add pulses and read the commands.
         std::vector<Pulse>* pulses{};

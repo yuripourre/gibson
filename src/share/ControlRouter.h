@@ -33,6 +33,8 @@ namespace Gibson
         std::function<void(const std::string& fingerprint, const std::vector<PeerPortName>& names)> portNames;
         // Where it serves its browser terminals (0: nowhere).
         std::function<void(const std::string& fingerprint, uint16_t port)> webPort;
+        // The key of the model on its CPU prism (empty: a plain one).
+        std::function<void(const std::string& fingerprint, const std::string& key)> prismModel;
         // It asked for our stats (its window shows).
         std::function<void(const std::string& fingerprint)> subscribed;
         std::function<void(const std::string& fingerprint, bool asleep)> goodbye;

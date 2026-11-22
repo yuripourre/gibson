@@ -60,6 +60,8 @@ namespace Gibson
             // This computer's own job, each time its view changed while one ran.
             std::vector<PeerGenJob> ownJobSeen;
             std::atomic<bool> sawGenProgress{false};
+            // Each prism set here by another computer: sender, key, how many bytes.
+            std::vector<std::string> prismSets;
             ShareSettings settings;
             ShareCallbacks callbacks;
             std::unique_ptr<ShareService> service;
@@ -122,6 +124,9 @@ namespace Gibson
                     receivedFrom.push_back(sender + ":" + std::to_string(count));
                 };
                 callbacks.watchedChanged = [this](bool watching) { watched.push_back(watching); };
+                callbacks.prismSet = [this](const std::string& sender, const std::string& key, const std::vector<uint8_t>& mesh) {
+                    prismSets.push_back(sender + ":" + key + ":" + std::to_string(mesh.size()));
+                };
                 service = std::make_unique<ShareService>(settings, callbacks);
             }
 
@@ -461,6 +466,89 @@ namespace Gibson
         // Turned off, it says so, and the other computer forgets it.
         pair.b.service->SetLocalWebPort(0);
         ASSERT_TRUE(TestSupport::RunUntil([&] { return pair.a.Other()->webPort == 0; }, WaitMs));
+    }
+
+    TEST(Service, ThePrismModelReachesWatchersAndItsMeshIsServedAlone)
+    {
+        PairedPair pair;
+        ASSERT_TRUE(pair.Pair());
+        const std::vector<uint8_t> mesh{'G', 'B', 'M', '1', 7, 7, 7};
+        const std::string key = Sha256Hex(std::string_view(reinterpret_cast<const char*>(mesh.data()), mesh.size()));
+        const std::string other(64, 'e');
+        pair.b.service->SetPrismMeshReader([&](const std::string& asked) { return asked == key || asked == other ? mesh : std::vector<uint8_t>{}; });
+        // Set before anyone watches: it comes with the subscription.
+        pair.b.service->SetLocalPrismModel(key);
+        pair.a.service->SetWatching(true);
+        ASSERT_TRUE(TestSupport::RunUntil([&] { return pair.a.Other() && pair.a.Other()->prismModel == key; }, WaitMs));
+
+        bool done = false;
+        bool ok = false;
+        std::vector<uint8_t> got;
+        pair.a.service->FetchPrismMesh(pair.b.service->Fingerprint(), key, [&](bool success, std::vector<uint8_t> bytes, const std::string&) {
+            ok = success;
+            got = std::move(bytes);
+            done = true;
+        });
+        ASSERT_TRUE(TestSupport::RunUntil([&] { return done; }, WaitMs));
+        EXPECT_TRUE(ok);
+        EXPECT_EQ(got, mesh);
+
+        // Only the one shown: any other key is refused, even one the reader would give.
+        done = false;
+        std::string error;
+        pair.a.service->FetchPrismMesh(pair.b.service->Fingerprint(), other, [&](bool success, std::vector<uint8_t>, const std::string& why) {
+            ok = success;
+            error = why;
+            done = true;
+        });
+        ASSERT_TRUE(TestSupport::RunUntil([&] { return done; }, WaitMs));
+        EXPECT_FALSE(ok);
+        EXPECT_NE(error.find("not on its prism"), std::string::npos);
+
+        // Back to plain: watchers forget it.
+        pair.b.service->SetLocalPrismModel("");
+        ASSERT_TRUE(TestSupport::RunUntil([&] { return pair.a.Other()->prismModel.empty(); }, WaitMs));
+    }
+
+    TEST(Service, APrismIsSetOnlyWhereRemoteCommandsAreOn)
+    {
+        PairedPair pair;
+        ASSERT_TRUE(pair.Pair());
+        const std::vector<uint8_t> mesh{'G', 'B', 'M', '1', 1, 2, 3};
+        const std::string key = Sha256Hex(std::string_view(reinterpret_cast<const char*>(mesh.data()), mesh.size()));
+        const auto set = [&](const std::string& withKey, std::vector<uint8_t> bytes) {
+            bool done = false;
+            std::pair<bool, std::string> result;
+            pair.a.service->SetPeerPrism(pair.b.service->Fingerprint(), withKey, std::move(bytes), [&](bool ok, const std::string& error) {
+                result = {ok, error};
+                done = true;
+            });
+            EXPECT_TRUE(TestSupport::RunUntil([&] { return done; }, WaitMs));
+            return result;
+        };
+
+        pair.b.service->SetRemoteCommands(false);
+        const auto refused = set(key, mesh);
+        EXPECT_FALSE(refused.first);
+        EXPECT_NE(refused.second.find("Remote commands are off"), std::string::npos);
+        EXPECT_TRUE(pair.b.prismSets.empty());
+
+        pair.b.service->SetRemoteCommands(true);
+        EXPECT_TRUE(set(key, mesh).first);
+        ASSERT_TRUE(TestSupport::RunUntil([&] { return pair.b.prismSets.size() == 1; }, WaitMs));
+        EXPECT_NE(pair.b.prismSets[0].find(":" + key + ":7"), std::string::npos);
+
+        // Bytes that are not what the key names are refused there.
+        std::vector<uint8_t> bent = mesh;
+        bent.back() = 9;
+        const auto broken = set(key, bent);
+        EXPECT_FALSE(broken.first);
+        EXPECT_NE(broken.second.find("did not arrive whole"), std::string::npos);
+
+        // And back to plain.
+        EXPECT_TRUE(set("", {}).first);
+        ASSERT_TRUE(TestSupport::RunUntil([&] { return pair.b.prismSets.size() == 2; }, WaitMs));
+        EXPECT_NE(pair.b.prismSets[1].find("::0"), std::string::npos);
     }
 
     TEST(Service, AGoodbyeShowsTheDoorAsTurnedOff)

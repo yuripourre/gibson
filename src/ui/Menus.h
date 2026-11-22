@@ -45,8 +45,15 @@ namespace Gibson
         bool reachable{};
         // It serves browser terminals.
         bool web{};
+        // It wears a model on its CPU prism.
+        bool prismModel{};
     };
+    // A paired computer in reach can also be given a model for its CPU prism
+    // (peer-cpu-model-set; it must allow remote commands), or have it taken off.
     Menu DoorMenu(const DoorContext& context);
+
+    // This computer's CPU prism: a model to stand on it, or back to a plain one.
+    Menu CpuMenu(bool hasModel);
 
     // The stock island: how far back the candles go, how often they are fetched,
     // and a fetch right now. `span` is "1d", "3d" or "7d"; `pace` is "1h", "1m" or "5s".

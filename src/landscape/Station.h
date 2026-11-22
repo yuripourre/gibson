@@ -5,6 +5,7 @@
 #include "Theme.h"
 
 #include <cstddef>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -126,11 +127,20 @@ namespace Gibson
     void BuildStationDisks(float rowX, float rowZ, float baseY, const StationScale& scale, Vec3 frame, const Signals& signals,
         const std::vector<StationDisk>& disks, LandGeometry& out, const std::string& target = {});
 
-    // CPU + memory (+ swap when `swapFill` >= 0) on a pad at (x, z).
+    // The model a computer chose for its CPU prism, standing on the apex at
+    // (x, apexY, z): no taller than PrismModelHeight and no wider than
+    // PrismModelWidth (times `size`, the station's scale), facing the front,
+    // dimmed while the computer is not `lit`. Returns its top (`apexY` without one).
+    inline constexpr float PrismModelHeight = 0.7f;
+    inline constexpr float PrismModelWidth = 0.6f;
+    float AddPrismModel(LandGeometry& out, const std::shared_ptr<const ModelMesh>& model, float x, float apexY, float z, float size, bool lit);
+
+    // CPU + memory (+ swap when `swapFill` >= 0) on a pad at (x, z), with
+    // `prismModel` (if any) on top of the CPU prism. Returns the prism's apex.
     float BuildStationCore(float x, float z, const StationScale& scale, bool lit, PadRim pad, float cpuLoad, float memoryFill, float swapFill,
         const Signals& signals, LandGeometry& out, std::vector<LandBox>* boxes = nullptr, const std::string& namePrefix = {},
         const std::string& target = {}, const std::string& cpuDetail = {}, const std::string& memoryDetail = {},
-        const std::string& swapDetail = {});
+        const std::string& swapDetail = {}, const std::shared_ptr<const ModelMesh>& prismModel = nullptr);
 
     void BuildStationVideo(float x, float z, const StationScale& scale, bool lit, float vramFill, const Signals& signals, LandGeometry& out,
         std::vector<LandBox>* boxes = nullptr, const std::string& namePrefix = {}, const std::string& target = {}, const std::string& detail = {});

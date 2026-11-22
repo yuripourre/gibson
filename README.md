@@ -505,6 +505,15 @@ else needs setting up: each one appears as a smaller station pad in front of the
   block and fullest disks live, but only while your window is showing, and a computer
   that is off, asleep or out of reach is shown grey with that said, with when
   it was last seen.
+- **A model on its prism.** Right-click this computer's CPU prism and choose
+  Set Model on the Prism… to stand a 3D model (`.glb`, `.gltf`, `.obj`, `.stl`)
+  on top of it, or Plain Prism to take it off; `cpu-model=` in gibson.conf
+  names it too. Paired computers show it on your island's prism: they learn
+  which one (a `PRISMMODEL` control frame) and fetch its mesh once
+  (`PRISMMESH`, the fitted mesh of at most 8000 triangles, never your file,
+  checked against its SHA-256). On a paired computer with remote commands on,
+  right-click its island for Set Model on Its Prism… (`SETPRISM`); it tells
+  its user who set it.
 - **Run commands there.** Off until you choose Allow Remote Commands on the
   floor's menu of the computer that should obey (it asks first, and takes
   effect at once; Stop Remote Commands turns it off), or set
@@ -740,7 +749,9 @@ keepalive.
 What is exposed: only the shared folder (`share=`, listing and reading, with no
 following of links out of it), to computers you have paired; and, with
 `remote-commands=true`, the ability to run anything as you (verb `EXEC`, a
-pty over a TLS connection; the list of shared commands is verb `CMDS`); and,
+pty over a TLS connection; the list of shared commands is verb `CMDS`) and to
+set the model on your CPU prism (`SETPRISM`); the mesh of the model shown there
+(`PRISMMESH`, that one alone); and,
 with `generate=true`, running the worker on the jobs they send (verbs `GEN`,
 `GENSTART` and `GENCAPS`) and listing, following, fetching, cancelling and
 removing the detached ones (`GENSTATUS`, `GENJOBS`, `GENATTACH`, `GENFETCH`,
@@ -842,6 +853,7 @@ low-power=false                  # for a weak computer (see On a weak computer);
 terminal=ptyxis --               # runs commands; default: the first of ptyxis, gnome-terminal, kgx, konsole found
 world=~/.config/gibson/world.ini # the placed objects
 models=~/.local/share/gibson/models # cached 3D looks
+cpu-model=                       # a model on the CPU prism, shown to paired computers: a file (~/robot.glb) or the key it was saved as
 sharing=true                     # the doors to other computers running Gibson
 share=~/Public                   # the folder other computers can browse and send into
 remote-commands=false            # let paired computers run commands here (full access as you)

@@ -3,6 +3,7 @@
 #include "handlers/ExecHandler.h"
 #include "handlers/GenHandler.h"
 #include "handlers/GenJobHandlers.h"
+#include "handlers/PrismHandlers.h"
 #include "handlers/UpdateHandler.h"
 
 namespace Gibson
@@ -63,6 +64,21 @@ namespace Gibson
             }
         };
 
+        class PrismPlugin : public Plugin
+        {
+        public:
+            std::string_view Id() const override { return "prism"; }
+
+            void Contribute(PluginHost& host) override
+            {
+                // The model shown is shown to every paired computer; setting it is a remote command.
+                host.AddVerb(std::make_unique<PrismMeshHandler>());
+                const VerbGate remote{[](const BulkServices& services) { return services.exec.enabled.load(); }, "Remote commands are off on that computer."};
+                host.AddVerb(std::make_unique<SetPrismHandler>(1), remote);
+                host.AddVerb(std::make_unique<SetPrismHandler>(3), remote);
+            }
+        };
+
         class GenPlugin : public Plugin
         {
         public:
@@ -110,6 +126,11 @@ namespace Gibson
     std::unique_ptr<Plugin> MakeUpdatePlugin()
     {
         return std::make_unique<UpdatePlugin>();
+    }
+
+    std::unique_ptr<Plugin> MakePrismPlugin()
+    {
+        return std::make_unique<PrismPlugin>();
     }
 
     std::unique_ptr<Plugin> MakeGenPlugin()

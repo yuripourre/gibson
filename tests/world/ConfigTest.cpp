@@ -191,6 +191,22 @@ namespace Gibson
         EXPECT_EQ(Config::Parse(*pace, Defaults(), "/h").stockSpan, "7d");
     }
 
+    TEST(Config, ReadsAndSavesTheCpuModel)
+    {
+        EXPECT_TRUE(Config::Parse("[gibson]\n", Defaults(), "/h").cpuModel.empty());
+        EXPECT_EQ(Config::Parse("[gibson]\ncpu-model=~/models/robot.glb\n", Defaults(), "/h").cpuModel, "/h/models/robot.glb");
+        const std::string key(64, 'a');
+        EXPECT_EQ(Config::Parse("[gibson]\ncpu-model=" + key + "\n", Defaults(), "/h").cpuModel, key);
+        EXPECT_TRUE(Config::Parse("[gibson]\ncpu-model=\n", Defaults(), "/h").cpuModel.empty());
+        const auto saved = Config::WithCpuModel("# mine\n[gibson]\nstocks=false\n", key);
+        ASSERT_TRUE(saved);
+        EXPECT_NE(saved->find("# mine"), std::string::npos);
+        EXPECT_EQ(Config::Parse(*saved, Defaults(), "/h").cpuModel, key);
+        const auto cleared = Config::WithCpuModel(*saved, "");
+        ASSERT_TRUE(cleared);
+        EXPECT_TRUE(Config::Parse(*cleared, Defaults(), "/h").cpuModel.empty());
+    }
+
     TEST(Config, RemoteCommandsAreOnlyOnWhenAsked)
     {
         EXPECT_TRUE(Config::Parse("[gibson]\nremote-commands=true\n", Defaults(), "/h").remoteCommands);

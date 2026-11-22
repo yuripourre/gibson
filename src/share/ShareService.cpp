@@ -74,12 +74,23 @@ namespace Gibson
         , m_discovery{[this](const Beacon& beacon, uint32_t address) { HandleBeacon(beacon, address); }}
         , m_controlServices{m_pool, m_links, m_stats, m_sends, MakePeerEvents()}
         , m_linkManager{m_controlServices, m_protocol.control, m_client, m_identity, m_folder}
-        , m_bulkServer{m_protocol.bulk, BulkServices{m_fs, m_book, m_folder, m_exec, m_sharedCommands, m_updates, m_gen, m_jobs}, m_pool, [this](const BulkReceipt& receipt) { OnBulkReceived(receipt); }}
+        , m_bulkServer{m_protocol.bulk, BulkServices{m_fs, m_book, m_folder, m_exec, m_sharedCommands, m_updates, m_gen, m_jobs, m_prism}, m_pool, [this](const BulkReceipt& receipt) { OnBulkReceived(receipt); }}
     {
         MakeBuiltinProtocol(m_protocol, ProtocolParts{m_selfName, m_pairing, m_linkManager, m_bulkServer});
         AddPlugin(MakeExecPlugin());
         AddPlugin(MakeUpdatePlugin());
         AddPlugin(MakeGenPlugin());
+        AddPlugin(MakePrismPlugin());
+        // From a connection's thread to the app's.
+        m_prism.SetSetter([this](const std::string& peer, const std::string& key, std::vector<uint8_t> mesh) {
+            const std::string sender = m_book.NameOf(peer);
+            m_pool.Post([this, sender, key, mesh = std::move(mesh)] {
+                if (m_callbacks.prismSet)
+                {
+                    m_callbacks.prismSet(sender, key, mesh);
+                }
+            });
+        });
     }
 
     void ShareService::AddPlugin(std::unique_ptr<Plugin> plugin)
@@ -246,6 +257,11 @@ namespace Gibson
             if (web != m_peerWebPort.end() && view.paired)
             {
                 view.webPort = web->second;
+            }
+            const auto prism = m_peerPrismModel.find(view.fingerprint);
+            if (prism != m_peerPrismModel.end() && view.paired)
+            {
+                view.prismModel = prism->second;
             }
             views.push_back(std::move(view));
         }
@@ -421,6 +437,18 @@ namespace Gibson
             if (known != port)
             {
                 known = port;
+                Publish();
+            }
+        };
+        events.prismModel = [this](const std::string& fingerprint, const std::string& key) {
+            if (!m_book.IsPaired(fingerprint))
+            {
+                return;
+            }
+            std::string& known = m_peerPrismModel[fingerprint];
+            if (known != key)
+            {
+                known = key;
                 Publish();
             }
         };
@@ -784,6 +812,13 @@ namespace Gibson
         LocalGenChanged(true);
     }
 
+    void ShareService::SetLocalPrismModel(const std::string& key)
+    {
+        // Held from the start; watchers come only once running.
+        m_prism.SetShown(key);
+        m_stats.SetPrismModel(key);
+    }
+
     void ShareService::SetLocalWebPort(uint16_t port)
     {
         if (m_running)
@@ -811,6 +846,7 @@ namespace Gibson
         m_peerWorkers.erase(fingerprint);
         m_peerPortNames.erase(fingerprint);
         m_peerWebPort.erase(fingerprint);
+        m_peerPrismModel.erase(fingerprint);
         Publish();
     }
 

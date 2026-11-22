@@ -64,6 +64,15 @@ namespace Gibson
     Fields EncodeWebPort(uint16_t port);
     std::optional<uint16_t> ParseWebPort(const Fields& fields);
 
+    // A PRISMMODEL frame says which model a computer stands on its CPU prism:
+    // the key of its mesh (64 lowercase hex, its SHA-256), or none for a plain
+    // prism. Its own frame, so an older Gibson passes it by; fields past the
+    // key are ignored, for later versions.
+    Fields EncodePrismModel(const std::string& key);
+    std::optional<std::string> ParsePrismModel(const Fields& fields);
+    // Whether `key` is a mesh's key: 64 lowercase hex digits.
+    bool ValidMeshKey(std::string_view key);
+
     bool ValidFingerprint(std::string_view fingerprint);
     // First chars of a fingerprint, for names that clash.
     std::string ShortFingerprint(std::string_view fingerprint);

@@ -65,7 +65,8 @@ namespace Gibson
         return std::clamp(static_cast<float>((celsius - 45) / (95 - 45)), 0.0f, 1.0f);
     }
 
-    void BuildObelisk(const District& district, const ObeliskState& state, const SystemSnapshot& s, bool dark, LandGeometry& out)
+    void BuildObelisk(const District& district, const ObeliskState& state, const SystemSnapshot& s, bool dark, LandGeometry& out,
+        const std::shared_ptr<const ModelMesh>& prismModel)
     {
         const Palette& palette = PaletteFor(dark);
         const Signals& signals = SignalsFor(dark);
@@ -87,7 +88,9 @@ namespace Gibson
         const float pz = oz + scale.pieceZ;
         const Vec3 glow = state.celsius > 0 ? LoadColor(signals, HeatOf(state.celsius)) : LoadColor(signals, state.cpu);
         const float heat = state.celsius > 0 ? HeatOf(state.celsius) : state.cpu;
-        const float top = BuildPyramid(ox, scale.padHeight, pz, scale.size, glow, out, 0.15f + 0.35f * heat);
+        const float apex = BuildPyramid(ox, scale.padHeight, pz, scale.size, glow, out, 0.15f + 0.35f * heat);
+        // The model this computer chose stands on the apex; the CPU's boxes reach through it.
+        const float top = AddPrismModel(out, prismModel, ox, apex, pz, scale.size, true);
 
         const std::vector<float>& cores = state.cores;
         const size_t count = cores.size();
@@ -123,11 +126,11 @@ namespace Gibson
             detail += "\n" + std::to_string(static_cast<int>(std::lround(s.packageTemp))) + " °C" + (s.throttling ? ", throttling" : "");
         }
         const float half = PyramidBaseWidth * scale.size / 2;
-        out.boxes.push_back({{ox - half, 0, pz - half}, {ox + half, top, pz + half}, {"CPU", detail, {ox, top, pz}}});
+        out.boxes.push_back({{ox - half, 0, pz - half}, {ox + half, top, pz + half}, {"CPU", detail, {ox, top, pz}, 0, CpuPrismUri}});
         // Last, to keep the pieces' order; flush with the pad's top, so what stands there meets it.
         BuildPadDeck((padMinX + padMaxX) / 2, oz, pad.padWidth, scale.padDepth, scale, signals, out);
         out.boxes.push_back({{padMinX, 0, oz - scale.padDepth / 2}, {padMaxX, scale.padHeight, oz + scale.padDepth / 2},
-            {"CPU", detail, {ox, top, pz}}});
+            {"CPU", detail, {ox, top, pz}, 0, CpuPrismUri}});
     }
 
     const ServiceSpec* PortService(const ServiceCatalog* services, int port, const ListenerOwner* listener)

@@ -17,7 +17,8 @@ namespace Gibson
     // The computer itself, standing on a pad: its CPU prism, memory block and
     // disk blocks like the ones of this machine, in stone while it is off or
     // has told nothing. All of it answers to the door's address (`target`).
-    // A port's model that roams walks as `roam` says.
+    // A port's model that roams walks as `roam` says. `prismModel`, the model
+    // the computer chose, stands on its CPU prism.
     void BuildIsland(const PeerView& peer, float x, float z, bool lit, const std::string& target, const std::string& detail, const Signals& signals,
-        bool dark, const ServiceCatalog* services, LandGeometry& out, const ModelRoam& roam = {});
+        bool dark, const ServiceCatalog* services, LandGeometry& out, const ModelRoam& roam = {}, const std::shared_ptr<const ModelMesh>& prismModel = nullptr);
 }

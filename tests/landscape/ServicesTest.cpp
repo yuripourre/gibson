@@ -64,6 +64,7 @@ namespace Gibson
             EXPECT_FALSE(ServiceHatIcon(name).empty()) << name;
         }
         EXPECT_TRUE(ServiceHatIcon("crond").ends_with("/cron.svg"));
+        EXPECT_TRUE(ServiceHatIcon("docker.service").ends_with("/docker.svg"));
         EXPECT_TRUE(ServiceHatIcon("no-such-service").empty());
     }
 
@@ -74,11 +75,35 @@ namespace Gibson
             const std::string icon = ServiceHatIcon(name);
             EXPECT_TRUE(icon.ends_with("/nvidia.svg")) << name << " " << icon;
         }
-        for (const char* name : {"intel-lpmd", "intel_gpu.service"})
+        // Also as a part of a D-Bus name.
+        for (const char* name : {"intel-lpmd", "intel_gpu.service", "org.freedesktop.intel_lpmd", "org.freedesktop.intel_lpmd.service"})
         {
             const std::string icon = ServiceHatIcon(name);
             EXPECT_TRUE(icon.ends_with("/intel.svg")) << name << " " << icon;
         }
+        // D-Bus, by its own name and its brokers': dbus, dbus-broker, dbus-daemon.
+        for (const char* name : {"dbus", "dbus.service", "dbus-broker", "dbus-broker.service", "dbus-daemon"})
+        {
+            const std::string icon = ServiceHatIcon(name);
+            EXPECT_TRUE(icon.ends_with("/dbus.svg")) << name << " " << icon;
+        }
+        EXPECT_TRUE(ServiceHatIcon("dbusd").empty());
+        for (const char* name : {"flatpak", "flatpak-system-helper.service", "flatpak-add-fedora-repos"})
+        {
+            const std::string icon = ServiceHatIcon(name);
+            EXPECT_TRUE(icon.ends_with("/flatpak.svg")) << name << " " << icon;
+        }
+        // keyd's helpers wear keyd's keyboard.
+        EXPECT_TRUE(ServiceHatIcon("keyd-application-mapper").ends_with("/keyboard.svg"));
+        for (const char* name : {"systemd-journald.service", "systemd-logind", "systemd-fsck@dev-disk.service"})
+        {
+            const std::string icon = ServiceHatIcon(name);
+            EXPECT_TRUE(icon.ends_with("/systemd.svg")) << name << " " << icon;
+        }
+        // Only systemd's own units: not one that merely has the word, nor "systemd" alone.
+        EXPECT_TRUE(ServiceHatIcon("grub2-systemd-integration").empty());
+        EXPECT_TRUE(ServiceHatIcon("org.freedesktop.systemd1").empty());
+        EXPECT_TRUE(ServiceHatIcon("systemd").empty());
         EXPECT_TRUE(ServiceHatIcon("nvidia").empty());
         EXPECT_TRUE(ServiceHatIcon("intel").empty());
         EXPECT_TRUE(ServiceHatIcon("nvidiapowerd").empty());

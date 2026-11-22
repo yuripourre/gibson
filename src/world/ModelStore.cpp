@@ -213,6 +213,47 @@ namespace Gibson
         return const_cast<ModelStore*>(this)->LoadOne(key);
     }
 
+    bool ModelStore::IsKey(const std::string& text)
+    {
+        return text.size() == 64 && text.find_first_not_of("0123456789abcdef") == std::string::npos;
+    }
+
+    bool ModelStore::Has(const std::string& key) const
+    {
+        if (!IsKey(key))
+        {
+            return false;
+        }
+        g_autofree char* path = g_build_filename(m_modelsDir.c_str(), (key + ".mesh").c_str(), nullptr);
+        return g_file_test(path, G_FILE_TEST_IS_REGULAR);
+    }
+
+    std::vector<uint8_t> ModelStore::Bytes(const std::string& key) const
+    {
+        if (!IsKey(key))
+        {
+            return {};
+        }
+        g_autofree char* path = g_build_filename(m_modelsDir.c_str(), (key + ".mesh").c_str(), nullptr);
+        std::vector<uint8_t> bytes = ReadBytes(path);
+        return bytes.size() <= MaxMeshBytes ? bytes : std::vector<uint8_t>{};
+    }
+
+    bool ModelStore::Adopt(const std::string& key, const std::vector<uint8_t>& bytes)
+    {
+        if (!IsKey(key) || bytes.empty() || bytes.size() > MaxMeshBytes || Sha256Hex(bytes) != key || !DecodeMesh(bytes))
+        {
+            return false;
+        }
+        if (Has(key))
+        {
+            return true;
+        }
+        g_mkdir_with_parents(m_modelsDir.c_str(), 0700);
+        g_autofree char* path = g_build_filename(m_modelsDir.c_str(), (key + ".mesh").c_str(), nullptr);
+        return g_file_set_contents(path, reinterpret_cast<const char*>(bytes.data()), static_cast<gssize>(bytes.size()), nullptr);
+    }
+
     void ModelStore::Remember(const std::unordered_map<std::string, std::shared_ptr<const ModelMesh>>& loaded)
     {
         for (const auto& [key, mesh] : loaded)

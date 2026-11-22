@@ -34,6 +34,7 @@ gibson_package(share
         Pairing.cpp
         PeerBook.cpp
         PeerTable.cpp
+        PrismMeshes.cpp
         PromptThrottle.cpp
         RemoteExec.cpp
         SendPlan.cpp
@@ -55,6 +56,7 @@ gibson_package(share
         handlers/FileHandlers.cpp
         handlers/GenHandler.cpp
         handlers/GenJobHandlers.cpp
+        handlers/PrismHandlers.cpp
         handlers/UpdateHandler.cpp
     DEPENDS
         gibson_model

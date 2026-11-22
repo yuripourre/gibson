@@ -387,7 +387,7 @@ namespace Gibson
     std::string ServiceHatIcon(const std::string& name)
     {
         // An exact unit name, then a picture under data/icons.
-        static const std::array<std::pair<const char*, const char*>, 8> Known{{
+        static const std::array<std::pair<const char*, const char*>, 11> Known{{
             {"keyd", "icons/keyboard.svg"},
             {"thermald", "icons/fire.svg"},
             {"bluetooth", "icons/bluetooth.svg"},
@@ -396,11 +396,20 @@ namespace Gibson
             {"abrt-xorg", "icons/xorg.svg"},
             {"ollama", "icons/ollama.svg"},
             {"crond", "icons/cron.svg"},
+            {"dbus", "icons/dbus.svg"},
+            {"flatpak", "icons/flatpak.svg"},
+            {"docker", "icons/docker.svg"},
         }};
-        // A name that continues with '-' or '_' wears that picture: nvidia-*, nvidia_*, intel-*, intel_*.
-        static const std::array<std::pair<const char*, const char*>, 2> Prefixed{{
+        // A name that continues with '-' or '_' wears that picture: nvidia-*, intel_*, dbus-* (dbus-broker),
+        // flatpak-*, keyd-*, systemd-*... At the start, or after a dot, as in D-Bus names
+        // (org.freedesktop.intel_lpmd).
+        static const std::array<std::pair<const char*, const char*>, 6> Prefixed{{
             {"nvidia", "icons/nvidia.svg"},
             {"intel", "icons/intel.svg"},
+            {"dbus", "icons/dbus.svg"},
+            {"flatpak", "icons/flatpak.svg"},
+            {"keyd", "icons/keyboard.svg"},
+            {"systemd", "icons/systemd.svg"},
         }};
         // Looked up on disk once per name: the figures are rebuilt every frame.
         static std::map<std::string, std::string> found;
@@ -427,7 +436,12 @@ namespace Gibson
             for (const auto& [stem, icon] : Prefixed)
             {
                 const size_t length = std::char_traits<char>::length(stem);
-                const bool prefixed = key.size() > length && key.compare(0, length, stem) == 0 && (key[length] == '-' || key[length] == '_');
+                // Each place the name, or one of its dot-separated parts, begins.
+                bool prefixed = false;
+                for (size_t at = 0; at != std::string::npos && !prefixed; at = key.find('.', at), at = at == std::string::npos ? at : at + 1)
+                {
+                    prefixed = key.size() > at + length && key.compare(at, length, stem) == 0 && (key[at + length] == '-' || key[at + length] == '_');
+                }
                 if (prefixed)
                 {
                     file = ShareDataFile(icon);

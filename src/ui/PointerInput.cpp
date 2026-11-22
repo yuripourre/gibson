@@ -9,6 +9,7 @@
 #include "WebTerminals.h"
 #include "parts/WebPart.h"
 #include "Navigator.h"
+#include "Obelisk.h"
 #include "ShareUri.h"
 #include "Sharing.h"
 #include "Stocks.h"
@@ -150,6 +151,11 @@ namespace Gibson
             m_app.menuUri = land->uri;
             menu = StockMenu(m_app.config.stockSpan, m_app.config.stockPace);
         }
+        else if (land && land->uri == CpuPrismUri)
+        {
+            m_app.menuUri = land->uri;
+            menu = CpuMenu(!m_app.config.cpuModel.empty());
+        }
         else if (land && m_app.sharing && IsWorkerUri(land->uri))
         {
             m_app.menuUri = land->uri;
@@ -184,7 +190,7 @@ namespace Gibson
             {
                 return;
             }
-            menu = DoorMenu({peer->self, peer->paired, Reachable(*peer), peer->webPort != 0});
+            menu = DoorMenu({peer->self, peer->paired, Reachable(*peer), peer->webPort != 0, !peer->prismModel.empty()});
         }
         else if (index >= 0)
         {

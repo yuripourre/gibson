@@ -64,6 +64,13 @@ namespace Gibson
         void SetWebPort(uint16_t port);
         std::optional<Fields> SharedWebPortFrame() const;
 
+        // The key of the model on this computer's CPU prism (PRISMMODEL),
+        // empty for a plain one: sent to watchers when it changes, and to each
+        // computer that subscribes, none or not, so one that knew another forgets it.
+        void SetPrismModel(const std::string& key);
+        Fields SharedPrismModelFrame() const;
+        std::string PrismModel() const;
+
     private:
         void PushStats();
         void PushGenJob(bool now);
@@ -88,5 +95,6 @@ namespace Gibson
         std::vector<PeerWorker> m_workers;
         std::vector<PeerPortName> m_portNames;
         uint16_t m_webPort{};
+        std::string m_prismModel;
     };
 }

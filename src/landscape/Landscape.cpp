@@ -214,6 +214,24 @@ namespace Gibson
         m_dirty = true;
     }
 
+    void Landscape::SetCpuModel(std::shared_ptr<const ModelMesh> model)
+    {
+        if (model != m_context.cpuModel)
+        {
+            m_context.cpuModel = std::move(model);
+            m_dirty = true;
+        }
+    }
+
+    void Landscape::SetPeerCpuModels(std::map<std::string, std::shared_ptr<const ModelMesh>> models)
+    {
+        if (models != m_context.peerCpuModels)
+        {
+            m_context.peerCpuModels = std::move(models);
+            m_dirty = true;
+        }
+    }
+
     void Landscape::SetWindows(std::vector<OpenWindow> windows)
     {
         m_appsPart->SetWindows(std::move(windows), g_get_real_time() / 1000);

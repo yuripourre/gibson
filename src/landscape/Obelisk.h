@@ -13,6 +13,9 @@
 
 namespace Gibson
 {
+    // What this computer's CPU prism answers to: a right-click opens its menu (CpuMenu).
+    inline constexpr const char* CpuPrismUri = "gibson-cpu://self";
+
     // Listening ports shown at once.
     constexpr size_t MaxListening = 16;
 
@@ -36,7 +39,9 @@ namespace Gibson
     // pyramid glows with the package's heat (with the load when there is no
     // sensor), the plinth's rim reddens as tasks stall waiting for CPU. Its label shows the load and
     // temperature; the hover cards hold the exact `snapshot`.
-    void BuildObelisk(const District& district, const ObeliskState& state, const SystemSnapshot& snapshot, bool dark, LandGeometry& out);
+    // `prismModel`, the model this computer chose (cpu-model), stands on the pyramid's apex.
+    void BuildObelisk(const District& district, const ObeliskState& state, const SystemSnapshot& snapshot, bool dark, LandGeometry& out,
+        const std::shared_ptr<const ModelMesh>& prismModel = nullptr);
 
     // A plate on a post per listening port, in a row along the pad's front,
     // with the port number painted on its face. `slots` are port

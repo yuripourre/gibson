@@ -194,6 +194,16 @@ namespace Gibson
         return SaveString("stocks-range", span);
     }
 
+    std::optional<std::string> Config::WithCpuModel(const std::string& data, const std::string& model)
+    {
+        return WithString(data, "cpu-model", model);
+    }
+
+    bool Config::SaveCpuModel(const std::string& model)
+    {
+        return SaveString("cpu-model", model);
+    }
+
     std::optional<std::string> Config::WithStockPace(const std::string& data, const std::string& pace)
     {
         return WithString(data, "stocks-pace", pace);
@@ -227,6 +237,10 @@ namespace Gibson
         if (g_autofree char* models = g_key_file_get_string(file, "gibson", "models", nullptr))
         {
             config.models = ExpandHome(models, home);
+        }
+        if (g_autofree char* model = g_key_file_get_string(file, "gibson", "cpu-model", nullptr))
+        {
+            config.cpuModel = model[0] != '\0' ? ExpandHome(model, home) : std::string{};
         }
         if (g_autofree char* terminal = g_key_file_get_string(file, "gibson", "terminal", nullptr))
         {

@@ -32,11 +32,21 @@ namespace Gibson
     {
         EXPECT_EQ(Actions(DoorMenu({true, true, true})), (std::vector<std::string>{"peer-open"}));
         EXPECT_EQ(Actions(DoorMenu({false, false, true})), (std::vector<std::string>{"peer-pair", "peer-block"}));
-        EXPECT_EQ(Actions(DoorMenu({false, true, true})), (std::vector<std::string>{"peer-open", "peer-terminal", "peer-update", "peer-forget"}));
+        EXPECT_EQ(Actions(DoorMenu({false, true, true})),
+            (std::vector<std::string>{"peer-open", "peer-terminal", "peer-update", "peer-cpu-model-set", "peer-forget"}));
         EXPECT_EQ(Actions(DoorMenu({false, true, false})), (std::vector<std::string>{"peer-forget"}));
         // A computer that serves browser terminals offers to open them.
         EXPECT_EQ(Actions(DoorMenu({false, true, true, true})),
-            (std::vector<std::string>{"peer-open", "peer-terminal", "peer-web", "peer-update", "peer-forget"}));
+            (std::vector<std::string>{"peer-open", "peer-terminal", "peer-web", "peer-update", "peer-cpu-model-set", "peer-forget"}));
+        // One wearing a model on its prism can have it taken off.
+        EXPECT_EQ(Actions(DoorMenu({false, true, true, false, true})),
+            (std::vector<std::string>{"peer-open", "peer-terminal", "peer-update", "peer-cpu-model-set", "peer-cpu-model-clear", "peer-forget"}));
+    }
+
+    TEST(CpuMenu, SetsAModelAndGoesBackToPlain)
+    {
+        EXPECT_EQ(Actions(CpuMenu(false)), (std::vector<std::string>{"cpu-model-set"}));
+        EXPECT_EQ(Actions(CpuMenu(true)), (std::vector<std::string>{"cpu-model-set", "cpu-model-clear"}));
     }
 
     TEST(WorkerMenu, OffersWhatTheWorkerAllows)

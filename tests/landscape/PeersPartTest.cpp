@@ -823,6 +823,57 @@ namespace Gibson
         EXPECT_FLOAT_EQ(out.screens[0].y, home.screens[0].y);
     }
 
+    TEST(CpuPrism, ThisComputersModelStandsOnTheApexInsideTheCpuBox)
+    {
+        const std::shared_ptr<const ModelMesh> model = ServiceModel(GIBSON_DATA_DIR "/icons/claude.glb");
+        ASSERT_TRUE(model);
+        SystemSnapshot snapshot;
+        snapshot.cores = {0.2f};
+        const auto cpuBox = [](const LandGeometry& g) {
+            return *std::find_if(g.boxes.begin(), g.boxes.end(), [](const LandBox& b) { return b.pick.title == "CPU" && b.min.y == 0 && b.max.y > 1; });
+        };
+        LandGeometry plain;
+        BuildObelisk(District{}, {{0.2f}, 0.2f}, snapshot, true, plain);
+        EXPECT_TRUE(plain.models.empty());
+        LandGeometry crowned;
+        BuildObelisk(District{}, {{0.2f}, 0.2f}, snapshot, true, crowned, model);
+        ASSERT_EQ(crowned.models.size(), 1u);
+        const ModelInstance on = crowned.models[0].instances[0];
+        const float apex = cpuBox(plain).max.y;
+        // On the apex, over the prism's middle, facing the front.
+        EXPECT_FLOAT_EQ(on.position[1], apex);
+        EXPECT_FLOAT_EQ(on.position[0], cpuBox(plain).pick.anchor.x);
+        EXPECT_FLOAT_EQ(on.yaw, 0);
+        // No taller or wider than the prism allows.
+        EXPECT_LE(on.scale * model->size.y, PrismModelHeight * LocalScale().size + 1e-4f);
+        EXPECT_LE(on.scale * std::max(model->size.x, model->size.z), PrismModelWidth * LocalScale().size + 1e-4f);
+        // Hovering it is hovering the CPU.
+        EXPECT_FLOAT_EQ(cpuBox(crowned).max.y, apex + on.scale * model->size.y);
+    }
+
+    TEST(CpuPrism, AnIslandWearsTheModelItsComputerChose)
+    {
+        const std::shared_ptr<const ModelMesh> model = ServiceModel(GIBSON_DATA_DIR "/icons/claude.glb");
+        ASSERT_TRUE(model);
+        PeerView peer;
+        peer.fingerprint = "b";
+        peer.name = "Bob";
+        peer.state = PeerState::Online;
+        peer.paired = true;
+        LandGeometry lit;
+        BuildIsland(peer, 0, 0, true, "gibson://b", "", SignalsFor(true), true, nullptr, lit, {}, model);
+        ASSERT_EQ(lit.models.size(), 1u);
+        EXPECT_FLOAT_EQ(lit.models[0].instances[0].tint[0], 1);
+        const auto cpu = std::find_if(lit.boxes.begin(), lit.boxes.end(), [](const LandBox& b) { return b.pick.title == "Bob · CPU"; });
+        ASSERT_NE(cpu, lit.boxes.end());
+        EXPECT_GT(cpu->max.y, lit.models[0].instances[0].position[1]);
+        // Asleep, it greys with the prism.
+        LandGeometry dark;
+        BuildIsland(peer, 0, 0, false, "gibson://b", "", SignalsFor(true), true, nullptr, dark, {}, model);
+        ASSERT_EQ(dark.models.size(), 1u);
+        EXPECT_LT(dark.models[0].instances[0].tint[0], 1);
+    }
+
     TEST(LocalPorts, ComfyUiOnlyWhenTheProgramIsComfyUi)
     {
         const ServiceCatalog catalog = LoadServiceCatalog({GIBSON_DATA_DIR "/services"}, HostFiles());

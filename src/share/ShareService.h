@@ -29,6 +29,7 @@
 #include "Pairing.h"
 #include "PeerTable.h"
 #include "Plugin.h"
+#include "PrismMeshes.h"
 #include "PromptThrottle.h"
 #include "RemoteExec.h"
 #include "SendPlan.h"
@@ -113,6 +114,10 @@ namespace Gibson
             genProgress;
         // It ended: how ("exit 0", "Cancelled.", "connection lost"...).
         std::function<void(const std::string& job, const std::string& sender, const std::string& label, const std::string& outcome)> genEnded;
+        // A paired computer (allowed by remote commands) set the model on our
+        // CPU prism: who, the key, and the mesh, its SHA-256 already checked;
+        // both empty to go back to a plain prism.
+        std::function<void(const std::string& sender, const std::string& key, const std::vector<uint8_t>& mesh)> prismSet;
     };
 
     class ShareService
@@ -144,6 +149,19 @@ namespace Gibson
         void SetLocalPortNames(const std::vector<PeerPortName>& names);
         // Where we serve browser terminals (0: nowhere), for watchers to open (WEBPORT).
         void SetLocalWebPort(uint16_t port);
+        // The key of the model on our CPU prism (empty: a plain one), for
+        // watchers to show (PRISMMODEL) and fetch (PRISMMESH). Held until Start.
+        void SetLocalPrismModel(const std::string& key);
+        // Where PRISMMESH reads the shown mesh from (any thread).
+        void SetPrismMeshReader(PrismMeshes::Reader reader) { m_prism.SetReader(std::move(reader)); }
+        // The mesh of the model on a paired computer's prism, by its key (PRISMMODEL): the
+        // bytes on success (their SHA-256 checked against `key`), or why not. On the main thread.
+        void FetchPrismMesh(const std::string& fingerprint, const std::string& key,
+            std::function<void(bool ok, std::vector<uint8_t> mesh, const std::string& error)> done);
+        // Sets the model on a paired computer's prism (it must allow remote commands): `mesh`
+        // is what `key` names; both empty to go back to a plain prism. On the main thread.
+        void SetPeerPrism(const std::string& fingerprint, const std::string& key, std::vector<uint8_t> mesh,
+            std::function<void(bool ok, const std::string& error)> done);
         // An update is being installed here (the label says from whom), shown as a worker at work; empty: it ended.
         void SetLocalUpdate(const std::string& label);
         // Whether paired computers may run commands here, from now on.
@@ -231,6 +249,8 @@ namespace Gibson
         GenSettings m_gen;
         // Uses m_gen; stopped first thing in the destructor, as its thread posts to m_pool.
         GenJobs m_jobs;
+        // The prism's mesh, served and set over connections.
+        PrismMeshes m_prism;
         Identity m_identity;
         ShareFs m_fs;
         std::string m_selfName;
@@ -281,6 +301,8 @@ namespace Gibson
         std::map<std::string, std::vector<PeerPortName>> m_peerPortNames;
         // Where each paired computer serves its browser terminals, as it last told (WEBPORT).
         std::map<std::string, uint16_t> m_peerWebPort;
+        // The model on each paired computer's CPU prism, as it last told (PRISMMODEL).
+        std::map<std::string, std::string> m_peerPrismModel;
         // The jobs running here (by their board key), when each started, and when they were last redrawn.
         struct LocalGenJob
         {
