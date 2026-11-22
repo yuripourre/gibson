@@ -42,13 +42,26 @@ namespace Gibson
                     remap[i] = it->second;
                 }
             }
-            for (uint32_t& idx : mesh.indices)
+            // Triangles whose corners fell into one cell are a point or a
+            // line now: drop them, or the count never falls.
+            std::vector<uint32_t> kept;
+            kept.reserve(mesh.indices.size());
+            for (size_t t = 0; t + 2 < mesh.indices.size(); t += 3)
             {
-                if (idx < remap.size())
+                uint32_t corner[3];
+                bool valid = true;
+                for (size_t k = 0; k < 3; ++k)
                 {
-                    idx = remap[idx];
+                    const uint32_t idx = mesh.indices[t + k];
+                    valid = valid && idx < remap.size();
+                    corner[k] = valid ? remap[idx] : 0;
+                }
+                if (valid && corner[0] != corner[1] && corner[1] != corner[2] && corner[0] != corner[2])
+                {
+                    kept.insert(kept.end(), corner, corner + 3);
                 }
             }
+            mesh.indices = std::move(kept);
             mesh.vertices = std::move(out);
         }
 

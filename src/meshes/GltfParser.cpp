@@ -277,6 +277,14 @@ namespace Gibson
             return nullptr;
         }
 
+        // glTF keeps baseColorFactor and COLOR_0 in linear light; the
+        // renderer, like the textures, works in sRGB as the screen shows it.
+        float LinearToSrgb(float linear)
+        {
+            const float c = std::clamp(linear, 0.0f, 1.0f);
+            return c <= 0.0031308f ? c * 12.92f : 1.055f * std::pow(c, 1.0f / 2.4f) - 0.055f;
+        }
+
         void AppendMesh(cgltf_mesh* mesh, const float* transform, ModelMesh& out, Pictures& pictures)
         {
             for (cgltf_size p = 0; p < mesh->primitives_count; ++p)
@@ -286,9 +294,9 @@ namespace Gibson
                 if (prim.material && prim.material->has_pbr_metallic_roughness)
                 {
                     const float* c = prim.material->pbr_metallic_roughness.base_color_factor;
-                    baseColor[0] = c[0];
-                    baseColor[1] = c[1];
-                    baseColor[2] = c[2];
+                    baseColor[0] = LinearToSrgb(c[0]);
+                    baseColor[1] = LinearToSrgb(c[1]);
+                    baseColor[2] = LinearToSrgb(c[2]);
                 }
                 cgltf_accessor* posAcc = nullptr;
                 cgltf_accessor* nrmAcc = nullptr;
@@ -340,9 +348,9 @@ namespace Gibson
                     {
                         float c[4];
                         cgltf_accessor_read_float(colAcc, vi, c, 4);
-                        v.color[0] = baseColor[0] * c[0];
-                        v.color[1] = baseColor[1] * c[1];
-                        v.color[2] = baseColor[2] * c[2];
+                        v.color[0] = baseColor[0] * LinearToSrgb(c[0]);
+                        v.color[1] = baseColor[1] * LinearToSrgb(c[1]);
+                        v.color[2] = baseColor[2] * LinearToSrgb(c[2]);
                         out.colored = true;
                     }
                     else

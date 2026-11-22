@@ -2,11 +2,13 @@
 #include "MeshCache.h"
 #include "MeshFit.h"
 #include "MeshLimits.h"
+#include "MeshSimplify.h"
 #include "IsModelFile.h"
 #include "StlParser.h"
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -49,7 +51,8 @@ endsolid test
     {
         // Two triangles over a 2x1 picture, red then blue: the first's corners
         // all sit on the red texel, the second's on the blue one. The material
-        // halves the green and blue, as baseColorFactor multiplies the texture.
+        // halves the green and blue in linear light, as baseColorFactor
+        // multiplies the texture: 0.735 of them as the screen shows it.
         const std::string text = R"({
   "asset": {"version": "2.0"},
   "buffers": [{"byteLength": 120, "uri": "data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAQAAAAAAAAAAAAABAQAAAAAAAAAAAAAAAQAAAgD8AAAAAAACAPgAAAD8AAIA+AAAAPwAAgD4AAAA/AABAPwAAAD8AAEA/AAAAPwAAQD8AAAA/"}],
@@ -76,7 +79,7 @@ endsolid test
             const bool red = i < 3;
             EXPECT_NEAR(color[0], red ? 1.0f : 0.0f, 1e-3f) << i;
             EXPECT_NEAR(color[1], 0.0f, 1e-3f) << i;
-            EXPECT_NEAR(color[2], red ? 0.0f : 0.5f, 1e-3f) << i;
+            EXPECT_NEAR(color[2], red ? 0.0f : 0.7354f, 1e-3f) << i;
         }
     }
 
@@ -131,6 +134,74 @@ endsolid test
         std::vector<uint8_t> longer = good;
         longer.push_back(0);
         EXPECT_FALSE(DecodeMesh(longer));
+    }
+
+    TEST(Meshes, GltfBaseColorFactorIsLinearLight)
+    {
+        // One triangle, no texture: linear 0.5 grey, 0.2 blue and black.
+        const std::string text = R"({
+  "asset": {"version": "2.0"},
+  "buffers": [{"byteLength": 36, "uri": "data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAA"}],
+  "bufferViews": [{"buffer": 0, "byteOffset": 0, "byteLength": 36}],
+  "accessors": [{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "min": [0, 0, 0], "max": [1, 1, 0]}],
+  "materials": [{"pbrMetallicRoughness": {"baseColorFactor": [0.5, 0.2, 0, 1]}}],
+  "meshes": [{"primitives": [{"attributes": {"POSITION": 0}, "material": 0}]}],
+  "nodes": [{"mesh": 0}],
+  "scenes": [{"nodes": [0]}],
+  "scene": 0
+})";
+        const std::vector<uint8_t> data(text.begin(), text.end());
+        const auto mesh = ParseGltf(data, "test.gltf", {});
+        ASSERT_TRUE(mesh);
+        ASSERT_EQ(mesh->vertices.size(), 3u);
+        EXPECT_TRUE(mesh->colored);
+        EXPECT_NEAR(mesh->vertices[0].color[0], 0.7354f, 1e-3f);
+        EXPECT_NEAR(mesh->vertices[0].color[1], 0.4845f, 1e-3f);
+        EXPECT_NEAR(mesh->vertices[0].color[2], 0.0f, 1e-6f);
+    }
+
+    TEST(Meshes, SimplifyKeepsTheShapeUnderTheLimit)
+    {
+        // A standing sheet as big as a fitted model, 20000 triangles.
+        constexpr int Cells = 100;
+        ModelMesh mesh;
+        for (int row = 0; row <= Cells; ++row)
+        {
+            for (int column = 0; column <= Cells; ++column)
+            {
+                mesh.vertices.push_back({{column / float(Cells) - 0.5f, row * 1.8f / Cells, 0}, {0, 0, 1}, {1, 1, 1}});
+            }
+        }
+        for (uint32_t row = 0; row < Cells; ++row)
+        {
+            for (uint32_t column = 0; column < Cells; ++column)
+            {
+                const uint32_t a = row * (Cells + 1) + column;
+                const uint32_t b = a + 1;
+                const uint32_t c = a + Cells + 1;
+                const uint32_t d = c + 1;
+                mesh.indices.insert(mesh.indices.end(), {a, b, d, a, d, c});
+            }
+        }
+        SimplifyModelMesh(mesh);
+        const size_t triangles = mesh.indices.size() / 3;
+        EXPECT_LE(triangles, MaxModelTriangles);
+        EXPECT_GT(triangles, MaxModelTriangles / 4);
+        for (size_t t = 0; t < triangles; ++t)
+        {
+            const uint32_t* corner = &mesh.indices[t * 3];
+            EXPECT_TRUE(corner[0] != corner[1] && corner[1] != corner[2] && corner[0] != corner[2]);
+            EXPECT_TRUE(std::all_of(corner, corner + 3, [&](uint32_t i) { return i < mesh.vertices.size(); }));
+        }
+        float top = 0;
+        float left = 0;
+        for (const ModelVertex& v : mesh.vertices)
+        {
+            top = std::max(top, v.position[1]);
+            left = std::min(left, v.position[0]);
+        }
+        EXPECT_GT(top, 1.7f);
+        EXPECT_LT(left, -0.45f);
     }
 
     TEST(Meshes, IsModelFileByExtension)
