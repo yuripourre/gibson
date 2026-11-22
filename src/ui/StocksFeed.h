@@ -8,7 +8,7 @@ namespace Gibson
 {
     class AppContext;
 
-    // Fetches S&P 500 and MSFT while it is on, and shows them on the island.
+    // Fetches S&P 500 and MSFT while it is on, and shows them as mountains.
     // Off, it draws nothing and does not ask for quotes.
     class StocksFeed
     {
@@ -19,7 +19,7 @@ namespace Gibson
         StocksFeed& operator=(const StocksFeed&) = delete;
 
         void SetOn(bool on);
-        // Remembers the range or the pace, and fetches again when the island is on.
+        // Remembers the range or the pace, and fetches again when the mountains are on.
         void SetSpan(StockSpan span);
         void SetPace(StockPace pace);
         // Fetches now, without waiting out the pace.

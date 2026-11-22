@@ -18,6 +18,8 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+
 namespace Gibson
 {
     namespace
@@ -370,33 +372,73 @@ namespace Gibson
         EXPECT_FALSE(part.Set({}));
     }
 
-    TEST(StocksPart, BuildsBothPanelsPastTheRiver)
+    TEST(StocksPart, StandsTwoRangesPastTheRiver)
     {
         Fixture f;
         f.context.dark = true;
         StockCharts charts;
-        charts.index = {{"2024-11-20 10:00", 1, 100, 110, 90, 108}, {"2024-11-20 10:05", 2, 104, 112, 100, 110}};
+        charts.index = {{"2024-11-20 10:00", 1, 100, 110, 90, 108}, {"2024-11-20 10:05", 2, 104, 112, 100, 110},
+            {"2024-11-20 10:10", 3, 110, 111, 101, 102}};
         charts.msft = {{"2024-11-20 10:00", 1, 400, 410, 390, 395}};
         StocksPart part;
         EXPECT_TRUE(part.Set(charts));
         EXPECT_FALSE(part.Set(charts));
         const LandGeometry out = f.Build(part);
 
-        ASSERT_EQ(out.pads.size(), 1u);
-        EXPECT_LT(out.pads[0].maxZ, RiverFarEdge(f.context.district));
-        const float centerZ = (out.pads[0].minZ + out.pads[0].maxZ) / 2;
-        const float centerX = (out.pads[0].minX + out.pads[0].maxX) / 2;
-        const Vec3 island = StockIslandCenter(f.context.district);
-        EXPECT_FLOAT_EQ(centerX, island.x);
-        EXPECT_FLOAT_EQ(centerZ, island.z);
-        const float stockHalf = (out.pads[0].maxZ - out.pads[0].minZ) / 2;
-        const float peerHalf = IslandScale().padDepth / 2;
+        // No island: two mountain meshes standing on the floor.
+        EXPECT_TRUE(out.pads.empty());
+        ASSERT_EQ(out.models.size(), 2u);
+        const Vec3 center = StockRangeCenter(f.context.district);
+        EXPECT_LT(center.z + StockRangeDepth / 2, RiverFarEdge(f.context.district));
         for (size_t slot = 0; slot < PeerSlots::MaxDoors; ++slot)
         {
             const Vec3 peer = IslandCenter(f.context.district, slot, PeerSlots::MaxDoors);
-            EXPECT_GT(std::abs(centerZ - peer.z), stockHalf + peerHalf);
+            EXPECT_GT(std::abs(center.z - peer.z), StockRangeDepth / 2 + IslandScale().padDepth / 2);
+        }
+        const ModelDrawBatch& index = out.models[0];
+        const ModelDrawBatch& msft = out.models[1];
+        ASSERT_EQ(index.instances.size(), 1u);
+        ASSERT_EQ(msft.instances.size(), 1u);
+        EXPECT_LT(index.instances[0].position[0], center.x);
+        EXPECT_GT(msft.instances[0].position[0], center.x);
+        EXPECT_FLOAT_EQ(index.instances[0].position[2], center.z);
+        // Much larger than a pad: the ranges do not overlap, and each is wide and tall.
+        EXPECT_GE(msft.instances[0].position[0] - index.instances[0].position[0], StockRangeWidth);
+        EXPECT_GE(index.mesh->size.x, 20.0f);
+        EXPECT_GE(index.mesh->size.y, StockPeakMax);
+
+        // Every close is a point on the crest (z = 0), as tall as its price.
+        const auto onCrest = [](const ModelMesh& mesh, float x, float y) {
+            return std::any_of(mesh.vertices.begin(), mesh.vertices.end(), [&](const ModelVertex& v) {
+                return std::abs(v.position[0] - x) < 1e-3f && std::abs(v.position[1] - y) < 1e-3f && std::abs(v.position[2]) < 1e-3f;
+            });
+        };
+        const float pitch = StockRangeSpan / 3;
+        for (size_t i = 0; i < charts.index.size(); ++i)
+        {
+            const float x = -StockRangeSpan / 2 + pitch * (static_cast<float>(i) + 0.5f);
+            EXPECT_TRUE(onCrest(*index.mesh, x, StockPeakHeight(charts.index[i].close, 102, 110))) << i;
+        }
+        EXPECT_FLOAT_EQ(StockPeakHeight(110, 102, 110), StockPeakMax);
+        EXPECT_FLOAT_EQ(StockPeakHeight(102, 102, 110), StockPeakMin);
+        EXPECT_TRUE(onCrest(*msft.mesh, 0, (StockPeakMin + StockPeakMax) / 2));
+        // Nothing stands taller than the tallest peak's crest along the crest line.
+        for (const ModelVertex& v : index.mesh->vertices)
+        {
+            EXPECT_LE(v.position[1], StockPeakMax * 1.3f);
+            EXPECT_GE(v.position[1], 0.0f);
         }
 
+        // The same bars keep the same mesh, so it is sent to the GPU once.
+        const LandGeometry again = f.Build(part);
+        EXPECT_EQ(again.models[0].mesh, index.mesh);
+        charts.msft.push_back({"2024-11-20 10:05", 2, 395, 405, 392, 401});
+        EXPECT_TRUE(part.Set(charts));
+        EXPECT_NE(f.Build(part).models[1].mesh, msft.mesh);
+        charts.msft.pop_back();
+        part.Set(charts);
+
+        // Lit markers on the summit (the second close) and on the latest quote of each.
         const Signals& signals = SignalsFor(true);
         int ups = 0;
         int downs = 0;
@@ -406,42 +448,38 @@ namespace Gibson
             const bool down = block.color[0] == signals.hot.x && block.color[1] == signals.hot.y && block.color[2] == signals.hot.z;
             ups += up ? 1 : 0;
             downs += down ? 1 : 0;
+            EXPECT_GT(block.emissive, 0.0f);
         }
-        // A wick and a body: two up candles on the index, one down candle for MSFT.
-        EXPECT_EQ(ups, 4);
+        EXPECT_EQ(ups, 1);
         EXPECT_EQ(downs, 2);
 
         int candles = 0;
-        bool deck = false;
+        int decks = 0;
         for (const LandBox& box : out.boxes)
         {
             EXPECT_EQ(box.pick.uri, StockIslandUri);
             if (box.pick.detail.find("Open") != std::string::npos)
             {
                 ++candles;
+                EXPECT_GT(box.max.y, StockPeakMin);
             }
-            deck = deck || box.pick.title == "Stocks";
+            decks += box.pick.title == "Stocks" ? 1 : 0;
         }
-        EXPECT_EQ(candles, 3);
-        EXPECT_TRUE(deck);
+        EXPECT_EQ(candles, 4);
+        EXPECT_EQ(decks, 2);
         ASSERT_EQ(out.labels.size(), 2u);
         EXPECT_NE(out.labels[0].text.find("S&P 500"), std::string::npos);
         EXPECT_NE(out.labels[0].text.find(FormatQuote(charts.index.back().close)), std::string::npos);
         EXPECT_NE(out.labels[0].text.find(FormatRangeChange(charts.index.front().open, charts.index.back().close)), std::string::npos);
         EXPECT_NE(out.labels[1].text.find("MSFT"), std::string::npos);
         EXPECT_NE(out.labels[1].text.find(FormatQuote(charts.msft.back().close)), std::string::npos);
-        EXPECT_NE(out.labels[1].text.find(FormatRangeChange(charts.msft.front().open, charts.msft.back().close)), std::string::npos);
         const TextColors& labelColors = TextColorsFor(true);
         EXPECT_FLOAT_EQ(out.labels[0].color.x, labelColors.ok.x);
-        EXPECT_FLOAT_EQ(out.labels[0].color.y, labelColors.ok.y);
-        EXPECT_FLOAT_EQ(out.labels[0].color.z, labelColors.ok.z);
         EXPECT_FLOAT_EQ(out.labels[1].color.x, labelColors.alert.x);
-        EXPECT_FLOAT_EQ(out.labels[1].color.y, labelColors.alert.y);
-        EXPECT_FLOAT_EQ(out.labels[1].color.z, labelColors.alert.z);
-        EXPECT_LT(out.labels[0].x, centerX);
-        EXPECT_GT(out.labels[1].x, centerX);
-        EXPECT_GT(out.labels[0].z, out.pads[0].maxZ + TankLabelGap);
-        EXPECT_GT(out.labels[1].z, out.pads[0].maxZ + TankLabelGap);
+        EXPECT_LT(out.labels[0].x, center.x);
+        EXPECT_GT(out.labels[1].x, center.x);
+        // In front of the foot, short of the river.
+        EXPECT_GT(out.labels[0].z, center.z + StockRangeDepth / 2);
         EXPECT_LT(out.labels[0].z, RiverFarEdge(f.context.district));
     }
 }

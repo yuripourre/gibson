@@ -25,7 +25,7 @@ namespace Gibson
     //   web-terminals=false        commands run in tmux, and a browser on the network (with the
     //                              PIN Gibson shows) can see and type into them (off until set)
     //   web-port=47616             the port that page is served on
-    //   stocks=false               S&P 500 and MSFT on an island past the river (off until set)
+    //   stocks=false               S&P 500 and MSFT as mountains past the river (off until set)
     //   stocks-range=1d            how far back the candles go: 1d, 3d or 7d
     //   stocks-pace=1h             how often they are fetched: 1h, 1m or 5s
     //   cpu-model=                 a model on top of the CPU prism, shown to paired computers too:

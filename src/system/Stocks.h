@@ -1,6 +1,6 @@
 #pragma once
 
-// S&P 500 and MSFT candles. The island is off until asked; nothing here runs
+// S&P 500 and MSFT candles. The mountains are off until asked; nothing here runs
 // on the one-second sampler.
 
 #include <cstddef>
@@ -24,7 +24,7 @@ namespace Gibson
         bool operator==(const StockBar&) const = default;
     };
 
-    // The two panels on the island.
+    // The two mountain ranges past the river.
     struct StockCharts
     {
         std::vector<StockBar> index;
@@ -66,7 +66,7 @@ namespace Gibson
     inline constexpr const char* StockMsftSymbol = "MSFT";
     inline constexpr const char* StockIndexName = "S&P 500";
     inline constexpr const char* StockMsftName = "MSFT";
-    // Right-clicking the island opens its menu.
+    // Right-clicking the mountains opens their menu.
     inline constexpr const char* StockIslandUri = "gibson-stocks://island";
 
     inline constexpr const char* StockSpanDayAction = "stocks-span-1d";
