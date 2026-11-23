@@ -21,7 +21,9 @@
 #
 # Gibson is compiled on this computer when it can: in a container (podman or
 # docker) of the server's own system, on this computer's cores, while the
-# server installs its packages; only the programs travel. That is minutes
+# server installs its packages; only the programs travel, with the packages of
+# the libraries they link to (named by that container's package manager), and
+# the server's build tools come after, in the background. That is seconds
 # instead of half an hour on a small server's one core. The container's image
 # is made once per system, and the build is kept in ~/.cache/gibson/vps-build,
 # so the next run only compiles what changed. Without podman or docker, for a
@@ -173,8 +175,60 @@ build_here() {
     mkdir -p "$build_cache"
     echo "== building in $build_cache"
     "$engine" run --rm --security-opt label=disable "${user[@]}" -v "$source_dir:/src:ro" -v "$build_cache:/build" "$image" \
-        sh -c 'cmake -S /src -B /build -G Ninja -DCMAKE_BUILD_TYPE=Release -DGIBSON_HEADLESS=ON -DGIBSON_TESTS=OFF >/dev/null &&
-               cmake --build /build --target gibson-headless gibson-gen gibson-exec gibson-attach'
+        sh -c "$container_build"
+}
+
+# In the build container: the programs, then the packages that hold the
+# libraries they link to, by that system's own package manager (so the names
+# are this release's: libglib2.0-0t64 on Ubuntu 24.04, libglib2.0-0 on 22.04).
+# shellcheck disable=SC2016
+container_build='
+set -e
+cmake -S /src -B /build -G Ninja -DCMAKE_BUILD_TYPE=Release -DGIBSON_HEADLESS=ON -DGIBSON_TESTS=OFF >/dev/null
+cmake --build /build --target gibson-headless gibson-gen gibson-exec gibson-attach
+libraries=$(for program in gibson-headless gibson-gen gibson-exec gibson-attach; do ldd "/build/$program"; done |
+    awk "/=> \\//{print \$3}" | sort -u)
+for library in $libraries; do
+    real=$(readlink -f "$library")
+    if command -v dpkg-query >/dev/null; then
+        # A merged /usr: the file may be registered under either name.
+        for path in "$library" "$real" "/usr$library" "${library#/usr}" "${real#/usr}"; do
+            dpkg-query -S "$path" 2>/dev/null && break
+        done | grep -v "^diversion" | cut -d: -f1 | head -n 1
+    else
+        rpm -qf --qf "%{NAME}\n" "$real"
+    fi
+done | sort -u >/build/runtime-packages
+echo "runtime packages: $(tr "\n" " " </build/runtime-packages)"
+test -s /build/runtime-packages
+'
+
+# Installs packages there as root, those not installed yet; apt's lists are
+# fetched once (NO_UPDATE=1 after). Names are checked: they come from a list.
+install_there() {
+    local name
+    for name in "$@"; do
+        [[ $name =~ ^[a-z0-9][a-z0-9.+_-]*$ ]] || return 1
+    done
+    # shellcheck disable=SC2016
+    as_login $sudo env NO_UPDATE="${NO_UPDATE:-}" bash -s -- "$@" <<'EOF'
+set -e
+if command -v apt-get >/dev/null; then
+    export DEBIAN_FRONTEND=noninteractive
+    missing=()
+    for package in "$@"; do
+        dpkg-query -W -f='${Status}' "$package" 2>/dev/null | grep -q 'install ok installed' || missing+=("$package")
+    done
+    [ ${#missing[@]} -eq 0 ] && exit 0
+    [ -n "$NO_UPDATE" ] || apt-get update -q
+    apt-get install -y -q --no-install-recommends "${missing[@]}"
+elif command -v dnf >/dev/null; then
+    dnf install -y -q "$@"
+else
+    echo "no apt-get or dnf there"
+    exit 1
+fi
+EOF
 }
 
 remote_system=$(ssh "${ssh_opts[@]}" "$login_user@$host" '. /etc/os-release; echo "${ID:-} ${VERSION_ID:-} $(uname -m)"' 2>>"$log")
@@ -200,10 +254,22 @@ else
 fi
 
 # ---- 2. Packages ----
-say_step 2 "Installing the build tools there"
-# install.sh's headless set, the same as on a computer set up by hand; it runs as root there.
-as_login $sudo bash -s -- --headless --deps-only <"$source_dir/install.sh" ||
-    fail "Could not install the packages there: Ubuntu, Debian, Fedora, Rocky and Alma are known (see the log)."
+# What ldd cannot see: GIO's TLS module, loaded while it runs, the programs
+# Gibson runs (gen-dispatch, setup-generate), what receives the files, and what
+# installs them (make install-headless).
+readonly LOADED_PACKAGES=(glib-networking python3 rsync make)
+if [[ $here == 1 ]]; then
+    # Only what Gibson runs on: the libraries come with the build (step 5), and
+    # the build tools after it starts, in the background.
+    say_step 2 "Installing what Gibson runs on there"
+    install_there "${LOADED_PACKAGES[@]}" ||
+        fail "Could not install the packages there: Ubuntu, Debian, Fedora, Rocky and Alma are known (see the log)."
+else
+    say_step 2 "Installing the build tools there"
+    # install.sh's headless set, the same as on a computer set up by hand; it runs as root there.
+    as_login $sudo bash -s -- --headless --deps-only <"$source_dir/install.sh" ||
+        fail "Could not install the packages there: Ubuntu, Debian, Fedora, Rocky and Alma are known (see the log)."
+fi
 
 # ---- 3. The user, lingering, the firewall, swap ----
 say_step 3 "Preparing the $vps_user account and opening port $GIBSON_PORT"
@@ -265,6 +331,12 @@ if [[ $here == 1 ]]; then
     fi
     cat "$build_log" >>"$log"
     rm -f "$build_log"
+    runtime=()
+    if [[ $built == 1 ]]; then
+        mapfile -t runtime <"$build_cache/runtime-packages"
+        echo "the libraries it links to come in: ${runtime[*]}" >>"$log"
+        NO_UPDATE=1 install_there "${runtime[@]}" >>"$log" 2>&1 || built=0
+    fi
     if [[ $built == 1 ]] && rsync -rlpz -e "ssh ${ssh_opts[*]}" \
         "$build_cache/gibson-headless" "$build_cache/gibson-gen" "$build_cache/gibson-exec" "$build_cache/gibson-attach" \
         "$vps_user@$host:git/gibson/prebuilt/" >>"$log" 2>&1; then
@@ -296,6 +368,10 @@ python3 ~/.local/share/gibson/setup-generate ~/.local/bin/gen-dispatch --server 
 systemctl --user restart gibson-headless.service
 EOF
 
+# Everything it links to is there: a missing library stops here, by its name.
+missing_libraries=$(as_gibson 'for program in gibson-headless gibson-gen gibson-attach; do ldd ~/.local/bin/$program; done | grep "not found" | sort -u' 2>>"$log")
+[[ -z $missing_libraries ]] || fail "Gibson there is missing libraries: $(echo "$missing_libraries" | awk '{print $1}' | tr '\n' ' ')"
+
 # ---- 6. Who it is ----
 say_step 6 "Starting Gibson there"
 status=
@@ -313,6 +389,15 @@ name=$(printf '%s\n' "$status" | sed -n 's/^name: //p')
 [[ $fingerprint =~ ^[0-9a-f]{64}$ ]] || fail "Gibson there did not say who it is."
 
 printf '\ndone: %s (%s)\n' "$name" "$fingerprint" >>"$log"
+if [[ $here == 1 ]]; then
+    # The build tools, for updates sent to it (they compile there) and for jobs that
+    # compile: installed by the server itself, in the background, as root, with
+    # install.sh's headless list. A job needing gcc in this first minute may have to
+    # run again. Its log: /var/log/gibson-build-tools.log there.
+    # One string: ssh joins its arguments with spaces. The user name is checked above.
+    as_login "$sudo sh -c 'cd ~$vps_user/git/gibson && setsid nohup bash install.sh --headless --deps-only >/var/log/gibson-build-tools.log 2>&1 </dev/null &'" ||
+        echo "could not start installing the build tools there; updates install them" >>"$log"
+fi
 if [[ $progress == 1 ]]; then
     printf 'DONE %s %s\n' "$fingerprint" "$name"
 else

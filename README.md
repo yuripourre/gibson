@@ -421,11 +421,20 @@ does the rest in the background, with one notification following it:
    (`gen-jobs`, `[gen-resources]`; the GPU drivers must be there already).
    With podman or docker on your computer (`sudo dnf install podman`), the build
    runs here, on your cores, in a container of the server's own system (Ubuntu,
-   Debian, Fedora, Rocky or Alma, the same processor), while the server installs
-   its packages, and only the programs are sent: a new one-core server is ready in
-   about a minute and a half instead of half an hour, and the next run only
-   compiles what changed (`~/.cache/gibson/vps-build`). Without them, or with
-   `VPS_BUILD=there`, it compiles on the server, which takes a while on one core;
+   Debian, Fedora, Rocky or Alma, the same processor), and only the programs are
+   sent. The server then needs only what they run on: the packages holding the
+   libraries they link to, which that container's own package manager names
+   (`libglib2.0-0t64` on Ubuntu 24.04, `libglib2.0-0` on Debian 12, `glib2` on
+   Fedora), plus glib-networking, python3, rsync and make. A new one-core server
+   is ready in about 10 seconds once your computer has built for its system, and
+   in about a minute the first time (the container's image is made once per
+   system, the build is kept in `~/.cache/gibson/vps-build`, and the next run only
+   compiles what changed). The compilers come after, in the background (for
+   updates sent to it, which compile there, and for jobs that compile; a job that
+   needs `gcc` in its first minute may have to run again; their log is
+   `/var/log/gibson-build-tools.log` there). Without podman or docker, or with
+   `VPS_BUILD=there`, it all installs first and compiles on the server, which
+   takes a while on one core;
 6. adds it to `hosts=` in your `gibson.conf`, waits for its door and pairs with it.
 
 There is no code to compare: Gibson reads the server's fingerprint over SSH,
