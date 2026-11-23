@@ -55,7 +55,8 @@ namespace Gibson
     // The installer for `target`, run as Gibson's `account` there.
     std::vector<std::string> InstallerArgv(const std::string& script, const SshTarget& target, const std::string& account,
         const std::string& source, const std::string& log);
-    // `remote` run as `account` on the target's host, never asking anything (keys only).
+    // `remote` run as `account` on the target's host, never asking anything (keys only),
+    // and only with the host key known_hosts has for it (CheckHostKey puts it there).
     std::vector<std::string> SshArgv(const SshTarget& target, const std::string& account, const std::string& remote);
     // What runs gibson-headless there with its socket found, also when the login set no runtime folder.
     std::string HeadlessCommand(const std::string& arguments);
@@ -77,4 +78,22 @@ namespace Gibson
     std::string KeyInstallScript(const std::string& publicKey);
     // ssh that logs in with the password only, which `askpass` hands over (SSH_ASKPASS).
     std::vector<std::string> PasswordSshArgv(const SshTarget& target, const std::string& account, const std::string& remote);
+
+    // The host as known_hosts names it: "host", or "[host]:port" off port 22.
+    std::string KnownHostName(const SshTarget& target);
+    // `ssh-keygen -F`: succeeds when known_hosts has a key for the host already.
+    std::vector<std::string> KnownHostArgv(const SshTarget& target);
+    // `ssh-keyscan`: the host keys it shows, as known_hosts lines.
+    std::vector<std::string> KeyscanArgv(const SshTarget& target);
+
+    // One key the host showed, before anything is sent to it: its type, its SHA-256
+    // fingerprint as ssh prints it ("SHA256:..."), and the known_hosts line.
+    struct HostKey
+    {
+        std::string type;
+        std::string fingerprint;
+        std::string line;
+    };
+    // The keys in ssh-keyscan's output (comment lines and anything malformed skipped).
+    std::vector<HostKey> ParseKeyscan(std::string_view output);
 }

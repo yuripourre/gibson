@@ -11,6 +11,7 @@
 #include <poll.h>
 #include <sys/socket.h>
 
+#include <algorithm>
 #include <chrono>
 #include <iostream>
 
@@ -419,6 +420,27 @@ namespace Gibson
         m_idle.notify_all();
     }
 
+    bool OnLocalNetwork(const std::string& address)
+    {
+        g_autoptr(GInetAddress) parsed = g_inet_address_new_from_string(address.c_str());
+        if (parsed == nullptr)
+        {
+            return false;
+        }
+        const guint8* bytes = g_inet_address_to_bytes(parsed);
+        const gsize size = g_inet_address_get_native_size(parsed);
+        // ::ffff:a.b.c.d is the IPv4 address a.b.c.d.
+        constexpr guint8 MappedPrefix[12] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff};
+        const bool mapped = size == 16 && std::equal(MappedPrefix, MappedPrefix + 12, bytes);
+        if (size == 4 || mapped)
+        {
+            const guint8* v4 = mapped ? bytes + 12 : bytes;
+            return v4[0] == 127 || v4[0] == 10 || (v4[0] == 172 && (v4[1] & 0xf0) == 16) || (v4[0] == 192 && v4[1] == 168) ||
+                   (v4[0] == 169 && v4[1] == 254) || (v4[0] == 100 && (v4[1] & 0xc0) == 64);
+        }
+        return g_inet_address_get_is_loopback(parsed) || g_inet_address_get_is_link_local(parsed) || (bytes[0] & 0xfe) == 0xfc;
+    }
+
     gboolean WebServer::OnRun(GThreadedSocketService*, GSocketConnection* connection, GObject*, gpointer data)
     {
         auto* self = static_cast<WebServer*>(data);
@@ -428,6 +450,11 @@ namespace Gibson
         {
             g_autofree gchar* text = g_inet_address_to_string(g_inet_socket_address_get_address(G_INET_SOCKET_ADDRESS(remote)));
             address = text;
+        }
+        // Not logged: anything scanning the internet would fill the journal.
+        if (!OnLocalNetwork(address))
+        {
+            return TRUE;
         }
         if (self->Enter(address))
         {

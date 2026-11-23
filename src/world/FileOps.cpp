@@ -2,6 +2,8 @@
 
 #include "Untrusted.h"
 
+#include <glib/gstdio.h>
+
 #ifndef _WIN32
 #include <gio/gdesktopappinfo.h>
 #else
@@ -10,6 +12,8 @@
 #endif
 
 #include <array>
+#include <string>
+#include <vector>
 
 namespace Gibson
 {
@@ -31,6 +35,29 @@ namespace Gibson
         };
     }
 
+#ifndef _WIN32
+    bool TrustedLauncher(const std::string& path)
+    {
+        // Installed: in an applications folder of the XDG data folders, where only
+        // a package manager, Flatpak or the user's own tools put launchers.
+        std::vector<std::string> folders{std::string(g_get_user_data_dir()) + "/applications/"};
+        for (const char* const* dir = g_get_system_data_dirs(); *dir != nullptr; ++dir)
+        {
+            folders.push_back(std::string(*dir) + "/applications/");
+        }
+        for (const std::string& folder : folders)
+        {
+            if (path.starts_with(folder))
+            {
+                return true;
+            }
+        }
+        // Anywhere else only once marked executable ("Allow Launching" in Files):
+        // a browser never sets that on a download.
+        return g_access(path.c_str(), X_OK) == 0;
+    }
+#endif
+
     void FileOps::Open(const std::string& uri, GAppLaunchContext* context, Done done)
     {
         g_autoptr(GFile) file = g_file_new_for_uri(uri.c_str());
@@ -44,8 +71,16 @@ namespace Gibson
             done("This is a program from another computer, so Gibson will not open it. Look at it in its folder instead.");
             return;
         }
-        // Launchers on the desktop run their app instead of opening in an editor.
-        if (foreign == ForeignKind::Text)
+#ifndef _WIN32
+        // A launcher runs its app only when it is trusted, as GNOME asks (TrustedLauncher):
+        // an invoice.pdf.desktop downloaded from the web is read in an editor, not run.
+        const bool launcher = path && g_str_has_suffix(path, ".desktop");
+        const bool trustedLauncher = launcher && TrustedLauncher(path);
+#else
+        const bool launcher = false;
+        const bool trustedLauncher = false;
+#endif
+        if (foreign == ForeignKind::Text || (launcher && !trustedLauncher))
         {
             g_autoptr(GAppInfo) editor = g_app_info_get_default_for_type("text/plain", FALSE);
             GList* files = g_list_append(nullptr, file);
@@ -56,7 +91,7 @@ namespace Gibson
             return;
         }
 #ifndef _WIN32
-        if (path && g_str_has_suffix(path, ".desktop"))
+        if (trustedLauncher)
         {
             if (g_autoptr(GDesktopAppInfo) app = g_desktop_app_info_new_from_filename(path))
             {

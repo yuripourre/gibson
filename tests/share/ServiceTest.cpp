@@ -187,6 +187,10 @@ namespace Gibson
                 }
                 bool finished = false, accepted = false;
                 a.service->Pair(b.service->Fingerprint(), [&](const PairProgress& progress) {
+                    if (progress.confirm)
+                    {
+                        progress.confirm(true);
+                    }
                     finished = progress.finished;
                     accepted = progress.accepted;
                     if (!progress.code.empty())
@@ -233,6 +237,10 @@ namespace Gibson
         ASSERT_TRUE(TestSupport::RunUntil([&] { return a.Other() && b.Other(); }, WaitMs));
         bool finished = false, accepted = true;
         a.service->Pair(b.service->Fingerprint(), [&](const PairProgress& progress) {
+            if (progress.confirm)
+            {
+                progress.confirm(true);
+            }
             finished = progress.finished;
             accepted = progress.accepted;
         });
@@ -606,6 +614,62 @@ namespace Gibson
         EXPECT_FALSE(ok);
     }
 
+    TEST(Service, TheAskerPairsOnlyWhenItsUserSaysTheCodesMatch)
+    {
+        // The other side accepts (it saw a code it liked), but this side's user
+        // says the codes differ: whoever answered is not trusted here.
+        Machine a, b;
+        ASSERT_TRUE(a.service->Start());
+        ASSERT_TRUE(b.service->Start());
+        ASSERT_TRUE(TestSupport::RunUntil([&] { return a.Other() && b.Other(); }, WaitMs));
+        bool finished = false, accepted = true, asked = false;
+        std::string error;
+        a.service->Pair(b.service->Fingerprint(), [&](const PairProgress& progress) {
+            if (progress.confirm)
+            {
+                asked = true;
+                progress.confirm(false);
+            }
+            finished = progress.finished;
+            accepted = progress.accepted;
+            error = progress.error;
+        });
+        ASSERT_TRUE(TestSupport::RunUntil([&] { return finished; }, WaitMs));
+        EXPECT_TRUE(asked);
+        EXPECT_FALSE(accepted);
+        EXPECT_FALSE(error.empty());
+        EXPECT_FALSE(a.Other()->paired);
+    }
+
+    TEST(Service, PairingAgainAfterForgettingAsksBothUsersAgain)
+    {
+        // The other side still trusts this one, but answers with a code to compare,
+        // never a bare OK, and keeps the name it paired under.
+        PairedPair pair;
+        ASSERT_TRUE(pair.Pair());
+        pair.a.service->Forget(pair.b.service->Fingerprint());
+        ASSERT_FALSE(pair.a.Other()->paired);
+        bool finished = false, accepted = false;
+        std::string code;
+        pair.a.service->Pair(pair.b.service->Fingerprint(), [&](const PairProgress& progress) {
+            if (progress.confirm)
+            {
+                progress.confirm(true);
+            }
+            if (!progress.code.empty())
+            {
+                code = progress.code;
+            }
+            finished = progress.finished;
+            accepted = progress.accepted;
+        });
+        ASSERT_TRUE(TestSupport::RunUntil([&] { return finished; }, WaitMs));
+        EXPECT_TRUE(accepted);
+        ASSERT_EQ(pair.b.prompts.size(), 2u);
+        EXPECT_EQ(pair.b.prompts[1].code, code);
+        EXPECT_TRUE(pair.a.Other()->paired);
+    }
+
     TEST(Service, ARememberedPeerIsPairedAfterARestart)
     {
         Machine a;
@@ -634,7 +698,13 @@ namespace Gibson
             fingerprintB = b->Fingerprint();
             ASSERT_TRUE(TestSupport::RunUntil([&] { return a.Other() != nullptr; }, WaitMs));
             bool finished = false;
-            a.service->Pair(fingerprintB, [&](const PairProgress& progress) { finished = progress.finished; });
+            a.service->Pair(fingerprintB, [&](const PairProgress& progress) {
+                if (progress.confirm)
+                {
+                    progress.confirm(true);
+                }
+                finished = progress.finished;
+            });
             ASSERT_TRUE(TestSupport::RunUntil([&] { return finished && Sees(a, PeerState::Online); }, WaitMs));
             b.reset();
             ASSERT_TRUE(TestSupport::RunUntil([&] { return Sees(a, PeerState::Off); }, WaitMs));
@@ -738,6 +808,10 @@ namespace Gibson
 
         bool finished = false, accepted = false;
         a.service->Pair(b.service->Fingerprint(), [&](const PairProgress& progress) {
+            if (progress.confirm)
+            {
+                progress.confirm(true);
+            }
             finished = progress.finished;
             accepted = progress.accepted;
         });
@@ -983,6 +1057,10 @@ namespace Gibson
 
         bool finished = false, accepted = false;
         a.service->Pair(b.service->Fingerprint(), [&](const PairProgress& progress) {
+            if (progress.confirm)
+            {
+                progress.confirm(true);
+            }
             finished = progress.finished;
             accepted = progress.accepted;
         });
@@ -1619,9 +1697,14 @@ exit 0
         }
 
         // Waits until the fake worker has started on the job held by `name`.
+        // The fake worker holds `name`: it wrote its order line and then its slots (the
+        // line after), so a test may read slots-<name> as soon as this is true.
         bool Holding(Machine& machine, const std::string& name)
         {
-            return TestSupport::RunUntil([&] { return Contents(machine.home / "order").find(name + "\n") != std::string::npos; }, WaitMs);
+            return TestSupport::RunUntil([&] {
+                return Contents(machine.home / "order").find(name + "\n") != std::string::npos &&
+                       Contents(machine.home / ("slots-" + name)).ends_with("\n");
+            }, WaitMs);
         }
 
         void Release(Machine& machine, const std::string& name)
@@ -1790,6 +1873,10 @@ exit 0
         }, WaitMs));
         bool finished = false, accepted = false;
         c.service->Pair(pair.b.service->Fingerprint(), [&](const PairProgress& progress) {
+            if (progress.confirm)
+            {
+                progress.confirm(true);
+            }
             finished = progress.finished;
             accepted = progress.accepted;
         });
@@ -2152,6 +2239,10 @@ exit 0
 
         bool finished = false, accepted = false;
         desk.service->Pair(server.service->Fingerprint(), [&](const PairProgress& progress) {
+            if (progress.confirm)
+            {
+                progress.confirm(true);
+            }
             finished = progress.finished;
             accepted = progress.accepted;
         });

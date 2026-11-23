@@ -1,5 +1,7 @@
 #include "HostSetup.h"
 
+#include <glib.h>
+
 #include <algorithm>
 #include <cctype>
 
@@ -158,7 +160,7 @@ namespace Gibson
 
     std::vector<std::string> SshArgv(const SshTarget& target, const std::string& account, const std::string& remote)
     {
-        return {"ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new", "-o", "ConnectTimeout=20", "-p",
+        return {"ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes", "-o", "ConnectTimeout=20", "-p",
             std::to_string(target.port), "--", account + "@" + target.host, remote};
     }
 
@@ -240,7 +242,76 @@ namespace Gibson
     std::vector<std::string> PasswordSshArgv(const SshTarget& target, const std::string& account, const std::string& remote)
     {
         return {"ssh", "-o", "PreferredAuthentications=password,keyboard-interactive", "-o", "PubkeyAuthentication=no", "-o",
-            "NumberOfPasswordPrompts=1", "-o", "StrictHostKeyChecking=accept-new", "-o", "ConnectTimeout=20", "-p", std::to_string(target.port),
+            "NumberOfPasswordPrompts=1", "-o", "StrictHostKeyChecking=yes", "-o", "ConnectTimeout=20", "-p", std::to_string(target.port),
             "--", account + "@" + target.host, remote};
+    }
+
+    std::string KnownHostName(const SshTarget& target)
+    {
+        return target.port == DefaultSshPort ? target.host : "[" + target.host + "]:" + std::to_string(target.port);
+    }
+
+    std::vector<std::string> KnownHostArgv(const SshTarget& target)
+    {
+        return {"ssh-keygen", "-F", KnownHostName(target)};
+    }
+
+    std::vector<std::string> KeyscanArgv(const SshTarget& target)
+    {
+        return {"ssh-keyscan", "-T", "10", "-p", std::to_string(target.port), "--", target.host};
+    }
+
+    std::vector<HostKey> ParseKeyscan(std::string_view output)
+    {
+        std::vector<HostKey> keys;
+        size_t start = 0;
+        while (start < output.size())
+        {
+            size_t end = output.find('\n', start);
+            if (end == std::string_view::npos)
+            {
+                end = output.size();
+            }
+            std::string line(output.substr(start, end - start));
+            start = end + 1;
+            while (!line.empty() && (line.back() == '\r' || line.back() == ' '))
+            {
+                line.pop_back();
+            }
+            if (line.empty() || line[0] == '#')
+            {
+                continue;
+            }
+            g_auto(GStrv) parts = g_strsplit(line.c_str(), " ", 0);
+            if (g_strv_length(parts) != 3)
+            {
+                continue;
+            }
+            const char* type = parts[1];
+            if (!g_str_has_prefix(type, "ssh-") && !g_str_has_prefix(type, "ecdsa-") && !g_str_has_prefix(type, "sk-"))
+            {
+                continue;
+            }
+            gsize size = 0;
+            g_autofree guchar* blob = g_base64_decode(parts[2], &size);
+            if (blob == nullptr || size == 0)
+            {
+                continue;
+            }
+            guint8 digest[32];
+            gsize digestSize = sizeof digest;
+            GChecksum* checksum = g_checksum_new(G_CHECKSUM_SHA256);
+            g_checksum_update(checksum, blob, size);
+            g_checksum_get_digest(checksum, digest, &digestSize);
+            g_checksum_free(checksum);
+            g_autofree gchar* encoded = g_base64_encode(digest, digestSize);
+            std::string fingerprint = std::string("SHA256:") + encoded;
+            while (fingerprint.ends_with('='))
+            {
+                fingerprint.pop_back();
+            }
+            keys.push_back({parts[1], fingerprint, line});
+        }
+        return keys;
     }
 }

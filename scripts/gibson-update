@@ -15,7 +15,8 @@ It packs the source the way the door's "Update Gibson There" does and sends it a
 binary as gibson.prev, installs and restarts Gibson. The build log streams here until Gibson restarts there; then this
 waits for it to come back and prints how the update ended. Exit code: 0 updated, 1 the update failed there, 70 it could
 not be started (offline, busy, no `run` worker, `updates=off` there), 64 bad arguments, 75 gave up waiting.
-The other computer does not ask its user: like any `run` job, only paired computers can send one.
+The other computer does not ask its user: like any `run` job, only paired computers can send one, and only while
+remote commands are on there (`remote-commands=true`, as `vps-install.sh` sets on a server).
 GIBSON_GEN names another gibson-gen.
 """
 

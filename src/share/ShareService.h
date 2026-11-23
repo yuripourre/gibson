@@ -44,6 +44,7 @@
 #include "UpdateInbox.h"
 #include "WorkerPool.h"
 
+#include <atomic>
 #include <functional>
 #include <map>
 #include <memory>
@@ -264,6 +265,8 @@ namespace Gibson
         std::string m_selfName;
         uint16_t m_port{};
         bool m_running{};
+        // Connections now open from computers that are not paired (worker threads).
+        std::atomic<int> m_strangers{0};
 
         // The parts. Order matters: each may use the ones above it.
         WorkerPool m_pool;

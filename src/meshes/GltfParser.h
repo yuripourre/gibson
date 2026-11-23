@@ -9,6 +9,7 @@
 
 namespace Gibson
 {
-    // `pathHint` is the source path (for buffer and sibling resolution).
+    // `pathHint` is the source file's name. Buffers and images in other files come
+    // only through `readSibling`, by a name beside the model.
     std::optional<ModelMesh> ParseGltf(std::span<const uint8_t> data, std::string_view pathHint, ReadSiblingFn readSibling);
 }

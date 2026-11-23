@@ -28,7 +28,7 @@ namespace Gibson
         uint16_t port = 0;
         if (!m_running || !m_table.Where(fingerprint, address, port))
         {
-            progress({"", true, false, Unreachable});
+            progress({"", true, false, Unreachable, {}});
             return;
         }
         m_pairing.Ask(fingerprint, address, port, std::move(progress));

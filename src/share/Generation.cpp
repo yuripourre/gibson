@@ -3,7 +3,9 @@
 #include "Format.h"
 #include "LocalApi.h"
 #include "Names.h"
+#include "Peer.h"
 #include "RemoteExec.h"
+#include "WinQuote.h"
 
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -12,10 +14,12 @@
 #include "ExePath.h"
 #else
 #include <ftw.h>
+#include <sys/xattr.h>
 #include <unistd.h>
 #endif
 
 #include <glib.h>
+#include <glib/gstdio.h>
 
 #include <algorithm>
 #include <cerrno>
@@ -344,6 +348,15 @@ namespace Gibson
         {
             line += " " + Quote(argument);
         }
+#ifdef _WIN32
+        // PowerShell: one $env: line per variable.
+        std::string exports;
+        for (const auto& [name, value] : environment)
+        {
+            exports += "$env:" + name + " = " + QuotePowerShell(value) + "\n";
+        }
+        return exports + line + "\n";
+#else
         std::string exports;
         for (const auto& [name, value] : environment)
         {
@@ -353,11 +366,14 @@ namespace Gibson
         {
             line = "export" + exports + "\n" + line;
         }
-#ifdef _WIN32
-        return line + "\n";
-#else
         return "{ " + line + "\n} 1>&3 2>&4 3>&- 4>&-\n";
 #endif
+    }
+
+    std::vector<std::pair<std::string, std::string>> GenCommandEnvironment(const GenSettings& settings)
+    {
+        const bool on = settings.remoteCommands != nullptr && settings.remoteCommands->load();
+        return {{"GIBSON_REMOTE_COMMANDS", on ? "1" : "0"}};
     }
 
     std::vector<std::string> GenWorkerArgv(const std::string& shell, const std::string& script)
@@ -698,6 +714,48 @@ namespace Gibson
         return outcome;
     }
 
+    bool KeepGenOutput(const std::string& partial, const std::string& folder, const std::string& wanted, const std::string& fingerprint,
+        std::string& name)
+    {
+        // Under a name of its own when one of the user's files has that name (the
+        // worker is the other computer's to write: it may name its output Makefile).
+        // A file a job brought before carries the mark, and a new run replaces it.
+        auto taken = [&](const std::string& candidate) {
+            const std::string path = folder + "/" + candidate;
+            GStatBuf info{};
+            if (g_lstat(path.c_str(), &info) != 0)
+            {
+                return false;
+            }
+#ifndef _WIN32
+            return !S_ISREG(info.st_mode) || getxattr(path.c_str(), FromAttribute, nullptr, 0) < 0;
+#else
+            return true;
+#endif
+        };
+#ifndef _WIN32
+        // From that computer, wherever it is copied to: never launched as a program.
+        // Where the folder's filesystem keeps no marks, each run gets new names instead.
+        setxattr(partial.c_str(), FromAttribute, fingerprint.data(), fingerprint.size(), 0);
+#else
+        (void)fingerprint;
+#endif
+        name = UniqueName(wanted, taken);
+        const std::string path = folder + "/" + name;
+#ifdef _WIN32
+        return rename(partial.c_str(), path.c_str()) == 0;
+#else
+        // Replaces only a regular file the mark says a job brought (checked just now);
+        // anything else is never written over, even one that appeared since.
+        const bool replacing = g_file_test(path.c_str(), G_FILE_TEST_EXISTS);
+        if (replacing)
+        {
+            return rename(partial.c_str(), path.c_str()) == 0;
+        }
+        return renameat2(AT_FDCWD, partial.c_str(), AT_FDCWD, path.c_str(), RENAME_NOREPLACE) == 0;
+#endif
+    }
+
     void GenJob::Receive(const std::string& outFolder, const std::function<void(const std::string&)>& log, GenOutcome& outcome)
     {
         uint64_t received = 0;
@@ -731,20 +789,20 @@ namespace Gibson
                     outcome.error = "The job's files are too big.";
                     return;
                 }
-                const std::string path = outFolder + "/" + frame->text;
-                const std::string partial = path + PartialSuffix;
+                const std::string partial = outFolder + "/" + frame->text + PartialSuffix;
                 unlink(partial.c_str());
                 if (!ReceiveGenFile(m_channel, partial, frame->size, outcome.error))
                 {
                     return;
                 }
-                if (rename(partial.c_str(), path.c_str()) != 0)
+                std::string name;
+                if (!KeepGenOutput(partial, outFolder, frame->text, m_channel.PeerFingerprint(), name))
                 {
                     unlink(partial.c_str());
-                    outcome.error = "Cannot write " + path + ".";
+                    outcome.error = "Cannot write " + outFolder + "/" + frame->text + ".";
                     return;
                 }
-                outcome.files.push_back(frame->text);
+                outcome.files.push_back(name);
                 break;
             }
             case GenFrame::Kind::Done:

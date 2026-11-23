@@ -46,6 +46,10 @@ namespace Gibson
         bool finished{};
         bool accepted{};
         std::string error;
+        // With the code: this side's answer, true only when the other screen shows
+        // the same code (or the computer is known some other way, as over SSH).
+        // Nothing is paired here until it is called with true.
+        std::function<void(bool matches)> confirm;
     };
 
     struct SendProgress

@@ -128,7 +128,25 @@ is_source_tree "$source_dir" || fail "This Gibson does not know where its source
 command -v ssh >/dev/null || fail "ssh is not installed here."
 command -v rsync >/dev/null || fail "rsync is not installed here (sudo dnf install rsync)."
 
-ssh_opts=(-o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20 -o ServerAliveInterval=15 -p "$ssh_port")
+# The host key is checked before anything goes there (StrictHostKeyChecking=yes):
+# someone between here and there could otherwise answer as it, run this setup on
+# their own machine and hand back their own fingerprint to pair with. Gibson's Add
+# Computer… asks first and keeps it in known_hosts; from a terminal it is asked here.
+known_name=$host
+[[ $ssh_port == 22 ]] || known_name="[$host]:$ssh_port"
+if ! ssh-keygen -F "$known_name" >/dev/null 2>&1; then
+    [[ $progress != 1 && -t 0 ]] ||
+        fail "The SSH host key of $host is not known here yet: run ssh -p $ssh_port $login_user@$host once, check the key, and try again."
+    host_keys=$(ssh-keyscan -T 10 -p "$ssh_port" -- "$host" 2>/dev/null) || true
+    [[ -n $host_keys ]] || fail "$host does not answer on SSH port $ssh_port."
+    echo "This computer has not talked to $host over SSH before. Its host keys:" >&2
+    ssh-keygen -lf - <<<"$host_keys" >&2 || fail "Could not read the host keys of $host."
+    read -r -p "If your provider shows the host key, check it matches. Trust it? (yes/no) " answer
+    [[ $answer == yes ]] || fail "The host key of $host was not trusted."
+    mkdir -p -m 700 ~/.ssh
+    printf '%s\n' "$host_keys" >>~/.ssh/known_hosts
+fi
+ssh_opts=(-o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=20 -o ServerAliveInterval=15 -p "$ssh_port")
 if [[ -n ${VPS_SSH_OPTS:-} ]]; then
     read -r -a extra_opts <<<"$VPS_SSH_OPTS"
     ssh_opts+=("${extra_opts[@]}")
@@ -394,9 +412,16 @@ if [[ $here == 1 ]]; then
     # compile: installed by the server itself, in the background, as root, with
     # install.sh's headless list. A job needing gcc in this first minute may have to
     # run again. Its log: /var/log/gibson-build-tools.log there.
-    # One string: ssh joins its arguments with spaces. The user name is checked above.
-    as_login "$sudo sh -c 'cd ~$vps_user/git/gibson && setsid nohup bash install.sh --headless --deps-only >/var/log/gibson-build-tools.log 2>&1 </dev/null &'" ||
-        echo "could not start installing the build tools there; updates install them" >>"$log"
+    # Root runs a copy in /root sent from here, never ~/git/gibson/install.sh: that
+    # tree is the $vps_user account's, which paired computers' jobs run as, so a job
+    # could change the script under root's feet.
+    # One string: ssh joins its arguments with spaces.
+    if as_login $sudo sh -c "'umask 077 && cat >/root/gibson-install.sh'" <"$source_dir/install.sh"; then
+        as_login "$sudo sh -c 'setsid nohup bash /root/gibson-install.sh --headless --deps-only >/var/log/gibson-build-tools.log 2>&1 </dev/null &'" ||
+            echo "could not start installing the build tools there; updates install them" >>"$log"
+    else
+        echo "could not send install.sh for the build tools there; updates install them" >>"$log"
+    fi
 fi
 if [[ $progress == 1 ]]; then
     printf 'DONE %s %s\n' "$fingerprint" "$name"

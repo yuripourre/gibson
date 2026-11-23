@@ -53,7 +53,7 @@ namespace Gibson
               [this](const GenJobRef& job, const std::string& outcome) { OnGenEnded(job, outcome); },
               [this](const GenJobRef& job, const GenProgress& progress) { OnGenProgress(job, progress); },
               [this](const GenJobRef& job, const std::string& worker) { OnGenWorker(job, worker); },
-              [this](int queued) { OnGenQueue(queued); }}
+              [this](int queued) { OnGenQueue(queued); }, std::make_shared<GenBoard>(), &m_exec.enabled}
         , m_jobs{m_gen, m_settings.genJobsFolder}
         , m_client{m_identity, m_channels}
         , m_book{m_settings.peersFile}
@@ -523,12 +523,39 @@ namespace Gibson
     void ShareService::HandleConnection(Channel& channel, const std::string& address)
     {
         TrackedScope tracked(m_channels, channel);
+        const std::string peer = channel.PeerFingerprint();
+        // A stranger (any certificate will do) takes one of a few places, and has
+        // a few seconds for its first frame: slow or many, strangers cannot use up
+        // the connections paired computers need.
+        const bool stranger = !m_book.IsPaired(peer);
+        struct Place
+        {
+            std::atomic<int>* count{};
+            ~Place()
+            {
+                if (count)
+                {
+                    --*count;
+                }
+            }
+        } place;
+        if (stranger)
+        {
+            if (++m_strangers > MaxStrangerConnections)
+            {
+                --m_strangers;
+                return;
+            }
+            place.count = &m_strangers;
+            channel.SetReadDeadline(g_get_monotonic_time() + static_cast<int64_t>(StrangerFirstFrameSeconds) * G_USEC_PER_SEC);
+        }
         Fields first;
-        if (!channel.ReadFrame(first) || first.empty())
+        const bool read = channel.ReadFrame(first);
+        channel.SetReadDeadline(0);
+        if (!read || first.empty())
         {
             return;
         }
-        const std::string peer = channel.PeerFingerprint();
         if (peer == m_identity.Fingerprint())
         {
             return;
@@ -732,10 +759,10 @@ namespace Gibson
             return;
         }
         m_localWorkersAsking = true;
-        m_pool.Spawn([this, command = m_settings.genCommand] {
+        m_pool.Spawn([this, command = m_settings.genCommand, environment = GenCommandEnvironment(m_gen)] {
             std::string why;
             const std::optional<std::string> listed = RunGenVerb(command, "workers", GenCapsTimeoutSeconds, MaxWorkerListBytes, why,
-                [this] { return m_pool.Stopping(); });
+                [this] { return m_pool.Stopping(); }, environment);
             std::vector<PeerWorker> workers = listed ? ParseGenWorkerList(*listed) : std::vector<PeerWorker>{};
             if (workers.empty())
             {

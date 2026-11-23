@@ -22,6 +22,10 @@ namespace Gibson
     constexpr size_t MaxBeaconBytes = 256;
     // Frames carry commands and listings; file bodies follow a frame raw.
     constexpr size_t MaxFrameBytes = 1024 * 1024;
+    // Fields in one frame. The biggest frame sent is a listing (MaxListItems times 4);
+    // a megabyte of newlines would otherwise make a million strings (some 50 MB) of
+    // one frame from anyone, paired or not.
+    constexpr size_t MaxFrameFields = 16384;
     constexpr size_t FingerprintChars = 64;
 
     struct Beacon

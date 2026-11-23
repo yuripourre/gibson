@@ -400,7 +400,12 @@ from Gibson: right-click the floor, **Add Computer…**, and give its SSH
 address (`root@203.0.113.7`). With **Set Gibson up there** ticked, Gibson
 does the rest in the background, with one notification following it:
 
-1. logs in with your SSH key. When the provider gave you a password instead,
+1. the first time this computer talks to it, shows its SSH host key
+   fingerprints and goes on only once you choose Trust It (check them against
+   the provider's panel or console when it shows them); the key is kept in
+   `~/.ssh/known_hosts`, and every later login stops if it changes. Nothing,
+   the password least of all, is sent before that;
+2. logs in with your SSH key. When the provider gave you a password instead,
    type it in the dialog's **Password** field: Gibson uses it once to put your
    key there (making you one in `~/.ssh/id_ed25519` if you have none), on the
    account and on `root` through `sudo`, and then forgets it. With `root@…` it
@@ -409,13 +414,13 @@ does the rest in the background, with one notification following it:
    and to the server on the script's input: never into a file or a command
    line, never into `gibson.conf`. Change it on the server afterwards if you
    like; Gibson only uses the key from then on;
-2. installs the build tools (Ubuntu, Debian, Fedora, Rocky or Alma);
-3. makes a `gibson` account with the same key, keeps its services running with
+3. installs the build tools (Ubuntu, Debian, Fedora, Rocky or Alma);
+4. makes a `gibson` account with the same key, keeps its services running with
    nobody logged in (`loginctl enable-linger`), opens TCP port 41795 (ufw or
    firewalld, when running), and adds 2 GB of swap to a machine with less than
    2 GB of memory and none, so the build fits;
-4. sends this Gibson's source (as Update Gibson There does);
-5. builds it headless and starts the `gibson-headless` service (see A computer
+5. sends this Gibson's source (as Update Gibson There does);
+6. builds it headless and starts the `gibson-headless` service (see A computer
    with no screen), with `remote-commands=true`, `updates=auto` and generation
    jobs on, and, when `nvidia-smi` finds GPUs, a job per GPU plus one on the CPU
    (`gen-jobs`, `[gen-resources]`; the GPU drivers must be there already).
@@ -731,9 +736,12 @@ else needs setting up: each one appears as a smaller station pad in front of the
   computer runs one job at a time until you do (below). Restart Gibson
   afterwards (`make reload`).
   `gen-dispatch` has a built-in `run` worker that runs the code a job carries,
-  in the job's folder. Only paired computers can send jobs: Gibson refuses
-  every other caller, and the link is pinned to the paired fingerprint. Send
-  jobs from a terminal:
+  in the job's folder. That is a remote command, so the `run` worker works only
+  while remote commands are on there too (Allow Remote Commands, or
+  `remote-commands=true`): with `generate=true` alone, paired computers can use
+  only the workers listed in `gen-workers.ini`. Only paired computers can send
+  jobs: Gibson refuses every other caller, and the link is pinned to the paired
+  fingerprint. Send jobs from a terminal:
 
   ```sh
   gibson-run --peer Hunyuan -- nvidia-smi

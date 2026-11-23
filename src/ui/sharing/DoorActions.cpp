@@ -74,7 +74,8 @@ namespace Gibson
     {
         const std::string name = m_peers.NameOf(fingerprint);
         // The code appears once the other computer has been asked; the same
-        // code shows there, and only a match is worth accepting.
+        // code shows there, and both users accept only a match: a stranger can
+        // name its door after any computer, but cannot make the codes agree.
         auto cancel = std::shared_ptr<GCancellable>(g_cancellable_new(), [](GCancellable* c) { g_object_unref(c); });
         auto shown = std::make_shared<bool>(false);
         m_host.Service()->Pair(fingerprint, [this, name, paired = std::move(paired), cancel, shown, alive = m_host.Alive()](
@@ -89,7 +90,13 @@ namespace Gibson
                 {
                     *shown = true;
                     ShowAlert(m_app.window->Gtk(), "Pairing with " + name,
-                        "Check that “" + name + "” shows this code, and accept there:\n\n" + progress.code, {"Close"}, cancel.get(), nullptr);
+                        "Check that “" + name + "” shows this same code. Accept there, and here only if they match:\n\n" + progress.code,
+                        {"They Differ", "They Match"}, cancel.get(), [confirm = progress.confirm](int chosen) {
+                            if (confirm)
+                            {
+                                confirm(chosen == 1);
+                            }
+                        });
                 }
                 return;
             }

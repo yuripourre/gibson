@@ -17,6 +17,11 @@ namespace Gibson
     // Concurrent connections, in all and from one address.
     constexpr int MaxConnections = 32;
     constexpr int MaxConnectionsPerAddress = 8;
+    // Of those, how many may be computers that are not paired (pairing, HELLO):
+    // the rest stay free for paired ones whatever strangers do.
+    constexpr int MaxStrangerConnections = 8;
+    // How long a stranger has to send its first frame, however it trickles in.
+    constexpr int StrangerFirstFrameSeconds = 10;
 
     class Listener
     {

@@ -29,4 +29,18 @@ namespace Gibson
         EXPECT_EQ(JoinWinArgs({L"bash", L"apply update.sh", L""}), L"bash \"apply update.sh\" \"\"");
         EXPECT_EQ(JoinWinArgs({}), L"");
     }
+
+    TEST(QuotePowerShell, KeepsEverythingLiteral)
+    {
+        EXPECT_EQ(QuotePowerShell("plain"), "'plain'");
+        EXPECT_EQ(QuotePowerShell(""), "''");
+        // $, " and ; mean nothing inside single quotes; a quote is doubled.
+        EXPECT_EQ(QuotePowerShell("x\"; Start-Process calc; $a"), "'x\"; Start-Process calc; $a'");
+        EXPECT_EQ(QuotePowerShell("it's"), "'it''s'");
+        // PowerShell ends the string at a curly single quote too (U+2018..U+201B): doubled the same.
+        EXPECT_EQ(QuotePowerShell("Yuri\xE2\x80\x99s"), "'Yuri\xE2\x80\x99\xE2\x80\x99s'");
+        EXPECT_EQ(QuotePowerShell("\xE2\x80\x98x\xE2\x80\x9B"), "'\xE2\x80\x98\xE2\x80\x98x\xE2\x80\x9B\xE2\x80\x9B'");
+        // Other characters from that block are left alone.
+        EXPECT_EQ(QuotePowerShell("\xE2\x80\x9C"), "'\xE2\x80\x9C'");
+    }
 }

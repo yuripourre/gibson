@@ -1,5 +1,6 @@
 #include "Untrusted.h"
 
+#include "FileOps.h"
 #include "Peer.h"
 
 #include <glib.h>
@@ -18,6 +19,31 @@ namespace Gibson
         EXPECT_TRUE(FromAnotherComputer(cached));
         EXPECT_FALSE(FromAnotherComputer("/home/me/Desktop/app.desktop"));
         EXPECT_FALSE(FromAnotherComputer(""));
+    }
+
+    TEST(Untrusted, UnderFolderNeedsAWholeFolderName)
+    {
+        EXPECT_TRUE(UnderFolder("/home/me/.cache/gibson/share/x/a.hta", "/home/me/.cache/gibson/share"));
+        EXPECT_FALSE(UnderFolder("/home/me/.cache/gibson/shared/a.hta", "/home/me/.cache/gibson/share"));
+        EXPECT_FALSE(UnderFolder("/home/me/.cache/gibson/share", "/home/me/.cache/gibson/share"));
+#ifdef _WIN32
+        EXPECT_TRUE(UnderFolder("C:\\Users\\Me\\AppData\\Local\\gibson\\share\\x\\a.hta", "C:\\Users\\me\\AppData\\Local\\gibson/share"));
+#endif
+    }
+
+    TEST(Untrusted, ALauncherRunsOnlyWhenInstalledOrMarkedExecutable)
+    {
+        // A download is neither: it is read, not run.
+        g_autofree char* path = g_build_filename(g_get_tmp_dir(), "gibson-launcher-test.desktop", nullptr);
+        { std::ofstream(path) << "[Desktop Entry]\nType=Application\nExec=true\n"; }
+        g_chmod(path, 0644);
+        EXPECT_FALSE(TrustedLauncher(path));
+        g_chmod(path, 0755);
+        EXPECT_TRUE(TrustedLauncher(path));
+        g_remove(path);
+        g_autofree char* installed = g_build_filename(g_get_user_data_dir(), "applications", "an-app.desktop", nullptr);
+        EXPECT_TRUE(TrustedLauncher(installed));
+        EXPECT_FALSE(TrustedLauncher("/home/me/Downloads/invoice.pdf.desktop"));
     }
 
     TEST(Untrusted, TheSendersMarkMakesAFileForeignWherever)

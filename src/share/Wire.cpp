@@ -20,7 +20,9 @@ namespace Gibson
         constexpr int PairingDigits = 6;
         constexpr unsigned PairingModulus = 1000000;
         constexpr size_t HeaderBytes = 4;
-        constexpr size_t ShortFingerprintChars = 4;
+        // Long enough that making a certificate whose fingerprint starts the same takes
+        // real work (2^32 tries), since it is what tells two doors of one name apart.
+        constexpr size_t ShortFingerprintChars = 8;
         constexpr int ByteBits = 8;
         constexpr int PortBase = 10;
 

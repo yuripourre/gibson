@@ -589,7 +589,12 @@ namespace Gibson
                 slots = found->second.record.slots;
             }
         }
-        const std::string script = GenWorkerScript(m_settings.command, "run", folder, GenSlotsEnvironment(m_settings.limits, slots));
+        std::vector<std::pair<std::string, std::string>> environment = GenSlotsEnvironment(m_settings.limits, slots);
+        for (auto& variable : GenCommandEnvironment(m_settings))
+        {
+            environment.push_back(std::move(variable));
+        }
+        const std::string script = GenWorkerScript(m_settings.command, "run", folder, environment);
         const pid_t pid = SpawnDetached(GenSupervisorArgv(m_settings.timeoutSeconds, Shell(), script), folder);
         {
             std::lock_guard lock(m_mutex);

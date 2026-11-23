@@ -46,6 +46,17 @@ namespace Gibson
             {
                 return "One of the two Gibsons is too old to pair safely. Update both.";
             }
+            if (why == "no code")
+            {
+                // An answer of OK with no code to compare: a Gibson from before both
+                // sides checked it, or a computer pretending to be one already paired.
+                return "The other computer answered without a code to check, so it was not paired. "
+                       "Update Gibson there, or remove this computer there, and try again.";
+            }
+            if (why == "mismatch")
+            {
+                return "The code was not confirmed here, so it was not paired.";
+            }
             return "Pairing failed (" + why + ").";
         }
     }
@@ -90,15 +101,10 @@ namespace Gibson
     {
         const std::string peer = channel.PeerFingerprint();
         const std::string name = SanitizeText(request.size() > 1 ? request[1] : "", MaxPeerNameBytes);
-        if (m_book.IsPaired(peer))
-        {
-            // Already trusted (they forgot us): nothing to ask. It keeps the name it
-            // was paired under, so it cannot take another computer's without a prompt.
-            const std::string known = m_book.NameOf(peer);
-            m_book.Pair(peer, known.empty() ? name : known, address, Now());
-            channel.WriteFrame({"OK", m_selfName});
-            return;
-        }
+        // Already trusted (they forgot us): asked again all the same, since the
+        // asker only trusts a code it was shown. It keeps the name it was paired
+        // under, so it cannot take another computer's.
+        const std::string known = m_book.IsPaired(peer) ? m_book.NameOf(peer) : std::string();
         if (m_book.IsBlocked(peer))
         {
             channel.WriteFrame({"ERR", "refused"});
@@ -132,8 +138,9 @@ namespace Gibson
             channel.WriteFrame({"ERR", "declined"});
             return;
         }
-        m_book.Pair(peer, name, address, Now());
-        m_pool.Post([this, peer, name] { m_hooks.paired(peer, name); });
+        const std::string kept = known.empty() ? name : known;
+        m_book.Pair(peer, kept, address, Now());
+        m_pool.Post([this, peer, kept] { m_hooks.paired(peer, kept); });
         channel.WriteFrame({"OK", m_selfName});
     }
 
@@ -152,11 +159,14 @@ namespace Gibson
     void Pairing::Ask(const std::string& fingerprint, const std::string& address, uint16_t port, std::function<void(const PairProgress&)> progress)
     {
         m_pool.Spawn([this, fingerprint, address, port, progress] {
+            auto fail = [this, progress](const std::string& code, const std::string& text) {
+                m_pool.Post([progress, code, text] { progress({code, true, false, text, {}}); });
+            };
             std::string error;
             TrackedChannel channel = m_client.Connect(address, port, fingerprint, error);
             if (!channel)
             {
-                m_pool.Post([progress] { progress({"", true, false, "Could not connect."}); });
+                fail("", "Could not connect.");
                 return;
             }
             // Commit to our nonce, hear theirs, then reveal ours: only now is the code fixed.
@@ -164,33 +174,49 @@ namespace Gibson
             Fields nonce;
             if (ours.empty() || !channel->WriteFrame({"PAIR", m_selfName, PairingCommit(ours)}) || !channel->ReadFrame(nonce) || nonce.empty())
             {
-                m_pool.Post([progress] { progress({"", true, false, "Pairing failed (no answer)."}); });
+                fail("", "Pairing failed (no answer).");
                 return;
             }
             if (nonce[0] != "NONCE" || nonce.size() != 2 || !ValidPairingHex(nonce[1]))
             {
-                // Already paired there (OK), refused, busy, or a Gibson too old to pair safely.
-                if (nonce[0] == "OK")
-                {
-                    const std::string name = SanitizeText(nonce.size() > 1 ? nonce[1] : "", MaxPeerNameBytes);
-                    m_book.Pair(fingerprint, name, address, Now());
-                    m_pool.Post([this, fingerprint, name, progress] {
-                        m_hooks.paired(fingerprint, name);
-                        progress({"", true, true, ""});
-                    });
-                    return;
-                }
-                const std::string text = PairFailure(BulkClient::ReasonOf(nonce, "no answer"));
-                m_pool.Post([progress, text] { progress({"", true, false, text}); });
+                // Refused, busy, a Gibson too old to pair safely, or an OK with no
+                // code: never trusted, since nobody here has seen a code match.
+                fail("", PairFailure(nonce[0] == "OK" ? std::string("no code") : BulkClient::ReasonOf(nonce, "no answer")));
                 return;
             }
             const std::string code = PairingCode(m_identity.Fingerprint(), fingerprint, ours, nonce[1]);
             if (!channel->WriteFrame({"REVEAL", ours}))
             {
-                m_pool.Post([progress] { progress({"", true, false, "Pairing failed (no answer)."}); });
+                fail(code, "Pairing failed (no answer).");
                 return;
             }
-            m_pool.Post([progress, code] { progress({code, false, false, ""}); });
+            // Our user compares the code too: the other side's yes alone proves
+            // nothing when the other side is whoever answered at that address.
+            auto pending = std::make_shared<PendingPair>();
+            m_pool.Post([progress, code, pending] {
+                PairProgress shown{code, false, false, "", {}};
+                shown.confirm = [pending](bool matches) { pending->Set(matches); };
+                progress(shown);
+            });
+            bool matches = false;
+            {
+                std::unique_lock lock(pending->mutex);
+                const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(PairPromptSeconds);
+                while (pending->answer < 0 && !m_pool.Stopping() && std::chrono::steady_clock::now() < deadline)
+                {
+                    pending->answered.wait_for(lock, std::chrono::milliseconds(PromptPollMs));
+                }
+                matches = pending->answer == 1;
+                if (pending->answer < 0)
+                {
+                    pending->answer = 0;
+                }
+            }
+            if (!matches)
+            {
+                fail(code, PairFailure("mismatch"));
+                return;
+            }
             channel->SetTimeout(PairPromptSeconds + PairReplyExtraSeconds);
             Fields reply;
             const bool answered = channel->ReadFrame(reply) && !reply.empty();
@@ -201,13 +227,11 @@ namespace Gibson
                 m_book.Pair(fingerprint, name, address, Now());
                 m_pool.Post([this, fingerprint, name, progress, code] {
                     m_hooks.paired(fingerprint, name);
-                    progress({code, true, true, ""});
+                    progress({code, true, true, "", {}});
                 });
                 return;
             }
-            const std::string why = answered ? BulkClient::ReasonOf(reply, "no answer") : "no answer";
-            const std::string text = PairFailure(why);
-            m_pool.Post([progress, code, text] { progress({code, true, false, text}); });
+            fail(code, PairFailure(answered ? BulkClient::ReasonOf(reply, "no answer") : "no answer"));
         });
     }
 }

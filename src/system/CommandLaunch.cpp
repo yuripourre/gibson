@@ -1,6 +1,7 @@
 #include "CommandLaunch.h"
 
 #include "Text.h"
+#include "WinQuote.h"
 
 #include <glib.h>
 
@@ -51,21 +52,15 @@ namespace Gibson
         const std::string& name)
     {
 #ifdef _WIN32
-        auto quote = [](const std::string& text) {
-            std::string out;
-            for (const char c : text)
-            {
-                out += c == '\'' ? "''" : std::string(1, c);
-            }
-            return "'" + out + "'";
-        };
+        const auto quote = QuotePowerShell;
         const std::string pidPath = exitPath.size() > 5 && exitPath.ends_with(".exit") ? exitPath.substr(0, exitPath.size() - 5) + ".pid" : exitPath + ".pid";
         return "Set-Location -LiteralPath " + quote(directory) + "\n" +
             "Set-Content -LiteralPath " + quote(pidPath) + " -Value $PID\n" +
             "$code = 0\n" +
             "try { & ([scriptblock]::Create(" + quote(command) + ")); if ($LASTEXITCODE -ne $null) { $code = $LASTEXITCODE } } catch { $code = 1; Write-Error $_ }\n" +
             "Set-Content -LiteralPath " + quote(exitPath) + " -Value \"$code`n\" -NoNewline\n" +
-            "Write-Host \"`n[" + name + " exited with $code. Press Enter to close.]\"\n" +
+            // The name is the other computer's to choose: a literal, never part of the script.
+            "Write-Host (\"`n[\" + " + quote(name) + " + \" exited with $code. Press Enter to close.]\")\n" +
             "Read-Host | Out-Null\n";
 #else
         // Keep the window open after the command ends, so its output can be read.

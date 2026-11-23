@@ -9,6 +9,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <cstring>
 #include <string>
 #include <vector>
 
@@ -188,6 +189,73 @@ endsolid test
         }
         // The positions turned the same way: (0, 1, 0) went to (0, 0, -2).
         EXPECT_NEAR(mesh->vertices[2].position[2], -2.0f, 1e-4f);
+    }
+
+    namespace
+    {
+        // A glTF of one mesh: `buffer`, `accessors` and `primitive` are its JSON; view 0 is
+        // the buffer's first 36 bytes (three positions), view 1 the 6 after (three indices).
+        std::optional<ModelMesh> ParseTriangle(const std::string& buffer, const std::string& accessors, const std::string& primitive,
+            ReadSiblingFn readSibling = {})
+        {
+            const std::string text = R"({"asset": {"version": "2.0"}, "buffers": [)" + buffer + R"(],
+  "bufferViews": [{"buffer": 0, "byteOffset": 0, "byteLength": 36}, {"buffer": 0, "byteOffset": 36, "byteLength": 6}],
+  "accessors": [)" + accessors + R"(],
+  "meshes": [{"primitives": [)" + primitive + R"(]}], "nodes": [{"mesh": 0}], "scenes": [{"nodes": [0]}], "scene": 0})";
+            const std::vector<uint8_t> data(text.begin(), text.end());
+            return ParseGltf(data, "test.gltf", std::move(readSibling));
+        }
+
+        constexpr const char* Positions = R"({"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "min": [0, 0, 0], "max": [1, 1, 0]})";
+        // Positions, then the indices 0, 1, 9: the last is past the three vertices.
+        constexpr const char* WithBadIndex =
+            R"({"byteLength": 44, "uri": "data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAABAAkAAAA="})";
+    }
+
+    TEST(Meshes, GltfIndicesPastTheVerticesAreRefused)
+    {
+        const std::string accessors = std::string(Positions) + R"(, {"bufferView": 1, "componentType": 5123, "count": 3, "type": "SCALAR"})";
+        const auto mesh = ParseTriangle(WithBadIndex, accessors, R"({"attributes": {"POSITION": 0}, "indices": 1})");
+        EXPECT_TRUE(!mesh || mesh->vertices.empty());
+        if (mesh)
+        {
+            for (const uint32_t index : mesh->indices)
+            {
+                EXPECT_LT(index, mesh->vertices.size());
+            }
+        }
+    }
+
+    TEST(Meshes, GltfAccessorsLongerThanTheirBufferAreRefused)
+    {
+        // 300 vertices claimed in a view of 36 bytes: reading them would run off the buffer.
+        const auto mesh = ParseTriangle(WithBadIndex, R"({"bufferView": 0, "componentType": 5126, "count": 300, "type": "VEC3"})",
+            R"({"attributes": {"POSITION": 0}})");
+        EXPECT_FALSE(mesh);
+    }
+
+    TEST(Meshes, GltfBuffersInFilesComeOnlyFromBesideTheModel)
+    {
+        std::vector<std::string> asked;
+        auto sibling = [&](std::string_view name) -> std::optional<std::vector<uint8_t>> {
+            asked.emplace_back(name);
+            if (name != "tri.bin")
+            {
+                return std::nullopt;
+            }
+            std::vector<uint8_t> bytes(44, 0);
+            const float positions[9] = {0, 0, 0, 1, 0, 0, 0, 1, 0};
+            std::memcpy(bytes.data(), positions, sizeof positions);
+            return bytes;
+        };
+        // A file beside it loads, through readSibling.
+        const auto mesh = ParseTriangle(R"({"byteLength": 44, "uri": "tri.bin"})", Positions, R"({"attributes": {"POSITION": 0}})", sibling);
+        ASSERT_TRUE(mesh);
+        EXPECT_EQ(mesh->vertices.size(), 3u);
+        // Any other path is asked of readSibling too (which refuses it), never opened by cgltf itself.
+        EXPECT_FALSE(ParseTriangle(R"({"byteLength": 44, "uri": "/etc/hostname"})", Positions, R"({"attributes": {"POSITION": 0}})", sibling));
+        EXPECT_FALSE(ParseTriangle(R"({"byteLength": 44, "uri": "tri.bin"})", Positions, R"({"attributes": {"POSITION": 0}})"));
+        EXPECT_EQ(asked, (std::vector<std::string>{"tri.bin", "/etc/hostname"}));
     }
 
     TEST(Meshes, SimplifyKeepsTheShapeUnderTheLimit)

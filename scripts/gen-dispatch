@@ -17,7 +17,10 @@ The built-in `run` worker runs the code the job carries, in the job folder:
   job ends), so a long job can checkpoint there and a job sent again picks up where it stopped.
 - Its stdout and stderr both stream back to the caller. Its exit code is the job's. If it writes no
   out/result.json, one is written listing out/'s files.
-- Off with `run = off` under [dispatch].
+- Only while remote commands are on here (Allow Remote Commands, `remote-commands=true`): the code a job carries is
+  a remote command, so `generate=true` alone does not let paired computers run it. Gibson says which in
+  GIBSON_REMOTE_COMMANDS (1 or 0) each time it runs this script; without it (an older Gibson, or by hand), `run`
+  is off. Off for good with `run = off` under [dispatch].
 
 Several jobs may run at once (gen-jobs and [gen-resources] in gibson.conf): Gibson starts one `run` per job, each
 in its own folder, with GIBSON_NEEDS (what the job needs, "cpu,gpu"; the spec's "needs" field is Gibson's) and
@@ -103,12 +106,15 @@ class Setup:
             for name, command in (parser.items("workers") if parser.has_section("workers") else [])
             if command.strip()
         }
-        self.run_on = parser.get("dispatch", "run", fallback="on").strip().lower() not in ("off", "false", "no", "0")
+        # Running a job's own code is a remote command: on only while Gibson says remote commands are.
+        allowed = os.environ.get("GIBSON_REMOTE_COMMANDS", "0").strip() == "1"
+        self.run_on = allowed and parser.get("dispatch", "run", fallback="on").strip().lower() not in ("off", "false", "no", "0")
         if RUN in self.workers:
             raise SystemExit(f'gen-dispatch: "{RUN}" is the built-in worker; give the one in {path} another name')
         names = [*self.workers, *([RUN] if self.run_on else [])]
         if not names:
-            raise SystemExit(f"gen-dispatch: no workers: the run worker is off and {path} lists none")
+            why = "it is off in" if allowed else "remote commands are off here (Allow Remote Commands turns them on), and none is listed in"
+            raise SystemExit(f"gen-dispatch: no workers: the run worker runs a job's own code, and {why} {path}")
         default = parser.get("dispatch", "default", fallback=None)
         if default is not None and default not in names:
             raise SystemExit(f'gen-dispatch: default worker "{default}" is not listed under [workers] in {path}')

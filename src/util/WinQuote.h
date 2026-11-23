@@ -46,6 +46,32 @@ namespace Gibson
         return quoted;
     }
 
+    // `text` as a PowerShell single-quoted string, where nothing is expanded. PowerShell
+    // ends such a string at any of its four single quotes (' and U+2018 to U+201B, which a
+    // computer's name may well hold), and doubling one keeps it: each is doubled.
+    inline std::string QuotePowerShell(const std::string& text)
+    {
+        std::string out = "'";
+        for (size_t i = 0; i < text.size(); ++i)
+        {
+            const char c = text[i];
+            out += c;
+            if (c == '\'')
+            {
+                out += c;
+            }
+            // U+2018..U+201B in UTF-8: E2 80 98..9B.
+            else if (static_cast<unsigned char>(c) == 0xE2 && i + 2 < text.size() && static_cast<unsigned char>(text[i + 1]) == 0x80 &&
+                     static_cast<unsigned char>(text[i + 2]) >= 0x98 && static_cast<unsigned char>(text[i + 2]) <= 0x9B)
+            {
+                out += text.substr(i + 1, 2);
+                out += text.substr(i, 3);
+                i += 2;
+            }
+        }
+        return out + "'";
+    }
+
     inline std::wstring JoinWinArgs(const std::vector<std::wstring>& args)
     {
         std::wstring line;

@@ -207,9 +207,10 @@ $("login").onsubmit = async (e) => {
   else $("loginError").textContent = reply.status === 429 ? "Too many tries. Wait a few minutes." : "Wrong PIN.";
 };
 async function start() {
-  // The QR code opens /#<pin>: sign in with it, then drop it from the address bar.
+  // The QR code opens /#<key> (40 digits; an older Gibson's, the 8-digit PIN):
+  // sign in with it, then drop it from the address bar.
   const pin = location.hash.slice(1);
-  if (/^\d{8}$/.test(pin)) {
+  if (/^(\d{8}|\d{40})$/.test(pin)) {
     history.replaceState(null, "", location.pathname);
     await fetch("/api/login", {
       method: "POST", credentials: "same-origin",

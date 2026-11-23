@@ -17,7 +17,9 @@ namespace Gibson
 
         bool Forbidden(gunichar c)
         {
-            return g_unichar_iscntrl(c) || (c >= C1First && c <= C1Last) || (c >= BidiFirst && c <= BidiLast) ||
+            // Format characters (zero-width spaces and joiners, marks, BOM) are
+            // invisible: "Bob" with one is another string that looks like "Bob".
+            return g_unichar_iscntrl(c) || g_unichar_type(c) == G_UNICODE_FORMAT || (c >= C1First && c <= C1Last) || (c >= BidiFirst && c <= BidiLast) ||
                    (c >= IsolateFirst && c <= IsolateLast) || c == LineSeparator || c == ParagraphSeparator;
         }
     }

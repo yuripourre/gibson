@@ -107,6 +107,26 @@ namespace Gibson
             pathOrError = "The download was cut short.";
             return false;
         }
+#ifdef _WIN32
+        // The same mark in an NTFS stream (as received files carry): never launched
+        // as a program; where the stream cannot be written the file is not kept.
+        const HANDLE stream =
+            CreateFileW((Widen(path) + L":gibson.from").c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        DWORD written = 0;
+        const bool marked = stream != INVALID_HANDLE_VALUE &&
+                            WriteFile(stream, fingerprint.data(), static_cast<DWORD>(fingerprint.size()), &written, nullptr) &&
+                            written == fingerprint.size();
+        if (stream != INVALID_HANDLE_VALUE)
+        {
+            CloseHandle(stream);
+        }
+        if (!marked)
+        {
+            unlink(path.c_str());
+            pathOrError = "Cannot mark the download as from another computer.";
+            return false;
+        }
+#endif
         m_bytes += size;
         pathOrError = path;
         return true;

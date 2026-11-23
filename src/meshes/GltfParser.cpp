@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <map>
 #include <string>
@@ -407,9 +408,21 @@ namespace Gibson
                 }
                 if (idxAcc)
                 {
-                    for (cgltf_size ii = 0; ii < idxAcc->count; ++ii)
+                    // An index past this primitive's vertices would reach into other
+                    // memory (texture baking writes through them): the file is lying,
+                    // so the primitive is left out.
+                    bool inRange = true;
+                    for (cgltf_size ii = 0; ii < idxAcc->count && inRange; ++ii)
                     {
-                        out.indices.push_back(base + static_cast<uint32_t>(cgltf_accessor_read_index(idxAcc, ii)));
+                        const cgltf_size index = cgltf_accessor_read_index(idxAcc, ii);
+                        inRange = index < vCount;
+                        out.indices.push_back(base + static_cast<uint32_t>(index));
+                    }
+                    if (!inRange)
+                    {
+                        out.vertices.resize(base);
+                        out.indices.resize(firstIndex);
+                        continue;
                     }
                 }
                 else
@@ -449,7 +462,7 @@ namespace Gibson
         }
     }
 
-    std::optional<ModelMesh> ParseGltf(std::span<const uint8_t> data, std::string_view pathHint, ReadSiblingFn readSibling)
+    std::optional<ModelMesh> ParseGltf(std::span<const uint8_t> data, std::string_view /*pathHint*/, ReadSiblingFn readSibling)
     {
         cgltf_options options{};
         cgltf_data* gltf = nullptr;
@@ -457,8 +470,32 @@ namespace Gibson
         {
             return std::nullopt;
         }
-        const std::string path(pathHint);
-        if (cgltf_load_buffers(&options, gltf, path.c_str()) != cgltf_result_success)
+        // Buffers in files are read through readSibling, which takes only a plain
+        // name beside the model (never /dev/zero or ~/.ssh/id_ed25519); with no
+        // path, cgltf itself reads no file, only the .glb's own chunk and data: URIs.
+        for (cgltf_size i = 0; i < gltf->buffers_count; ++i)
+        {
+            cgltf_buffer& buffer = gltf->buffers[i];
+            if (buffer.data != nullptr || buffer.uri == nullptr || std::string_view(buffer.uri).starts_with("data:"))
+            {
+                continue;
+            }
+            std::string uri(buffer.uri);
+            uri.resize(cgltf_decode_uri(uri.data()));
+            const std::optional<std::vector<uint8_t>> bytes = readSibling ? readSibling(uri) : std::nullopt;
+            void* copy = bytes && bytes->size() >= buffer.size && buffer.size > 0 ? std::malloc(buffer.size) : nullptr;
+            if (copy == nullptr)
+            {
+                cgltf_free(gltf);
+                return std::nullopt;
+            }
+            std::memcpy(copy, bytes->data(), buffer.size);
+            buffer.data = copy;
+            buffer.data_free_method = cgltf_data_free_method_memory_free;
+        }
+        // cgltf_validate checks every accessor and view against its buffer, so the
+        // reads below stay inside what was loaded.
+        if (cgltf_load_buffers(&options, gltf, nullptr) != cgltf_result_success || cgltf_validate(gltf) != cgltf_result_success)
         {
             cgltf_free(gltf);
             return std::nullopt;

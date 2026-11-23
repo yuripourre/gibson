@@ -5,3 +5,4 @@
 /build-deploy/
 /dist/
 __pycache__/
+/data/models/

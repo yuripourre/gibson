@@ -106,6 +106,8 @@ class GibsonUpdateTest(unittest.TestCase):
             GEN_DISPATCH_CONFIG=str(root / "none.ini"),
             GEN_DISPATCH_STATE=str(root / "state"),
             GIBSON_UPDATE_POLL_SECONDS="0.2",
+            # What Gibson there tells gen-dispatch: remote commands are on (a server).
+            GIBSON_REMOTE_COMMANDS="1",
         )
 
     def tearDown(self):
@@ -116,6 +118,11 @@ class GibsonUpdateTest(unittest.TestCase):
             [sys.executable, str(SCRIPTS / "gibson-update"), "--peer", "x", "--source", str(self.source), *args],
             capture_output=True, text=True, env=dict(self.env, **env), timeout=60,
         )
+
+    def test_a_computer_with_remote_commands_off_is_not_updated(self):
+        done = self.update("--no-wait", GIBSON_REMOTE_COMMANDS="0")
+        self.assertEqual(done.returncode, 70, done.stderr)
+        self.assertIn("remote commands are off", done.stderr)
 
     def test_follows_the_build_and_sends_the_tree_without_build(self):
         done = self.update()

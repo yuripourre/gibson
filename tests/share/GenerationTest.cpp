@@ -1,15 +1,55 @@
 #include "Generation.h"
 
 #include "Names.h"
+#include "Peer.h"
 #include "RemoteExec.h"
 #include "TempDir.h"
 
 #include <gtest/gtest.h>
 
+#include <sys/xattr.h>
 #include <unistd.h>
+
+#include <string>
 
 namespace Gibson
 {
+    namespace
+    {
+        std::string Contents(const std::string& path)
+        {
+            g_autofree char* text = nullptr;
+            return g_file_get_contents(path.c_str(), &text, nullptr, nullptr) ? text : "";
+        }
+    }
+
+    TEST(Generation, AJobsOutputNeverReplacesTheUsersOwnFile)
+    {
+        TestSupport::TempDir out;
+        out.MakeFile("Makefile", "mine");
+        out.MakeFile("a.partial", "theirs");
+        std::string name;
+        ASSERT_TRUE(KeepGenOutput(out / "a.partial", out.Path(), "Makefile", "abc", name));
+        EXPECT_EQ(name, "Makefile (2)");
+        EXPECT_EQ(Contents(out / "Makefile"), "mine");
+        EXPECT_EQ(Contents(out / "Makefile (2)"), "theirs");
+        EXPECT_FALSE(g_file_test((out / "a.partial").c_str(), G_FILE_TEST_EXISTS));
+        if (getxattr((out / "Makefile (2)").c_str(), FromAttribute, nullptr, 0) < 0)
+        {
+            GTEST_SKIP() << "no user extended attributes here, so the mark cannot be checked";
+        }
+        // The next run's output replaces the one a job brought, and still not the user's.
+        out.MakeFile("b.partial", "theirs again");
+        ASSERT_TRUE(KeepGenOutput(out / "b.partial", out.Path(), "Makefile", "abc", name));
+        EXPECT_EQ(name, "Makefile (2)");
+        EXPECT_EQ(Contents(out / "Makefile"), "mine");
+        EXPECT_EQ(Contents(out / "Makefile (2)"), "theirs again");
+        // A fresh name is taken as it is.
+        out.MakeFile("c.partial", "new");
+        ASSERT_TRUE(KeepGenOutput(out / "c.partial", out.Path(), "result.json", "abc", name));
+        EXPECT_EQ(name, "result.json");
+    }
+
     TEST(Generation, ARequestSurvivesTheWireWithNewlinesInTheSpec)
     {
         GenRequest request;

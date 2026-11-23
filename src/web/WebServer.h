@@ -21,6 +21,13 @@ namespace Gibson
     constexpr int MaxWebConnections = 16;
     constexpr int MaxWebConnectionsPerAddress = 8;
 
+    // Whether a browser at `address` (as text) is on a local network, the only
+    // place the page is for: loopback, link-local, the private IPv4 ranges, the
+    // shared range VPNs such as Tailscale use (100.64.0.0/10), IPv6 unique local
+    // addresses (fc00::/7), and the IPv4-mapped forms of those. The server listens on
+    // every interface, so a global address (public IPv6 above all) is refused here.
+    bool OnLocalNetwork(const std::string& address);
+
     class WebServer
     {
     public:

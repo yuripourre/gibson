@@ -8,6 +8,8 @@ namespace Gibson
     // mark, sits in a Received folder, or in the cache of fetched files).
     // Such files are shown as plain things and never launched as programs.
     bool FromAnotherComputer(const std::string& path);
+    // Whether `path` is inside `folder` (on Windows with either slash, in any case).
+    bool UnderFolder(const std::string& path, const std::string& folder);
     // Marks `path` as from the computer `fingerprint`, as received files are, so a
     // copy kept somewhere else is still never launched. False when it cannot.
     bool MarkFromAnotherComputer(const std::string& path, const std::string& fingerprint);

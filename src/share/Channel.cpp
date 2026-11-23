@@ -9,6 +9,7 @@
 #include <sys/socket.h>
 #endif
 
+#include <algorithm>
 #include <cstring>
 
 namespace Gibson
@@ -126,10 +127,31 @@ namespace Gibson
         {
             return false;
         }
-        gsize got = 0;
         GInputStream* in = g_io_stream_get_input_stream(m_tls);
-        const gboolean ok = g_input_stream_read_all(in, buffer, length, &got, nullptr, nullptr);
-        return ok && got == length;
+        const int64_t deadline = m_readDeadline;
+        if (deadline == 0)
+        {
+            gsize got = 0;
+            const gboolean ok = g_input_stream_read_all(in, buffer, length, &got, nullptr, nullptr);
+            return ok && got == length;
+        }
+        // Piece by piece, checking the clock between pieces (each read still ends
+        // at the socket's own timeout when nothing comes at all).
+        size_t got = 0;
+        while (got < length)
+        {
+            if (g_get_monotonic_time() > deadline)
+            {
+                return false;
+            }
+            const gssize piece = g_input_stream_read(in, buffer + got, length - got, nullptr, nullptr);
+            if (piece <= 0)
+            {
+                return false;
+            }
+            got += static_cast<size_t>(piece);
+        }
+        return true;
     }
 
     bool Channel::WriteAll(const char* data, size_t length)
@@ -159,6 +181,10 @@ namespace Gibson
         }
         std::string payload(*length, '\0');
         if (*length > 0 && !ReadExactly(payload.data(), *length))
+        {
+            return false;
+        }
+        if (static_cast<size_t>(std::count(payload.begin(), payload.end(), '\n')) >= MaxFrameFields)
         {
             return false;
         }

@@ -556,10 +556,10 @@ namespace Gibson
     }
 
     std::optional<std::string> RunGenVerb(const std::string& command, const std::string& verb, int seconds, size_t maxBytes, std::string& why,
-        const std::function<bool()>& stop)
+        const std::function<bool()>& stop, const std::vector<std::pair<std::string, std::string>>& environment)
     {
         Worker worker;
-        if (!worker.Start(GenWorkerArgv(Shell(), GenWorkerScript(command, verb, "")), g_get_home_dir(), true))
+        if (!worker.Start(GenWorkerArgv(Shell(), GenWorkerScript(command, verb, "", environment)), g_get_home_dir(), true))
         {
             why = CannotStart;
             return std::nullopt;
@@ -630,7 +630,8 @@ namespace Gibson
         // Whether jobs are on, and a worker set up, is the plugin's gate (GenPlugin).
         Channel& channel = session.channel;
         std::string why;
-        const std::optional<std::string> caps = RunGenVerb(session.services.gen.command, "caps", GenCapsTimeoutSeconds, MaxGenCapsBytes, why);
+        const std::optional<std::string> caps = RunGenVerb(session.services.gen.command, "caps", GenCapsTimeoutSeconds, MaxGenCapsBytes, why, {},
+            GenCommandEnvironment(session.services.gen));
         if (!caps)
         {
             const std::string reason = why == CannotStart ? why : "The generator on that computer could not say what it can do" + why + ".";
@@ -725,7 +726,12 @@ namespace Gibson
         // for a long time, and the keepalive ends dead links.
         channel.SetIdleForever();
         Worker worker;
-        const std::string script = GenWorkerScript(settings.command, "run", job.Path(), GenSlotsEnvironment(settings.limits, slots));
+        std::vector<std::pair<std::string, std::string>> environment = GenSlotsEnvironment(settings.limits, slots);
+        for (auto& variable : GenCommandEnvironment(settings))
+        {
+            environment.push_back(std::move(variable));
+        }
+        const std::string script = GenWorkerScript(settings.command, "run", job.Path(), environment);
         if (!worker.Start(GenWorkerArgv(Shell(), script), job.Path(), false))
         {
             Fail(channel, CannotStart);

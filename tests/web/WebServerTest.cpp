@@ -78,6 +78,20 @@ namespace Gibson
         };
     }
 
+    TEST(WebServer, OnlyBrowsersOnALocalNetworkAreServed)
+    {
+        for (const char* local : {"127.0.0.1", "10.1.2.3", "172.16.0.9", "172.31.255.1", "192.168.1.20", "169.254.3.4", "100.101.102.103",
+                 "::1", "fe80::1", "fd12:3456::1", "::ffff:192.168.1.20"})
+        {
+            EXPECT_TRUE(OnLocalNetwork(local)) << local;
+        }
+        for (const char* global : {"8.8.8.8", "172.32.0.1", "100.128.0.1", "93.184.216.34", "2001:db8::1", "2a00:1450::1",
+                 "::ffff:8.8.8.8", "?", ""})
+        {
+            EXPECT_FALSE(OnLocalNetwork(global)) << global;
+        }
+    }
+
     TEST(WebServer, RefusesToServeWithoutACertificate)
     {
         WebAuth auth;

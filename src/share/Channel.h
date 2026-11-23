@@ -44,6 +44,10 @@ namespace Gibson
         // Nothing times out while idle: the kernel's keepalive ends dead links.
         void SetIdleForever();
         void SetTimeout(int seconds);
+        // Reads fail once the monotonic clock (g_get_monotonic_time) passes
+        // `monotonicUs`, however steadily bytes trickle in; 0 lifts it. For the
+        // first frame from a stranger, which may otherwise send a byte a minute.
+        void SetReadDeadline(int64_t monotonicUs) { m_readDeadline = monotonicUs; }
         // Wakes a blocked read and ends the connection.
         void Close();
         bool Closed() const { return m_closed; }
@@ -70,5 +74,6 @@ namespace Gibson
         std::string m_peer;
         std::mutex m_write;
         std::atomic<bool> m_closed{false};
+        std::atomic<int64_t> m_readDeadline{0};
     };
 }

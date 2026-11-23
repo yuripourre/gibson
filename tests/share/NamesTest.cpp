@@ -67,6 +67,12 @@ namespace Gibson
         EXPECT_EQ(SanitizeText("bad\xff" "utf", 64), "badutf");
     }
 
+    TEST(Names, SanitizeStripsInvisibleFormatCharacters)
+    {
+        // Zero-width space, zero-width joiner, left-to-right mark and BOM: "Bob" stays "Bob".
+        EXPECT_EQ(SanitizeText("B\xE2\x80\x8B" "o\xE2\x80\x8D" "b\xE2\x80\x8E" "\xEF\xBB\xBF", 64), "Bob");
+    }
+
     TEST(Names, SanitizeCutsAtACharacterBoundary)
     {
         // Each é is two bytes; five bytes fit two of them.

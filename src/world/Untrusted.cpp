@@ -12,6 +12,24 @@
 
 namespace Gibson
 {
+    bool UnderFolder(const std::string& path, const std::string& folder)
+    {
+        std::string a = path;
+        std::string b = folder + "/";
+#ifdef _WIN32
+        // Either slash, and any case: C:\Users\me\AppData\Local\gibson\share\x
+        // is under ...\Local\gibson/share, the way g_build_filename writes it.
+        for (std::string* text : {&a, &b})
+        {
+            for (char& c : *text)
+            {
+                c = c == '\\' ? '/' : g_ascii_tolower(c);
+            }
+        }
+#endif
+        return a.compare(0, b.size(), b) == 0;
+    }
+
     bool FromAnotherComputer(const std::string& path)
     {
         if (path.empty())
@@ -33,8 +51,7 @@ namespace Gibson
         }
 #endif
         g_autofree char* fetched = g_build_filename(g_get_user_cache_dir(), FetchedFolder, nullptr);
-        const std::string fetchedPrefix = std::string(fetched) + "/";
-        if (path.compare(0, fetchedPrefix.size(), fetchedPrefix) == 0)
+        if (UnderFolder(path, fetched))
         {
             return true;
         }

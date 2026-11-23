@@ -106,6 +106,8 @@ class GibsonRunTest(unittest.TestCase):
                 GIBSON_GEN=str(fake),
                 GEN_DISPATCH_CONFIG=str(root / "none.ini"),
                 GEN_DISPATCH_STATE=str(root / "state"),
+                # As Gibson there says when remote commands are on, which the run worker needs.
+                GIBSON_REMOTE_COMMANDS="1",
             )
             done = subprocess.run(
                 [sys.executable, str(SCRIPTS / "gibson-run"), "--peer", "x", "--input", str(root / "data.txt"),

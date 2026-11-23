@@ -204,6 +204,12 @@ namespace Gibson
     // Reads `size` raw bytes into a new file `path` (mode 0600); false when the
     // stream broke or the file could not be written (the stream is then out of step).
     bool ReceiveGenFile(Channel& channel, const std::string& path, uint64_t size, std::string& error);
+    // Moves a job's output `partial`, received from `fingerprint`, into `folder` as
+    // `wanted`, marked as from that computer. Replaces only an output a job brought
+    // before (it has the mark); next to any other file of that name it takes
+    // "wanted (2)"..., and says the name it took in `name`.
+    bool KeepGenOutput(const std::string& partial, const std::string& folder, const std::string& wanted, const std::string& fingerprint,
+        std::string& name);
 
     // How a job ended, from the asking side.
     struct GenOutcome
@@ -625,5 +631,12 @@ namespace Gibson
         std::function<void(int queued)> queueChanged{};
         // The running jobs (attached and detached), for GENSTATUS.
         std::shared_ptr<GenBoard> board{std::make_shared<GenBoard>()};
+        // Whether remote commands are on here (`remote-commands`, live). The worker
+        // hears it as GIBSON_REMOTE_COMMANDS: gen-dispatch's `run` worker runs the
+        // code a job carries, which is a remote command, so it runs only when this is on.
+        const std::atomic<bool>* remoteCommands{};
     };
+
+    // The environment every gen-command gets from Gibson besides the slots: GIBSON_REMOTE_COMMANDS=1 or 0.
+    std::vector<std::pair<std::string, std::string>> GenCommandEnvironment(const GenSettings& settings);
 }

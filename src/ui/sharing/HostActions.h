@@ -44,6 +44,10 @@ namespace Gibson
 
         void Ask();
         void Begin(const SshTarget& target, const std::string& password, const std::string& account, bool install);
+        // The host's SSH key, before anything is sent to it: known already, or shown
+        // to the user and kept in known_hosts only once they say it is that computer.
+        void CheckHostKey(Setup& setup);
+        void TrustHostKey(const std::string& key, const std::vector<HostKey>& keys);
         // Logging in with this computer's key, putting it there with the password first when it is not.
         void GetAccess(Setup& setup);
         void UseKey(const std::string& key);

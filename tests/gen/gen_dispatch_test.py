@@ -46,8 +46,11 @@ class GenDispatchTest(unittest.TestCase):
             f"[dispatch]\ndefault = {default}\n"
         )
 
-    def dispatch(self, *args):
+    def dispatch(self, *args, remote_commands="1"):
         env = dict(os.environ, GEN_DISPATCH_CONFIG=str(self.config), GEN_DISPATCH_STATE=str(self.root / "state"))
+        env.pop("GIBSON_REMOTE_COMMANDS", None)
+        if remote_commands is not None:
+            env["GIBSON_REMOTE_COMMANDS"] = remote_commands
         return subprocess.run([sys.executable, str(SCRIPT), *args], capture_output=True, text=True, env=env)
 
     def job(self, spec):
@@ -182,7 +185,7 @@ class GenDispatchTest(unittest.TestCase):
     def test_run_passes_gibsons_slots_on_and_needs_is_not_its_business(self):
         folder = self.job({"worker": "run", "needs": ["gpu"], "run": {"argv": ["sh", "-c", 'echo "$GIBSON_NEEDS $GIBSON_SLOTS" > out/slots']}})
         env = dict(os.environ, GEN_DISPATCH_CONFIG=str(self.config), GEN_DISPATCH_STATE=str(self.root / "state"))
-        env.update({"GIBSON_NEEDS": "cpu,gpu", "GIBSON_SLOTS": "cpu:1/2,gpu:0/1"})
+        env.update({"GIBSON_NEEDS": "cpu,gpu", "GIBSON_SLOTS": "cpu:1/2,gpu:0/1", "GIBSON_REMOTE_COMMANDS": "1"})
         done = subprocess.run([sys.executable, str(SCRIPT), "run", str(folder)], capture_output=True, text=True, env=env)
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual((folder / "out" / "slots").read_text(), "cpu,gpu cpu:1/2,gpu:0/1\n")
@@ -195,6 +198,22 @@ class GenDispatchTest(unittest.TestCase):
         self.assertEqual(done.returncode, 2)
         self.assertIn('no worker "run"', done.stderr)
         self.assertNotIn("run", json.loads(self.dispatch("caps").stdout)["workers"])
+
+    def test_run_needs_remote_commands_on(self):
+        # generate=true alone lets paired computers use the listed workers, never run their own code.
+        self.write_config("alpha", extra="")
+        folder = self.job({"worker": "run", "run": {"argv": ["sh", "-c", "touch out/ran"]}})
+        for setting in ("0", None):
+            done = self.dispatch("run", str(folder), remote_commands=setting)
+            self.assertEqual(done.returncode, 2, done.stderr)
+            self.assertIn('no worker "run"', done.stderr)
+            self.assertFalse((folder / "out" / "ran").exists())
+            self.assertNotIn("run", json.loads(self.dispatch("caps", remote_commands=setting).stdout)["workers"])
+        # With no other worker there is nothing to run at all, and it says why.
+        self.config.unlink()
+        done = self.dispatch("caps", remote_commands="0")
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("remote commands are off", done.stderr)
 
 
 def load_dispatch():

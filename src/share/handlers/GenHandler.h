@@ -21,9 +21,10 @@ namespace Gibson
     // Runs `<command> <verb>` in the user's login shell (as GENCAPS does): what it
     // printed, trimmed; nullopt and `why` (" in time", ": <its last stderr line>",
     // or CannotStart's text) when it failed, said nothing or printed more than `maxBytes`.
-    // `stop`, when given, ends it early (the owner is going away).
+    // `stop`, when given, ends it early (the owner is going away). `environment` is
+    // exported to it (GenCommandEnvironment).
     std::optional<std::string> RunGenVerb(const std::string& command, const std::string& verb, int seconds, size_t maxBytes, std::string& why,
-        const std::function<bool()>& stop = {});
+        const std::function<bool()>& stop = {}, const std::vector<std::pair<std::string, std::string>>& environment = {});
 
     class GenCapsHandler : public BulkHandler
     {

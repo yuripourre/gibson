@@ -52,6 +52,22 @@ namespace Gibson
             return diff == 0;
         }
 
+        // `count` random digits, each equally likely (rejection sampling).
+        std::string RandomDigits(size_t count)
+        {
+            std::string out;
+            while (out.size() < count)
+            {
+                unsigned char byte = 0;
+                Fill(&byte, 1);
+                if (byte < 250)
+                {
+                    out.push_back(static_cast<char>('0' + byte % 10));
+                }
+            }
+            return out;
+        }
+
         void Trim(std::deque<int64_t>& times, int64_t now)
         {
             while (!times.empty() && now - times.front() >= FailureWindowSeconds)
@@ -63,16 +79,11 @@ namespace Gibson
 
     WebAuth::WebAuth(std::string pin)
         : m_pin{OnlyDigits(pin)}
+        , m_key{RandomDigits(LoginKeyDigits)}
     {
-        while (m_pin.size() < PinDigits)
+        if (m_pin.size() < PinDigits)
         {
-            unsigned char byte = 0;
-            Fill(&byte, 1);
-            // Rejection sampling keeps every digit equally likely.
-            if (byte < 250)
-            {
-                m_pin.push_back(static_cast<char>('0' + byte % 10));
-            }
+            m_pin += RandomDigits(PinDigits - m_pin.size());
         }
     }
 
@@ -98,6 +109,17 @@ namespace Gibson
     LoginResult WebAuth::Login(const std::string& address, std::string_view pin, int64_t now, std::string& token)
     {
         std::lock_guard lock{m_mutex};
+        const std::string digits = OnlyDigits(pin);
+        if (digits.size() == LoginKeyDigits)
+        {
+            // The key: too long to guess, so no tries are counted or refused.
+            if (!SameText(digits, m_key))
+            {
+                return LoginResult::Wrong;
+            }
+            NewToken(token);
+            return LoginResult::Ok;
+        }
         // Addresses whose wrong PINs have all aged out are forgotten, so the table
         // stays as small as the last few minutes of guessing.
         for (auto it = m_failures.begin(); it != m_failures.end();)
@@ -111,12 +133,18 @@ namespace Gibson
         {
             return LoginResult::Locked;
         }
-        if (!SameText(OnlyDigits(pin), m_pin))
+        if (!SameText(digits, m_pin))
         {
             mine.push_back(now);
             m_allFailures.push_back(now);
             return LoginResult::Wrong;
         }
+        NewToken(token);
+        return LoginResult::Ok;
+    }
+
+    void WebAuth::NewToken(std::string& token)
+    {
         if (m_tokens.size() >= MaxTokens)
         {
             m_tokens.erase(m_tokenOrder.front());
@@ -125,7 +153,6 @@ namespace Gibson
         token = RandomHex(TokenBytes);
         m_tokens.insert(token);
         m_tokenOrder.push_back(token);
-        return LoginResult::Ok;
     }
 
     bool WebAuth::Valid(std::string_view token) const

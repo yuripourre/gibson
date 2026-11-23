@@ -8,6 +8,10 @@
 #include "UpdateCommands.h"
 #include "Window.h"
 
+#include <fcntl.h>
+#include <glib/gstdio.h>
+#include <unistd.h>
+
 #include <algorithm>
 #include <functional>
 
@@ -252,7 +256,96 @@ namespace Gibson
             }
         }
         service->ProbeHostsNow();
-        GetAccess(added);
+        CheckHostKey(added);
+    }
+
+    void HostActions::CheckHostKey(Setup& setup)
+    {
+        const std::string key = setup.target.host;
+        RunProgram(KnownHostArgv(setup.target), m_alive, [this, key](bool known, const std::string&) {
+            Setup* setup = Find(key);
+            if (setup == nullptr)
+            {
+                return;
+            }
+            if (known)
+            {
+                // ssh checks it against the one kept, and stops if it changed.
+                GetAccess(*setup);
+                return;
+            }
+            Say(*setup, "Adding " + key, "Asking it for its SSH host key…");
+            RunProgram(KeyscanArgv(setup->target), m_alive, [this, key](bool, const std::string& out) {
+                Setup* setup = Find(key);
+                if (setup == nullptr)
+                {
+                    return;
+                }
+                const std::vector<HostKey> keys = ParseKeyscan(out);
+                if (keys.empty())
+                {
+                    Finish(key, "Could not reach " + key, "It did not answer on SSH port " + std::to_string(setup->target.port) + ".");
+                    return;
+                }
+                // Asked before the password or anything else goes there: someone between
+                // here and there could otherwise answer as it, take the password, and pair.
+                std::string listed;
+                for (const HostKey& hostKey : keys)
+                {
+                    listed += "\n" + hostKey.type + "  " + hostKey.fingerprint;
+                }
+                ShowAlert(m_app.window ? m_app.window->Gtk() : nullptr, "Is this " + key + "?",
+                    "This computer has not talked to " + key + " over SSH before. It answers with these host keys:\n" + listed +
+                        "\n\nIf your provider's panel or console shows the host key, check it matches before going on. "
+                        "Gibson remembers it, and stops if it ever changes.",
+                    {"Cancel", "Trust It"}, nullptr, [this, key, keys, alive = std::weak_ptr<int>(m_alive)](int chosen) {
+                        if (alive.expired() || Find(key) == nullptr)
+                        {
+                            return;
+                        }
+                        if (chosen != 1)
+                        {
+                            Finish(key, "Not added: " + key, "Its host key was not trusted.");
+                            return;
+                        }
+                        TrustHostKey(key, keys);
+                    });
+            });
+        });
+    }
+
+    void HostActions::TrustHostKey(const std::string& key, const std::vector<HostKey>& keys)
+    {
+        Setup* setup = Find(key);
+        if (setup == nullptr)
+        {
+            return;
+        }
+        g_autofree char* folder = g_build_filename(g_get_home_dir(), ".ssh", nullptr);
+        g_mkdir_with_parents(folder, 0700);
+        g_autofree char* path = g_build_filename(folder, "known_hosts", nullptr);
+        std::string lines;
+        for (const HostKey& hostKey : keys)
+        {
+            lines += hostKey.line + "\n";
+        }
+#ifdef O_CLOEXEC
+        constexpr int Flags = O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC;
+#else
+        constexpr int Flags = O_WRONLY | O_CREAT | O_APPEND;
+#endif
+        const int fd = g_open(path, Flags, 0600);
+        const bool written = fd >= 0 && write(fd, lines.data(), lines.size()) == static_cast<ssize_t>(lines.size());
+        if (fd >= 0)
+        {
+            close(fd);
+        }
+        if (!written)
+        {
+            Finish(key, "Cannot add " + key, std::string("Its host key could not be kept in ") + path + ".");
+            return;
+        }
+        GetAccess(*setup);
     }
 
     void HostActions::GetAccess(Setup& setup)
@@ -560,6 +653,12 @@ namespace Gibson
                 if (!progress.code.empty() && !*offered)
                 {
                     *offered = true;
+                    // The fingerprint came over SSH and the link is pinned to it, so
+                    // this side knows who answered; the code is accepted there over SSH.
+                    if (progress.confirm)
+                    {
+                        progress.confirm(true);
+                    }
                     Accept(key, progress.code, 0);
                 }
                 return;

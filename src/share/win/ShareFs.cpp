@@ -16,6 +16,7 @@
 #include <cerrno>
 #include <cstdio>
 #include <cstring>
+#include <cwctype>
 #include <map>
 #include <mutex>
 #include <string>
@@ -44,6 +45,53 @@ namespace Gibson
                 return dir + name;
             }
             return dir + "/" + name;
+        }
+
+        // `path` with every part's long name: NTFS also answers to 8.3 short names,
+        // RECEIV~1 for Received. Empty when it cannot be found.
+        std::wstring LongPath(const std::string& path)
+        {
+            const std::wstring wide = Widen(path);
+            const DWORD needed = GetLongPathNameW(wide.c_str(), nullptr, 0);
+            if (needed == 0)
+            {
+                return {};
+            }
+            std::wstring out(needed, L'\0');
+            const DWORD got = GetLongPathNameW(wide.c_str(), out.data(), needed);
+            if (got == 0 || got >= needed)
+            {
+                return {};
+            }
+            out.resize(got);
+            for (wchar_t& c : out)
+            {
+                c = c == L'/' ? L'\\' : static_cast<wchar_t>(towlower(c));
+            }
+            return out;
+        }
+
+        // Whether `path` is in (or is) the shared folder `root`'s Received folder,
+        // whatever name reached it.
+        bool UnderReceived(const std::string& root, const std::string& path)
+        {
+            const std::wstring longRoot = LongPath(root);
+            const std::wstring longPath = LongPath(path);
+            if (longRoot.empty() || longPath.empty())
+            {
+                // Not there (opening it fails next), or the root is gone.
+                return false;
+            }
+            std::wstring received = longRoot;
+            if (received.back() != L'\\')
+            {
+                received += L'\\';
+            }
+            for (const char c : std::string(ReceivedFolder))
+            {
+                received += static_cast<wchar_t>(towlower(static_cast<unsigned char>(c)));
+            }
+            return longPath == received || longPath.compare(0, received.size() + 1, received + L'\\') == 0;
         }
 
         bool Reparse(const std::string& path)
@@ -272,6 +320,12 @@ namespace Gibson
         if (Reparse(path))
         {
             error = "link";
+            return -1;
+        }
+        // RECEIV~1/<computer>/file is Received/<computer>/file: not shared either.
+        if (UnderReceived(DirPath(m_root), path))
+        {
+            error = "not shared";
             return -1;
         }
         const int file = _wopen(Widen(path).c_str(), _O_RDONLY | _O_BINARY);

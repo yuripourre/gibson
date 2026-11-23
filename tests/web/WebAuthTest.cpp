@@ -2,6 +2,8 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+
 namespace Gibson
 {
     TEST(WebAuth, MakesAnEightDigitPin)
@@ -58,6 +60,26 @@ namespace Gibson
             EXPECT_EQ(auth.Login("host" + std::to_string(i), "00000000", i, token), LoginResult::Wrong);
         }
         EXPECT_EQ(auth.Login("fresh", "12345678", 30, token), LoginResult::Locked);
+    }
+
+    TEST(WebAuth, TheKeyLogsInWhileGuessersHaveLockedThePin)
+    {
+        // Someone on the network used up every PIN try: the QR code's key still works.
+        WebAuth auth{"12345678"};
+        ASSERT_EQ(auth.Key().size(), LoginKeyDigits);
+        EXPECT_TRUE(std::all_of(auth.Key().begin(), auth.Key().end(), [](char c) { return c >= '0' && c <= '9'; }));
+        EXPECT_NE(WebAuth{"12345678"}.Key(), auth.Key());
+        std::string token;
+        for (int i = 0; i < MaxFailuresInAll; ++i)
+        {
+            auth.Login("host" + std::to_string(i), "00000000", i, token);
+        }
+        ASSERT_EQ(auth.Login("phone", "12345678", 30, token), LoginResult::Locked);
+        // A wrong key is refused, and does not count as a try.
+        EXPECT_EQ(auth.Login("phone", std::string(LoginKeyDigits, '0'), 30, token), LoginResult::Wrong);
+        token.clear();
+        EXPECT_EQ(auth.Login("phone", auth.Key(), 30, token), LoginResult::Ok);
+        EXPECT_TRUE(auth.Valid(token));
     }
 
     TEST(WebAuth, LetsGoOfTheOldestSessionWhenFull)

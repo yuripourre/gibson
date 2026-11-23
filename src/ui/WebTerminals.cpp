@@ -320,8 +320,9 @@ namespace Gibson
         m_where = where;
         m_pin = pin;
         m_fingerprint = BrowserFingerprint(identity.Fingerprint());
-        // The first address, and the PIN after a # that the page reads and removes.
-        m_qrUrl = where.substr(0, where.find(' ')) + "/#" + m_auth->Pin();
+        // The first address, and the key after a # that the page reads and removes:
+        // unlike the PIN, it still logs in while someone is guessing PINs.
+        m_qrUrl = where.substr(0, where.find(' ')) + "/#" + m_auth->Key();
         m_app.landscape.SetWebTerminals(true, "Click for the QR code\n" + where);
         if (m_app.sharing)
         {

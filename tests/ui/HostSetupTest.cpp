@@ -140,4 +140,26 @@ namespace Gibson
         ASSERT_NE(dashes, argv.end());
         EXPECT_EQ(*(dashes + 1), "ubuntu@vps");
     }
+
+    TEST(HostSetup, KnowsTheHostByTheNameKnownHostsUses)
+    {
+        EXPECT_EQ(KnownHostName(*ParseSshTarget("root@203.0.113.7")), "203.0.113.7");
+        EXPECT_EQ(KnownHostName(*ParseSshTarget("ubuntu@vps.example.com:2222")), "[vps.example.com]:2222");
+        EXPECT_EQ(KnownHostArgv(*ParseSshTarget("vps:2222")), (std::vector<std::string>{"ssh-keygen", "-F", "[vps]:2222"}));
+        const auto scan = KeyscanArgv(*ParseSshTarget("vps:2222"));
+        EXPECT_EQ(scan, (std::vector<std::string>{"ssh-keyscan", "-T", "10", "-p", "2222", "--", "vps"}));
+    }
+
+    TEST(HostSetup, HostKeysAreShownAsSshPrintsTheirFingerprints)
+    {
+        // ssh-keygen -lf printed SHA256:gedVmfXFyP+q65gCf/J9UVQjDFemqi7o3TrZgJ0DwV8 for this key.
+        const std::string line = "[vps]:2222 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICIqtdDgBYgiqJ01yKmuA0SrCvpo+63Bjfd23FO4Y8rP";
+        const auto keys = ParseKeyscan("# vps:2222 SSH-2.0-OpenSSH_9.6\n" + line + "\r\nnot a key\nvps ssh-rsa !!!\n\n");
+        ASSERT_EQ(keys.size(), 1u);
+        EXPECT_EQ(keys[0].type, "ssh-ed25519");
+        EXPECT_EQ(keys[0].fingerprint, "SHA256:gedVmfXFyP+q65gCf/J9UVQjDFemqi7o3TrZgJ0DwV8");
+        EXPECT_EQ(keys[0].line, line);
+        EXPECT_TRUE(ParseKeyscan("").empty());
+        EXPECT_TRUE(ParseKeyscan("one two").empty());
+    }
 }
