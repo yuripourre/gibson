@@ -105,7 +105,8 @@ layering fails to compile. Lowest first:
 | `src/meshes` | model, util | 3D model import: STL, OBJ and glTF; fit, simplify and cache |
 | `src/formats` | model | the built-in file formats, each a matcher, a 3D model and a view (`builtin/`, from the pieces in `models/` and `views/`) |
 | `src/system` | util | reading the machine: one `Probe` per source under `probes/` (through `HostFiles`, which tests fake), parsers per source (`MemoryParsers`, `NetParsers`, `CgroupParsers`…), `Advance` turning two samples into a snapshot, and `SystemMonitor` running the `Sampler` once a second; running commands (`CommandLaunch`, `CommandRunner`) |
-| `src/world` | model | the placed objects (`World`, a facade over `WorldStore`, `WorldPlacement`, `WorldFile` and `SaveDebounce`; what each kind of object is lives in the `ObjectKindRegistry` under `kinds/`; `WorldEntries`), config, the folder path (`Navigation`), and the file system: `EntryReader` (a file → an `Entry`), `DirectoryLister`, `EntryStat`, `FolderWatcher`, `FileOps`, `Thumbnails` |
+| `src/config` | util | `gibson.conf` (`Config`): what it says, and changing one key while keeping the rest; a package of its own so the headless programs read it without the world, the 3D models or the file formats |
+| `src/world` | model | the placed objects (`World`, a facade over `WorldStore`, `WorldPlacement`, `WorldFile` and `SaveDebounce`; what each kind of object is lives in the `ObjectKindRegistry` under `kinds/`; `WorldEntries`), the folder path (`Navigation`), and the file system: `EntryReader` (a file → an `Entry`), `DirectoryLister`, `EntryStat`, `FolderWatcher`, `FileOps`, `Thumbnails` |
 | `src/share` | model, system, util | other computers: identity (a self-signed certificate), the beacon and its `PeerTable` state machine, TLS channels pinned to a fingerprint, pairing, the live-stats links, and the file transfer (`ShareService`, a thin facade over the pieces: `Discovery`, `HostProbe` (computers added by address, `hosts=`), `Pairing`, `LinkManager`, `SendQueues`, `FetchCache`…, with `ShareFs` doing every disk access under the shared folder, and the wire protocol as routers of handlers: `ConnectionRouter`, `BulkRouter`, `ControlRouter`, put together by `MakeBuiltinProtocol`) |
 | `src/web` | system | the terminal page for browsers (off until `web-terminals=true`): a tiny HTTPS and WebSocket server (`WebServer`, `WebStream` for the TLS, `Http`, `WebSocket`), the PIN login (`WebAuth`), and the tmux sessions of Gibson's commands (`Tmux`) bridged to a pty; the page and xterm.js (`third_party/xterm`) are compiled in. Not built on Windows |
 | `src/attach` | | `gibson-attach`, run inside the terminal for a remote command: it joins the terminal to the stream over a private unix socket (no GTK; installed beside `gibson`) |
@@ -318,10 +319,10 @@ make reload                           # install, and restart the desktop (or gib
 
 On a computer with no screen, `make build` builds only what needs no display
 (`gibson-headless`, `gibson-gen`, `gibson-exec`, `gibson-attach`) when GTK 4 is
-not installed, or when asked with `HEADLESS=ON`; then GLib, OpenSSL and
-gdk-pixbuf are all it needs (Fedora: `sudo dnf install glib2-devel
-gdk-pixbuf2-devel openssl-devel glib-networking cmake ninja-build gcc-c++`, and
-`make deps-check HEADLESS=ON` to check). `HEADLESS=OFF` insists on the desktop.
+not installed, or when asked with `HEADLESS=ON`; then GLib and OpenSSL are all
+it needs (`./install.sh --headless` installs them, or on Fedora `sudo dnf install
+glib2-devel openssl-devel glib-networking cmake ninja-build gcc-c++`; `make
+deps-check HEADLESS=ON` checks). `HEADLESS=OFF` insists on the desktop.
 
 `make build`, `make install` and `make reload` leave the tests out (so an update
 does not compile them); `make test` turns them on, as does `TESTS=ON make build`.
@@ -417,7 +418,14 @@ does the rest in the background, with one notification following it:
 5. builds it headless and starts the `gibson-headless` service (see A computer
    with no screen), with `remote-commands=true`, `updates=auto` and generation
    jobs on, and, when `nvidia-smi` finds GPUs, a job per GPU plus one on the CPU
-   (`gen-jobs`, `[gen-resources]`; the GPU drivers must be there already);
+   (`gen-jobs`, `[gen-resources]`; the GPU drivers must be there already).
+   With podman or docker on your computer (`sudo dnf install podman`), the build
+   runs here, on your cores, in a container of the server's own system (Ubuntu,
+   Debian, Fedora, Rocky or Alma, the same processor), while the server installs
+   its packages, and only the programs are sent: a new one-core server is ready in
+   about a minute and a half instead of half an hour, and the next run only
+   compiles what changed (`~/.cache/gibson/vps-build`). Without them, or with
+   `VPS_BUILD=there`, it compiles on the server, which takes a while on one core;
 6. adds it to `hosts=` in your `gibson.conf`, waits for its door and pairs with it.
 
 There is no code to compare: Gibson reads the server's fingerprint over SSH,

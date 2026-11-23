@@ -11,6 +11,9 @@ BUILD_TYPE ?= Release
 PREFIX     ?= $(HOME)/.local
 # The tests are built for `make test` only: what is installed (and what an update builds) leaves them out.
 TESTS      ?= OFF
+# PREBUILT=1 installs the programs already in BUILD_DIR without building them
+# (vps-install.sh builds a server's on this computer and sends them).
+PREBUILT   ?=
 BIN_DIR     = $(PREFIX)/bin
 EXT_UUID    = gibson@yuripourre.github.com
 EXT_DIR     = $(HOME)/.local/share/gnome-shell/extensions/$(EXT_UUID)
@@ -33,8 +36,8 @@ all: build
 deps-check:
 	@os=`uname -s`; \
 	if [ -n "$(HEADLESS_ON)" ]; then \
-		pkgs="glib-2.0 gio-2.0 gio-unix-2.0 gdk-pixbuf-2.0 libcrypto"; \
-		hint="Fedora: sudo dnf install glib2-devel gdk-pixbuf2-devel openssl-devel glib-networking cmake ninja-build gcc-c++ (HEADLESS=ON: no display)"; \
+		pkgs="glib-2.0 gio-2.0 gio-unix-2.0 libcrypto"; \
+		hint="Fedora: sudo dnf install glib2-devel openssl-devel glib-networking cmake ninja-build gcc-c++ (HEADLESS=ON: no display)"; \
 	elif echo "$$os" | grep -Eq 'MINGW|MSYS|CYGWIN'; then \
 		pkgs="gtk4 epoxy pangocairo gdk-pixbuf-2.0 libcrypto"; \
 		hint="MSYS2 UCRT64: pacman -S mingw-w64-ucrt-x86_64-gtk4 mingw-w64-ucrt-x86_64-libepoxy mingw-w64-ucrt-x86_64-pango mingw-w64-ucrt-x86_64-gdk-pixbuf2 mingw-w64-ucrt-x86_64-openssl mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-gtest make"; \
@@ -91,7 +94,7 @@ dev: build
 # each one that changed moves aside (removed by a later install, once it has
 # stopped). gibson-desktop.ini tells gibson-desktop, which starts at login
 # without MSYS2's PATH, where Gibson's DLLs and MSYS2's bash are.
-install-files: build
+install-files: $(if $(PREBUILT),,build)
 	install -d $(BIN_DIR) $(PREFIX)/share/gibson/icons $(PREFIX)/share/gibson/services $(PREFIX)/share/gibson/update
 	@os=`uname -s`; \
 	if echo "$$os" | grep -Eq 'MINGW|MSYS|CYGWIN'; then \

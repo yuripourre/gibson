@@ -47,15 +47,6 @@ namespace Gibson
         // tpgid is the 6th of those: state, ppid, pgrp, session, tty_nr, tpgid.
         constexpr int TpgidField = 5;
 
-        std::string Trimmed(std::string_view text)
-        {
-            while (!text.empty() && (text.back() == '\n' || text.back() == '\r' || text.back() == ' '))
-            {
-                text.remove_suffix(1);
-            }
-            return std::string(text);
-        }
-
         // A login shell is the terminal sitting idle, not a program to picture.
         bool IsShell(std::string_view name)
         {

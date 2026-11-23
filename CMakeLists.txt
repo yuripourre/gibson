@@ -34,8 +34,11 @@ endif()
 if(NOT GIBSON_HEADLESS)
     pkg_check_modules(GRAPHICS REQUIRED IMPORTED_TARGET epoxy pangocairo gdk-pixbuf-2.0)
 endif()
-# Decoding a 3D model's textures (meshes), without the rest of GRAPHICS.
-pkg_check_modules(PIXBUF REQUIRED IMPORTED_TARGET gdk-pixbuf-2.0)
+# Decoding a 3D model's textures (meshes), without the rest of GRAPHICS; the
+# headless programs show no models.
+if(NOT GIBSON_HEADLESS)
+    pkg_check_modules(PIXBUF REQUIRED IMPORTED_TARGET gdk-pixbuf-2.0)
+endif()
 if(NOT GIBSON_HEADLESS)
     pkg_check_modules(GTK REQUIRED IMPORTED_TARGET gtk4)
 endif()
@@ -67,7 +70,8 @@ endif()
 #   meshes     3D model import: STL, OBJ, glTF; fit, simplify and cache
 #   formats    the built-in file formats: how each is matched, modelled, shown
 #   system     /proc, sysfs and cgroups; running commands
-#   world      the placed objects, config and the file system (Gio)
+#   config     gibson.conf
+#   world      the placed objects and the file system (Gio)
 #   share      other Gibsons on the network: presence, pairing, sharing one folder
 #   web        browser terminals: tmux sessions of commands, over HTTP and WebSocket (not on Windows)
 #   gen        gibson-gen, asking a paired computer to generate assets (no GTK)
@@ -92,12 +96,19 @@ function(gibson_package name)
 endfunction()
 
 add_subdirectory(src/util)
-add_subdirectory(src/desktop)
+add_subdirectory(src/config)
 add_subdirectory(src/model)
-add_subdirectory(src/meshes)
-add_subdirectory(src/formats)
+# What only the desktop needs: being the desktop on Windows, 3D models, the
+# file formats and the world. A computer with no screen skips their compiling.
+if(NOT GIBSON_HEADLESS)
+    add_subdirectory(src/desktop)
+    add_subdirectory(src/meshes)
+    add_subdirectory(src/formats)
+endif()
 add_subdirectory(src/system)
-add_subdirectory(src/world)
+if(NOT GIBSON_HEADLESS)
+    add_subdirectory(src/world)
+endif()
 add_subdirectory(src/share)
 if(NOT WIN32 AND NOT GIBSON_HEADLESS)
     add_subdirectory(src/web)

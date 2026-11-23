@@ -48,7 +48,6 @@ readonly FEDORA_PACKAGES=(
 # libraries; rsync is how vps-install.sh and `make remote-update` send the source.
 readonly FEDORA_HEADLESS_PACKAGES=(
     glib2-devel
-    gdk-pixbuf2-devel
     openssl-devel
     glib-networking
     cmake
@@ -65,7 +64,6 @@ readonly DEBIAN_HEADLESS_PACKAGES=(
     ninja-build
     pkg-config
     libglib2.0-dev
-    libgdk-pixbuf-2.0-dev
     libssl-dev
     glib-networking
     python3

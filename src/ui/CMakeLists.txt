@@ -91,6 +91,7 @@ gibson_package(ui
         WorldActions.cpp
     DEPENDS
         gibson_attach
+        gibson_config
         gibson_formats
         gibson_landscape
         gibson_share

@@ -20,20 +20,24 @@ gibson_tests(util
     util/UrisTest.cpp
     util/ExePathTest.cpp
     util/WinQuoteTest.cpp)
-gibson_tests(desktop
-    desktop/BackoffTest.cpp
-    desktop/LauncherConfigTest.cpp)
+if(NOT GIBSON_HEADLESS)
+    gibson_tests(desktop
+        desktop/BackoffTest.cpp
+        desktop/LauncherConfigTest.cpp)
+endif()
 gibson_tests(model
     model/FormatRegistryTest.cpp
     model/ShapeTest.cpp
     model/ThemeTest.cpp)
-gibson_tests(meshes
-    meshes/MeshesTest.cpp)
-gibson_tests(formats
-    formats/BuiltinFormatsTest.cpp
-    formats/MatchersTest.cpp
-    formats/ModelsTest.cpp
-    formats/ViewsTest.cpp)
+if(NOT GIBSON_HEADLESS)
+    gibson_tests(meshes
+        meshes/MeshesTest.cpp)
+    gibson_tests(formats
+        formats/BuiltinFormatsTest.cpp
+        formats/MatchersTest.cpp
+        formats/ModelsTest.cpp
+        formats/ViewsTest.cpp)
+endif()
 if(NOT WIN32 AND NOT GIBSON_HEADLESS)
     gibson_tests(web
         web/HttpTest.cpp
@@ -62,21 +66,24 @@ gibson_tests(system
     system/VideoParsersTest.cpp
     system/WindowRulesTest.cpp
     system/PlatformTest.cpp)
-set(GIBSON_WORLD_TESTS
-    world/ConfigTest.cpp
-    world/ThumbnailsTest.cpp
-    world/FileSystemTest.cpp
-    world/ModelStoreTest.cpp
-    world/NavigationTest.cpp
-    world/ObjectKindsTest.cpp
-    world/ReceivedPathTest.cpp
-    world/WorldEntriesTest.cpp
-    world/WorldPlacementTest.cpp
-    world/WorldTest.cpp)
-if(NOT WIN32)
-    list(APPEND GIBSON_WORLD_TESTS world/EntryReaderTest.cpp world/UntrustedTest.cpp)
+if(NOT GIBSON_HEADLESS)
+    set(GIBSON_WORLD_TESTS
+        world/ThumbnailsTest.cpp
+        world/FileSystemTest.cpp
+        world/ModelStoreTest.cpp
+        world/NavigationTest.cpp
+        world/ObjectKindsTest.cpp
+        world/ReceivedPathTest.cpp
+        world/WorldEntriesTest.cpp
+        world/WorldPlacementTest.cpp
+        world/WorldTest.cpp)
+    if(NOT WIN32)
+        list(APPEND GIBSON_WORLD_TESTS world/EntryReaderTest.cpp world/UntrustedTest.cpp)
+    endif()
+    gibson_tests(world ${GIBSON_WORLD_TESTS} USES gibson_formats)
 endif()
-gibson_tests(world ${GIBSON_WORLD_TESTS} USES gibson_formats)
+gibson_tests(config
+    config/ConfigTest.cpp)
 gibson_tests(attach
     attach/AttachWireTest.cpp)
 set(GIBSON_SHARE_TESTS

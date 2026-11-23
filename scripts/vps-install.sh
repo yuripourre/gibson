@@ -18,6 +18,15 @@
 # as a user with password-less sudo. It opens TCP 41795 there (ufw or firewalld when
 # running); a provider's own firewall must allow it too. It installs no GPU driver.
 # VPS_SSH_OPTS adds ssh options, such as "-i ~/.ssh/vps_key".
+#
+# Gibson is compiled on this computer when it can: in a container (podman or
+# docker) of the server's own system, on this computer's cores, while the
+# server installs its packages; only the programs travel. That is minutes
+# instead of half an hour on a small server's one core. The container's image
+# is made once per system, and the build is kept in ~/.cache/gibson/vps-build,
+# so the next run only compiles what changed. Without podman or docker, for a
+# server of another processor or system, or with VPS_BUILD=there, it is
+# compiled on the server.
 
 set -uo pipefail
 
@@ -55,7 +64,7 @@ fail() {
 }
 
 usage() {
-    sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//'
 }
 
 while [[ $# -gt 0 ]]; do
@@ -136,6 +145,60 @@ if [[ $login_user != root ]]; then
     sudo="sudo -n"
 fi
 
+# ---- Where to build ----
+# The base image of a container for the server's system; empty for a system this does not know.
+build_base() {
+    local id=$1 version=$2
+    case $id in
+        ubuntu) echo "docker.io/library/ubuntu:$version" ;;
+        debian) echo "docker.io/library/debian:${version%%.*}" ;;
+        fedora) echo "registry.fedoraproject.org/fedora:$version" ;;
+        rocky) echo "docker.io/rockylinux/rockylinux:${version%%.*}" ;;
+        almalinux) echo "docker.io/library/almalinux:${version%%.*}" ;;
+    esac
+}
+
+# Builds the headless programs for the server here; output to its own log.
+build_here() {
+    local context
+    context=$(mktemp -d)
+    trap 'rm -rf "$context"' RETURN
+    cp "$source_dir/install.sh" "$context/install.sh"
+    printf 'FROM %s\nCOPY install.sh /install.sh\nRUN bash /install.sh --headless --deps-only\n' "$base" >"$context/Containerfile"
+    echo "== the build image $image (made once)"
+    "$engine" build -q -t "$image" -f "$context/Containerfile" "$context" || return 1
+    local user=()
+    # Docker runs as root unless told; podman's root is this user already.
+    [[ $engine == *docker ]] && user=(--user "$(id -u):$(id -g)")
+    mkdir -p "$build_cache"
+    echo "== building in $build_cache"
+    "$engine" run --rm --security-opt label=disable "${user[@]}" -v "$source_dir:/src:ro" -v "$build_cache:/build" "$image" \
+        sh -c 'cmake -S /src -B /build -G Ninja -DCMAKE_BUILD_TYPE=Release -DGIBSON_HEADLESS=ON -DGIBSON_TESTS=OFF >/dev/null &&
+               cmake --build /build --target gibson-headless gibson-gen gibson-exec gibson-attach'
+}
+
+remote_system=$(ssh "${ssh_opts[@]}" "$login_user@$host" '. /etc/os-release; echo "${ID:-} ${VERSION_ID:-} $(uname -m)"' 2>>"$log")
+read -r remote_id remote_version remote_arch <<<"$remote_system"
+printf 'the server: %s %s on %s\n' "${remote_id:-?}" "${remote_version:-?}" "${remote_arch:-?}" >>"$log"
+here=0
+engine=
+base=
+if [[ ${VPS_BUILD:-auto} != there && $remote_id =~ ^[a-z]+$ && $remote_version =~ ^[0-9.]+$ && $remote_arch == "$(uname -m)" ]]; then
+    engine=$(command -v podman || command -v docker || true)
+    base=$(build_base "$remote_id" "$remote_version")
+    [[ -n $engine && -n $base ]] && here=1
+fi
+build_log=$log.build
+if [[ $here == 1 ]]; then
+    image=gibson-build:$remote_id-$remote_version
+    build_cache=${XDG_CACHE_HOME:-$HOME/.cache}/gibson/vps-build/$remote_id-$remote_version-$remote_arch
+    # While the server installs its packages (steps 2 to 4).
+    build_here >"$build_log" 2>&1 &
+    build_job=$!
+else
+    echo "it compiles on the server (no podman or docker here, another processor or system, or VPS_BUILD=there)" >>"$log"
+fi
+
 # ---- 2. Packages ----
 say_step 2 "Installing the build tools there"
 # install.sh's headless set, the same as on a computer set up by hand; it runs as root there.
@@ -193,7 +256,26 @@ rsync -rlpzc --no-times --delete -e "ssh ${ssh_opts[*]}" \
     "$source_dir/" "$vps_user@$host:git/gibson/" >>"$log" 2>&1 || fail "Could not send the source (see the log)."
 
 # ---- 5. Build, config, service ----
-say_step 5 "Building Gibson there (the first time takes a few minutes)"
+install_args="HEADLESS=ON"
+if [[ $here == 1 ]]; then
+    say_step 5 "Building Gibson on this computer for $remote_id $remote_version, then installing it there"
+    built=0
+    if wait "$build_job"; then
+        built=1
+    fi
+    cat "$build_log" >>"$log"
+    rm -f "$build_log"
+    if [[ $built == 1 ]] && rsync -rlpz -e "ssh ${ssh_opts[*]}" \
+        "$build_cache/gibson-headless" "$build_cache/gibson-gen" "$build_cache/gibson-exec" "$build_cache/gibson-attach" \
+        "$vps_user@$host:git/gibson/prebuilt/" >>"$log" 2>&1; then
+        install_args="HEADLESS=ON PREBUILT=1 BUILD_DIR=prebuilt"
+    else
+        echo "the build here did not work; compiling on the server instead" >>"$log"
+        say_step 5 "Building Gibson there (the first time takes a few minutes)"
+    fi
+else
+    say_step 5 "Building Gibson there (the first time takes a few minutes)"
+fi
 # shellcheck disable=SC2016
 as_gibson bash -s >>"$log" 2>&1 <<EOF || fail "Gibson did not build there (see the log)."
 set -e
@@ -208,7 +290,7 @@ cores=\$(nproc)
 [ "\$jobs" -lt 1 ] && jobs=1
 export CMAKE_BUILD_PARALLEL_LEVEL=\$jobs
 gpus=\$(nvidia-smi -L 2>/dev/null | grep -c '^GPU' || true)
-make install-headless HEADLESS=ON
+make install-headless $install_args
 python3 ~/.local/share/gibson/setup-generate ~/.local/bin/gen-dispatch --server --gpus "\${gpus:-0}"
 # What setup-generate changed is read at start.
 systemctl --user restart gibson-headless.service

@@ -10,7 +10,7 @@ gibson_package(headless
         PeerLog.cpp
     DEPENDS
         gibson_share
-        gibson_world)
+        gibson_config)
 
 add_executable(gibson-headless main.cpp)
 target_compile_options(gibson-headless PRIVATE -Wall -Wextra)

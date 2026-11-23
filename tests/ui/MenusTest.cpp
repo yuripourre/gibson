@@ -254,8 +254,9 @@ namespace Gibson
 
     TEST(EntryMenu, AContributorAddsItsOwnSection)
     {
-        const std::vector<EntryMenuContributor> contributors{
-            [](const FormatRegistry&, const Entry&, Place, Menu& menu) { menu.push_back({{"Make _Tea", "make-tea"}}); }};
+        // Added one by one: GCC 16 takes a lambda copied out of an initializer list for uninitialized.
+        std::vector<EntryMenuContributor> contributors;
+        contributors.emplace_back([](const FormatRegistry&, const Entry&, Place, Menu& menu) { menu.push_back({{"Make _Tea", "make-tea"}}); });
         const Menu menu = EntryMenu(TestFormats(), MakeEntry("a", "document"), Place::World, contributors);
         EXPECT_EQ(menu.back().front().action, "make-tea");
         // Without the built-in contributors there is no look section.

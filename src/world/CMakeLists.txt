@@ -1,6 +1,5 @@
 gibson_package(world
     SOURCES
-        Config.cpp
         DirectoryLister.cpp
         EntryReader.cpp
         EntryStat.cpp

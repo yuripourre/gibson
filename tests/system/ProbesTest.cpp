@@ -213,7 +213,7 @@ namespace Gibson
         files.Add("/proc/42/cgroup", "0::/user.slice/user-1000.slice/user@1000.service/app.slice/app-claude-1.scope\n");
         files.AddLink("/proc/42/fd/3", "socket:[100]");
         SystemSample sample;
-        sample.sockets.push_back({.remote = "93.184.216.34", .remotePort = 443, .localPort = 40000, .established = true, .outgoing = true, .inode = 100});
+        sample.sockets.push_back({.remote = "93.184.216.34", .remotePort = 443, .localPort = 40000, .established = true, .outgoing = true, .inode = 100, .process = {}, .app = {}});
         SocketOwnerProbe probe{files, Manager};
         probe.Read(sample);
         ASSERT_EQ(sample.sockets.size(), 1u);
@@ -236,7 +236,7 @@ namespace Gibson
             "0::/user.slice/user-1000.slice/user@1000.service/session.slice/app-org.gnome.Terminal.slice/vte-spawn-1.scope\n");
         files.AddLink("/proc/20/fd/4", "socket:[200]");
         SystemSample sample;
-        sample.sockets.push_back({.remote = "1.2.3.4", .remotePort = 443, .localPort = 40001, .established = true, .outgoing = true, .inode = 200});
+        sample.sockets.push_back({.remote = "1.2.3.4", .remotePort = 443, .localPort = 40001, .established = true, .outgoing = true, .inode = 200, .process = {}, .app = {}});
         SocketOwnerProbe probe{files, Manager};
         probe.Read(sample);
         EXPECT_EQ(sample.sockets[0].app, "app-org.gnome.Terminal.slice");
