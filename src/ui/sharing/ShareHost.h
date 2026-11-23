@@ -2,6 +2,7 @@
 
 #include "AppContext.h"
 #include "ShareService.h"
+#include "ShareSetup.h"
 
 #include <memory>
 #include <string>
@@ -38,7 +39,7 @@ namespace Gibson
     private:
         AppContext& m_app;
         std::unique_ptr<ShareService> m_service;
-        int m_lock{-1};
+        ShareLock m_lock;
         std::shared_ptr<int> m_alive{std::make_shared<int>(0)};
     };
 }

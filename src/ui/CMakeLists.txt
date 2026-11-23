@@ -40,7 +40,6 @@ gibson_package(ui
         sharing/ShareNotifier.cpp
         sharing/UpdateActions.cpp
         sharing/WorkerActions.cpp
-        sharing/UpdateCommands.cpp
         CommandActions.cpp
         CpuModelActions.cpp
         LookActions.cpp
@@ -75,7 +74,6 @@ gibson_package(ui
         PauseControl.cpp
         PointerInput.cpp
         Presenter.cpp
-        SelfStats.cpp
         Selection.cpp
         ShareUri.cpp
         Sharing.cpp

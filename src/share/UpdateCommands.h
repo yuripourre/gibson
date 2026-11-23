@@ -25,4 +25,8 @@ namespace Gibson
     // in a systemd user unit when there is one, else in a session of its own.
     std::vector<std::string> ApplyCommand(const std::string& script, const std::string& archive, const std::string& sourceFolder,
         const std::string& sender, const std::string& unit, bool haveSystemdRun);
+
+    // Whether what apply-update.sh added to its log (from where it was when the
+    // install started) says it ended, built or not: "done" or "FAILED: ...".
+    bool InstallLogEnded(const std::string& added);
 }

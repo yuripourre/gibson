@@ -7,6 +7,8 @@
 #include "ServiceCatalog.h"
 #include "SystemMonitor.h"
 
+#include <vector>
+
 namespace Gibson
 {
     // CPU moves in 5% steps, memory and each disk in 1% of their size.
@@ -33,4 +35,21 @@ namespace Gibson
     // Whether `next` differs enough from `sent`: never sent, a different
     // machine shape (cores, memory size, disks), or a number moved a threshold.
     bool WorthSending(const PeerStats& sent, const PeerStats& next);
+
+    class ShareService;
+
+    // Hands each snapshot on to the computers watching this one, as the
+    // functions above shape it: the stats when they moved enough, the names
+    // on the ports when a listener came or went, and the services installed
+    // here (looked for at most once a minute, and only while watched).
+    class SelfStatsFeed
+    {
+    public:
+        void Publish(ShareService& service, const SystemSnapshot& snapshot, const ServiceCatalog& services);
+
+    private:
+        PeerStats m_sent;
+        std::vector<int> m_installedPorts;
+        double m_installedCheckedAt{};
+    };
 }

@@ -34,7 +34,7 @@ gibson_tests(formats
     formats/MatchersTest.cpp
     formats/ModelsTest.cpp
     formats/ViewsTest.cpp)
-if(NOT WIN32)
+if(NOT WIN32 AND NOT GIBSON_HEADLESS)
     gibson_tests(web
         web/HttpTest.cpp
         web/QrTest.cpp
@@ -89,6 +89,8 @@ set(GIBSON_SHARE_TESTS
     share/PromptThrottleTest.cpp
     share/ProtocolTest.cpp
     share/RemoteExecTest.cpp
+    share/SelfStatsTest.cpp
+    share/UpdateCommandsTest.cpp
     share/UpdateInboxTest.cpp
     share/TlsTest.cpp)
 if(NOT WIN32)
@@ -110,48 +112,56 @@ if(Python3_Interpreter_FOUND)
     add_test(NAME setup_generate COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/gen/setup_generate_test.py)
     add_test(NAME gibson_update COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/gen/gibson_update_test.py)
 endif()
-gibson_tests(render
-    render/CameraPartsTest.cpp
-    render/CaptureScheduleTest.cpp
-    render/CameraTest.cpp
-    render/CullingTest.cpp
-    render/GeometryTest.cpp
-    render/GlBatchTest.cpp
-    render/LayoutTest.cpp
-    render/ModelPassTest.cpp
-    render/NeonPassesTest.cpp
-    render/ScenePartsTest.cpp
-    render/SceneTest.cpp
-    render/WindowFrameTest.cpp
-    USES gibson_formats)
-gibson_tests(landscape
-    landscape/ClaudeLampsTest.cpp
-    landscape/FigureWalkTest.cpp
-    landscape/LandscapePiecesTest.cpp
-    landscape/LandscapeTest.cpp
-    landscape/PartsTest.cpp
-    landscape/PeersPartTest.cpp
-    landscape/ServicesTest.cpp
-    landscape/StationLayoutTest.cpp
-    landscape/WorkersRenderTest.cpp
-    landscape/WorkersTest.cpp)
-# The models Gibson ships, checked as they are.
-target_compile_definitions(gibson_landscape_tests PRIVATE GIBSON_DATA_DIR="${PROJECT_SOURCE_DIR}/data")
-gibson_tests(ui
-    ui/ActionRegistryTest.cpp
-    ui/AppIconsTest.cpp
-    ui/DescribeTest.cpp
-    ui/DropTargetTest.cpp
-    ui/InputAndPlacesTest.cpp
-    ui/KeymapTest.cpp
-    ui/MenusTest.cpp
-    ui/NavigationStackTest.cpp
-    ui/PeerDirectoryTest.cpp
-    ui/ObjectKindUiTest.cpp
-    ui/ScreenMathTest.cpp
-    ui/SelfStatsTest.cpp
-    ui/ShareUriTest.cpp
-    ui/ShellBridgeTest.cpp
-    ui/UpdateCommandsTest.cpp
-    ui/SelectionTest.cpp
-    USES gibson_formats)
+# The window, the scene and the landscape are not built without a display.
+if(NOT GIBSON_HEADLESS)
+    gibson_tests(render
+        render/CameraPartsTest.cpp
+        render/CaptureScheduleTest.cpp
+        render/CameraTest.cpp
+        render/CullingTest.cpp
+        render/GeometryTest.cpp
+        render/GlBatchTest.cpp
+        render/LayoutTest.cpp
+        render/ModelPassTest.cpp
+        render/NeonPassesTest.cpp
+        render/ScenePartsTest.cpp
+        render/SceneTest.cpp
+        render/WindowFrameTest.cpp
+        USES gibson_formats)
+    gibson_tests(landscape
+        landscape/ClaudeLampsTest.cpp
+        landscape/FigureWalkTest.cpp
+        landscape/LandscapePiecesTest.cpp
+        landscape/LandscapeTest.cpp
+        landscape/PartsTest.cpp
+        landscape/PeersPartTest.cpp
+        landscape/ServicesTest.cpp
+        landscape/StationLayoutTest.cpp
+        landscape/WorkersRenderTest.cpp
+        landscape/WorkersTest.cpp)
+    # The models Gibson ships, checked as they are.
+    target_compile_definitions(gibson_landscape_tests PRIVATE GIBSON_DATA_DIR="${PROJECT_SOURCE_DIR}/data")
+    gibson_tests(ui
+        ui/ActionRegistryTest.cpp
+        ui/AppIconsTest.cpp
+        ui/DescribeTest.cpp
+        ui/DropTargetTest.cpp
+        ui/InputAndPlacesTest.cpp
+        ui/KeymapTest.cpp
+        ui/MenusTest.cpp
+        ui/NavigationStackTest.cpp
+        ui/PeerDirectoryTest.cpp
+        ui/ObjectKindUiTest.cpp
+        ui/ScreenMathTest.cpp
+        ui/ShareUriTest.cpp
+        ui/ShellBridgeTest.cpp
+        ui/SelectionTest.cpp
+        USES gibson_formats)
+endif()
+if(NOT WIN32)
+    gibson_tests(headless
+        headless/ControlTest.cpp
+        headless/HeadlessCliTest.cpp
+        headless/PairQueueTest.cpp
+        headless/PeerLogTest.cpp)
+endif()

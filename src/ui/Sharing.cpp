@@ -10,19 +10,12 @@
 #include "ShareUri.h"
 #include "WorldEntries.h"
 
-#include "HostFiles.h"
-
 #include <glib.h>
 
 #include <iostream>
 
 namespace Gibson
 {
-    namespace
-    {
-        constexpr double InstalledRecheckSeconds = 60.0;
-    }
-
     Sharing::Sharing(AppContext& app)
         : m_app{app}
         , m_host{app}
@@ -96,25 +89,7 @@ namespace Gibson
         {
             return;
         }
-        PeerStats next = StatsFromSnapshot(snapshot);
-        if (service->BeingWatched())
-        {
-            const double now = static_cast<double>(g_get_monotonic_time()) / G_USEC_PER_SEC;
-            if (m_installedCheckedAt <= 0 || now - m_installedCheckedAt >= InstalledRecheckSeconds)
-            {
-                HostFiles files;
-                m_installedPorts = m_app.services.InstalledPorts(files);
-                m_installedCheckedAt = now;
-            }
-        }
-        ApplyPorts(next, snapshot, m_installedPorts);
-        // Changes only when a listener comes or goes; sent only then.
-        service->SetLocalPortNames(PortNames(next, snapshot, m_app.services));
-        if (WorthSending(m_sent, next))
-        {
-            m_sent = next;
-            service->SetLocalStats(std::move(next));
-        }
+        m_stats.Publish(*service, snapshot, m_app.services);
     }
 
     void Sharing::PushSharedCommands()

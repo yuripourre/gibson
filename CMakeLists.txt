@@ -17,6 +17,13 @@ if(GIBSON_SANITIZE)
     add_link_options(-fsanitize=address,undefined)
 endif()
 
+# Only what a computer with no screen runs (gibson-headless, gibson-gen,
+# gibson-exec, gibson-attach): no GTK, GL, Pango or PipeWire to install.
+option(GIBSON_HEADLESS "Build only the programs that need no display" OFF)
+if(GIBSON_HEADLESS AND WIN32)
+    message(FATAL_ERROR "GIBSON_HEADLESS is for Linux; Windows builds the desktop")
+endif()
+
 find_package(PkgConfig REQUIRED)
 if(WIN32)
     # gio-unix and PipeWire are the GNOME session. Windows uses Gio, and no live window pictures.
@@ -24,13 +31,17 @@ if(WIN32)
 else()
     pkg_check_modules(GLIB REQUIRED IMPORTED_TARGET glib-2.0 gio-2.0 gio-unix-2.0)
 endif()
-pkg_check_modules(GRAPHICS REQUIRED IMPORTED_TARGET epoxy pangocairo gdk-pixbuf-2.0)
+if(NOT GIBSON_HEADLESS)
+    pkg_check_modules(GRAPHICS REQUIRED IMPORTED_TARGET epoxy pangocairo gdk-pixbuf-2.0)
+endif()
 # Decoding a 3D model's textures (meshes), without the rest of GRAPHICS.
 pkg_check_modules(PIXBUF REQUIRED IMPORTED_TARGET gdk-pixbuf-2.0)
-pkg_check_modules(GTK REQUIRED IMPORTED_TARGET gtk4)
+if(NOT GIBSON_HEADLESS)
+    pkg_check_modules(GTK REQUIRED IMPORTED_TARGET gtk4)
+endif()
 # Making this machine's certificate (the TLS itself is Gio's, through glib-networking).
 pkg_check_modules(CRYPTO REQUIRED IMPORTED_TARGET libcrypto)
-if(NOT WIN32)
+if(NOT WIN32 AND NOT GIBSON_HEADLESS)
     # Live images of the open windows (Mutter sends them through PipeWire).
     pkg_check_modules(PIPEWIRE REQUIRED IMPORTED_TARGET libpipewire-0.3)
 endif()
@@ -65,6 +76,7 @@ endif()
 #   landscape  the live system, built around the world
 #   attach     the local socket between Gibson and the gibson-attach bridge in a terminal
 #   ui         the GTK window and the app's parts
+#   headless   gibson-headless: sharing with no screen (no GTK; not on Windows)
 function(gibson_package name)
     cmake_parse_arguments(PACKAGE "" "" "SOURCES;DEPENDS" ${ARGN})
     if(PACKAGE_SOURCES)
@@ -87,19 +99,24 @@ add_subdirectory(src/formats)
 add_subdirectory(src/system)
 add_subdirectory(src/world)
 add_subdirectory(src/share)
-if(NOT WIN32)
+if(NOT WIN32 AND NOT GIBSON_HEADLESS)
     add_subdirectory(src/web)
 endif()
 add_subdirectory(src/gen)
 add_subdirectory(src/exec)
-add_subdirectory(src/render)
-add_subdirectory(src/landscape)
 add_subdirectory(src/attach)
-add_subdirectory(src/ui)
+if(NOT GIBSON_HEADLESS)
+    add_subdirectory(src/render)
+    add_subdirectory(src/landscape)
+    add_subdirectory(src/ui)
 
-add_executable(gibson src/ui/main.cpp)
-target_compile_options(gibson PRIVATE -Wall -Wextra)
-target_link_libraries(gibson PRIVATE gibson_ui)
+    add_executable(gibson src/ui/main.cpp)
+    target_compile_options(gibson PRIVATE -Wall -Wextra)
+    target_link_libraries(gibson PRIVATE gibson_ui)
+endif()
+if(NOT WIN32)
+    add_subdirectory(src/headless)
+endif()
 
 # Windows: starts Gibson as the desktop at login (the Run key) and again when
 # it exits, as the GNOME extension does. A GUI program with no console, linked

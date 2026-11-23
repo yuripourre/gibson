@@ -1,5 +1,10 @@
 #include "SelfStats.h"
 
+#include "HostFiles.h"
+#include "ShareService.h"
+
+#include <glib.h>
+
 #include <algorithm>
 #include <cmath>
 
@@ -8,6 +13,7 @@ namespace Gibson
     namespace
     {
         constexpr double Percent = 100.0;
+        constexpr double InstalledRecheckSeconds = 60.0;
 
         // `value` rounded to a whole number of `steps` of `total`.
         double Stepped(double value, double total, int stepPercent)
@@ -128,5 +134,28 @@ namespace Gibson
             }
         }
         return names;
+    }
+
+    void SelfStatsFeed::Publish(ShareService& service, const SystemSnapshot& snapshot, const ServiceCatalog& services)
+    {
+        PeerStats next = StatsFromSnapshot(snapshot);
+        if (service.BeingWatched())
+        {
+            const double now = static_cast<double>(g_get_monotonic_time()) / G_USEC_PER_SEC;
+            if (m_installedCheckedAt <= 0 || now - m_installedCheckedAt >= InstalledRecheckSeconds)
+            {
+                HostFiles files;
+                m_installedPorts = services.InstalledPorts(files);
+                m_installedCheckedAt = now;
+            }
+        }
+        ApplyPorts(next, snapshot, m_installedPorts);
+        // Changes only when a listener comes or goes; sent only then.
+        service.SetLocalPortNames(PortNames(next, snapshot, services));
+        if (WorthSending(m_sent, next))
+        {
+            m_sent = next;
+            service.SetLocalStats(std::move(next));
+        }
     }
 }

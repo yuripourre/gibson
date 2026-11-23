@@ -37,8 +37,10 @@ gibson_package(share
         PrismMeshes.cpp
         PromptThrottle.cpp
         RemoteExec.cpp
+        SelfStats.cpp
         SendPlan.cpp
         SendQueues.cpp
+        ShareSetup.cpp
         ShareClient.cpp
         ShareFolderWatch.cpp
         ${GIBSON_SHARE_FS}
@@ -46,6 +48,7 @@ gibson_package(share
         ${GIBSON_SHARE_WIN}
         SleepWatch.cpp
         StatsExchange.cpp
+        UpdateCommands.cpp
         UpdateInbox.cpp
         Wire.cpp
         WorkerPool.cpp

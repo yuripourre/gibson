@@ -84,4 +84,9 @@ namespace Gibson
         return command;
 #endif
     }
+
+    bool InstallLogEnded(const std::string& added)
+    {
+        return added.find("\ndone\n") != std::string::npos || added.rfind("done\n", 0) == 0 || added.find("FAILED:") != std::string::npos;
+    }
 }

@@ -1,4 +1,4 @@
-#include "sharing/UpdateCommands.h"
+#include "UpdateCommands.h"
 
 #include "TempDir.h"
 
@@ -49,5 +49,16 @@ namespace Gibson
         EXPECT_EQ(quoted, (std::vector<std::string>{"bash", "/s/apply.sh", "/a.tar.gz", "/src", "ana's pc"}));
         EXPECT_EQ(unit.front(), "bash");
 #endif
+    }
+
+    TEST(UpdateCommands, TheInstallEndsWhenItsLogSaysDoneOrFailed)
+    {
+        EXPECT_FALSE(InstallLogEnded(""));
+        EXPECT_FALSE(InstallLogEnded("== update from ana\n12 files changed\n"));
+        EXPECT_TRUE(InstallLogEnded("done\n"));
+        EXPECT_TRUE(InstallLogEnded("12 files changed\ndone\n"));
+        EXPECT_TRUE(InstallLogEnded("FAILED: The new version did not build.\n"));
+        // A line that only starts with the word is not the end.
+        EXPECT_FALSE(InstallLogEnded("12 files changed\ndone with the copy, building\n"));
     }
 }

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "AppContext.h"
+#include "SelfStats.h"
 #include "ShellBridge.h"
 #include "actions/ActionRegistry.h"
 #include "sharing/DoorActions.h"
@@ -110,10 +111,7 @@ namespace Gibson
         UpdateActions m_updates;
         WorkerActions m_workers;
         PrismModels m_prisms;
-        // What was last handed to the service.
-        PeerStats m_sent;
-        // Ports of services installed here, rechecked now and then while watched.
-        std::vector<int> m_installedPorts;
-        double m_installedCheckedAt{};
+        // What this computer tells the ones watching it.
+        SelfStatsFeed m_stats;
     };
 }

@@ -1,0 +1,47 @@
+// gibson-headless: Gibson for a computer with no screen (see Headless.h and HeadlessCli.h).
+
+#include "Config.h"
+#include "Headless.h"
+#include "HeadlessCli.h"
+
+#include <iostream>
+#include <string>
+#include <vector>
+
+int main(int argc, char** argv)
+{
+    using namespace Gibson;
+    const HeadlessCommand command = ParseHeadlessArgs(std::vector<std::string>(argv + 1, argv + argc));
+    if (command.help)
+    {
+        std::cout << HeadlessUsage();
+        return 0;
+    }
+    if (!command.error.empty())
+    {
+        std::cerr << "gibson-headless: " << command.error << "\n\n" << HeadlessUsage();
+        return HeadlessUsageError;
+    }
+    if (command.run)
+    {
+        Headless headless{Config::Load()};
+        return headless.Run();
+    }
+    ControlAnswer answer;
+    std::string error;
+    if (!AskControl(ControlSocketPath(), command.request, answer, error))
+    {
+        std::cerr << "gibson-headless: " << error << std::endl;
+        return HeadlessUnavailable;
+    }
+    for (const std::string& line : answer.lines)
+    {
+        std::cout << line << "\n";
+    }
+    if (!answer.ok)
+    {
+        std::cerr << "gibson-headless: " << answer.error << std::endl;
+        return 1;
+    }
+    return 0;
+}

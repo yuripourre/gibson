@@ -258,8 +258,7 @@ namespace Gibson
         {
             return false;
         }
-        const std::string added(text + logOffset, size - static_cast<gsize>(logOffset));
-        return added.find("\ndone\n") != std::string::npos || added.rfind("done\n", 0) == 0 || added.find("FAILED:") != std::string::npos;
+        return InstallLogEnded(std::string(text + logOffset, size - static_cast<gsize>(logOffset)));
     }
 
     void UpdateActions::WatchInstall(const std::string& sender, goffset logOffset)
