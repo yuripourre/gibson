@@ -1,5 +1,7 @@
 #include "GenCli.h"
 
+#include "GenSlots.h"
+
 #include <gtest/gtest.h>
 
 namespace Gibson
@@ -188,5 +190,86 @@ namespace Gibson
         EXPECT_EQ(ErrorOf({"start", "--peer", "studio", "--spec", "s.json", "--needs"}), "--needs needs a value");
         EXPECT_EQ(ErrorOf({"jobs", "--peer", "studio", "--needs", "gpu"}), "unexpected --needs");
         EXPECT_NE(GenUsage().find("[--needs resource]..."), std::string::npos);
+    }
+
+    namespace
+    {
+        // What a computer's GENSTATUS says about its room, as Gibson writes it.
+        std::string StatusWith(const GenLimits& limits, const std::vector<GenSlotMap>& running, const std::vector<std::vector<std::string>>& line = {})
+        {
+            return "{\"running\":false,\"slots\":" + GenSlotsJson(limits, running, line) + "}";
+        }
+
+        GenCandidate Candidate(const std::string& name, const GenLimits& limits, const std::vector<GenSlotMap>& running,
+            const std::vector<std::vector<std::string>>& line = {})
+        {
+            const auto room = ParseGenRoom(StatusWith(limits, running, line));
+            EXPECT_TRUE(room);
+            return {ApiPeer{name, std::string(64, name[0]), true, "10.0.0.1", 41795}, room.value_or(GenRoom{})};
+        }
+    }
+
+    TEST(GenCli, ReadsTheRoomInAStatus)
+    {
+        const auto room = ParseGenRoom(StatusWith({3, {{"gpu", 1}, {"cpu", 2}}}, {{{"gpu", 0}}}, {{"gpu"}}));
+        ASSERT_TRUE(room);
+        EXPECT_EQ(room->jobsFree, 2);
+        EXPECT_EQ(room->running, 1);
+        EXPECT_EQ(room->queued, 1);
+        EXPECT_EQ(room->resources.at("gpu").limit, 1);
+        EXPECT_EQ(room->resources.at("gpu").free, 0);
+        EXPECT_EQ(room->resources.at("cpu").free, 2);
+        EXPECT_EQ(room->defaultResource, "cpu");
+        // An older Gibson's status has no slots.
+        EXPECT_FALSE(ParseGenRoom("{\"running\":false}"));
+        EXPECT_FALSE(ParseGenRoom("not json"));
+    }
+
+    TEST(GenCli, AutoSendsAJobWhereItStartsNow)
+    {
+        const std::vector<GenCandidate> computers{
+            Candidate("busy", {1, {}}, {{{"cpu", 0}}}),
+            Candidate("idle", {1, {}}, {}),
+        };
+        EXPECT_EQ(PickPeer(computers, {}), 1);
+    }
+
+    TEST(GenCli, AutoPrefersTheMostRoomLeft)
+    {
+        const std::vector<GenCandidate> computers{
+            Candidate("small", {2, {}}, {{{"cpu", 0}}}),
+            Candidate("large", {4, {}}, {{{"cpu", 0}}}),
+        };
+        EXPECT_EQ(PickPeer(computers, {"cpu"}), 1);
+    }
+
+    TEST(GenCli, AutoSendsAGpuJobWhereAGpuIsFree)
+    {
+        const std::vector<GenCandidate> computers{
+            Candidate("cpu-only", {4, {{"gpu", 0}}}, {}),
+            Candidate("gpu-busy", {3, {{"gpu", 1}}}, {{{"gpu", 0}}}),
+            Candidate("gpu-free", {2, {{"gpu", 1}}}, {}),
+        };
+        EXPECT_EQ(PickPeer(computers, {"gpu"}), 2);
+        // A computer that allows no GPU never takes a GPU job, even with room.
+        EXPECT_EQ(PickPeer({computers[0]}, {"gpu"}), -1);
+    }
+
+    TEST(GenCli, AutoQueuesWhereTheLineIsShortestWhenAllAreBusy)
+    {
+        const std::vector<GenCandidate> computers{
+            Candidate("long", {1, {}}, {{{"cpu", 0}}}, {{"cpu"}, {"cpu"}}),
+            Candidate("short", {1, {}}, {{{"cpu", 0}}}, {{"cpu"}}),
+        };
+        EXPECT_EQ(PickPeer(computers, {}), 1);
+        EXPECT_EQ(PickPeer({}, {}), -1);
+    }
+
+    TEST(GenCli, ASpecSaysWhatItNeeds)
+    {
+        EXPECT_EQ(SpecNeeds("{\"worker\":\"run\",\"needs\":\"gpu\"}"), (std::vector<std::string>{"gpu"}));
+        EXPECT_EQ(SpecNeeds("{\"needs\":[\"gpu\",\"cpu\",\"gpu\"],\"run\":{\"script\":\"x\"}}"), (std::vector<std::string>{"cpu", "gpu"}));
+        EXPECT_TRUE(SpecNeeds("{\"worker\":\"run\"}").empty());
+        EXPECT_TRUE(SpecNeeds("").empty());
     }
 }

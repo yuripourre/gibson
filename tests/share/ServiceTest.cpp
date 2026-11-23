@@ -2101,4 +2101,71 @@ exit 0
         EXPECT_EQ(seen[3], (Fields{"GEN", HexEncode("render"), HexEncode("{}"), "0", "cpu,gpu"}));
         EXPECT_EQ(seen[4].size(), 4u);
     }
+
+    namespace
+    {
+        // A UDP port nobody uses, so a machine on it hears no one else's beacons.
+        uint16_t LonelyBeaconPort()
+        {
+            g_autoptr(GSocket) probe = g_socket_new(G_SOCKET_FAMILY_IPV4, G_SOCKET_TYPE_DATAGRAM, G_SOCKET_PROTOCOL_DEFAULT, nullptr);
+            g_autoptr(GInetAddress) any = g_inet_address_new_any(G_SOCKET_FAMILY_IPV4);
+            g_autoptr(GSocketAddress) address = g_inet_socket_address_new(any, 0);
+            if (probe == nullptr || !g_socket_bind(probe, address, FALSE, nullptr))
+            {
+                return 0;
+            }
+            g_autoptr(GSocketAddress) bound = g_socket_get_local_address(probe, nullptr);
+            return bound ? g_inet_socket_address_get_port(G_INET_SOCKET_ADDRESS(bound)) : 0;
+        }
+    }
+
+    TEST(Service, AComputerAddedByAddressGetsADoorPairsAndLinks)
+    {
+        // Two machines that cannot hear each other's beacons, as across the internet.
+        Machine server{true, UpdatePolicy::Ask, [](ShareSettings& settings, TestSupport::TempDir&) { settings.beaconPort = LonelyBeaconPort(); }};
+        ASSERT_TRUE(server.service->Start());
+        const std::string entry = "127.0.0.1:" + std::to_string(server.service->Port());
+        Machine desk{true, UpdatePolicy::Ask, [&](ShareSettings& settings, TestSupport::TempDir&) {
+            settings.beaconPort = LonelyBeaconPort();
+            settings.hosts = [entry] { return std::vector<std::string>{entry}; };
+        }};
+        ASSERT_TRUE(desk.service->Start());
+
+        ASSERT_TRUE(TestSupport::RunUntil([&] { return desk.Other() != nullptr; }, WaitMs));
+        EXPECT_EQ(desk.Other()->fingerprint, server.service->Fingerprint());
+        EXPECT_EQ(desk.Other()->host, entry);
+        EXPECT_EQ(desk.Other()->state, PeerState::Unpaired);
+        // The server heard nothing of the desk: no beacon reached it.
+        EXPECT_EQ(server.Other(), nullptr);
+
+        bool finished = false, accepted = false;
+        desk.service->Pair(server.service->Fingerprint(), [&](const PairProgress& progress) {
+            finished = progress.finished;
+            accepted = progress.accepted;
+        });
+        ASSERT_TRUE(TestSupport::RunUntil([&] { return finished; }, WaitMs));
+        ASSERT_TRUE(accepted);
+        ASSERT_EQ(server.prompts.size(), 1u);
+        EXPECT_TRUE(TestSupport::RunUntil([&] { return Sees(desk, PeerState::Online) && Sees(server, PeerState::Online); }, WaitMs));
+
+        // Paired, it browses like any other.
+        bool listed = false, ok = false;
+        desk.service->List(server.service->Fingerprint(), "", [&](RemoteListing listing) {
+            listed = true;
+            ok = listing.ok;
+        });
+        ASSERT_TRUE(TestSupport::RunUntil([&] { return listed; }, WaitMs));
+        EXPECT_TRUE(ok);
+    }
+
+    TEST(Service, AnAddressThatAnswersNothingMakesNoDoor)
+    {
+        Machine desk{true, UpdatePolicy::Ask, [](ShareSettings& settings, TestSupport::TempDir&) {
+            settings.beaconPort = LonelyBeaconPort();
+            settings.hosts = [] { return std::vector<std::string>{"127.0.0.1:1", "not a host!"}; };
+        }};
+        ASSERT_TRUE(desk.service->Start());
+        TestSupport::RunUntil([] { return false; }, 1500);
+        EXPECT_EQ(desk.Other(), nullptr);
+    }
 }

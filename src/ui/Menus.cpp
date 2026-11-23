@@ -11,6 +11,10 @@ namespace Gibson
         {
             Menu menu{{{"Add _File…", "add-file"}, {"Add F_older…", "add-folder"}, {"Add _Web Link…", "add-url"}, {"Add _Command…", "add-command"}},
                 {{"_Go to Folder…", "go-to"}}, {{"_Refresh", "refresh"}}};
+            if (context.canAddComputers)
+            {
+                menu[0].push_back({"Add Com_puter…", "add-computer"});
+            }
             menu[1].push_back({context.figuresRoam ? "Stop Figures Ro_aming" : "Let Figures Ro_am", "toggle-figure-roaming"});
             menu[1].push_back({context.lowPower ? "Leave _Low Power Mode" : "Use _Low Power Mode", "toggle-low-power"});
             menu[1].push_back({context.stocksOn ? "Hide _Stocks" : "Show _Stocks", "toggle-stocks"});
@@ -64,6 +68,10 @@ namespace Gibson
         }
         if (!context.paired)
         {
+            if (context.added)
+            {
+                return {{{"_Pair and Open…", "peer-pair"}}, {{"_Remove Computer", "peer-remove-host"}}};
+            }
             return {{{"_Pair and Open…", "peer-pair"}}, {{"_Never Allow This Computer", "peer-block"}}};
         }
         Menu menu;
@@ -82,7 +90,7 @@ namespace Gibson
             }
             menu.push_back(std::move(prism));
         }
-        menu.push_back({{"_Forget This Computer", "peer-forget"}});
+        menu.push_back({context.added ? MenuItem{"_Remove Computer", "peer-remove-host"} : MenuItem{"_Forget This Computer", "peer-forget"}});
         return menu;
     }
 

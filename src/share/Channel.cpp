@@ -203,6 +203,17 @@ namespace Gibson
     Channel* Channel::Connect(const std::string& address, uint16_t port, const Identity& identity, const std::string& expected,
         std::string& error)
     {
+        return Dial(address, port, identity, expected, true, error);
+    }
+
+    Channel* Channel::ConnectUnpinned(const std::string& address, uint16_t port, const Identity& identity, std::string& error)
+    {
+        return Dial(address, port, identity, {}, false, error);
+    }
+
+    Channel* Channel::Dial(const std::string& address, uint16_t port, const Identity& identity, const std::string& expected, bool pinned,
+        std::string& error)
+    {
         g_autoptr(GSocketClient) client = g_socket_client_new();
         g_socket_client_set_family(client, G_SOCKET_FAMILY_IPV4);
         g_socket_client_set_timeout(client, HandshakeTimeoutSeconds);
@@ -224,9 +235,16 @@ namespace Gibson
             g_object_unref(connection);
             return nullptr;
         }
-        std::string pinned = expected;
+        std::string want = expected;
         g_tls_connection_set_certificate(G_TLS_CONNECTION(tls), identity.Certificate());
-        g_signal_connect(tls, "accept-certificate", G_CALLBACK(AcceptPinned), &pinned);
+        if (pinned)
+        {
+            g_signal_connect(tls, "accept-certificate", G_CALLBACK(AcceptPinned), &want);
+        }
+        else
+        {
+            g_signal_connect(tls, "accept-certificate", G_CALLBACK(AcceptAny), nullptr);
+        }
         if (!g_tls_connection_handshake(G_TLS_CONNECTION(tls), nullptr, &failure))
         {
             error = failure ? failure->message : "handshake failed";
@@ -234,10 +252,13 @@ namespace Gibson
             g_object_unref(connection);
             return nullptr;
         }
-        // The signal's data is gone after this call; the check is done.
-        g_signal_handlers_disconnect_by_func(tls, reinterpret_cast<gpointer>(AcceptPinned), &pinned);
+        if (pinned)
+        {
+            // The signal's data is gone after this call; the check is done.
+            g_signal_handlers_disconnect_by_func(tls, reinterpret_cast<gpointer>(AcceptPinned), &want);
+        }
         const std::string peer = PeerFingerprintOf(G_TLS_CONNECTION(tls));
-        if (peer != expected)
+        if (pinned ? peer != expected : !ValidFingerprint(peer))
         {
             error = "unexpected certificate";
             g_object_unref(tls);

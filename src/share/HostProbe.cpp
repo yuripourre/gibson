@@ -1,0 +1,168 @@
+#include "HostProbe.h"
+
+#include "Names.h"
+#include "Net.h"
+#include "Wire.h"
+
+#include <algorithm>
+#include <cctype>
+#include <memory>
+#include <set>
+
+namespace Gibson
+{
+    namespace
+    {
+        constexpr size_t MaxHostBytes = 253;
+        constexpr long MaxPort = 65535;
+
+        bool HostCharacter(char c)
+        {
+            return std::isalnum(static_cast<unsigned char>(c)) || c == '.' || c == '-' || c == '_';
+        }
+
+        std::string Trimmed(std::string_view text)
+        {
+            const size_t start = text.find_first_not_of(" \t");
+            if (start == std::string_view::npos)
+            {
+                return {};
+            }
+            const size_t end = text.find_last_not_of(" \t");
+            return std::string(text.substr(start, end - start + 1));
+        }
+    }
+
+    std::optional<HostAddress> ParseHostAddress(std::string_view text)
+    {
+        const std::string entry = Trimmed(text);
+        HostAddress address{entry, ListenPort};
+        const size_t colon = entry.rfind(':');
+        if (colon != std::string::npos)
+        {
+            const std::string port = entry.substr(colon + 1);
+            if (port.empty() || port.size() > 5 || !std::all_of(port.begin(), port.end(), [](char c) { return std::isdigit(static_cast<unsigned char>(c)); }))
+            {
+                return std::nullopt;
+            }
+            const long number = std::stol(port);
+            if (number < 1 || number > MaxPort)
+            {
+                return std::nullopt;
+            }
+            address.host = entry.substr(0, colon);
+            address.port = static_cast<uint16_t>(number);
+        }
+        if (address.host.empty() || address.host.size() > MaxHostBytes || address.host.front() == '-' ||
+            !std::all_of(address.host.begin(), address.host.end(), HostCharacter))
+        {
+            return std::nullopt;
+        }
+        return address;
+    }
+
+    void HostProbe::Start(Hosts hosts, Heard heard)
+    {
+        Stop();
+        m_hosts = std::move(hosts);
+        m_heard = std::move(heard);
+        m_timer = g_timeout_add_seconds(HostProbeSeconds, [](gpointer data) -> gboolean {
+            static_cast<HostProbe*>(data)->Round();
+            return G_SOURCE_CONTINUE;
+        }, this);
+        Round();
+    }
+
+    void HostProbe::Stop()
+    {
+        if (m_timer != 0)
+        {
+            g_source_remove(m_timer);
+            m_timer = 0;
+        }
+    }
+
+    void HostProbe::ProbeNow()
+    {
+        if (m_timer != 0)
+        {
+            Round();
+        }
+    }
+
+    std::string HostProbe::EntryOf(const std::string& fingerprint) const
+    {
+        for (const auto& [entry, answered] : m_answered)
+        {
+            if (answered == fingerprint)
+            {
+                return entry;
+            }
+        }
+        return {};
+    }
+
+    void HostProbe::Round()
+    {
+        const std::vector<std::string> entries = m_hosts ? m_hosts() : std::vector<std::string>{};
+        // Entries no longer listed are no longer added computers.
+        const std::set<std::string> listed(entries.begin(), entries.end());
+        std::erase_if(m_answered, [&](const auto& item) { return listed.count(item.first) == 0; });
+        if (m_busy || entries.empty())
+        {
+            return;
+        }
+        std::vector<std::pair<std::string, HostAddress>> targets;
+        for (const std::string& entry : entries)
+        {
+            if (const auto address = ParseHostAddress(entry); address && targets.size() < MaxProbedHosts)
+            {
+                targets.emplace_back(entry, *address);
+            }
+        }
+        if (targets.empty())
+        {
+            return;
+        }
+        m_busy = true;
+        m_pool.Spawn([this, targets] {
+            auto heard = std::make_shared<std::vector<HostHeard>>();
+            for (const auto& [entry, target] : targets)
+            {
+                if (m_pool.Stopping())
+                {
+                    break;
+                }
+                std::string error;
+                std::unique_ptr<Channel> raw(Channel::ConnectUnpinned(target.host, target.port, m_identity, error));
+                if (!raw)
+                {
+                    continue;
+                }
+                TrackedChannel channel(m_tracker, std::move(raw));
+                Fields reply;
+                if (!channel->WriteFrame({"HELLO"}) || !channel->ReadFrame(reply) || reply.size() < 2 || reply[0] != "OK")
+                {
+                    continue;
+                }
+                const uint32_t address = ParseIpv4(channel->PeerAddress());
+                if (address == 0 || channel->PeerFingerprint() == m_identity.Fingerprint())
+                {
+                    continue;
+                }
+                heard->push_back({entry, channel->PeerFingerprint(), SanitizeText(reply[1], MaxPeerNameBytes), address, target.port});
+            }
+            m_pool.Post([this, heard] {
+                m_busy = false;
+                for (const HostHeard& one : *heard)
+                {
+                    m_answered[one.entry] = one.fingerprint;
+                    if (m_heard)
+                    {
+                        m_heard(one);
+                    }
+                }
+            });
+        });
+    }
+}

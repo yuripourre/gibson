@@ -43,6 +43,22 @@ namespace Gibson
             (std::vector<std::string>{"peer-open", "peer-terminal", "peer-update", "peer-cpu-model-set", "peer-cpu-model-clear", "peer-forget"}));
     }
 
+    TEST(DoorMenu, AComputerAddedByAddressIsRemovedRatherThanForgotten)
+    {
+        EXPECT_EQ(Actions(DoorMenu({false, false, true, false, false, true})), (std::vector<std::string>{"peer-pair", "peer-remove-host"}));
+        EXPECT_EQ(Actions(DoorMenu({false, true, false, false, false, true})), (std::vector<std::string>{"peer-remove-host"}));
+    }
+
+    TEST(FloorMenu, ComputersAreAddedOnlyWithSharing)
+    {
+        FloorContext context{true, false, false};
+        auto actions = Actions(FloorMenu(context));
+        EXPECT_EQ(std::count(actions.begin(), actions.end(), "add-computer"), 0);
+        context.canAddComputers = true;
+        actions = Actions(FloorMenu(context));
+        EXPECT_EQ(std::count(actions.begin(), actions.end(), "add-computer"), 1);
+    }
+
     TEST(CpuMenu, SetsAModelAndGoesBackToPlain)
     {
         EXPECT_EQ(Actions(CpuMenu(false)), (std::vector<std::string>{"cpu-model-set"}));

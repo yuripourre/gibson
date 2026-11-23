@@ -25,7 +25,7 @@ CMAKE_HEADLESS = -DGIBSON_HEADLESS=$(if $(HEADLESS_ON),ON,OFF)
 UNIT_NAME   = gibson-headless.service
 UNIT_DIR    = $(HOME)/.config/systemd/user
 
-.PHONY: all deps-check configure build test test-asan dev install install-files install-headless reload remote-update uninstall clean
+.PHONY: all deps-check configure build test test-asan dev install install-files install-headless reload remote-update vps-install uninstall clean
 
 all: build
 
@@ -115,6 +115,7 @@ install-files: build
 	install -m 755 scripts/gibson-run $(BIN_DIR)/gibson-run
 	install -m 755 scripts/gibson-update $(BIN_DIR)/gibson-update
 	install -m 755 scripts/setup-generate $(PREFIX)/share/gibson/setup-generate
+	install -m 755 scripts/vps-install.sh $(PREFIX)/share/gibson/vps-install.sh
 	@# Jobs from paired computers (gen-dispatch's run worker); GENERATE=off leaves gibson.conf alone.
 	@# It leaves gen-jobs and [gen-resources] (several jobs at once) to the owner: one job at a time until set.
 	@if [ "$(GENERATE)" != off ]; then python3 $(PREFIX)/share/gibson/setup-generate $(BIN_DIR)/gen-dispatch; fi
@@ -208,6 +209,13 @@ reload: install-files
 remote-update:
 	@REMOTE='$(REMOTE)' REMOTE_DIR='$(REMOTE_DIR)' DRY='$(DRY)' scripts/remote-update.sh
 
+# Sets up a rented computer (a VPS) over SSH as a Gibson worker: packages, a
+# user, the firewall, this source, a headless build and its service. Gibson's
+# Add Computer… does the same, and pairs it. Run again to update.
+#   make vps-install REMOTE=root@203.0.113.7 [VPS_USER=gibson]
+vps-install:
+	@scripts/vps-install.sh $(if $(VPS_USER),--user '$(VPS_USER)') '$(REMOTE)'
+
 uninstall:
 	@os=`uname -s`; \
 	if echo "$$os" | grep -Eq 'MINGW|MSYS|CYGWIN'; then \
@@ -222,7 +230,7 @@ uninstall:
 		fi; \
 	fi
 	rm -f $(BIN_DIR)/gibson $(BIN_DIR)/gibson-headless $(BIN_DIR)/gibson-attach $(BIN_DIR)/gibson-gen $(BIN_DIR)/gen-dispatch $(BIN_DIR)/gibson-run $(BIN_DIR)/gibson-update
-	rm -f $(PREFIX)/share/gibson/setup-generate
+	rm -f $(PREFIX)/share/gibson/setup-generate $(PREFIX)/share/gibson/vps-install.sh
 	rm -rf $(EXT_DIR)
 
 clean:

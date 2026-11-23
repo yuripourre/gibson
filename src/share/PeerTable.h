@@ -99,6 +99,8 @@ namespace Gibson
             PeerState state{PeerState::Unpaired};
             // 0 when never.
             double lastBeacon{};
+            // Heard announcing itself (a beacon, or an answer to an address probe), not only over its link.
+            bool beaconed{};
             double lastSeen{};
             double lookingSince{};
             bool linked{};

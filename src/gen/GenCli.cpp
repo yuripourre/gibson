@@ -7,6 +7,9 @@
 #include <algorithm>
 #include <cstdlib>
 #include <iterator>
+#include <memory>
+#include <tuple>
+#include <variant>
 #include <utility>
 
 namespace Gibson
@@ -232,6 +235,9 @@ namespace Gibson
                "\"needs\"); a job that names nothing needs cpu. `caps` and `status --json` show the limits and what\n"
                "is free now under \"slots\". An older Gibson there runs one job at a time and ignores --needs.\n"
                "\n"
+               "`--peer auto` (run, start) asks every paired computer online how busy it is and sends the job to one\n"
+               "where it starts now (the most room left), else to the one with the shortest line; it says which.\n"
+               "\n"
                "`start` sends a detached job and prints its id: it runs there even when this computer goes away\n"
                "or that computer's Gibson restarts, waits its turn behind other jobs, and its files stay there\n"
                "until fetched. `jobs` lists them; `attach` follows one's log from line N (Ctrl+C only stops\n"
@@ -311,5 +317,320 @@ namespace Gibson
             label.resize(label.size() - extension.size());
         }
         return label;
+    }
+
+    namespace
+    {
+        // Just enough JSON for the slots: objects, numbers, strings, true, false, null.
+        struct Json;
+        using JsonObject = std::map<std::string, std::shared_ptr<Json>>;
+        struct Json
+        {
+            std::variant<std::monostate, double, std::string, bool, JsonObject, std::vector<std::shared_ptr<Json>>> value;
+        };
+
+        class JsonReader
+        {
+        public:
+            explicit JsonReader(const std::string& text)
+                : m_text{text}
+            {
+            }
+
+            std::shared_ptr<Json> Value(int depth = 0)
+            {
+                Space();
+                if (m_at >= m_text.size() || depth > MaxDepth)
+                {
+                    return nullptr;
+                }
+                auto json = std::make_shared<Json>();
+                const char c = m_text[m_at];
+                if (c == '{')
+                {
+                    ++m_at;
+                    JsonObject object;
+                    Space();
+                    if (Take('}'))
+                    {
+                        json->value = std::move(object);
+                        return json;
+                    }
+                    do
+                    {
+                        std::string key;
+                        if (!String(key) || !Take(':'))
+                        {
+                            return nullptr;
+                        }
+                        auto item = Value(depth + 1);
+                        if (!item)
+                        {
+                            return nullptr;
+                        }
+                        object[key] = std::move(item);
+                    } while (Take(','));
+                    if (!Take('}'))
+                    {
+                        return nullptr;
+                    }
+                    json->value = std::move(object);
+                    return json;
+                }
+                if (c == '[')
+                {
+                    ++m_at;
+                    std::vector<std::shared_ptr<Json>> items;
+                    if (Take(']'))
+                    {
+                        json->value = std::move(items);
+                        return json;
+                    }
+                    do
+                    {
+                        auto item = Value(depth + 1);
+                        if (!item)
+                        {
+                            return nullptr;
+                        }
+                        items.push_back(std::move(item));
+                    } while (Take(','));
+                    if (!Take(']'))
+                    {
+                        return nullptr;
+                    }
+                    json->value = std::move(items);
+                    return json;
+                }
+                if (c == '"')
+                {
+                    std::string text;
+                    if (!String(text))
+                    {
+                        return nullptr;
+                    }
+                    json->value = std::move(text);
+                    return json;
+                }
+                for (const auto& [word, value] : {std::pair{"true", 1}, {"false", 0}, {"null", -1}})
+                {
+                    const std::string_view w = word;
+                    if (m_text.compare(m_at, w.size(), w) == 0)
+                    {
+                        m_at += w.size();
+                        if (value >= 0)
+                        {
+                            json->value = value == 1;
+                        }
+                        return json;
+                    }
+                }
+                const char* start = m_text.c_str() + m_at;
+                char* end = nullptr;
+                const double number = g_ascii_strtod(start, &end);
+                if (end == start)
+                {
+                    return nullptr;
+                }
+                m_at += static_cast<size_t>(end - start);
+                json->value = number;
+                return json;
+            }
+
+        private:
+            static constexpr int MaxDepth = 32;
+
+            void Space()
+            {
+                while (m_at < m_text.size() && g_ascii_isspace(m_text[m_at]))
+                {
+                    ++m_at;
+                }
+            }
+
+            bool Take(char c)
+            {
+                Space();
+                if (m_at < m_text.size() && m_text[m_at] == c)
+                {
+                    ++m_at;
+                    return true;
+                }
+                return false;
+            }
+
+            // Escapes are kept as they are past the backslash: names here are plain.
+            bool String(std::string& out)
+            {
+                if (!Take('"'))
+                {
+                    return false;
+                }
+                while (m_at < m_text.size())
+                {
+                    const char c = m_text[m_at++];
+                    if (c == '"')
+                    {
+                        return true;
+                    }
+                    if (c == '\\' && m_at < m_text.size())
+                    {
+                        out += m_text[m_at++];
+                        continue;
+                    }
+                    out += c;
+                }
+                return false;
+            }
+
+            const std::string& m_text;
+            size_t m_at{};
+        };
+
+        const Json* Member(const Json* json, const std::string& key)
+        {
+            const JsonObject* object = json ? std::get_if<JsonObject>(&json->value) : nullptr;
+            if (object == nullptr)
+            {
+                return nullptr;
+            }
+            const auto found = object->find(key);
+            return found == object->end() ? nullptr : found->second.get();
+        }
+
+        std::optional<int> Whole(const Json* json)
+        {
+            const double* number = json ? std::get_if<double>(&json->value) : nullptr;
+            return number ? std::optional<int>(static_cast<int>(*number)) : std::nullopt;
+        }
+
+        // How much room a computer has for a job needing `needs`, best first; nullopt when it never takes it.
+        std::optional<std::tuple<int, int, int>> Fit(const GenRoom& room, const std::vector<std::string>& needs, bool& now)
+        {
+            now = room.jobsFree > room.queued;
+            for (const std::string& need : needs)
+            {
+                const auto found = room.resources.find(need);
+                if (found == room.resources.end() || !found->second.limit)
+                {
+                    // Bounded only by gen-jobs.
+                    continue;
+                }
+                if (*found->second.limit <= 0)
+                {
+                    return std::nullopt;
+                }
+                now = now && found->second.free.value_or(0) > 0;
+            }
+            return std::tuple{room.jobsFree - room.queued, -room.running, -room.queued};
+        }
+    }
+
+    std::optional<GenRoom> ParseGenRoom(const std::string& statusJson)
+    {
+        JsonReader reader(statusJson);
+        const std::shared_ptr<Json> root = reader.Value();
+        const Json* slots = Member(root.get(), "slots");
+        const Json* jobs = Member(slots, "jobs");
+        if (jobs == nullptr)
+        {
+            return std::nullopt;
+        }
+        GenRoom room;
+        room.jobsFree = Whole(Member(jobs, "free")).value_or(0);
+        room.running = Whole(Member(jobs, "running")).value_or(0);
+        room.queued = Whole(Member(slots, "queued")).value_or(0);
+        if (const Json* fallback = Member(slots, "default"))
+        {
+            if (const std::string* name = std::get_if<std::string>(&fallback->value))
+            {
+                room.defaultResource = *name;
+            }
+        }
+        if (const Json* resources = Member(slots, "resources"))
+        {
+            if (const JsonObject* object = std::get_if<JsonObject>(&resources->value))
+            {
+                for (const auto& [name, resource] : *object)
+                {
+                    room.resources[name] = {Whole(Member(resource.get(), "limit")), Whole(Member(resource.get(), "free"))};
+                }
+            }
+        }
+        return room;
+    }
+
+    int PickPeer(const std::vector<GenCandidate>& candidates, const std::vector<std::string>& needs)
+    {
+        int best = -1;
+        bool bestNow = false;
+        std::tuple<int, int, int> bestRoom;
+        for (size_t i = 0; i < candidates.size(); ++i)
+        {
+            const GenRoom& room = candidates[i].room;
+            const std::vector<std::string> wanted = needs.empty() ? std::vector<std::string>{room.defaultResource} : needs;
+            bool now = false;
+            const auto fit = Fit(room, wanted, now);
+            if (!fit)
+            {
+                continue;
+            }
+            // One where it starts now beats any where it waits; then the most room.
+            const auto waitRank = std::tuple{-room.queued, -room.running};
+            const auto rank = now ? *fit : std::tuple{std::get<0>(waitRank), std::get<1>(waitRank), 0};
+            if (best < 0 || (now && !bestNow) || (now == bestNow && rank > bestRoom))
+            {
+                best = static_cast<int>(i);
+                bestNow = now;
+                bestRoom = rank;
+            }
+        }
+        return best;
+    }
+
+    std::string GenRoomText(const GenRoom& room)
+    {
+        std::string text = std::to_string(std::max(0, room.jobsFree)) + (room.jobsFree == 1 ? " job" : " jobs") + " free";
+        for (const auto& [name, resource] : room.resources)
+        {
+            if (resource.limit)
+            {
+                text += " · " + name + " " + std::to_string(resource.free.value_or(0)) + " of " + std::to_string(*resource.limit) + " free";
+            }
+        }
+        if (room.queued > 0)
+        {
+            text += " · " + std::to_string(room.queued) + " waiting";
+        }
+        return text;
+    }
+
+    std::vector<std::string> SpecNeeds(const std::string& specJson)
+    {
+        JsonReader reader(specJson);
+        const std::shared_ptr<Json> root = reader.Value();
+        const Json* needs = Member(root.get(), "needs");
+        std::vector<std::string> names;
+        if (needs == nullptr)
+        {
+            return names;
+        }
+        if (const std::string* one = std::get_if<std::string>(&needs->value))
+        {
+            names.push_back(*one);
+        }
+        else if (const auto* many = std::get_if<std::vector<std::shared_ptr<Json>>>(&needs->value))
+        {
+            for (const auto& item : *many)
+            {
+                if (const std::string* name = item ? std::get_if<std::string>(&item->value) : nullptr)
+                {
+                    names.push_back(*name);
+                }
+            }
+        }
+        std::sort(names.begin(), names.end());
+        names.erase(std::unique(names.begin(), names.end()), names.end());
+        return names;
     }
 }

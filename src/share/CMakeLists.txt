@@ -24,6 +24,7 @@ gibson_package(share
         GenSlots.cpp
         Generation.cpp
         GuardedPeerBook.cpp
+        HostProbe.cpp
         Identity.cpp
         LinkManager.cpp
         LinkRegistry.cpp

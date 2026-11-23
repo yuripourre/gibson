@@ -20,6 +20,7 @@
 #include "GenJobs.h"
 #include "Generation.h"
 #include "GuardedPeerBook.h"
+#include "HostProbe.h"
 #include "Identity.h"
 #include "LinkRegistry.h"
 #include "LinkManager.h"
@@ -87,6 +88,8 @@ namespace Gibson
         // The socket programs of this user ask for the paired computers on
         // (see LocalApi.h); empty: none.
         std::string apiSocket;
+        // Computers added by address (gibson.conf hosts=), asked again for each probe; empty: none.
+        HostProbe::Hosts hosts;
     };
 
     struct ShareCallbacks
@@ -141,6 +144,9 @@ namespace Gibson
         // The doors: this machine first, then the others.
         std::vector<PeerView> Peers() const;
         bool IsPaired(const std::string& fingerprint) const;
+
+        // Asks the computers added by address who they are now (one was just added).
+        void ProbeHostsNow() { m_hosts.ProbeNow(); }
 
         // Our world is on screen, so ask paired machines for their stats.
         void SetWatching(bool watching);
@@ -270,6 +276,7 @@ namespace Gibson
         ShareFolderWatch m_folder;
         SleepWatch m_sleep;
         Discovery m_discovery;
+        HostProbe m_hosts{m_pool, m_channels, m_identity};
         Listener m_listener;
 
         // How requests are understood and answered.

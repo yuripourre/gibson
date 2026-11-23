@@ -20,10 +20,12 @@
 #include <windows.h>
 #endif
 
+#include <algorithm>
 #include <atomic>
 #include <cstdio>
 #include <cstring>
 #include <memory>
+#include <mutex>
 #include <thread>
 
 #ifdef _WIN32
@@ -166,6 +168,95 @@ namespace
         std::fputs((line.json ? status->json : status->text).c_str(), stdout);
         std::fputc('\n', stdout);
         return 0;
+    }
+
+    // How long each computer gets to say how busy it is, for --peer auto.
+    constexpr int AutoAskSeconds = 6;
+
+    // --peer auto: the paired computer with room for this job, named in `line.peer`
+    // from now on. False and why when none can take it.
+    bool ChooseAutoPeer(GenCommandLine& line, std::string& error)
+    {
+        Identity identity;
+        if (!LoadIdentity(identity, error))
+        {
+            return false;
+        }
+        std::vector<ApiPeer> peers;
+        if (!AskPeers(ApiSocketPath(), peers, error))
+        {
+            return false;
+        }
+        std::vector<std::string> needs = line.needs;
+        if (needs.empty() && !line.spec.empty())
+        {
+            g_autofree char* spec = nullptr;
+            if (g_file_get_contents(line.spec.c_str(), &spec, nullptr, nullptr))
+            {
+                needs = SpecNeeds(spec);
+            }
+        }
+        std::vector<GenCandidate> candidates;
+        std::mutex mutex;
+        std::vector<std::thread> asking;
+        for (const ApiPeer& peer : peers)
+        {
+            if (!peer.online || peer.address.empty() || peer.port == 0)
+            {
+                continue;
+            }
+            asking.emplace_back([&, peer] {
+                std::string why;
+                std::unique_ptr<Channel> channel(Channel::Connect(peer.address, peer.port, identity, peer.fingerprint, why));
+                if (!channel)
+                {
+                    return;
+                }
+                channel->SetTimeout(AutoAskSeconds);
+                Fields reply;
+                if (!channel->WriteFrame({"GENSTATUS"}) || !channel->ReadFrame(reply))
+                {
+                    return;
+                }
+                // Refused (generate is off there), or an older Gibson with no slots to read.
+                const std::optional<GenStatusReply> status = ParseGenStatusReply(reply);
+                const std::optional<GenRoom> room = status ? ParseGenRoom(status->json) : std::nullopt;
+                if (room)
+                {
+                    std::lock_guard lock(mutex);
+                    candidates.push_back({peer, *room});
+                }
+            });
+        }
+        for (std::thread& thread : asking)
+        {
+            thread.join();
+        }
+        // The same order each time, whoever answered first.
+        std::sort(candidates.begin(), candidates.end(), [](const GenCandidate& a, const GenCandidate& b) { return a.peer.name < b.peer.name; });
+        if (candidates.empty())
+        {
+            error = "No paired computer online takes jobs now (it needs generate=true and a gen-command; gibson-gen peers lists the computers).";
+            return false;
+        }
+        const int chosen = PickPeer(candidates, needs);
+        if (chosen < 0)
+        {
+            std::string wanted;
+            for (const std::string& need : needs)
+            {
+                wanted += (wanted.empty() ? "" : ", ") + need;
+            }
+            error = "None of the computers online allows what this job needs (" + wanted + ").";
+            return false;
+        }
+        const GenCandidate& pick = candidates[static_cast<size_t>(chosen)];
+        // By name when that names only it, as people would type it later; else by fingerprint.
+        std::string unused;
+        const ApiPeer* named = FindPeer(peers, pick.peer.name, unused);
+        line.peer = named != nullptr && named->fingerprint == pick.peer.fingerprint ? pick.peer.name : pick.peer.fingerprint;
+        std::fprintf(stderr, "gibson-gen: auto: %s (%s)\n", line.peer.c_str(), GenRoomText(pick.room).c_str());
+        return true;
     }
 
     // Loads this computer's identity and connects to the peer the line names; null (and why) otherwise.
@@ -492,11 +583,23 @@ int main(int argc, char** argv)
     signal(SIGPIPE, SIG_IGN);
 #endif
     std::string error;
-    const std::optional<GenCommandLine> line = ParseGenCommandLine(std::vector<std::string>(argv + 1, argv + argc), error);
+    std::optional<GenCommandLine> line = ParseGenCommandLine(std::vector<std::string>(argv + 1, argv + argc), error);
     if (!line)
     {
         std::fprintf(stderr, "gibson-gen: %s\n%s", error.c_str(), GenUsage().c_str());
         return GenUsageStatus;
+    }
+    if (line->peer == AutoPeer)
+    {
+        if (line->verb != GenCommandLine::Verb::Run && line->verb != GenCommandLine::Verb::Start)
+        {
+            std::fprintf(stderr, "gibson-gen: --peer auto chooses a computer for run and start; name the computer for the rest\n");
+            return GenUsageStatus;
+        }
+        if (!ChooseAutoPeer(*line, error))
+        {
+            return CannotRun(error);
+        }
     }
 #ifndef _WIN32
     // A job hears Ctrl+C on a thread of its own: blocked everywhere else from

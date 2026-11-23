@@ -106,7 +106,7 @@ layering fails to compile. Lowest first:
 | `src/formats` | model | the built-in file formats, each a matcher, a 3D model and a view (`builtin/`, from the pieces in `models/` and `views/`) |
 | `src/system` | util | reading the machine: one `Probe` per source under `probes/` (through `HostFiles`, which tests fake), parsers per source (`MemoryParsers`, `NetParsers`, `CgroupParsers`…), `Advance` turning two samples into a snapshot, and `SystemMonitor` running the `Sampler` once a second; running commands (`CommandLaunch`, `CommandRunner`) |
 | `src/world` | model | the placed objects (`World`, a facade over `WorldStore`, `WorldPlacement`, `WorldFile` and `SaveDebounce`; what each kind of object is lives in the `ObjectKindRegistry` under `kinds/`; `WorldEntries`), config, the folder path (`Navigation`), and the file system: `EntryReader` (a file → an `Entry`), `DirectoryLister`, `EntryStat`, `FolderWatcher`, `FileOps`, `Thumbnails` |
-| `src/share` | model, system, util | other computers: identity (a self-signed certificate), the beacon and its `PeerTable` state machine, TLS channels pinned to a fingerprint, pairing, the live-stats links, and the file transfer (`ShareService`, a thin facade over the pieces: `Discovery`, `Pairing`, `LinkManager`, `SendQueues`, `FetchCache`…, with `ShareFs` doing every disk access under the shared folder, and the wire protocol as routers of handlers: `ConnectionRouter`, `BulkRouter`, `ControlRouter`, put together by `MakeBuiltinProtocol`) |
+| `src/share` | model, system, util | other computers: identity (a self-signed certificate), the beacon and its `PeerTable` state machine, TLS channels pinned to a fingerprint, pairing, the live-stats links, and the file transfer (`ShareService`, a thin facade over the pieces: `Discovery`, `HostProbe` (computers added by address, `hosts=`), `Pairing`, `LinkManager`, `SendQueues`, `FetchCache`…, with `ShareFs` doing every disk access under the shared folder, and the wire protocol as routers of handlers: `ConnectionRouter`, `BulkRouter`, `ControlRouter`, put together by `MakeBuiltinProtocol`) |
 | `src/web` | system | the terminal page for browsers (off until `web-terminals=true`): a tiny HTTPS and WebSocket server (`WebServer`, `WebStream` for the TLS, `Http`, `WebSocket`), the PIN login (`WebAuth`), and the tmux sessions of Gibson's commands (`Tmux`) bridged to a pty; the page and xterm.js (`third_party/xterm`) are compiled in. Not built on Windows |
 | `src/attach` | | `gibson-attach`, run inside the terminal for a remote command: it joins the terminal to the stream over a private unix socket (no GTK; installed beside `gibson`) |
 | `src/exec` | gen | `gibson-exec`, which runs a command on a paired computer from a terminal, the way `gibson-gen` runs jobs: it finds the computer through the running Gibson and connects with this computer's identity (no GTK; not on Windows) |
@@ -114,7 +114,7 @@ layering fails to compile. Lowest first:
 | `src/headless` | share, world | `gibson-headless`, Gibson for a computer with no screen: the `ShareService` on a plain GLib main loop with the system sampling, the pairing requests waiting for `gibson-headless accept <code>` (`PairQueue`), the private control socket it is asked on (`Control`, `ControlServer`), and the log lines it writes instead of drawing (`PeerLog`). No GTK, GL or PipeWire; not on Windows |
 | `src/render` | model | layout and culling; the `Scene` (its parts under `scene/`: animation, blocks, shadows, labels, picking); the `Camera` (under `camera/`: inertia, glide, flights, walking); and the OpenGL `GlRenderer`, a list of passes under `passes/` (sky, floor, blocks, shadows, floor strips, textured quads) |
 | `src/landscape` | render, system | the live system as a list of `LandPart`s under `parts/` (sky, CPU, memory, circuits, apps, containers, sockets, river, links, doors, wall, commands, symlinks), each quantizing its slice of a snapshot and drawing it with the builders beside them (`Obelisk`, `MemoryTank`, `River`…); `MakeBuiltinParts` lists them, `Landscape` runs them and decides when to redraw (`RedrawTracker`), and `LandAtlas` holds the label and icon pictures; a door and an island come from `PeerSlots`, `DoorBuilder`, `IslandBuilder` and `PeerText` |
-| `src/ui` | everything | the window and the app's parts, wired by `App`: `PointerInput` and `KeyboardInput` (with `ObjectDrag`, `HeldKeys` and the key binding table in `Keymap`), the `Navigator` (a `NavigationStack`, the `WorldLoader` and `BrowseLoader`, `Places`, the `Presenter` and the `LocationPrompt`), `Highlights`, `FrameLoop`, `FileActions`, `WorldActions` (a facade over `ObjectPlacer`, `ObjectEditor`, `ObjectAssigner`, `LookActions` and `CommandActions`, with the dialogs of each object kind in `kinds/`), `LiveMarks`, `Sharing` (a facade over `ShareHost`, `PeerDirectory`, `ShareNotifier`, `DoorActions` and `RemoteFiles`, under `sharing/`), the `ActionRegistry` under `actions/` that every menu action is registered in, `ThemeWatch`, `PauseControl`, the menus (`Menus`, `ContextMenu`) and dialogs (`NameDialog`, `FormDialog`) |
+| `src/ui` | everything | the window and the app's parts, wired by `App`: `PointerInput` and `KeyboardInput` (with `ObjectDrag`, `HeldKeys` and the key binding table in `Keymap`), the `Navigator` (a `NavigationStack`, the `WorldLoader` and `BrowseLoader`, `Places`, the `Presenter` and the `LocationPrompt`), `Highlights`, `FrameLoop`, `FileActions`, `WorldActions` (a facade over `ObjectPlacer`, `ObjectEditor`, `ObjectAssigner`, `LookActions` and `CommandActions`, with the dialogs of each object kind in `kinds/`), `LiveMarks`, `Sharing` (a facade over `ShareHost`, `PeerDirectory`, `ShareNotifier`, `DoorActions`, `HostActions` (Add Computer…, with `HostSetup`'s plain parts) and `RemoteFiles`, under `sharing/`), the `ActionRegistry` under `actions/` that every menu action is registered in, `ThemeWatch`, `PauseControl`, the menus (`Menus`, `ContextMenu`) and dialogs (`NameDialog`, `FormDialog`) |
 
 Logic lives in plain functions wherever it can (parsing, layout, picking,
 what the landscape draws, what a key means, hover-card text), so the tests run
@@ -391,6 +391,73 @@ one Gibson of a user shares at a time: while the desktop Gibson runs,
 `gibson-headless` waits and tries again every ten seconds. `make uninstall`
 removes the service too.
 
+### Rented computers (VPS)
+
+To spread work over servers you rent (CPU or GPU, any provider), add each one
+from Gibson: right-click the floor, **Add Computer…**, and give its SSH
+address (`root@203.0.113.7`). With **Set Gibson up there** ticked, Gibson
+does the rest in the background, with one notification following it:
+
+1. logs in with your SSH key (it never asks for a password: run
+   `ssh-copy-id root@203.0.113.7` first if the provider did not put your key there);
+2. installs the build tools (Ubuntu, Debian, Fedora, Rocky or Alma);
+3. makes a `gibson` account with the same key, keeps its services running with
+   nobody logged in (`loginctl enable-linger`), opens TCP port 41795 (ufw or
+   firewalld, when running), and adds 2 GB of swap to a machine with less than
+   2 GB of memory and none, so the build fits;
+4. sends this Gibson's source (as Update Gibson There does);
+5. builds it headless and starts the `gibson-headless` service (see A computer
+   with no screen), with `remote-commands=true`, `updates=auto` and generation
+   jobs on, and, when `nvidia-smi` finds GPUs, a job per GPU plus one on the CPU
+   (`gen-jobs`, `[gen-resources]`; the GPU drivers must be there already);
+6. adds it to `hosts=` in your `gibson.conf`, waits for its door and pairs with it.
+
+There is no code to compare: Gibson reads the server's fingerprint over SSH,
+pairs only with the door that has it, and types the code into
+`gibson-headless accept` there itself, which takes it only if it matches the
+code computed here. Its pad then stands in front of the river like any other
+paired computer's, and runs what you send it:
+
+```sh
+gibson-run --peer auto --needs gpu -c 'python3 inputs/train.py' --input train.py   # wherever a GPU is free now
+gibson-run --peer 'gibson on vps1' -- nproc
+gibson-exec --peer 'gibson on vps1'                                                 # a shell there
+```
+
+`--peer auto` (gibson-run, and `gibson-gen run` and `start`) asks every paired
+computer online how busy it is and sends the job where it starts now, the one
+with the most room left first, or else to the shortest line, and says which on
+stderr. A computer that allows none of what the job needs (`gpu=0`) never gets it.
+
+A computer added by address is reached by your computer, not found by
+beacons: every 30 seconds Gibson asks each `hosts=` entry who it is (over TLS,
+taking whatever certificate it shows), and shows a door for the answer. That
+only makes a door: pairing still checks the code, and every connection after
+it is pinned to the paired fingerprint. Your computer dials out, so a home
+router needs nothing; the server must let TCP 41795 in. If the provider has a
+firewall of its own (a security group), allow 41795 there too; until then the
+notification says the port does not answer, and the door appears by itself
+once it does. Anyone can reach that port, as with SSH, but a computer that is
+not paired gets nothing past HELLO, and pairing needs the code typed there.
+Paired computers can run anything on it as `gibson`: only add servers you
+would give your SSH key to.
+
+Untick **Set Gibson up there** to add a server that already runs
+`gibson-headless`: Gibson then only asks it over SSH who it is, and pairs.
+Running Add Computer… again on a server that is set up updates it. Right-click
+its door for **Remove Computer**: it is taken out of `hosts=` and forgotten,
+and Gibson keeps running there until you run `make uninstall` in `~/git/gibson`
+there. The setup's details are logged in
+`~/.local/share/gibson/vps/<host>.log`. Without the menu, the same setup is
+
+```sh
+make vps-install REMOTE=root@203.0.113.7         # VPS_USER=gibson; VPS_SSH_OPTS="-i ~/.ssh/vps" for another key
+```
+
+after which Add Computer… with the box unticked pairs it, or add
+`hosts=203.0.113.7` to `gibson.conf` and pair with its door as usual
+(`gibson-headless accept <code>` there).
+
 ### Generating assets on another computer from a terminal
 
 `gibson-gen` (installed beside `gibson`) runs jobs on a paired computer that
@@ -514,7 +581,7 @@ world never touches the file.
 | Hover | lift the block and show what it is: size and date, address, or command status |
 | Click / double-click | select / open (folders fly in, links open in the browser, commands run in a terminal) |
 | Click the bare floor | deselect, and minimize the windows on this workspace, like clicking a wallpaper |
-| Right-click the floor | Add File, Add Folder, Add Web Link, Add Command, Go to Folder, Let Figures Roam / Stop Figures Roaming, Use / Leave Low Power Mode, Show / Hide Window Pictures, Allow / Stop Browser Terminals, Allow / Stop Remote Commands (with sharing on), Refresh |
+| Right-click the floor | Add File, Add Folder, Add Web Link, Add Command, Add Computer (with sharing on: a rented server, see Rented computers), Go to Folder, Let Figures Roam / Stop Figures Roaming, Use / Leave Low Power Mode, Show / Hide Window Pictures, Allow / Stop Browser Terminals, Allow / Stop Remote Commands (with sharing on), Refresh |
 | Ctrl (held) | the roaming services and workers run home |
 | Show Stocks | on the world's floor menu: an island past the river with S&P 500 and MSFT; Hide Stocks turns it off |
 | Right-click the stock island | 1 day, 3 days or 7 days; refresh every hour, every minute or every 5 seconds; Refresh now |

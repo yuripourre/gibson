@@ -54,9 +54,16 @@ namespace Gibson
         // Client side: connects and checks the certificate is `expectedFingerprint`.
         static Channel* Connect(const std::string& address, uint16_t port, const Identity& identity, const std::string& expectedFingerprint,
             std::string& error);
+        // Client side, taking whatever certificate the other end shows (PeerFingerprint
+        // says which). Only for asking a computer added by address who it is (HELLO):
+        // nothing it says is trusted until pairing, and every later connection is pinned.
+        static Channel* ConnectUnpinned(const std::string& address, uint16_t port, const Identity& identity, std::string& error);
 
     private:
         static void EnableKeepalive(GSocket* socket);
+        // `expected` empty with `pinned` false takes any valid certificate.
+        static Channel* Dial(const std::string& address, uint16_t port, const Identity& identity, const std::string& expected, bool pinned,
+            std::string& error);
 
         GIOStream* m_tls{};
         GSocketConnection* m_base{};

@@ -6,9 +6,11 @@
     gibson-run --peer Hunyuan --script job.sh --input data.tar --out results/
     gibson-run --peer Hunyuan --detach -c 'python3 inputs/train.py' --input train.py --state lifter --needs gpu
     gibson-run --peer Hunyuan --attach k3x9a0b2c4d1 --out results/
+    gibson-run --peer auto --needs gpu -c 'python3 inputs/train.py' --input train.py
 
 Options:
-  --peer NAME         the computer (name or the start of its fingerprint; `gibson-gen peers` lists them)
+  --peer NAME         the computer (name or the start of its fingerprint; `gibson-gen peers` lists them), or auto:
+                      the paired computer with room for the job now (else the shortest line), said on stderr
   -- ARGV...          the command, run as is in the job folder
   -c TEXT             a bash script instead (`bash -lc`: PATH, conda, nvm as in a terminal there)
   --script FILE       a bash script from a file instead
@@ -175,9 +177,14 @@ def main(argv: list[str]) -> int:
             for path in inputs:
                 args += ["--input", path]
             # gibson-gen prints the id on stdout, and where the job went on stderr.
-            done = call(args, stdout=subprocess.PIPE, text=True)
+            done = call(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
             if done is None:
                 return 70
+            sys.stderr.write(done.stderr)
+            if peer == "auto":
+                # Where --peer auto sent it, for following it later.
+                chosen = re.search(r"^gibson-gen: auto: (.+) \(", done.stderr, re.MULTILINE)
+                peer = chosen.group(1) if chosen else peer
             job = done.stdout.strip()
             if done.returncode != 0 or not job:
                 return done.returncode or 70

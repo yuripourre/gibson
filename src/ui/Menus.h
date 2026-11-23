@@ -32,6 +32,8 @@ namespace Gibson
         bool lowPower{};
         // The stock island is showing.
         bool stocksOn{};
+        // Sharing is on, so a computer can be added by address (a rented server).
+        bool canAddComputers{};
     };
 
     // The floor's menu: adding things to the world, or acting on the folder.
@@ -47,6 +49,8 @@ namespace Gibson
         bool web{};
         // It wears a model on its CPU prism.
         bool prismModel{};
+        // It was added by address (Add Computer…): removing it also stops reaching for it.
+        bool added{};
     };
     // A paired computer in reach can also be given a model for its CPU prism
     // (peer-cpu-model-set; it must allow remote commands), or have it taken off.

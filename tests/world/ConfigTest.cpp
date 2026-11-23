@@ -99,6 +99,27 @@ namespace Gibson
         EXPECT_FALSE(Config::Parse(*Config::WithRemoteCommands(*on, false), Defaults(), "/h").remoteCommands);
     }
 
+    TEST(Config, HostsAreAListOfAddresses)
+    {
+        EXPECT_TRUE(Config::Parse("", Defaults(), "/h").hosts.empty());
+        EXPECT_EQ(Config::Parse("[gibson]\nhosts=203.0.113.7, gpu.example.com:41800;  203.0.113.7\n", Defaults(), "/h").hosts,
+            (std::vector<std::string>{"203.0.113.7", "gpu.example.com:41800"}));
+    }
+
+    TEST(Config, RemembersTheHostsAndKeepsTheRest)
+    {
+        const auto two = Config::WithHosts("# mine\n[gibson]\nremote-commands=true\n", {"203.0.113.7", "vps:41800"});
+        ASSERT_TRUE(two);
+        const Config config = Config::Parse(*two, Defaults(), "/h");
+        EXPECT_EQ(config.hosts, (std::vector<std::string>{"203.0.113.7", "vps:41800"}));
+        EXPECT_TRUE(config.remoteCommands);
+        EXPECT_NE(two->find("# mine"), std::string::npos);
+        const auto none = Config::WithHosts(*two, {});
+        ASSERT_TRUE(none);
+        EXPECT_EQ(none->find("hosts"), std::string::npos);
+        EXPECT_FALSE(Config::WithHosts("not a key file [", {"a"}));
+    }
+
     TEST(Config, LowPowerQuietsTheSceneUnlessAskedOtherwise)
     {
         EXPECT_FALSE(Config::Parse("", Defaults(), "/h").lowPower);

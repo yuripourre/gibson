@@ -81,6 +81,7 @@ gibson_tests(attach
     attach/AttachWireTest.cpp)
 set(GIBSON_SHARE_TESTS
     share/GenSlotsTest.cpp
+    share/HostProbeTest.cpp
     share/WireTest.cpp
     share/NamesTest.cpp
     share/PeerTableTest.cpp
@@ -146,6 +147,7 @@ if(NOT GIBSON_HEADLESS)
         ui/AppIconsTest.cpp
         ui/DescribeTest.cpp
         ui/DropTargetTest.cpp
+        ui/HostSetupTest.cpp
         ui/InputAndPlacesTest.cpp
         ui/KeymapTest.cpp
         ui/MenusTest.cpp

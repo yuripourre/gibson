@@ -106,6 +106,7 @@ namespace Gibson
             return false;
         }
         peer.lastBeacon = now;
+        peer.beaconed = true;
         peer.address = FormatIpv4(address);
         peer.port = beacon.port;
         if (!peer.paired)
@@ -259,8 +260,10 @@ namespace Gibson
                 peer.state = PeerState::Unreachable;
                 changed = true;
             }
-            else if (peer.linked && peer.state == PeerState::Online && now - peer.lastBeacon > expiry)
+            else if (peer.linked && peer.beaconed && peer.state == PeerState::Online && now - peer.lastBeacon > expiry)
             {
+                // (A computer that reached us from another network is never heard
+                // but over its link: the link alone says it is there.)
                 // The connection answers (the kernel does that) but the program
                 // beacons no more: frozen, or stopped.
                 peer.state = PeerState::Unreachable;

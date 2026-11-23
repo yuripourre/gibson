@@ -26,6 +26,7 @@ namespace Gibson
         , m_updates{app, m_host, m_directory, m_notifier}
         , m_workers{app, m_host, m_notifier}
         , m_prisms{app, m_host, m_notifier}
+        , m_hostActions{app, m_host, m_directory, m_notifier}
     {
     }
 
@@ -176,6 +177,7 @@ namespace Gibson
         m_updates.Register(actions);
         m_workers.Register(actions);
         m_prisms.Register(actions);
+        m_hostActions.Register(actions);
         actions.Add("toggle-remote-commands", [this](const std::string&) { ToggleRemoteCommands(); });
     }
 

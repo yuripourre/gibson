@@ -5,6 +5,7 @@
 #include "ShellBridge.h"
 #include "actions/ActionRegistry.h"
 #include "sharing/DoorActions.h"
+#include "sharing/HostActions.h"
 #include "sharing/PeerDirectory.h"
 #include "sharing/PrismModels.h"
 #include "sharing/RemoteFiles.h"
@@ -111,6 +112,7 @@ namespace Gibson
         UpdateActions m_updates;
         WorkerActions m_workers;
         PrismModels m_prisms;
+        HostActions m_hostActions;
         // What this computer tells the ones watching it.
         SelfStatsFeed m_stats;
     };

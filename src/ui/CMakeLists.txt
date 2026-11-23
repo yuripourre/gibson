@@ -30,6 +30,8 @@ gibson_package(ui
         kinds/ObjectKindUi.cpp
         kinds/UrlKindUi.cpp
         sharing/DoorActions.cpp
+        sharing/HostActions.cpp
+        sharing/HostSetup.cpp
         sharing/PeerDirectory.cpp
         sharing/RemoteFiles.cpp
         sharing/RemoteRuns.cpp

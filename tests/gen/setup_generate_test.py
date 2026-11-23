@@ -29,6 +29,35 @@ class SetupGenerateTest(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr)
         return done.stdout
 
+    def run_setup(self, *extra):
+        done = subprocess.run(
+            [sys.executable, str(SCRIPTS / "setup-generate"), "/bin/gen-dispatch", "--conf", str(self.conf), *extra],
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return done.stdout
+
+    def test_a_server_runs_commands_takes_updates_and_a_job_per_gpu(self):
+        self.conf.write_text("[gibson]\nupdates=off\n")
+        self.run_setup("--server", "--gpus", "2")
+        text = self.conf.read_text()
+        self.assertIn("remote-commands=true", text)
+        # What the owner set stays.
+        self.assertIn("updates=off", text)
+        self.assertNotIn("updates=auto", text)
+        self.assertIn("gen-jobs=3", text)
+        self.assertIn("[gen-resources]\ngpu=2\ncpu=1\n", text)
+        # Again: nothing more.
+        self.assertIn("already set up", self.run_setup("--server", "--gpus", "2"))
+
+    def test_a_server_without_gpus_keeps_one_job_at_a_time(self):
+        self.run_setup("--server", "--gpus", "0")
+        text = self.conf.read_text()
+        self.assertIn("updates=auto", text)
+        self.assertNotIn("gen-jobs", text)
+        self.assertNotIn("gen-resources", text)
+
     def test_adds_what_is_missing_and_keeps_the_rest(self):
         self.conf.write_text("# mine\n[gibson]\nsharing=true\ngen-command=\n\n[other]\nx=1\n")
         out = self.setup()

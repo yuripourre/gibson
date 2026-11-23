@@ -77,6 +77,68 @@ namespace Gibson
         return Parse(ReadText(path), Defaults(), g_get_home_dir());
     }
 
+    std::vector<std::string> Config::ParseHosts(const std::string& text)
+    {
+        std::vector<std::string> hosts;
+        g_auto(GStrv) parts = g_strsplit_set(text.c_str(), ",; \t", -1);
+        for (char** part = parts; part != nullptr && *part != nullptr; ++part)
+        {
+            const std::string entry = *part;
+            if (!entry.empty() && std::find(hosts.begin(), hosts.end(), entry) == hosts.end())
+            {
+                hosts.push_back(entry);
+            }
+        }
+        return hosts;
+    }
+
+    std::vector<std::string> Config::LoadHosts()
+    {
+        g_autofree char* path = g_build_filename(g_get_user_config_dir(), "gibson", "gibson.conf", nullptr);
+        const std::string data = ReadText(path);
+        g_autoptr(GKeyFile) file = g_key_file_new();
+        if (data.empty() || !g_key_file_load_from_data(file, data.c_str(), data.size(), G_KEY_FILE_NONE, nullptr))
+        {
+            return {};
+        }
+        g_autofree char* hosts = g_key_file_get_string(file, "gibson", "hosts", nullptr);
+        return hosts ? ParseHosts(hosts) : std::vector<std::string>{};
+    }
+
+    std::optional<std::string> Config::WithHosts(const std::string& data, const std::vector<std::string>& hosts)
+    {
+        g_autoptr(GKeyFile) file = g_key_file_new();
+        const auto flags = static_cast<GKeyFileFlags>(G_KEY_FILE_KEEP_COMMENTS | G_KEY_FILE_KEEP_TRANSLATIONS);
+        if (!data.empty() && !g_key_file_load_from_data(file, data.c_str(), data.size(), flags, nullptr))
+        {
+            return std::nullopt;
+        }
+        if (hosts.empty())
+        {
+            g_key_file_remove_key(file, "gibson", "hosts", nullptr);
+        }
+        else
+        {
+            std::string joined;
+            for (const std::string& host : hosts)
+            {
+                joined += (joined.empty() ? "" : ", ") + host;
+            }
+            g_key_file_set_string(file, "gibson", "hosts", joined.c_str());
+        }
+        g_autofree char* text = g_key_file_to_data(file, nullptr, nullptr);
+        return std::string{text};
+    }
+
+    bool Config::SaveHosts(const std::vector<std::string>& hosts)
+    {
+        g_autofree char* folder = g_build_filename(g_get_user_config_dir(), "gibson", nullptr);
+        g_autofree char* path = g_build_filename(folder, "gibson.conf", nullptr);
+        const std::optional<std::string> text = WithHosts(ReadText(path), hosts);
+        return text && g_mkdir_with_parents(folder, 0755) == 0 &&
+            g_file_set_contents(path, text->c_str(), static_cast<gssize>(text->size()), nullptr);
+    }
+
     namespace
     {
         std::optional<std::string> WithBool(const std::string& data, const char* key, bool value)
@@ -395,6 +457,10 @@ namespace Gibson
                 std::cerr << "gibson.conf: [gen-resources] " << resourceKeys[i] << " is not a name with a whole number of slots; ignored" << std::endl;
             }
             g_clear_error(&error);
+        }
+        if (g_autofree char* hosts = g_key_file_get_string(file, "gibson", "hosts", nullptr))
+        {
+            config.hosts = ParseHosts(hosts);
         }
         if (g_autofree char* share = g_key_file_get_string(file, "gibson", "share", nullptr))
         {

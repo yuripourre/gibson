@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Turn on generation jobs from paired computers in gibson.conf (`make install` runs it; `GENERATE=off` skips it).
 
-    setup-generate <gen-dispatch path> [--conf <gibson.conf>]
+    setup-generate <gen-dispatch path> [--conf <gibson.conf>] [--server [--gpus N]]
 
 In group [gibson] it adds what is not there yet, and leaves every value you set alone (an explicit `generate=false`
 stays false), keeping the rest of the file, comments included:
@@ -9,6 +9,12 @@ stays false), keeping the rest of the file, comments included:
     generate=true                    jobs from paired computers (only paired ones: Gibson refuses any other caller)
     gen-command=<gen-dispatch path>  the dispatcher: its built-in run worker, plus gen-workers.ini's
     gen-timeout=21600                six hours, for training jobs
+
+With --server (a rented computer nobody sits at, set up by vps-install.sh) it also adds
+
+    remote-commands=true             paired computers run commands here (gibson-exec)
+    updates=auto                     and update it (gibson-update), with nobody to ask
+    gen-jobs=N+1, [gen-resources] gpu=N cpu=1   when --gpus N is above 0: a job per GPU, and one on the CPU
 
 The first change keeps the old file as gibson.conf.bak. Gibson reads the file when it starts: restart it after.
 
@@ -37,14 +43,24 @@ def wanted(command: str) -> dict[str, str]:
     return {"generate": "true", "gen-command": command, "gen-timeout": "21600"}
 
 
-def edit(text: str, values: dict[str, str]) -> tuple[str, list[str]]:
-    """`text` with each key of `values` that group [gibson] lacks (or has empty, for gen-command) added to it."""
+def server(gpus: int) -> tuple[dict[str, str], dict[str, str]]:
+    """What a rented computer adds to [gibson], and to [gen-resources]."""
+    values = {"remote-commands": "true", "updates": "auto"}
+    resources: dict[str, str] = {}
+    if gpus > 0:
+        values["gen-jobs"] = str(gpus + 1)
+        resources = {"gpu": str(gpus), "cpu": "1"}
+    return values, resources
+
+
+def edit(text: str, values: dict[str, str], group: str = GROUP) -> tuple[str, list[str]]:
+    """`text` with each key of `values` that `group` lacks (or has empty, for gen-command) added to it."""
     lines = text.splitlines()
-    start = next((i for i, line in enumerate(lines) if line.strip() == f"[{GROUP}]"), None)
+    start = next((i for i, line in enumerate(lines) if line.strip() == f"[{group}]"), None)
     if start is None:
         if lines and lines[-1].strip():
             lines.append("")
-        lines.append(f"[{GROUP}]")
+        lines.append(f"[{group}]")
         start = len(lines) - 1
     end = next((i for i in range(start + 1, len(lines)) if re.match(r"^\s*\[.*\]\s*$", lines[i])), len(lines))
     present: dict[str, int] = {}
@@ -76,7 +92,20 @@ def main(argv: list[str]) -> int:
     base = os.environ.get("XDG_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config")
     conf = Path(argv[argv.index("--conf") + 1]) if "--conf" in argv else Path(base) / "gibson" / "gibson.conf"
     text = conf.read_text() if conf.exists() else ""
-    updated, changed = edit(text, wanted(command))
+    values = wanted(command)
+    resources: dict[str, str] = {}
+    if "--server" in argv:
+        try:
+            gpus = int(argv[argv.index("--gpus") + 1]) if "--gpus" in argv else 0
+        except (IndexError, ValueError):
+            print("setup-generate: --gpus takes a number", file=sys.stderr)
+            return 64
+        extra, resources = server(max(0, gpus))
+        values.update(extra)
+    updated, changed = edit(text, values)
+    if resources:
+        updated, more = edit(updated, resources, "gen-resources")
+        changed += [f"[gen-resources] {item}" for item in more]
     if not changed:
         print(f"{conf}: generation jobs already set up (left as they are)")
         return 0

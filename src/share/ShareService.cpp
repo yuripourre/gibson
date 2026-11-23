@@ -104,6 +104,7 @@ namespace Gibson
     {
         // Its thread reports through m_pool, which goes before it. The detached jobs themselves run on.
         m_jobs.Stop();
+        m_hosts.Stop();
         if (!m_running)
         {
             return;
@@ -165,6 +166,22 @@ namespace Gibson
         }
         m_running = true;
         m_discovery.Start({m_identity.Fingerprint(), m_selfName, m_port, m_settings.testMode, m_settings.beaconPort});
+        if (m_port != m_settings.listenPort && m_settings.listenPort != 0)
+        {
+            std::cerr << "sharing: port " << m_settings.listenPort << " is taken, listening on " << m_port
+                      << " instead; computers that add this one by address must name that port" << std::endl;
+        }
+        if (m_settings.hosts)
+        {
+            // An answer is what a beacon would have said: the door, and the port to dial.
+            m_hosts.Start(m_settings.hosts, [this](const HostHeard& heard) {
+                Beacon beacon;
+                beacon.fingerprint = heard.fingerprint;
+                beacon.port = heard.port;
+                beacon.name = heard.name;
+                HandleBeacon(beacon, heard.address);
+            });
+        }
         m_dialTimer = g_timeout_add(DialTickMs, [](gpointer data) -> gboolean {
             static_cast<ShareService*>(data)->DialTick();
             return G_SOURCE_CONTINUE;
@@ -258,6 +275,7 @@ namespace Gibson
             {
                 view.webPort = web->second;
             }
+            view.host = m_hosts.EntryOf(view.fingerprint);
             const auto prism = m_peerPrismModel.find(view.fingerprint);
             if (prism != m_peerPrismModel.end() && view.paired)
             {

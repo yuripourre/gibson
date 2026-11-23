@@ -277,4 +277,23 @@ namespace Gibson
         EXPECT_TRUE(table.OnBeacon(BeaconFrom(High), Address, 501));
         EXPECT_EQ(StateOf(table, High), PeerState::Online);
     }
+
+    TEST(PeerTable, APeerHeardOnlyOverItsLinkStaysOnline)
+    {
+        // A computer on another network (it added us by address): its beacons never
+        // reach us, but its link is up, and that is enough.
+        PeerTable table = PairedTable();
+        ASSERT_TRUE(table.OnLinkUp(High, 1, "203.0.113.7"));
+        table.Tick(1000);
+        EXPECT_EQ(StateOf(table, High), PeerState::Online);
+    }
+
+    TEST(PeerTable, ABeaconedPeerWhoseBeaconsStopIsUnreachableThoughLinked)
+    {
+        PeerTable table = PairedTable();
+        table.OnBeacon(BeaconFrom(High), Address, 1);
+        table.OnLinkUp(High, 1, "192.168.1.100");
+        table.Tick(1000);
+        EXPECT_EQ(StateOf(table, High), PeerState::Unreachable);
+    }
 }

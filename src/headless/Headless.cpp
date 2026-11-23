@@ -125,6 +125,7 @@ namespace Gibson
         m_settings.genTimeoutSeconds = m_config.genTimeout;
         m_settings.genLimits.jobs = m_config.genJobs;
         m_settings.genLimits.resources = m_config.genResources;
+        m_settings.hosts = [] { return Config::LoadHosts(); };
 
         m_service = std::make_unique<ShareService>(m_settings, Callbacks());
         for (const ServiceSpec& spec : m_service->PluginServices())

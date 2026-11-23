@@ -12,10 +12,13 @@
 //   gibson-gen fetch --peer <name> <id> --out <dir> [--keep]
 //   gibson-gen cancel --peer <name> <id>
 //   gibson-gen remove --peer <name> <id>
+//
+// For run and start, `--peer auto` sends the job to the paired computer with room for it (PickPeer).
 
 #include "LocalApi.h"
 
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
@@ -75,6 +78,46 @@ namespace Gibson
     // `peers` as columns for a person, and as a JSON array.
     std::string PeersTable(const std::vector<ApiPeer>& peers);
     std::string PeersJson(const std::vector<ApiPeer>& peers);
+
+    // `--peer auto`: choose the computer for a job (run, start).
+    constexpr const char* AutoPeer = "auto";
+
+    // What a computer has room for now, from the "slots" of its GENSTATUS JSON (GenSlotsJson).
+    struct GenRoom
+    {
+        int jobsFree{};
+        int running{};
+        int queued{};
+        struct Resource
+        {
+            // Nullopt: no limit set.
+            std::optional<int> limit;
+            std::optional<int> free;
+            bool operator==(const Resource&) const = default;
+        };
+        std::map<std::string, Resource> resources;
+        std::string defaultResource{"cpu"};
+        bool operator==(const GenRoom&) const = default;
+    };
+    // Nullopt when there are no slots in it (an older Gibson) or it is not JSON.
+    std::optional<GenRoom> ParseGenRoom(const std::string& statusJson);
+
+    struct GenCandidate
+    {
+        ApiPeer peer;
+        GenRoom room;
+    };
+    // Where a job that needs `needs` (empty: the computer's default resource) goes:
+    //   1. a computer where it starts now: a gen-jobs slot and every resource it
+    //      needs free (the most room left wins, then fewer running);
+    //   2. else the one with the shortest line (then fewer running), where it waits.
+    // A computer that allows none of a resource it needs (limit 0) never takes it.
+    // Its index, or -1 when none can take it.
+    int PickPeer(const std::vector<GenCandidate>& candidates, const std::vector<std::string>& needs);
+    // What a spec.json says the job needs ("needs": "gpu" or ["gpu", "cpu"]); empty when nothing.
+    std::vector<std::string> SpecNeeds(const std::string& specJson);
+    // "2 of 3 jobs free · gpu 1 free" for the line that says where it went.
+    std::string GenRoomText(const GenRoom& room);
 
     // What a job is called when no --label is given: the spec's file name without .json.
     std::string DefaultGenLabel(const std::string& specPath);

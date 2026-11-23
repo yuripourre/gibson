@@ -3,6 +3,7 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace Gibson
 {
@@ -21,6 +22,9 @@ namespace Gibson
     //   world=~/.config/gibson/world.ini
     //   sharing=true               be found by, and pair with, other Gibsons on the network
     //   share=~/Public             the one folder paired machines can browse and send into
+    //   hosts=203.0.113.7, gpu.example.com:41795
+    //                              computers to reach by address, beyond the network's beacons
+    //                              (rented servers): asked every 30 s; Add Computer… adds them
     //   remote-commands=false      paired computers may run any command here (off until set)
     //   web-terminals=false        commands run in tmux, and a browser on the network (with the
     //                              PIN Gibson shows) can see and type into them (off until set)
@@ -62,6 +66,8 @@ namespace Gibson
         // once paired.
         bool sharing{true};
         std::string share;
+        // Computers reached by address ("host" or "host:port"), in the order given.
+        std::vector<std::string> hosts;
         // Paired computers may run any command on this one, in a terminal they see.
         bool remoteCommands{false};
         // A browser on the network may attach to the terminals of commands run here.
@@ -91,6 +97,13 @@ namespace Gibson
         std::map<std::string, std::string> icons;
 
         static Config Load();
+        // Only hosts=, read again each time (cheap: the share service asks every round).
+        static std::vector<std::string> LoadHosts();
+        // "a, b;c  d" as its entries, trimmed, each once.
+        static std::vector<std::string> ParseHosts(const std::string& text);
+        // gibson.conf's text with hosts= set to `hosts` (removed when empty), the rest kept.
+        static std::optional<std::string> WithHosts(const std::string& data, const std::vector<std::string>& hosts);
+        static bool SaveHosts(const std::vector<std::string>& hosts);
         // Where things go when gibson.conf does not say: the desktop folder, the
         // config folder, the first terminal installed.
         static Config Defaults();
