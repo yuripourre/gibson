@@ -1,0 +1,5 @@
+#!/bin/sh
+# What ssh runs for a password when Gibson's Add Computer… was given one
+# (SSH_ASKPASS): it hands over GIBSON_SSH_PASSWORD from ssh's environment, and
+# keeps nothing. Gibson uses it once, to put this computer's SSH key there.
+printf '%s\n' "${GIBSON_SSH_PASSWORD-}"

@@ -64,6 +64,11 @@ namespace Gibson
     void HostProbe::Start(Hosts hosts, Heard heard)
     {
         Stop();
+        // A connect on a worker thread asks for the proxy resolver, which loads
+        // GIO modules (dconf's settings, then the VFS): loading those on two threads
+        // at once deadlocks in GLib. Load them here, on the main thread, first.
+        g_proxy_resolver_get_default();
+        g_vfs_get_default();
         m_hosts = std::move(hosts);
         m_heard = std::move(heard);
         m_timer = g_timeout_add_seconds(HostProbeSeconds, [](gpointer data) -> gboolean {

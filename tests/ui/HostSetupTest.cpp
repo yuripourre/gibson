@@ -1,6 +1,11 @@
 #include "sharing/HostSetup.h"
 
+#include "TempDir.h"
+
 #include <gtest/gtest.h>
+
+#include <glib.h>
+#include <glib/gstdio.h>
 
 #include <algorithm>
 
@@ -81,5 +86,58 @@ namespace Gibson
         EXPECT_EQ(FingerprintInStatus("name: gibson on vps1\nfingerprint: " + fingerprint + "\nport: 41795\n"), fingerprint);
         EXPECT_EQ(FingerprintInStatus("fingerprint: short\n"), "");
         EXPECT_EQ(FingerprintInStatus(""), "");
+    }
+
+    TEST(HostSetup, APasswordIsTriedOnTheAccountTypedOrWhereCloudImagesLogIn)
+    {
+        EXPECT_EQ(PasswordAccounts({"root", "vps", 22}), (std::vector<std::string>{"root", "ubuntu", "debian"}));
+        EXPECT_EQ(PasswordAccounts({"admin", "vps", 22}), (std::vector<std::string>{"admin"}));
+    }
+
+    TEST(HostSetup, OnlyAPublicKeyLineIsAKey)
+    {
+        EXPECT_EQ(PublicKeyOf("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIERq2a/+= me@laptop\n"), "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIERq2a/+=");
+        EXPECT_EQ(PublicKeyOf("ecdsa-sha2-nistp256 AAAAE2VjZHNh"), "ecdsa-sha2-nistp256 AAAAE2VjZHNh");
+        for (const char* line : {"", "ssh-ed25519", "rm -rf / AAAA", "ssh-ed25519 AAAA'$(id)'", "-----BEGIN OPENSSH PRIVATE KEY-----"})
+        {
+            EXPECT_EQ(PublicKeyOf(line), "") << line;
+        }
+    }
+
+    TEST(HostSetup, TheKeyScriptAddsTheKeyOnceAndNeverShowsThePassword)
+    {
+        TestSupport::TempDir home;
+        home.MakeFolder("bin");
+        // No root here: a sudo that refuses, so the script says only KEY-OK.
+        home.MakeFile("bin/sudo", "#!/bin/sh\nexit 1\n");
+        g_chmod((home / "bin/sudo").c_str(), 0755);
+        const std::string key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGibsonTestKey";
+        const std::string script = KeyInstallScript(key);
+        const std::string run = "printf '%s\\n' 'pa ss$word' | HOME='" + home.Path() + "' PATH='" + home.Path() + "/bin:/usr/bin:/bin' sh -c \"$GIBSON_SCRIPT\"";
+        for (int round = 0; round < 2; ++round)
+        {
+            g_autofree char* out = nullptr;
+            int status = -1;
+            const char* argv[] = {"sh", "-c", run.c_str(), nullptr};
+            g_auto(GStrv) env = g_environ_setenv(g_get_environ(), "GIBSON_SCRIPT", script.c_str(), TRUE);
+            ASSERT_TRUE(g_spawn_sync(nullptr, const_cast<char**>(argv), env, G_SPAWN_SEARCH_PATH, nullptr, nullptr, &out, nullptr, &status, nullptr));
+            const std::string said = out ? out : "";
+            EXPECT_NE(said.find("KEY-OK"), std::string::npos) << said;
+            EXPECT_EQ(said.find("ROOT-KEY-OK"), std::string::npos) << said;
+            EXPECT_EQ(said.find("pa ss"), std::string::npos) << said;
+        }
+        g_autofree char* keys = nullptr;
+        ASSERT_TRUE(g_file_get_contents((home / ".ssh/authorized_keys").c_str(), &keys, nullptr, nullptr));
+        EXPECT_EQ(std::string(keys), key + "\n");
+    }
+
+    TEST(HostSetup, APasswordLoginUsesOnlyThePassword)
+    {
+        const std::vector<std::string> argv = PasswordSshArgv({"root", "vps", 2222}, "ubuntu", "true");
+        EXPECT_NE(std::find(argv.begin(), argv.end(), "PubkeyAuthentication=no"), argv.end());
+        EXPECT_EQ(std::find(argv.begin(), argv.end(), "BatchMode=yes"), argv.end());
+        const auto dashes = std::find(argv.begin(), argv.end(), "--");
+        ASSERT_NE(dashes, argv.end());
+        EXPECT_EQ(*(dashes + 1), "ubuntu@vps");
     }
 }

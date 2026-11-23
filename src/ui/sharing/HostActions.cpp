@@ -16,6 +16,9 @@ namespace Gibson
     namespace
     {
         constexpr const char* InstallerScript = "vps-install.sh";
+        constexpr const char* AskpassScript = "ssh-askpass";
+        // This computer's SSH keys, in the order ssh offers them; the first is made when there is none.
+        constexpr const char* KeyNames[] = {"id_ed25519", "id_ecdsa", "id_rsa"};
         constexpr const char* AddAction = "add-computer";
         constexpr const char* RemoveAction = "peer-remove-host";
         // How long the door may take to appear once Gibson runs there, and how
@@ -43,8 +46,12 @@ namespace Gibson
             std::function<void(bool ok, const std::string& out)> done;
         };
 
-        // Runs `argv` and gives its exit (0 or not) and what it printed, on the main loop.
-        void RunProgram(const std::vector<std::string>& argv, std::weak_ptr<int> alive, std::function<void(bool, const std::string&)> done)
+        using Environment = std::vector<std::pair<std::string, std::string>>;
+
+        // Runs `argv` (with `environment` added, and `input` on its standard input) and gives
+        // its exit (0 or not) and what it printed, on the main loop.
+        void RunProgram(const std::vector<std::string>& argv, std::weak_ptr<int> alive, std::function<void(bool, const std::string&)> done,
+            const Environment& environment = {}, const std::string& input = {})
         {
             std::vector<const char*> raw;
             for (const std::string& part : argv)
@@ -52,16 +59,21 @@ namespace Gibson
                 raw.push_back(part.c_str());
             }
             raw.push_back(nullptr);
+            g_autoptr(GSubprocessLauncher) launcher = g_subprocess_launcher_new(
+                static_cast<GSubprocessFlags>(G_SUBPROCESS_FLAGS_STDIN_PIPE | G_SUBPROCESS_FLAGS_STDOUT_PIPE | G_SUBPROCESS_FLAGS_STDERR_MERGE));
+            for (const auto& [name, value] : environment)
+            {
+                g_subprocess_launcher_setenv(launcher, name.c_str(), value.c_str(), TRUE);
+            }
             g_autoptr(GError) error = nullptr;
-            GSubprocess* process = g_subprocess_newv(raw.data(),
-                static_cast<GSubprocessFlags>(G_SUBPROCESS_FLAGS_STDIN_INHERIT | G_SUBPROCESS_FLAGS_STDOUT_PIPE | G_SUBPROCESS_FLAGS_STDERR_MERGE), &error);
+            GSubprocess* process = g_subprocess_launcher_spawnv(launcher, raw.data(), &error);
             if (process == nullptr)
             {
                 done(false, error ? error->message : "could not start " + argv.front());
                 return;
             }
             auto* job = new ProgramJob{std::move(alive), std::move(done)};
-            g_subprocess_communicate_utf8_async(process, nullptr, nullptr,
+            g_subprocess_communicate_utf8_async(process, input.c_str(), nullptr,
                 [](GObject* source, GAsyncResult* result, gpointer data) {
                     std::unique_ptr<ProgramJob> job{static_cast<ProgramJob*>(data)};
                     GSubprocess* process = G_SUBPROCESS(source);
@@ -126,6 +138,8 @@ namespace Gibson
     struct HostActions::Setup
     {
         SshTarget target;
+        // Only until this computer's key is there; wiped then.
+        std::string password;
         std::string account;
         std::string entry;
         bool install{};
@@ -180,17 +194,19 @@ namespace Gibson
         }
         std::vector<Field> fields{
             {"SSH address", "", "root@203.0.113.7", true, false},
+            {"Password", "", "the provider's, if your SSH key is not there yet", false, false, true},
             {"Gibson's account there", DefaultGibsonAccount, DefaultGibsonAccount, true, false},
             {"Set Gibson up there (packages, a user, TCP port 41795 opened)", "1", "", false, true},
         };
         AskForFields(m_app.window ? m_app.window->Gtk() : nullptr, "Add a Computer", "_Add", std::move(fields),
             [this, alive = std::weak_ptr<int>(m_alive)](std::optional<std::vector<std::string>> values) {
-                if (alive.expired() || !values || values->size() < 3)
+                if (alive.expired() || !values || values->size() < 4)
                 {
                     return;
                 }
                 const auto target = ParseSshTarget((*values)[0]);
-                const std::string account = (*values)[1];
+                std::string password = (*values)[1];
+                const std::string account = (*values)[2];
                 if (!target || !ValidAccount(account))
                 {
                     ShowAlert(m_app.window ? m_app.window->Gtk() : nullptr, "Not an address Gibson can use",
@@ -198,11 +214,12 @@ namespace Gibson
                         nullptr, nullptr);
                     return;
                 }
-                Begin(*target, account, !(*values)[2].empty());
+                Begin(*target, password, account, !(*values)[3].empty());
+                std::fill(password.begin(), password.end(), '\0');
             });
     }
 
-    void HostActions::Begin(const SshTarget& target, const std::string& account, bool install)
+    void HostActions::Begin(const SshTarget& target, const std::string& password, const std::string& account, bool install)
     {
         ShareService* service = m_host.Service();
         if (!service)
@@ -217,6 +234,7 @@ namespace Gibson
         }
         auto setup = std::make_unique<Setup>();
         setup->target = target;
+        setup->password = password;
         setup->account = account;
         setup->entry = target.host;
         setup->install = install;
@@ -234,13 +252,129 @@ namespace Gibson
             }
         }
         service->ProbeHostsNow();
-        if (install)
+        GetAccess(added);
+    }
+
+    void HostActions::GetAccess(Setup& setup)
+    {
+        const std::string key = setup.target.host;
+        Say(setup, "Adding " + key, "Logging in over SSH…");
+        RunProgram(SshArgv(setup.target, setup.target.user, "true"), m_alive, [this, key](bool ok, const std::string&) {
+            Setup* setup = Find(key);
+            if (setup == nullptr)
+            {
+                return;
+            }
+            // The key works already, or there is no password to put it there with:
+            // the next step says so if it cannot log in.
+            if (ok || setup->password.empty())
+            {
+                Proceed(*setup);
+                return;
+            }
+            UseKey(key);
+        });
+    }
+
+    void HostActions::UseKey(const std::string& key)
+    {
+        g_autofree char* folder = g_build_filename(g_get_home_dir(), ".ssh", nullptr);
+        for (const char* name : KeyNames)
         {
-            RunInstaller(added);
+            g_autofree char* path = g_strdup_printf("%s/%s.pub", folder, name);
+            g_autofree char* line = nullptr;
+            if (g_file_get_contents(path, &line, nullptr, nullptr))
+            {
+                if (const std::string publicKey = PublicKeyOf(line); !publicKey.empty())
+                {
+                    TryPassword(key, publicKey, 0);
+                    return;
+                }
+            }
+        }
+        // None yet: this computer's first SSH key, with no passphrase (Gibson logs in unattended).
+        g_mkdir_with_parents(folder, 0700);
+        g_autofree char* made = g_build_filename(folder, KeyNames[0], nullptr);
+        RunProgram({"ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "gibson", "-f", made}, m_alive,
+            [this, key, pub = std::string(made) + ".pub"](bool ok, const std::string& out) {
+                g_autofree char* line = nullptr;
+                const std::string publicKey = ok && g_file_get_contents(pub.c_str(), &line, nullptr, nullptr) ? PublicKeyOf(line) : std::string();
+                if (publicKey.empty())
+                {
+                    Finish(key, "Cannot add " + key, "This computer has no SSH key, and ssh-keygen could not make one: " + FirstLine(out));
+                    return;
+                }
+                TryPassword(key, publicKey, 0);
+            });
+    }
+
+    void HostActions::TryPassword(const std::string& key, const std::string& publicKey, size_t account)
+    {
+        Setup* setup = Find(key);
+        if (setup == nullptr)
+        {
+            return;
+        }
+        const std::vector<std::string> accounts = PasswordAccounts(setup->target);
+        if (account >= accounts.size())
+        {
+            std::string tried;
+            for (const std::string& name : accounts)
+            {
+                tried += (tried.empty() ? "" : ", ") + name;
+            }
+            Finish(key, "Could not log in to " + key,
+                "The password was refused (tried " + tried + "). Check it in the provider's panel, or reset it there; some providers "
+                "also turn off password logins over SSH.");
+            return;
+        }
+        std::string askpass = ShareDataFile(AskpassScript);
+        if (askpass.empty())
+        {
+            const std::string source = FindSourceTree();
+            g_autofree char* inTree = source.empty() ? nullptr : g_build_filename(source.c_str(), "scripts", AskpassScript, nullptr);
+            askpass = inTree && g_file_test(inTree, G_FILE_TEST_IS_EXECUTABLE) ? inTree : "";
+        }
+        if (askpass.empty())
+        {
+            Finish(key, "Cannot add " + key, "Its password helper is missing here. Run make install from the source folder once.");
+            return;
+        }
+        Say(*setup, "Adding " + key, "Putting this computer's SSH key there, as " + accounts[account] + "…");
+        // The password reaches ssh through the helper and the remote script through its
+        // standard input: never a command line, never a file.
+        const Environment environment{{"SSH_ASKPASS", askpass}, {"SSH_ASKPASS_REQUIRE", "force"}, {"GIBSON_SSH_PASSWORD", setup->password},
+            {"DISPLAY", g_getenv("DISPLAY") ? g_getenv("DISPLAY") : ":0"}};
+        RunProgram(PasswordSshArgv(setup->target, accounts[account], KeyInstallScript(publicKey)), m_alive,
+            [this, key, publicKey, account, accounts](bool, const std::string& out) {
+                Setup* setup = Find(key);
+                if (setup == nullptr)
+                {
+                    return;
+                }
+                if (out.find("KEY-OK") == std::string::npos)
+                {
+                    TryPassword(key, publicKey, account + 1);
+                    return;
+                }
+                // root has the key too (sudo): the setup logs in as root from now on.
+                setup->target.user = out.find("ROOT-KEY-OK") != std::string::npos ? "root" : accounts[account];
+                std::fill(setup->password.begin(), setup->password.end(), '\0');
+                setup->password.clear();
+                Proceed(*setup);
+            },
+            environment, setup->password + "\n");
+    }
+
+    void HostActions::Proceed(Setup& setup)
+    {
+        if (setup.install)
+        {
+            RunInstaller(setup);
         }
         else
         {
-            AskWhoItIs(added);
+            AskWhoItIs(setup);
         }
     }
 

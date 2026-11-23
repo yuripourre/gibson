@@ -18,7 +18,9 @@ namespace Gibson
 {
     // Computers added by address, such as a rented server (hosts= in gibson.conf):
     //
-    //   add-computer       asks for its SSH address, then in the background sets
+    //   add-computer       asks for its SSH address (and, when this computer's key is not
+    //                      there yet, the password: used once to put it there, on the
+    //                      account and on root through sudo, then forgotten), then in the background sets
     //                      Gibson up there (scripts/vps-install.sh) when asked to,
     //                      adds it to hosts=, waits for its door and pairs with it.
     //                      The code is checked over SSH, which is already trusted:
@@ -41,7 +43,13 @@ namespace Gibson
         struct Setup;
 
         void Ask();
-        void Begin(const SshTarget& target, const std::string& account, bool install);
+        void Begin(const SshTarget& target, const std::string& password, const std::string& account, bool install);
+        // Logging in with this computer's key, putting it there with the password first when it is not.
+        void GetAccess(Setup& setup);
+        void UseKey(const std::string& key);
+        void TryPassword(const std::string& key, const std::string& publicKey, size_t account);
+        // On to the installer, or to asking who it is.
+        void Proceed(Setup& setup);
         void RunInstaller(Setup& setup);
         void OnInstallLine(const std::string& key, const std::string& line);
         void OnInstallerExit(const std::string& key, bool ok);

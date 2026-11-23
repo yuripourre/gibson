@@ -171,17 +171,6 @@ namespace Gibson
             std::cerr << "sharing: port " << m_settings.listenPort << " is taken, listening on " << m_port
                       << " instead; computers that add this one by address must name that port" << std::endl;
         }
-        if (m_settings.hosts)
-        {
-            // An answer is what a beacon would have said: the door, and the port to dial.
-            m_hosts.Start(m_settings.hosts, [this](const HostHeard& heard) {
-                Beacon beacon;
-                beacon.fingerprint = heard.fingerprint;
-                beacon.port = heard.port;
-                beacon.name = heard.name;
-                HandleBeacon(beacon, heard.address);
-            });
-        }
         m_dialTimer = g_timeout_add(DialTickMs, [](gpointer data) -> gboolean {
             static_cast<ShareService*>(data)->DialTick();
             return G_SOURCE_CONTINUE;
@@ -202,6 +191,19 @@ namespace Gibson
         }
         std::cout << "sharing " << m_settings.shareFolder << " as \"" << m_selfName << "\" on port " << m_port << std::endl;
         Publish();
+        // Last: its first round starts a thread that connects, which must not be
+        // the first to load GIO's modules while this thread loads others (above).
+        if (m_settings.hosts)
+        {
+            // An answer is what a beacon would have said: the door, and the port to dial.
+            m_hosts.Start(m_settings.hosts, [this](const HostHeard& heard) {
+                Beacon beacon;
+                beacon.fingerprint = heard.fingerprint;
+                beacon.port = heard.port;
+                beacon.name = heard.name;
+                HandleBeacon(beacon, heard.address);
+            });
+        }
         return true;
     }
 

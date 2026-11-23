@@ -399,8 +399,15 @@ from Gibson: right-click the floor, **Add Computer…**, and give its SSH
 address (`root@203.0.113.7`). With **Set Gibson up there** ticked, Gibson
 does the rest in the background, with one notification following it:
 
-1. logs in with your SSH key (it never asks for a password: run
-   `ssh-copy-id root@203.0.113.7` first if the provider did not put your key there);
+1. logs in with your SSH key. When the provider gave you a password instead,
+   type it in the dialog's **Password** field: Gibson uses it once to put your
+   key there (making you one in `~/.ssh/id_ed25519` if you have none), on the
+   account and on `root` through `sudo`, and then forgets it. With `root@…` it
+   also tries `ubuntu` and `debian`, the accounts cloud images often give
+   instead. The password goes to `ssh` through a small helper (`ssh-askpass`)
+   and to the server on the script's input: never into a file or a command
+   line, never into `gibson.conf`. Change it on the server afterwards if you
+   like; Gibson only uses the key from then on;
 2. installs the build tools (Ubuntu, Debian, Fedora, Rocky or Alma);
 3. makes a `gibson` account with the same key, keeps its services running with
    nobody logged in (`loginctl enable-linger`), opens TCP port 41795 (ufw or

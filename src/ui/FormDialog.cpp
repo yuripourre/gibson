@@ -19,11 +19,17 @@ namespace Gibson
         std::vector<std::string> Values(FieldsDialog* dialog)
         {
             std::vector<std::string> values;
-            for (GtkWidget* entry : dialog->entries)
+            for (size_t i = 0; i < dialog->entries.size(); ++i)
             {
+                GtkWidget* entry = dialog->entries[i];
                 if (GTK_IS_CHECK_BUTTON(entry))
                 {
                     values.emplace_back(gtk_check_button_get_active(GTK_CHECK_BUTTON(entry)) ? "1" : "");
+                    continue;
+                }
+                if (dialog->fields[i].secret)
+                {
+                    values.emplace_back(gtk_editable_get_text(GTK_EDITABLE(entry)));
                     continue;
                 }
                 g_autofree char* text = g_strstrip(g_strdup(gtk_editable_get_text(GTK_EDITABLE(entry))));
@@ -67,7 +73,9 @@ namespace Gibson
         dialog->window = gtk_window_new();
         GtkWindow* window = GTK_WINDOW(dialog->window);
         gtk_window_set_transient_for(window, parent);
-        gtk_window_set_modal(window, TRUE);
+        // Not modal: GNOME attaches modal dialogs to their parent's top edge, and
+        // the parent is the whole desktop. A transient one is centered over it.
+        gtk_window_set_modal(window, FALSE);
         gtk_window_set_resizable(window, FALSE);
         gtk_window_set_title(window, title.c_str());
         g_object_set_data_full(G_OBJECT(window), "gibson-dialog", dialog, [](gpointer data) {
@@ -80,14 +88,16 @@ namespace Gibson
             delete dialog;
         });
 
-        GtkWidget* header = gtk_header_bar_new();
-        gtk_header_bar_set_show_title_buttons(GTK_HEADER_BAR(header), FALSE);
+        // The buttons are in the window itself, under the fields: a title bar is
+        // the window manager's to draw, and the desktop's dialogs may get none.
         GtkWidget* cancel = gtk_button_new_with_mnemonic("_Cancel");
         dialog->confirm = gtk_button_new_with_mnemonic(confirmLabel.c_str());
         gtk_widget_add_css_class(dialog->confirm, "suggested-action");
-        gtk_header_bar_pack_start(GTK_HEADER_BAR(header), cancel);
-        gtk_header_bar_pack_end(GTK_HEADER_BAR(header), dialog->confirm);
-        gtk_window_set_titlebar(window, header);
+        GtkWidget* buttons = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+        gtk_widget_set_halign(buttons, GTK_ALIGN_END);
+        gtk_widget_set_margin_top(buttons, 6);
+        gtk_box_append(GTK_BOX(buttons), cancel);
+        gtk_box_append(GTK_BOX(buttons), dialog->confirm);
 
         GtkWidget* grid = gtk_grid_new();
         gtk_grid_set_row_spacing(GTK_GRID(grid), 10);
@@ -115,6 +125,11 @@ namespace Gibson
             gtk_editable_set_text(GTK_EDITABLE(entry), field.initial.c_str());
             gtk_entry_set_placeholder_text(GTK_ENTRY(entry), field.placeholder.c_str());
             gtk_editable_set_width_chars(GTK_EDITABLE(entry), 40);
+            if (field.secret)
+            {
+                gtk_entry_set_visibility(GTK_ENTRY(entry), FALSE);
+                gtk_entry_set_input_purpose(GTK_ENTRY(entry), GTK_INPUT_PURPOSE_PASSWORD);
+            }
             gtk_widget_set_hexpand(entry, TRUE);
             gtk_label_set_mnemonic_widget(GTK_LABEL(label), entry);
             gtk_grid_attach(GTK_GRID(grid), label, 0, static_cast<int>(i), 1, 1);
@@ -129,7 +144,9 @@ namespace Gibson
                 gtk_widget_set_sensitive(dialog->confirm, Complete(dialog));
             }), dialog);
         }
+        gtk_grid_attach(GTK_GRID(grid), buttons, 0, static_cast<int>(dialog->fields.size()), 2, 1);
         gtk_window_set_child(window, grid);
+        gtk_window_set_default_widget(window, dialog->confirm);
         gtk_widget_set_sensitive(dialog->confirm, Complete(dialog));
 
         g_signal_connect(cancel, "clicked", G_CALLBACK(+[](GtkButton*, gpointer data) {

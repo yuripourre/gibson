@@ -191,4 +191,56 @@ namespace Gibson
         }
         return {};
     }
+
+    std::vector<std::string> PasswordAccounts(const SshTarget& target)
+    {
+        if (target.user != "root")
+        {
+            return {target.user};
+        }
+        return {"root", "ubuntu", "debian"};
+    }
+
+    std::string PublicKeyOf(std::string_view line)
+    {
+        line = Trimmed(line);
+        const size_t space = line.find(' ');
+        if (space == std::string_view::npos)
+        {
+            return {};
+        }
+        const std::string_view type = line.substr(0, space);
+        std::string_view rest = line.substr(space + 1);
+        const std::string_view base64 = rest.substr(0, rest.find(' '));
+        const bool knownType = type == "ssh-ed25519" || type == "ssh-rsa" || type.rfind("ecdsa-sha2-", 0) == 0 ||
+                               type.rfind("sk-", 0) == 0;
+        const bool plain = !base64.empty() && std::all_of(base64.begin(), base64.end(), [](char c) {
+            return std::isalnum(static_cast<unsigned char>(c)) || c == '+' || c == '/' || c == '=';
+        });
+        if (!knownType || !plain || !std::all_of(type.begin(), type.end(), [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '-' || c == '@' || c == '.'; }))
+        {
+            return {};
+        }
+        return std::string(type) + " " + std::string(base64);
+    }
+
+    std::string KeyInstallScript(const std::string& publicKey)
+    {
+        // POSIX sh: the account's shell may not be bash. `f` holds no single quote,
+        // and the key is checked (PublicKeyOf): letters, digits and + / = - @ . only.
+        const std::string add = "mkdir -p \"$1/.ssh\" && chmod 700 \"$1/.ssh\" && touch \"$1/.ssh/authorized_keys\" && "
+                                "{ grep -qxF \"$2\" \"$1/.ssh/authorized_keys\" || printf \"%s\\n\" \"$2\" >> \"$1/.ssh/authorized_keys\"; } && "
+                                "chmod 600 \"$1/.ssh/authorized_keys\"";
+        return "IFS= read -r pw; key='" + publicKey + "'; f='" + add + "'; "
+               "sh -c \"$f\" add \"$HOME\" \"$key\" && echo KEY-OK; "
+               "if [ \"$(id -u)\" = 0 ]; then echo ROOT-KEY-OK; "
+               "elif printf '%s\\n' \"$pw\" | sudo -S -p '' sh -c \"$f\" add /root \"$key\" 2>/dev/null; then echo ROOT-KEY-OK; fi";
+    }
+
+    std::vector<std::string> PasswordSshArgv(const SshTarget& target, const std::string& account, const std::string& remote)
+    {
+        return {"ssh", "-o", "PreferredAuthentications=password,keyboard-interactive", "-o", "PubkeyAuthentication=no", "-o",
+            "NumberOfPasswordPrompts=1", "-o", "StrictHostKeyChecking=accept-new", "-o", "ConnectTimeout=20", "-p", std::to_string(target.port),
+            "--", account + "@" + target.host, remote};
+    }
 }

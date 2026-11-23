@@ -19,6 +19,8 @@ namespace Gibson
         bool required{true};
         // A tick box instead of text: `initial` "1" starts it ticked, and its value is "1" or empty.
         bool checkbox{false};
+        // Typed text is not shown, and is given as typed (a password: spaces kept).
+        bool secret{false};
     };
 
     // A small form, one entry per field. `done` gets the values in order, or

@@ -62,4 +62,19 @@ namespace Gibson
 
     // The fingerprint in `gibson-headless status`, or empty.
     std::string FingerprintInStatus(std::string_view status);
+
+    // With a password (Add Computer…'s, used once to put this computer's SSH key there):
+    //
+    // The accounts to try it on: the one typed, and for root the users cloud images
+    // log in as instead (a provider may give "root pass" for an ubuntu account).
+    std::vector<std::string> PasswordAccounts(const SshTarget& target);
+    // An OpenSSH public key line ("ssh-ed25519 AAAA… comment") as "type base64",
+    // or empty when it is not one (nothing else may reach the remote script).
+    std::string PublicKeyOf(std::string_view line);
+    // The script run there with the password on its standard input: it adds `publicKey`
+    // to the account's authorized_keys, and to root's through sudo (given the password
+    // when it asks). It prints KEY-OK, then ROOT-KEY-OK when root has it too.
+    std::string KeyInstallScript(const std::string& publicKey);
+    // ssh that logs in with the password only, which `askpass` hands over (SSH_ASKPASS).
+    std::vector<std::string> PasswordSshArgv(const SshTarget& target, const std::string& account, const std::string& remote);
 }

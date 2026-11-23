@@ -275,11 +275,17 @@ export default class GibsonExtension extends Extension {
             // `window-created` fires while mutter is still initializing the
             // window (it has no monitor yet); changing its type, workspace or
             // geometry from inside the handler crashes the compositor. Pin it
-            // once initialization is over, and size it once it is shown.
-            this._desktopWindow = window;
-            this._shownWindow = null;
+            // once initialization is over, and size it once it is shown. Only
+            // the main window is the desktop: Gibson's dialogs (its forms, its
+            // alerts, the QR code) are ordinary windows over it, centered.
             GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
-                this._pin(window);
+                if (this._isGibsonDialog(window)) {
+                    this._centerDialog(window);
+                } else {
+                    this._desktopWindow = window;
+                    this._shownWindow = null;
+                    this._pin(window);
+                }
                 return GLib.SOURCE_REMOVE;
             });
             return;
@@ -287,6 +293,35 @@ export default class GibsonExtension extends Extension {
         this._track(window);
         this._scheduleCheck();
         this._scheduleWindowsChanged();
+    }
+
+    _isGibsonDialog(window) {
+        if (window.get_transient_for() !== null)
+            return true;
+        const type = window.get_window_type();
+        if (type === Meta.WindowType.DIALOG || type === Meta.WindowType.MODAL_DIALOG)
+            return true;
+        // A second window while the desktop's own is still there.
+        const desktop = this._desktopWindow;
+        return desktop !== null && desktop !== window && desktop.get_compositor_private() !== null;
+    }
+
+    _centerDialog(window) {
+        const place = () => {
+            const area = window.get_work_area_current_monitor();
+            const frame = window.get_frame_rect();
+            window.move_frame(true, area.x + Math.max(0, Math.floor((area.width - frame.width) / 2)),
+                area.y + Math.max(0, Math.floor((area.height - frame.height) / 2)));
+            Main.activateWindow(window);
+        };
+        if (window.get_compositor_private()?.visible) {
+            place();
+            return;
+        }
+        const id = window.connect('shown', () => {
+            window.disconnect(id);
+            place();
+        });
     }
 
     _pin(window) {
