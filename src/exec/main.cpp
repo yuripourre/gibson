@@ -138,15 +138,29 @@ namespace
             request.cols = clamped.cols;
             request.rows = clamped.rows;
         }
+        // Without a terminal here, none there either: the command runs on pipes, so what
+        // is piped in reaches it byte for byte and its error stays apart from its output.
+        request.pipes = !tty;
         Fields reply;
-        if (!BulkClient::Exchange(*channel, EncodeExecRequest(request), reply))
+        bool started = BulkClient::Exchange(*channel, EncodeExecRequest(request), reply);
+        if (!started && request.pipes &&
+            (BulkClient::ReasonOf(reply) == "unknown request" || BulkClient::ReasonOf(reply) == ExecPipesUnsupported))
+        {
+            // A computer from before pipes (or one that has none): in a terminal there, as before.
+            std::fprintf(stderr, "gibson-exec: %s runs it in a terminal (no pipes there): input goes over as typed.\n", peer->name.c_str());
+            request.pipes = false;
+            started = BulkClient::Exchange(*channel, EncodeExecRequest(request), reply);
+        }
+        if (!started)
         {
             return CannotRun(peer->name + ": " + BulkClient::ReasonOf(reply));
         }
         channel->SetIdleForever();
+        const bool pipes = request.pipes;
 
-        // Standard input goes over as typed. Without a terminal, its end is Ctrl+D there.
-        std::thread([&channel, tty] {
+        // Standard input goes over: on pipes as it is, ending with the end of input; in a
+        // terminal as typed, its end Ctrl+D there.
+        std::thread([&channel, tty, pipes] {
             pollfd watch{STDIN_FILENO, POLLIN, 0};
             char buffer[4096];
             while (poll(&watch, 1, -1) >= 0)
@@ -154,7 +168,11 @@ namespace
                 const ssize_t n = read(STDIN_FILENO, buffer, sizeof buffer);
                 if (n <= 0)
                 {
-                    if (!tty)
+                    if (pipes)
+                    {
+                        WriteExecInput(*channel, {ExecInput::Kind::EndOfInput, {}, {}});
+                    }
+                    else if (!tty)
                     {
                         WriteExecInput(*channel, {ExecInput::Kind::Data, "\x04\x04", {}});
                     }
@@ -178,7 +196,7 @@ namespace
             {
                 return output.exitCode;
             }
-            if (!WriteAll(STDOUT_FILENO, output.data))
+            if (!WriteAll(output.kind == ExecOutput::Kind::ErrorData ? STDERR_FILENO : STDOUT_FILENO, output.data))
             {
                 return ExecCannotRun;
             }

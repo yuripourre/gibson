@@ -18,6 +18,7 @@ namespace Gibson
         constexpr int DecimalBase = 10;
         constexpr int NibbleBits = 4;
         constexpr size_t RequestFields = 6;
+        constexpr size_t PipeRequestFields = 4;
         constexpr size_t SizeFields = 3;
         constexpr size_t CommandFields = 4;
         constexpr size_t MaxCommandIdChars = 16;
@@ -129,6 +130,10 @@ namespace Gibson
 
     Fields EncodeExecRequest(const ExecRequest& request)
     {
+        if (request.pipes)
+        {
+            return {"EXECPIPE", SanitizeText(request.name, MaxExecNameBytes), HexEncode(request.command), HexEncode(request.cwd)};
+        }
         const TerminalSize size = ClampSize(request.cols, request.rows);
         return {"EXEC", SanitizeText(request.name, MaxExecNameBytes), HexEncode(request.command), HexEncode(request.cwd),
             std::to_string(size.cols), std::to_string(size.rows)};
@@ -136,14 +141,15 @@ namespace Gibson
 
     std::optional<ExecRequest> ParseExecRequest(const Fields& fields)
     {
-        if (fields.size() != RequestFields || fields[0] != "EXEC")
+        const bool pipes = fields.size() == PipeRequestFields && !fields.empty() && fields[0] == "EXECPIPE";
+        if (!pipes && (fields.size() != RequestFields || fields[0] != "EXEC"))
         {
             return std::nullopt;
         }
         const std::optional<std::string> command = HexDecode(fields[2]);
         const std::optional<std::string> cwd = HexDecode(fields[3]);
-        const std::optional<long> cols = WholeNumber(fields[4]);
-        const std::optional<long> rows = WholeNumber(fields[5]);
+        const std::optional<long> cols = pipes ? std::optional<long>(DefaultTerminalCols) : WholeNumber(fields[4]);
+        const std::optional<long> rows = pipes ? std::optional<long>(DefaultTerminalRows) : WholeNumber(fields[5]);
         if (!command || !cwd || !cols || !rows || command->size() > MaxExecCommandBytes || cwd->size() > MaxNameBytes * 16 ||
             command->find('\0') != std::string::npos || cwd->find('\0') != std::string::npos)
         {
@@ -156,6 +162,7 @@ namespace Gibson
         const TerminalSize size = ClampSize(*cols, *rows);
         request.cols = size.cols;
         request.rows = size.rows;
+        request.pipes = pipes;
         return request;
     }
 
@@ -178,7 +185,7 @@ namespace Gibson
         return "cd " + quote(directory) + " 2>/dev/null; " + body + "\n";
     }
 
-    std::vector<std::string> RemoteArgv(const std::string& shell, const std::string& script, const std::string& unit, bool useScope)
+    std::vector<std::string> RemoteArgv(const std::string& shell, const std::string& script, const std::string& unit, bool useScope, bool interactive)
     {
         std::vector<std::string> argv;
         if (useScope)
@@ -191,7 +198,16 @@ namespace Gibson
             argv.push_back("--");
         }
         argv.push_back(shell);
-        argv.push_back("-ic");
+        if (interactive)
+        {
+            argv.push_back("-ic");
+        }
+        else
+        {
+            // A login shell: the user's environment (PATH), but no terminal to want.
+            argv.push_back("-l");
+            argv.push_back("-c");
+        }
         argv.push_back(script);
         return argv;
     }
@@ -272,6 +288,11 @@ namespace Gibson
             input.kind = ExecInput::Kind::Hangup;
             return true;
         }
+        if (fields[0] == "EOF")
+        {
+            input.kind = ExecInput::Kind::EndOfInput;
+            return true;
+        }
         return false;
     }
 
@@ -285,6 +306,11 @@ namespace Gibson
         if (fields[0] == "OUT")
         {
             output.kind = ExecOutput::Kind::Data;
+            return ReadChunk(channel, fields, output.data);
+        }
+        if (fields[0] == "ERROUT")
+        {
+            output.kind = ExecOutput::Kind::ErrorData;
             return ReadChunk(channel, fields, output.data);
         }
         if (fields[0] == "EXIT" && fields.size() == 2)
@@ -311,6 +337,8 @@ namespace Gibson
             return channel.WriteFrame({"SIZE", std::to_string(input.size.cols), std::to_string(input.size.rows)});
         case ExecInput::Kind::Hangup:
             return channel.WriteFrame({"HUP"});
+        case ExecInput::Kind::EndOfInput:
+            return channel.WriteFrame({"EOF"});
         }
         return false;
     }
@@ -320,6 +348,10 @@ namespace Gibson
         if (output.kind == ExecOutput::Kind::Data)
         {
             return WriteChunk(channel, "OUT", output.data);
+        }
+        if (output.kind == ExecOutput::Kind::ErrorData)
+        {
+            return WriteChunk(channel, "ERROUT", output.data);
         }
         return channel.WriteFrame({"EXIT", std::to_string(output.exitCode)});
     }

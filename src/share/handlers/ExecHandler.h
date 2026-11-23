@@ -30,4 +30,12 @@ namespace Gibson
     private:
         std::atomic<int> m_running{0};
     };
+
+    // EXECPIPE: a command on pipes, no terminal (ExecRequest::pipes); served as EXEC is.
+    class ExecPipeHandler : public ExecHandler
+    {
+    public:
+        std::string_view Verb() const override { return "EXECPIPE"; }
+        size_t FieldCount() const override { return 4; }
+    };
 }

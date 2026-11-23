@@ -3,10 +3,13 @@
 // Running a command on another computer, as pure encode and parse functions
 // (no network), and the two ends of the stream that carries it.
 //
-//   request   EXEC <name> <command-hex> <cwd-hex> <cols> <rows>
+//   request   EXEC <name> <command-hex> <cwd-hex> <cols> <rows>     in a terminal there
+//             EXECPIPE <name> <command-hex> <cwd-hex>                 on pipes there: no
+//                                                                     terminal, every byte as sent
 //   reply     OK, or ERR <why>
-//   to them   IN <len> + raw bytes, SIZE <cols> <rows>, HUP
-//   to us     OUT <len> + raw bytes, EXIT <code>
+//   to them   IN <len> + raw bytes, SIZE <cols> <rows>, HUP, EOF (the end of its input)
+//   to us     OUT <len> + raw bytes, ERROUT <len> + raw bytes (its standard error, on
+//             pipes), EXIT <code>
 //
 // The command and the folder are hex because a frame's fields have no newlines.
 
@@ -32,6 +35,9 @@ namespace Gibson
     constexpr int DefaultTerminalRows = 24;
     constexpr size_t MaxExecCommandBytes = 64 * 1024;
     constexpr size_t MaxExecNameBytes = 64;
+    // What a computer that cannot run commands on pipes answers EXECPIPE with (Windows);
+    // a computer from before pipes answers "unknown request".
+    constexpr const char* ExecPipesUnsupported = "That computer cannot run commands on pipes.";
 
     struct ExecRequest
     {
@@ -43,6 +49,9 @@ namespace Gibson
         std::string cwd;
         int cols{DefaultTerminalCols};
         int rows{DefaultTerminalRows};
+        // No terminal there: its input, output and error are pipes, so bytes go as they are
+        // (no echo, no Ctrl+C or Ctrl+D in them) and its error comes back apart (EXECPIPE).
+        bool pipes{};
     };
 
     struct TerminalSize
@@ -66,8 +75,10 @@ namespace Gibson
     std::string RemoteScript(const std::string& cwd, const std::string& command, const std::string& shell, const std::string& home);
 
     // The argv that starts `script` in `shell`, inside its own systemd user
-    // scope `unit` when `useScope`.
-    std::vector<std::string> RemoteArgv(const std::string& shell, const std::string& script, const std::string& unit, bool useScope);
+    // scope `unit` when `useScope`: an interactive shell for a terminal, a
+    // login shell (the same environment, no terminal wanted) for pipes.
+    std::vector<std::string> RemoteArgv(const std::string& shell, const std::string& script, const std::string& unit, bool useScope,
+        bool interactive = true);
 
     // The ways a stream frame can go, from the side that reads it.
     struct ExecInput
@@ -77,6 +88,8 @@ namespace Gibson
             Data,
             Size,
             Hangup,
+            // The end of its input (on pipes): it reads end of file, and goes on.
+            EndOfInput,
         };
         Kind kind{Kind::Hangup};
         std::string data;
@@ -88,6 +101,8 @@ namespace Gibson
         enum class Kind
         {
             Data,
+            // What it wrote to its standard error (on pipes).
+            ErrorData,
             Exit,
         };
         Kind kind{Kind::Exit};

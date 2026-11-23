@@ -66,6 +66,28 @@ namespace Gibson
         EXPECT_FALSE(ParseExecRequest(fields));
     }
 
+    TEST(RemoteExec, APipedRequestHasNoWindowAndSurvivesTheWire)
+    {
+        ExecRequest request;
+        request.name = "tar";
+        request.command = "tar xzf -\nls";
+        request.cwd = "~/in";
+        request.pipes = true;
+        const Fields fields = EncodeExecRequest(request);
+        ASSERT_EQ(fields.size(), 4u);
+        EXPECT_EQ(fields[0], "EXECPIPE");
+        const std::optional<ExecRequest> parsed = ParseExecRequest(fields);
+        ASSERT_TRUE(parsed);
+        EXPECT_TRUE(parsed->pipes);
+        EXPECT_EQ(parsed->command, request.command);
+        EXPECT_EQ(parsed->cwd, request.cwd);
+        // A terminal request stays one, and the two forms do not mix.
+        request.pipes = false;
+        EXPECT_FALSE(ParseExecRequest(EncodeExecRequest(request))->pipes);
+        EXPECT_FALSE(ParseExecRequest({"EXECPIPE", "n", "", "", "80", "24"}));
+        EXPECT_FALSE(ParseExecRequest({"EXEC", "n", "", ""}));
+    }
+
     TEST(RemoteExec, TheNameIsMadeSafeToShow)
     {
         ExecRequest request;

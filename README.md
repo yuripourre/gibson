@@ -397,7 +397,11 @@ build/gibson-exec --peer conan --cwd '~/git' -- git status  # quoted: ~ is their
 `--peer` is a computer's name (or just its user, `yuri` for "Yuri on fedora") or the start of its fingerprint. The arguments
 are joined with spaces into one shell command line there, as with ssh. A
 terminal is used when standard input is one (`-t` forces it, `-T` never), and
-typed input goes over. It exits with the command's status, or 70 when it could
+typed input goes over. Without one the command runs on pipes there, in a login
+shell: what is piped in reaches it byte for byte, its end is the command's end
+of input, and its standard error comes back on this one's, so binary streams
+work (`tar czf - dir | build/gibson-exec --peer conan -T 'tar xzf - -C ~/in'`).
+A computer from before pipes runs it in a terminal instead, and says so. It exits with the command's status, or 70 when it could
 not run (not paired, offline, remote commands off there). Allowing remote
 commands is per computer and one way: a computer that leaves it off runs
 nothing for the others, even while it runs commands on them.

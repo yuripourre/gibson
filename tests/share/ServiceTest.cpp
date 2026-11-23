@@ -757,6 +757,7 @@ namespace Gibson
         EXPECT_NE(protocol.bulk.Find({"MKDIR", "x", "y"}), nullptr);
         EXPECT_NE(protocol.bulk.Find({"PUT", "x", "y", "1"}), nullptr);
         EXPECT_NE(protocol.bulk.Find({"EXEC", "n", "", "", "80", "24"}), nullptr);
+        EXPECT_NE(protocol.bulk.Find({"EXECPIPE", "n", "", ""}), nullptr);
         EXPECT_NE(protocol.bulk.Find({"CMDS"}), nullptr);
         EXPECT_NE(protocol.bulk.Find({"GENCAPS"}), nullptr);
         EXPECT_NE(protocol.bulk.Find({"GEN", "", "7b7d", "0"}), nullptr);
@@ -779,6 +780,7 @@ namespace Gibson
         struct Transcript
         {
             std::string output;
+            std::string errors;
             bool exited{};
             int code{-1};
             std::atomic<bool> finished{false};
@@ -820,7 +822,7 @@ namespace Gibson
                                 code = out.exitCode;
                                 break;
                             }
-                            output += out.data;
+                            (out.kind == ExecOutput::Kind::ErrorData ? errors : output) += out.data;
                         }
                         finished = true;
                     });
@@ -868,6 +870,70 @@ namespace Gibson
         ASSERT_TRUE(TestSupport::RunUntil([&] { return transcript.finished.load(); }, WaitMs));
         EXPECT_NE(transcript.output.find("got:ping"), std::string::npos);
         EXPECT_NE(transcript.output.find("30 100"), std::string::npos) << transcript.output;
+        EXPECT_EQ(transcript.code, 0);
+    }
+
+    TEST(Service, OnPipesEveryByteReachesTheCommandAndItsErrorComesBackApart)
+    {
+        PairedPair pair;
+        ASSERT_TRUE(pair.Pair());
+        Transcript transcript;
+        ExecRequest request;
+        request.name = "bytes";
+        request.pipes = true;
+        // Every byte value, Ctrl+C and Ctrl+D among them, as hex: a terminal would have eaten them.
+        request.command = "od -An -v -tx1 | tr -d ' \\n'; echo oops >&2; exit 4";
+        transcript.Start(pair.a, pair.b, request);
+        ASSERT_TRUE(TestSupport::RunUntil([&] { return transcript.opened; }, WaitMs));
+        ASSERT_TRUE(transcript.stream);
+        std::string bytes;
+        std::string hex;
+        for (int b = 0; b < 256; b++)
+        {
+            bytes.push_back(static_cast<char>(b));
+            char two[3];
+            std::snprintf(two, sizeof two, "%02x", b);
+            hex += two;
+        }
+        ExecInput data;
+        data.kind = ExecInput::Kind::Data;
+        data.data = bytes;
+        ASSERT_TRUE(transcript.stream->Write(data));
+        ExecInput end;
+        end.kind = ExecInput::Kind::EndOfInput;
+        ASSERT_TRUE(transcript.stream->Write(end));
+        ASSERT_TRUE(TestSupport::RunUntil([&] { return transcript.finished.load(); }, WaitMs));
+        EXPECT_EQ(transcript.output, hex);
+        EXPECT_EQ(transcript.errors, "oops\n");
+        EXPECT_EQ(transcript.code, 4);
+    }
+
+    TEST(Service, OnPipesInputTheCommandNoLongerReadsIsDropped)
+    {
+        PairedPair pair;
+        ASSERT_TRUE(pair.Pair());
+        Transcript transcript;
+        ExecRequest request;
+        request.name = "first";
+        request.pipes = true;
+        // It reads one byte and closes its input: what is sent after is dropped, and it goes on.
+        request.command = "head -c 1; exec 0<&-; sleep 0.3; echo done";
+        transcript.Start(pair.a, pair.b, request);
+        ASSERT_TRUE(TestSupport::RunUntil([&] { return transcript.opened; }, WaitMs));
+        ASSERT_TRUE(transcript.stream);
+        // A megabyte, past any pipe's buffer, in chunks as gibson-exec sends them.
+        ExecInput data;
+        data.kind = ExecInput::Kind::Data;
+        data.data = std::string(4096, 'x');
+        for (int i = 0; i < 256; i++)
+        {
+            transcript.stream->Write(data);
+        }
+        ExecInput end;
+        end.kind = ExecInput::Kind::EndOfInput;
+        transcript.stream->Write(end);
+        ASSERT_TRUE(TestSupport::RunUntil([&] { return transcript.finished.load(); }, WaitMs));
+        EXPECT_EQ(transcript.output, "xdone\n");
         EXPECT_EQ(transcript.code, 0);
     }
 

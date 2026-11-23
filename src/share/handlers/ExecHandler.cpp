@@ -44,83 +44,10 @@ namespace Gibson
         constexpr const char* CannotStart = "Cannot start the command there.";
 
 #ifndef _WIN32
-        // A command running in a pty of its own, in a session of its own.
-        class Pty
+        // A command started in a session of its own: how it ended, and ending it.
+        class Child
         {
         public:
-            ~Pty()
-            {
-                if (m_master >= 0)
-                {
-                    close(m_master);
-                }
-            }
-
-            bool Start(const std::vector<std::string>& args, const TerminalSize& size)
-            {
-                // Everything the child needs is made before the fork: only
-                // async-signal-safe calls may run between fork and exec.
-                std::vector<char*> argv;
-                for (const std::string& arg : args)
-                {
-                    argv.push_back(const_cast<char*>(arg.c_str()));
-                }
-                argv.push_back(nullptr);
-                gchar** environment = g_get_environ();
-                environment = g_environ_setenv(environment, "TERM", TerminalType, TRUE);
-                environment = g_environ_setenv(environment, "COLORTERM", ColorTerminal, TRUE);
-
-                winsize window{};
-                window.ws_col = static_cast<unsigned short>(size.cols);
-                window.ws_row = static_cast<unsigned short>(size.rows);
-                m_pid = forkpty(&m_master, nullptr, nullptr, &window);
-                if (m_pid == 0)
-                {
-                    execvpe(argv[0], argv.data(), environment);
-                    _exit(ExecFailedStatus);
-                }
-                g_strfreev(environment);
-                if (m_pid < 0)
-                {
-                    return false;
-                }
-                const int flags = fcntl(m_master, F_GETFL);
-                fcntl(m_master, F_SETFL, flags | O_NONBLOCK);
-                return true;
-            }
-
-            int Master() const { return m_master; }
-
-            void Resize(const TerminalSize& size) const
-            {
-                winsize window{};
-                window.ws_col = static_cast<unsigned short>(size.cols);
-                window.ws_row = static_cast<unsigned short>(size.rows);
-                ioctl(m_master, TIOCSWINSZ, &window);
-            }
-
-            // Writes it all, giving up when `stop` is set.
-            bool Feed(const std::string& data, const std::atomic<bool>& stop) const
-            {
-                size_t done = 0;
-                while (done < data.size() && !stop)
-                {
-                    const ssize_t put = write(m_master, data.data() + done, data.size() - done);
-                    if (put > 0)
-                    {
-                        done += static_cast<size_t>(put);
-                        continue;
-                    }
-                    if (put < 0 && errno != EAGAIN && errno != EINTR)
-                    {
-                        return false;
-                    }
-                    pollfd wait{m_master, POLLOUT, 0};
-                    poll(&wait, 1, PollMs);
-                }
-                return done == data.size();
-            }
-
             // True when the command has ended; `status` is its exit code.
             bool Reap(int& status)
             {
@@ -171,12 +98,314 @@ namespace Gibson
                 m_reaped = true;
             }
 
-        private:
-            int m_master{-1};
+        protected:
             pid_t m_pid{};
+
+        private:
             bool m_reaped{};
             int m_status{};
         };
+
+        // Everything a child needs, made before the fork: only async-signal-safe
+        // calls may run between fork and exec.
+        struct Launch
+        {
+            explicit Launch(const std::vector<std::string>& args, bool terminal)
+            {
+                for (const std::string& arg : args)
+                {
+                    argv.push_back(const_cast<char*>(arg.c_str()));
+                }
+                argv.push_back(nullptr);
+                environment = g_get_environ();
+                if (terminal)
+                {
+                    environment = g_environ_setenv(environment, "TERM", TerminalType, TRUE);
+                    environment = g_environ_setenv(environment, "COLORTERM", ColorTerminal, TRUE);
+                }
+            }
+            ~Launch() { g_strfreev(environment); }
+            Launch(const Launch&) = delete;
+            Launch& operator=(const Launch&) = delete;
+
+            std::vector<char*> argv;
+            gchar** environment{};
+        };
+
+        void NonBlocking(int fd)
+        {
+            fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK);
+        }
+
+        // A command running in a pty of its own, in a session of its own.
+        class Pty : public Child
+        {
+        public:
+            ~Pty()
+            {
+                if (m_master >= 0)
+                {
+                    close(m_master);
+                }
+            }
+
+            bool Start(const std::vector<std::string>& args, const TerminalSize& size)
+            {
+                const Launch launch(args, true);
+                winsize window{};
+                window.ws_col = static_cast<unsigned short>(size.cols);
+                window.ws_row = static_cast<unsigned short>(size.rows);
+                m_pid = forkpty(&m_master, nullptr, nullptr, &window);
+                if (m_pid == 0)
+                {
+                    execvpe(launch.argv[0], launch.argv.data(), launch.environment);
+                    _exit(ExecFailedStatus);
+                }
+                if (m_pid < 0)
+                {
+                    return false;
+                }
+                NonBlocking(m_master);
+                return true;
+            }
+
+            // A terminal's input has no end but the session's.
+            void CloseInput() {}
+
+            int Master() const { return m_master; }
+
+            void Resize(const TerminalSize& size) const
+            {
+                winsize window{};
+                window.ws_col = static_cast<unsigned short>(size.cols);
+                window.ws_row = static_cast<unsigned short>(size.rows);
+                ioctl(m_master, TIOCSWINSZ, &window);
+            }
+
+            // Writes it all, giving up when `stop` is set.
+            bool Feed(const std::string& data, const std::atomic<bool>& stop) const
+            {
+                size_t done = 0;
+                while (done < data.size() && !stop)
+                {
+                    const ssize_t put = write(m_master, data.data() + done, data.size() - done);
+                    if (put > 0)
+                    {
+                        done += static_cast<size_t>(put);
+                        continue;
+                    }
+                    if (put < 0 && errno != EAGAIN && errno != EINTR)
+                    {
+                        return false;
+                    }
+                    pollfd wait{m_master, POLLOUT, 0};
+                    poll(&wait, 1, PollMs);
+                }
+                return done == data.size();
+            }
+
+        private:
+            int m_master{-1};
+        };
+
+        // A command on pipes, in a session of its own: no terminal, so what is sent
+        // reaches it byte for byte, and its error comes back apart from its output.
+        class Piped : public Child
+        {
+        public:
+            ~Piped()
+            {
+                for (int fd : {m_in, m_out, m_err})
+                {
+                    if (fd >= 0)
+                    {
+                        close(fd);
+                    }
+                }
+            }
+
+            bool Start(const std::vector<std::string>& args, const TerminalSize&)
+            {
+                const Launch launch(args, false);
+                int in[2] = {-1, -1}, out[2] = {-1, -1}, err[2] = {-1, -1};
+                auto shut = [](int (&pair)[2]) {
+                    for (int& fd : pair)
+                    {
+                        if (fd >= 0)
+                        {
+                            close(fd);
+                            fd = -1;
+                        }
+                    }
+                };
+                if (pipe2(in, O_CLOEXEC) != 0 || pipe2(out, O_CLOEXEC) != 0 || pipe2(err, O_CLOEXEC) != 0)
+                {
+                    shut(in);
+                    shut(out);
+                    shut(err);
+                    return false;
+                }
+                m_pid = fork();
+                if (m_pid == 0)
+                {
+                    // Its own session, so hanging up and killing reach all it started.
+                    setsid();
+                    sigset_t none;
+                    sigemptyset(&none);
+                    sigprocmask(SIG_SETMASK, &none, nullptr);
+                    signal(SIGPIPE, SIG_DFL);
+                    dup2(in[0], STDIN_FILENO);
+                    dup2(out[1], STDOUT_FILENO);
+                    dup2(err[1], STDERR_FILENO);
+                    execvpe(launch.argv[0], launch.argv.data(), launch.environment);
+                    _exit(ExecFailedStatus);
+                }
+                close(in[0]);
+                close(out[1]);
+                close(err[1]);
+                if (m_pid < 0)
+                {
+                    close(in[1]);
+                    close(out[0]);
+                    close(err[0]);
+                    return false;
+                }
+                m_in = in[1];
+                m_out = out[0];
+                m_err = err[0];
+                NonBlocking(m_in);
+                NonBlocking(m_out);
+                NonBlocking(m_err);
+                return true;
+            }
+
+            int Out() const { return m_out; }
+            int Err() const { return m_err; }
+
+            // Pipes have no window.
+            void Resize(const TerminalSize&) const {}
+
+            // Writes it all, giving up when `stop` is set. Input the command no longer
+            // reads (it closed its input) is dropped, and the command goes on.
+            bool Feed(const std::string& data, const std::atomic<bool>& stop) const
+            {
+                size_t done = 0;
+                while (m_in >= 0 && done < data.size() && !stop)
+                {
+                    // A reader gone is EPIPE, not a SIGPIPE: GLib's sockets ignore that signal
+                    // for the whole process, and Gibson talks through them before any of this runs.
+                    const ssize_t put = write(m_in, data.data() + done, data.size() - done);
+                    if (put > 0)
+                    {
+                        done += static_cast<size_t>(put);
+                        continue;
+                    }
+                    if (put < 0 && errno == EPIPE)
+                    {
+                        return true;
+                    }
+                    if (put < 0 && errno != EAGAIN && errno != EINTR)
+                    {
+                        return false;
+                    }
+                    pollfd wait{m_in, POLLOUT, 0};
+                    poll(&wait, 1, PollMs);
+                }
+                return true;
+            }
+
+            // The end of its input: it reads end of file.
+            void CloseInput()
+            {
+                if (m_in >= 0)
+                {
+                    close(m_in);
+                    m_in = -1;
+                }
+            }
+
+        private:
+            int m_in{-1};
+            int m_out{-1};
+            int m_err{-1};
+        };
+
+        // Sends what a piped command writes to its output and its error, until both
+        // close and it has ended, or the other side goes. True when it ended by itself.
+        bool Pump(Piped& run, Channel& channel, const std::atomic<bool>& peerGone, int& status)
+        {
+            std::vector<char> buffer(MaxExecChunkBytes);
+            bool open[2] = {true, true};
+            const ExecOutput::Kind kinds[2] = {ExecOutput::Kind::Data, ExecOutput::Kind::ErrorData};
+            bool failed = false;
+            // Forwards what one stream has now; false when it has nothing more now.
+            auto forward = [&](int which) {
+                const int fd = which == 0 ? run.Out() : run.Err();
+                const ssize_t got = read(fd, buffer.data(), buffer.size());
+                if (got > 0)
+                {
+                    ExecOutput out;
+                    out.kind = kinds[which];
+                    out.data.assign(buffer.data(), static_cast<size_t>(got));
+                    failed = !WriteExecOutput(channel, out);
+                    return !failed;
+                }
+                if (got < 0 && (errno == EAGAIN || errno == EINTR))
+                {
+                    return false;
+                }
+                open[which] = false;
+                return false;
+            };
+            while (!peerGone && !failed && (open[0] || open[1]))
+            {
+                pollfd wait[2];
+                int which[2];
+                nfds_t count = 0;
+                for (int k = 0; k < 2; k++)
+                {
+                    if (open[k])
+                    {
+                        wait[count] = {k == 0 ? run.Out() : run.Err(), POLLIN, 0};
+                        which[count++] = k;
+                    }
+                }
+                if (poll(wait, count, PollMs) > 0)
+                {
+                    for (nfds_t i = 0; i < count; i++)
+                    {
+                        if (wait[i].revents != 0)
+                        {
+                            while (forward(which[i]))
+                            {
+                            }
+                        }
+                    }
+                    continue;
+                }
+                // Ended, while something it started still holds its output: what is left, then on.
+                if (run.Reap(status))
+                {
+                    for (int k = 0; k < 2; k++)
+                    {
+                        while (open[k] && forward(k))
+                        {
+                        }
+                    }
+                    break;
+                }
+            }
+            if (peerGone || failed)
+            {
+                return false;
+            }
+            // Its output closed: it ends when it ends, as it would over ssh.
+            while (!peerGone && !run.Reap(status))
+            {
+                std::this_thread::sleep_for(std::chrono::milliseconds(ExitPollMs));
+            }
+            return !peerGone;
+        }
 
         // Sends what the command wrote, until it ends or the other side goes.
         // True when the command ended by itself.
@@ -369,6 +598,9 @@ namespace Gibson
                 m_reaped = true;
             }
 
+            // A console's input has no end but the session's.
+            void CloseInput() {}
+
             bool Pending() const
             {
                 DWORD available = 0;
@@ -453,8 +685,10 @@ namespace Gibson
         }
 #endif
 
-        // Reads what the other computer types into `pty`.
-        void ReadInput(Pty& pty, Channel& channel, std::atomic<bool>& gone)
+        // Reads what the other computer sends into the command: typed into its terminal,
+        // or straight into its input on pipes.
+        template <typename Runner>
+        void ReadInput(Runner& run, Channel& channel, std::atomic<bool>& gone)
         {
             ExecInput input;
             while (!gone && ReadExecInput(channel, input))
@@ -465,9 +699,13 @@ namespace Gibson
                 }
                 if (input.kind == ExecInput::Kind::Size)
                 {
-                    pty.Resize(input.size);
+                    run.Resize(input.size);
                 }
-                else if (!pty.Feed(input.data, gone))
+                else if (input.kind == ExecInput::Kind::EndOfInput)
+                {
+                    run.CloseInput();
+                }
+                else if (!run.Feed(input.data, gone))
                 {
                     break;
                 }
@@ -499,10 +737,64 @@ namespace Gibson
         return written ? BulkNext::Continue : BulkNext::End;
     }
 
+    namespace
+    {
+        // Runs the request on `run` (a terminal, or pipes) and streams it to the other computer.
+        template <typename Runner>
+        BulkNext Serve(Runner& run, BulkSession& session, const ExecRequest& request)
+        {
+            Channel& channel = session.channel;
+            const ExecSettings& settings = session.services.exec;
+            const std::string shell = ChooseShell(g_getenv("SHELL"));
+#ifdef _WIN32
+            const std::string unit = "gibson-remote-" + std::to_string(GetCurrentProcessId()) + "-" + std::to_string(++g_unitCounter);
+#else
+            const std::string unit = "gibson-remote-" + std::to_string(getpid()) + "-" + std::to_string(++g_unitCounter);
+#endif
+            const std::string script = RemoteScript(request.cwd, request.command, shell, g_get_home_dir());
+#ifdef _WIN32
+            const std::vector<std::string> argv = {shell, "-NoLogo", request.command.empty() ? "-NoExit" : "-NoProfile", "-Command", script};
+            if (!run.Start(argv, {request.cols, request.rows}))
+#else
+            if (!run.Start(RemoteArgv(shell, script, unit, settings.useScope, !request.pipes), {request.cols, request.rows}))
+#endif
+            {
+                channel.WriteFrame({"ERR", CannotStart});
+                return BulkNext::Continue;
+            }
+            if (settings.started)
+            {
+                settings.started(session.peer, request.name);
+            }
+            // Nothing times out while the command is quiet: the keepalive ends dead links.
+            channel.SetIdleForever();
+
+            std::atomic<bool> gone{false};
+            int status = 0;
+            bool ended = false;
+            if (channel.WriteFrame({"OK"}))
+            {
+                std::thread reader([&] { ReadInput(run, channel, gone); });
+                ended = Pump(run, channel, gone, status);
+                if (ended)
+                {
+                    ExecOutput out;
+                    out.kind = ExecOutput::Kind::Exit;
+                    out.exitCode = status;
+                    WriteExecOutput(channel, out);
+                }
+                gone = true;
+                channel.Close();
+                reader.join();
+            }
+            run.Stop(unit, settings.useScope);
+            return BulkNext::End;
+        }
+    }
+
     BulkNext ExecHandler::Handle(BulkSession& session, const Fields& request)
     {
         Channel& channel = session.channel;
-        const ExecSettings& settings = session.services.exec;
         // Whether remote commands are on is the plugin's gate (ExecPlugin).
         const std::optional<ExecRequest> parsed = ParseExecRequest(request);
         if (!parsed)
@@ -516,51 +808,17 @@ namespace Gibson
             return BulkNext::Continue;
         }
         RunningCount counted(m_running);
-
-        const std::string shell = ChooseShell(g_getenv("SHELL"));
-#ifdef _WIN32
-        const std::string unit = "gibson-remote-" + std::to_string(GetCurrentProcessId()) + "-" + std::to_string(++g_unitCounter);
-#else
-        const std::string unit = "gibson-remote-" + std::to_string(getpid()) + "-" + std::to_string(++g_unitCounter);
-#endif
-        const std::string script = RemoteScript(parsed->cwd, parsed->command, shell, g_get_home_dir());
-        Pty pty;
-#ifdef _WIN32
-        const std::vector<std::string> argv = {shell, "-NoLogo", parsed->command.empty() ? "-NoExit" : "-NoProfile", "-Command", script};
-        if (!pty.Start(argv, {parsed->cols, parsed->rows}))
-#else
-        if (!pty.Start(RemoteArgv(shell, script, unit, settings.useScope), {parsed->cols, parsed->rows}))
-#endif
+        if (parsed->pipes)
         {
-            channel.WriteFrame({"ERR", CannotStart});
+#ifdef _WIN32
+            channel.WriteFrame({"ERR", ExecPipesUnsupported});
             return BulkNext::Continue;
+#else
+            Piped piped;
+            return Serve(piped, session, *parsed);
+#endif
         }
-        if (settings.started)
-        {
-            settings.started(session.peer, parsed->name);
-        }
-        // Nothing times out while the command is quiet: the keepalive ends dead links.
-        channel.SetIdleForever();
-
-        std::atomic<bool> gone{false};
-        int status = 0;
-        bool ended = false;
-        if (channel.WriteFrame({"OK"}))
-        {
-            std::thread reader([&] { ReadInput(pty, channel, gone); });
-            ended = Pump(pty, channel, gone, status);
-            if (ended)
-            {
-                ExecOutput out;
-                out.kind = ExecOutput::Kind::Exit;
-                out.exitCode = status;
-                WriteExecOutput(channel, out);
-            }
-            gone = true;
-            channel.Close();
-            reader.join();
-        }
-        pty.Stop(unit, settings.useScope);
-        return BulkNext::End;
+        Pty pty;
+        return Serve(pty, session, *parsed);
     }
 }
