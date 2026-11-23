@@ -351,8 +351,9 @@ jobs and updates, as its `gibson.conf` allows them), with no window, GL, GTK or
 GNOME. What the desktop would show goes to its log.
 
 ```sh
-make install-headless                        # build (headless where there is no GTK 4), install, enable and start the service
-sudo loginctl enable-linger $USER            # once: keep it running with nobody logged in, and start it at boot
+./install.sh --headless                      # the packages (Fedora, Rocky, Alma, Debian, Ubuntu), lingering, then make install-headless
+make install-headless                        # or by hand: build (headless where there is no GTK 4), install, enable and start the service
+sudo loginctl enable-linger $USER            # once, by hand: keep it running with nobody logged in, and start it at boot
 journalctl --user -u gibson-headless -f      # its log
 gibson-headless status                       # its name, fingerprint, port, what it allows, who it is paired with
 ```

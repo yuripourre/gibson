@@ -2,11 +2,15 @@
 # Installs everything Gibson needs, then builds and installs it.
 #
 #   ./install.sh              packages, then `make install` (binaries in ~/.local, GNOME extension)
-#   ./install.sh --deps-only  packages only
+#   ./install.sh --headless   for a computer with no screen: fewer packages (no GTK), then
+#                             `make install-headless` (the gibson-headless user service, kept
+#                             running with nobody logged in)
+#   ./install.sh --deps-only  packages only (with --headless: the headless ones)
 #
-# Fedora, and systems whose os-release says they are Fedora-like. On Windows,
-# from an MSYS2 UCRT64 shell, the same script installs the pacman packages
-# from the README and then runs `make install`.
+# Fedora, and systems whose os-release says they are Fedora-like; with
+# --headless also Debian and Ubuntu. On Windows, from an MSYS2 UCRT64 shell,
+# the same script installs the pacman packages from the README and then runs
+# `make install`.
 #
 # The first install still needs one logout before the extension can start
 # Gibson as the desktop. `make install` prints that step. Run this again
@@ -15,7 +19,8 @@
 
 set -euo pipefail
 
-readonly ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# (Sent on stdin, as vps-install.sh does for the packages, it has no file: then here.)
+readonly ROOT=$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)
 readonly EXT_UUID='gibson@yuripourre.github.com'
 
 # What `make deps-check` and `make install` need. The -devel packages pull in
@@ -39,6 +44,34 @@ readonly FEDORA_PACKAGES=(
     tmux
 )
 
+# With --headless: what `make install-headless HEADLESS=ON` needs, no display
+# libraries; rsync is how vps-install.sh and `make remote-update` send the source.
+readonly FEDORA_HEADLESS_PACKAGES=(
+    glib2-devel
+    gdk-pixbuf2-devel
+    openssl-devel
+    glib-networking
+    cmake
+    ninja-build
+    gcc-c++
+    make
+    pkgconf-pkg-config
+    python3
+    rsync
+)
+readonly DEBIAN_HEADLESS_PACKAGES=(
+    build-essential
+    cmake
+    ninja-build
+    pkg-config
+    libglib2.0-dev
+    libgdk-pixbuf-2.0-dev
+    libssl-dev
+    glib-networking
+    python3
+    rsync
+)
+
 # MSYS2 UCRT64, the same set as the README's pacman line, plus Python for
 # setup-generate. MINGW_PACKAGE_PREFIX is set by the UCRT64 shell.
 readonly MSYS_TOOLS=(make python)
@@ -47,13 +80,15 @@ say() { printf '==> %s\n' "$*"; }
 die() { printf 'install: %s\n' "$*" >&2; exit 1; }
 
 usage() {
-    sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'
 }
 
 deps_only=0
+headless=0
 for arg in "$@"; do
     case $arg in
         --deps-only) deps_only=1 ;;
+        --headless) headless=1 ;;
         -h | --help) usage; exit 0 ;;
         *) die "unknown argument: $arg (see --help)" ;;
     esac
@@ -75,18 +110,12 @@ as_root() {
 }
 
 install_fedora_packages() {
-    [[ -f /etc/os-release ]] || die "no /etc/os-release; this script installs packages on Fedora"
-    # shellcheck source=/dev/null
-    . /etc/os-release
-    local like=${ID_LIKE:-}
-    if [[ ${ID:-} != fedora && $like != *fedora* ]]; then
-        die "package install is written for Fedora (this system is ${ID:-unknown}). On Fedora: sudo dnf install ${FEDORA_PACKAGES[*]}"
-    fi
+    local wanted=("$@")
     command -v dnf >/dev/null || die "dnf is not installed"
     command -v rpm >/dev/null || die "rpm is not installed"
 
     local missing=() pkg
-    for pkg in "${FEDORA_PACKAGES[@]}"; do
+    for pkg in "${wanted[@]}"; do
         rpm -q --quiet "$pkg" || missing+=("$pkg")
     done
     if [[ ${#missing[@]} -eq 0 ]]; then
@@ -95,6 +124,43 @@ install_fedora_packages() {
     fi
     say "installing ${missing[*]}"
     as_root dnf install -y "${missing[@]}"
+}
+
+install_debian_packages() {
+    local wanted=("$@")
+    command -v apt-get >/dev/null || die "apt-get is not installed"
+    local missing=() pkg
+    for pkg in "${wanted[@]}"; do
+        dpkg-query -W -f='${Status}' "$pkg" 2>/dev/null | grep -q 'install ok installed' || missing+=("$pkg")
+    done
+    if [[ ${#missing[@]} -eq 0 ]]; then
+        say "packages already installed"
+        return
+    fi
+    say "installing ${missing[*]}"
+    as_root env DEBIAN_FRONTEND=noninteractive apt-get update -q
+    as_root env DEBIAN_FRONTEND=noninteractive apt-get install -y -q "${missing[@]}"
+}
+
+install_linux_packages() {
+    [[ -f /etc/os-release ]] || die "no /etc/os-release; this script installs packages on Fedora (and, with --headless, Debian and Ubuntu)"
+    # shellcheck source=/dev/null
+    . /etc/os-release
+    local family=" ${ID:-} ${ID_LIKE:-} "
+    if [[ $family == *" fedora "* || $family == *" rhel "* ]]; then
+        if [[ $headless -eq 1 ]]; then
+            install_fedora_packages "${FEDORA_HEADLESS_PACKAGES[@]}"
+        elif [[ $family == *" fedora "* ]]; then
+            install_fedora_packages "${FEDORA_PACKAGES[@]}"
+        else
+            die "the desktop is built on Fedora (this system is ${ID:-unknown}); for a computer with no screen: ./install.sh --headless"
+        fi
+    elif [[ $family == *" debian "* || $family == *" ubuntu "* ]]; then
+        [[ $headless -eq 1 ]] || die "on ${ID:-this system} only the headless Gibson is set up here: ./install.sh --headless"
+        install_debian_packages "${DEBIAN_HEADLESS_PACKAGES[@]}"
+    else
+        die "package install is written for Fedora (and, with --headless, Debian and Ubuntu); this system is ${ID:-unknown}. On Fedora: sudo dnf install ${FEDORA_PACKAGES[*]}"
+    fi
 }
 
 install_msys_packages() {
@@ -118,10 +184,23 @@ install_msys_packages() {
 
 install_packages() {
     if [[ $msys -eq 1 ]]; then
+        [[ $headless -eq 0 ]] || die "gibson-headless is for Linux"
         install_msys_packages
     else
-        install_fedora_packages
+        install_linux_packages
     fi
+}
+
+install_headless() {
+    cd "$ROOT"
+    make deps-check HEADLESS=ON
+    # Its service runs with nobody logged in, and starts at boot.
+    local user=${USER:-$(id -un)}
+    if command -v loginctl >/dev/null && [[ $(loginctl show-user "$user" -p Linger --value 2>/dev/null) != yes ]]; then
+        say "keeping $user's services running with nobody logged in (loginctl enable-linger)"
+        as_root loginctl enable-linger "$user" || say "could not; run: sudo loginctl enable-linger $user"
+    fi
+    make install-headless HEADLESS=ON
 }
 
 install_gibson() {
@@ -137,6 +216,8 @@ install_gibson() {
 }
 
 install_packages
-if [[ $deps_only -eq 0 ]]; then
+if [[ $deps_only -eq 0 && $headless -eq 1 ]]; then
+    install_headless
+elif [[ $deps_only -eq 0 ]]; then
     install_gibson
 fi

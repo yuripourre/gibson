@@ -138,24 +138,9 @@ fi
 
 # ---- 2. Packages ----
 say_step 2 "Installing the build tools there"
-# shellcheck disable=SC2016
-as_login $sudo bash -s <<'EOF' || fail "Could not install the packages there (see the log)."
-set -e
-. /etc/os-release
-like=" ${ID:-} ${ID_LIKE:-} "
-if command -v apt-get >/dev/null && [[ $like == *" debian "* || $like == *" ubuntu "* ]]; then
-    export DEBIAN_FRONTEND=noninteractive
-    apt-get update -q
-    apt-get install -y -q build-essential cmake ninja-build pkg-config libglib2.0-dev libgdk-pixbuf-2.0-dev \
-        libssl-dev glib-networking python3 rsync
-elif command -v dnf >/dev/null; then
-    dnf install -y -q gcc-c++ make cmake ninja-build pkgconf-pkg-config glib2-devel gdk-pixbuf2-devel \
-        openssl-devel glib-networking python3 rsync
-else
-    echo "Not a system this knows (${PRETTY_NAME:-unknown}): Ubuntu, Debian, Fedora, Rocky and Alma are."
-    exit 1
-fi
-EOF
+# install.sh's headless set, the same as on a computer set up by hand; it runs as root there.
+as_login $sudo bash -s -- --headless --deps-only <"$source_dir/install.sh" ||
+    fail "Could not install the packages there: Ubuntu, Debian, Fedora, Rocky and Alma are known (see the log)."
 
 # ---- 3. The user, lingering, the firewall, swap ----
 say_step 3 "Preparing the $vps_user account and opening port $GIBSON_PORT"
