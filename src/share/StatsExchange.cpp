@@ -171,6 +171,29 @@ namespace Gibson
         m_links.SendToSubscribers(EncodeWebPort(port));
     }
 
+    void StatsExchange::SetCpuTemp(int celsius)
+    {
+        {
+            std::lock_guard lock(m_mutex);
+            if (m_cpuTemp == celsius)
+            {
+                return;
+            }
+            m_cpuTemp = celsius;
+        }
+        m_links.SendToSubscribers(EncodeCpuTemp(celsius));
+    }
+
+    std::optional<Fields> StatsExchange::SharedCpuTempFrame() const
+    {
+        std::lock_guard lock(m_mutex);
+        if (m_cpuTemp == 0)
+        {
+            return std::nullopt;
+        }
+        return EncodeCpuTemp(m_cpuTemp);
+    }
+
     void StatsExchange::SetPrismModel(const std::string& key)
     {
         {

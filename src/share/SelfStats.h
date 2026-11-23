@@ -36,6 +36,12 @@ namespace Gibson
     // machine shape (cores, memory size, disks), or a number moved a threshold.
     bool WorthSending(const PeerStats& sent, const PeerStats& next);
 
+    // The CPU temperature watchers are told, in 5 °C steps, from `celsius` (0: none): it
+    // moves only when the reading is a whole step away from what was told, so a
+    // reading on a step's edge does not send every second.
+    constexpr int CpuTempStep = 5;
+    int SteppedCpuTemp(int told, double celsius);
+
     class ShareService;
 
     // Hands each snapshot on to the computers watching this one, as the
@@ -49,6 +55,7 @@ namespace Gibson
 
     private:
         PeerStats m_sent;
+        int m_celsius{};
         std::vector<int> m_installedPorts;
         double m_installedCheckedAt{};
     };

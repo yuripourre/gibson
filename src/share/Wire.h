@@ -64,6 +64,13 @@ namespace Gibson
     Fields EncodeWebPort(uint16_t port);
     std::optional<uint16_t> ParseWebPort(const Fields& fields);
 
+    // A CPUTEMP frame says how hot a computer's CPU is (°C, whole; 0: it cannot tell).
+    // Its own frame, beside STATS: an older Gibson ignores it, where a longer STATS
+    // would make it drop the stats.
+    constexpr int MaxCpuCelsius = 150;
+    Fields EncodeCpuTemp(int celsius);
+    std::optional<int> ParseCpuTemp(const Fields& fields);
+
     // A PRISMMODEL frame says which model a computer stands on its CPU prism:
     // the key of its mesh (64 lowercase hex, its SHA-256), or none for a plain
     // prism. Its own frame, so an older Gibson passes it by; fields past the

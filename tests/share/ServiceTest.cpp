@@ -475,6 +475,18 @@ namespace Gibson
         ASSERT_TRUE(TestSupport::RunUntil([&] { return pair.a.Other()->webPort == 0; }, WaitMs));
     }
 
+    TEST(Service, TheCpuTemperatureReachesWatchersAndComesWithTheSubscription)
+    {
+        PairedPair pair;
+        ASSERT_TRUE(pair.Pair());
+        // Told before anyone watches: it comes when they start.
+        pair.b.service->SetLocalCpuTemp(70);
+        pair.a.service->SetWatching(true);
+        ASSERT_TRUE(TestSupport::RunUntil([&] { return pair.a.Other() && pair.a.Other()->celsius == 70; }, WaitMs));
+        pair.b.service->SetLocalCpuTemp(55);
+        ASSERT_TRUE(TestSupport::RunUntil([&] { return pair.a.Other()->celsius == 55; }, WaitMs));
+    }
+
     TEST(Service, ThePrismModelReachesWatchersAndItsMeshIsServedAlone)
     {
         PairedPair pair;

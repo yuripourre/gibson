@@ -151,4 +151,17 @@ namespace Gibson
         next.ports.push_back({11434, PortListening});
         EXPECT_TRUE(WorthSending(sent, next));
     }
+
+    TEST(SteppedCpuTemp, MovesInWholeStepsAndHoldsOnAnEdge)
+    {
+        EXPECT_EQ(SteppedCpuTemp(0, 0), 0);
+        EXPECT_EQ(SteppedCpuTemp(0, 62.4), 60);
+        // Around 62.5 the rounding would flip every second: it holds what was told.
+        EXPECT_EQ(SteppedCpuTemp(60, 62.6), 60);
+        EXPECT_EQ(SteppedCpuTemp(60, 64.9), 60);
+        EXPECT_EQ(SteppedCpuTemp(60, 65.1), 65);
+        EXPECT_EQ(SteppedCpuTemp(65, 58.0), 60);
+        // The sensor went away.
+        EXPECT_EQ(SteppedCpuTemp(65, 0), 0);
+    }
 }

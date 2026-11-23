@@ -27,6 +27,10 @@ namespace Gibson
         {
             session.link.Enqueue(*web);
         }
+        if (const auto heat = session.services.stats.SharedCpuTempFrame())
+        {
+            session.link.Enqueue(*heat);
+        }
         session.link.Enqueue(session.services.stats.SharedPrismModelFrame());
         ControlServices& services = session.services;
         session.Post([&services, peer = session.peer] {
@@ -121,6 +125,20 @@ namespace Gibson
                 if (services.events.webPort)
                 {
                     services.events.webPort(peer, port);
+                }
+            });
+        }
+    }
+
+    void CpuTempHandler::Handle(ControlSession& session, const Fields& frame)
+    {
+        if (const auto celsius = ParseCpuTemp(frame))
+        {
+            ControlServices& services = session.services;
+            session.Post([&services, peer = session.peer, celsius = *celsius] {
+                if (services.events.cpuTemp)
+                {
+                    services.events.cpuTemp(peer, celsius);
                 }
             });
         }

@@ -116,6 +116,20 @@ namespace Gibson
         return false;
     }
 
+    int SteppedCpuTemp(int told, double celsius)
+    {
+        if (celsius <= 0)
+        {
+            return 0;
+        }
+        if (told > 0 && std::abs(celsius - told) < CpuTempStep)
+        {
+            return told;
+        }
+        const int stepped = static_cast<int>(std::lround(celsius / CpuTempStep)) * CpuTempStep;
+        return std::clamp(stepped, CpuTempStep, MaxCpuCelsius);
+    }
+
     std::vector<PeerPortName> PortNames(const PeerStats& stats, const SystemSnapshot& snapshot, const ServiceCatalog& services)
     {
         std::vector<PeerPortName> names;
@@ -150,6 +164,8 @@ namespace Gibson
             }
         }
         ApplyPorts(next, snapshot, m_installedPorts);
+        m_celsius = SteppedCpuTemp(m_celsius, snapshot.packageTemp);
+        service.SetLocalCpuTemp(m_celsius);
         // Changes only when a listener comes or goes; sent only then.
         service.SetLocalPortNames(PortNames(next, snapshot, services));
         if (WorthSending(m_sent, next))

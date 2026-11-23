@@ -61,6 +61,14 @@ namespace Gibson
         void Handle(ControlSession& session, const Fields& frame) override;
     };
 
+    // How hot the other computer's CPU is (CPUTEMP).
+    class CpuTempHandler : public ControlHandler
+    {
+    public:
+        std::string_view Verb() const override { return "CPUTEMP"; }
+        void Handle(ControlSession& session, const Fields& frame) override;
+    };
+
     // The model on the other computer's CPU prism (PRISMMODEL).
     class PrismModelHandler : public ControlHandler
     {

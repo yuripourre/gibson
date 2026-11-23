@@ -63,6 +63,10 @@ namespace Gibson
         // sent to watchers when it changes and to each computer that subscribes.
         void SetWebPort(uint16_t port);
         std::optional<Fields> SharedWebPortFrame() const;
+        // How hot this computer's CPU is (CPUTEMP), 0 when it cannot tell: sent to
+        // watchers when it changes, and to each one when it starts watching.
+        void SetCpuTemp(int celsius);
+        std::optional<Fields> SharedCpuTempFrame() const;
 
         // The key of the model on this computer's CPU prism (PRISMMODEL),
         // empty for a plain one: sent to watchers when it changes, and to each
@@ -95,6 +99,7 @@ namespace Gibson
         std::vector<PeerWorker> m_workers;
         std::vector<PeerPortName> m_portNames;
         uint16_t m_webPort{};
+        int m_cpuTemp{};
         std::string m_prismModel;
     };
 }

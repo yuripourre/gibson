@@ -185,6 +185,9 @@ namespace Gibson
         // The model it chose for its CPU prism: the key (SHA-256) of its mesh,
         // fetched with PRISMMESH (empty: a plain prism, or an older Gibson).
         std::string prismModel;
+        // Its CPU package temperature, °C, in 5° steps, as it last told (CPUTEMP);
+        // 0 when not known (no sensor there, or an older Gibson).
+        int celsius{};
         // The gibson.conf hosts= entry it was added by, when it is reached by
         // address instead of by beacon (a rented server); empty otherwise.
         std::string host;

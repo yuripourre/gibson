@@ -177,6 +177,18 @@ namespace Gibson
         EXPECT_FALSE(ParsePrismModel({"WEBPORT", key}));
     }
 
+    TEST(CpuTemp, RoundTripsAndClamps)
+    {
+        EXPECT_EQ(ParseCpuTemp(EncodeCpuTemp(65)), std::optional<int>{65});
+        EXPECT_EQ(ParseCpuTemp(EncodeCpuTemp(0)), std::optional<int>{0});
+        EXPECT_EQ(ParseCpuTemp(EncodeCpuTemp(900)), std::optional<int>{MaxCpuCelsius});
+        EXPECT_FALSE(ParseCpuTemp({"CPUTEMP"}));
+        EXPECT_FALSE(ParseCpuTemp({"CPUTEMP", "151"}));
+        EXPECT_FALSE(ParseCpuTemp({"CPUTEMP", "-5"}));
+        EXPECT_FALSE(ParseCpuTemp({"CPUTEMP", "hot"}));
+        EXPECT_FALSE(ParseCpuTemp({"WEBPORT", "65"}));
+    }
+
     TEST(WebPort, RoundTripsIncludingOff)
     {
         EXPECT_EQ(ParseWebPort(EncodeWebPort(47616)), std::optional<uint16_t>{47616});

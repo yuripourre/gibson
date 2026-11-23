@@ -14,7 +14,6 @@ namespace Gibson
         constexpr float PanelWidth = 1.0f;
         constexpr float PanelHeight = 1.0f;
         constexpr float PanelDepth = 0.1f;
-        constexpr float LampSize = 0.14f;
         constexpr float BarHeight = 0.06f;
         constexpr float BarDepth = 0.12f;
         constexpr int MaxBadges = 3;
@@ -50,8 +49,8 @@ namespace Gibson
         const float frameHeight = welcome ? FrameHeight + DropLift : FrameHeight;
         const float panelY = baseY + frameHeight;
         out.blocks.push_back(Block(x, baseY, z, FrameWidth, frameHeight, FrameDepth, welcome ? signals.ok : signals.stone));
-        out.blocks.push_back(Block(x, panelY, z, PanelWidth, PanelHeight, PanelDepth, panel));
-        out.blocks.push_back(Lit(Block(x, panelY + PanelHeight, z, LampSize, LampSize, LampSize, lamp), peer.state == PeerState::Online ? 0.9f : 0));
+        // The panel is the door's lamp: its color is the computer's state, and it glows while online.
+        out.blocks.push_back(Lit(Block(x, panelY, z, PanelWidth, PanelHeight, PanelDepth, panel), lit && peer.state == PeerState::Online ? 0.6f : 0));
         if (peer.progress >= 0)
         {
             out.blocks.push_back(Block(x, panelY, z + FrameDepth / 2, PanelWidth * std::clamp(peer.progress, 0.0f, 1.0f), BarHeight,
@@ -91,7 +90,7 @@ namespace Gibson
         {
             out.labels.push_back({state, x, labelZ + StateLabelGap, NameLabelHeight, textColors.muted, 1});
         }
-        const float top = panelY + PanelHeight + LampSize;
+        const float top = panelY + PanelHeight;
         out.boxes.push_back({{x - FrameWidth / 2, baseY, z - FrameDepth / 2}, {x + FrameWidth / 2, top, z + FrameDepth / 2},
             {peer.name, detail, {x, top, z}, 0, target}});
     }

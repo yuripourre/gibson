@@ -264,6 +264,21 @@ namespace Gibson
         return {"WEBPORT", std::to_string(port)};
     }
 
+    Fields EncodeCpuTemp(int celsius)
+    {
+        return {"CPUTEMP", std::to_string(std::clamp(celsius, 0, MaxCpuCelsius))};
+    }
+
+    std::optional<int> ParseCpuTemp(const Fields& fields)
+    {
+        unsigned long celsius = 0;
+        if (fields.size() != 2 || fields[0] != "CPUTEMP" || !ParseNumber(fields[1], MaxCpuCelsius, celsius))
+        {
+            return std::nullopt;
+        }
+        return static_cast<int>(celsius);
+    }
+
     std::optional<uint16_t> ParseWebPort(const Fields& fields)
     {
         unsigned long port = 0;

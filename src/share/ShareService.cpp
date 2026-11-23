@@ -277,6 +277,11 @@ namespace Gibson
             {
                 view.webPort = web->second;
             }
+            const auto heat = m_peerCpuTemp.find(view.fingerprint);
+            if (heat != m_peerCpuTemp.end() && view.paired)
+            {
+                view.celsius = heat->second;
+            }
             view.host = m_hosts.EntryOf(view.fingerprint);
             const auto prism = m_peerPrismModel.find(view.fingerprint);
             if (prism != m_peerPrismModel.end() && view.paired)
@@ -459,6 +464,18 @@ namespace Gibson
             if (known != port)
             {
                 known = port;
+                Publish();
+            }
+        };
+        events.cpuTemp = [this](const std::string& fingerprint, int celsius) {
+            if (!m_book.IsPaired(fingerprint))
+            {
+                return;
+            }
+            int& known = m_peerCpuTemp[fingerprint];
+            if (known != celsius)
+            {
+                known = celsius;
                 Publish();
             }
         };
@@ -841,6 +858,14 @@ namespace Gibson
         m_stats.SetPrismModel(key);
     }
 
+    void ShareService::SetLocalCpuTemp(int celsius)
+    {
+        if (m_running)
+        {
+            m_stats.SetCpuTemp(celsius);
+        }
+    }
+
     void ShareService::SetLocalWebPort(uint16_t port)
     {
         if (m_running)
@@ -868,6 +893,7 @@ namespace Gibson
         m_peerWorkers.erase(fingerprint);
         m_peerPortNames.erase(fingerprint);
         m_peerWebPort.erase(fingerprint);
+        m_peerCpuTemp.erase(fingerprint);
         m_peerPrismModel.erase(fingerprint);
         Publish();
     }

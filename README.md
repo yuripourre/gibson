@@ -659,7 +659,11 @@ else needs setting up: each one appears as a smaller station pad in front of the
 - **See how they are.** A paired computer's island shows its CPU prism, memory
   block and fullest disks live, but only while your window is showing, and a computer
   that is off, asleep or out of reach is shown grey with that said, with when
-  it was last seen.
+  it was last seen. Its floor says how busy and how hot its CPU is ("CPU 34%  ·
+  62 °C", as your own pad does), and its prism glows with the heat; the
+  temperature comes in 5 °C steps in a `CPUTEMP` frame of its own, so a computer
+  with an older Gibson shows only the percentage until it is updated. Its door's
+  panel is green, and glows, while it is online.
 - **A model on its prism.** Right-click this computer's CPU prism and choose
   Set Model on the Prism… to stand a 3D model (`.glb`, `.gltf`, `.obj`, `.stl`)
   on top of it, or Plain Prism to take it off; `cpu-model=` in gibson.conf
