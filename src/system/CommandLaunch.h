@@ -33,6 +33,11 @@ namespace Gibson
     std::optional<std::vector<std::string>> LaunchArgv(const std::string& terminal, const std::string& unit, const std::string& shell,
         const std::string& script, std::string& error, bool inTmux = false);
 
+    // The terminal prefix followed by a tmux client of the session `unit` on the
+    // private server: a new window for a command whose window was closed while it
+    // runs on. Nullopt, with `error` set, when the prefix cannot be parsed.
+    std::optional<std::vector<std::string>> ReattachArgv(const std::string& terminal, const std::string& unit, std::string& error);
+
     // The exit code in an exit file, once it is completely written (ends in a newline).
     std::optional<int> ParseExitCode(std::string_view text);
 

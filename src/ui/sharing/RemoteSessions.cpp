@@ -134,7 +134,13 @@ namespace Gibson
         }
         if (const CommandState* state = m_app.commands.State(id); state && state->Active())
         {
-            failed("Already running in a terminal");
+            // Its window was closed, but the shell there runs on in tmux: show it again.
+            g_autoptr(GdkAppLaunchContext) context = gdk_display_get_app_launch_context(gdk_display_get_default());
+            const std::string error = m_app.commands.Reopen(id, G_APP_LAUNCH_CONTEXT(context));
+            if (!error.empty())
+            {
+                failed(error == "already running" ? "Already running in a terminal" : error);
+            }
             return;
         }
         const ExecRequest sent = request;

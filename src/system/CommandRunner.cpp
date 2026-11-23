@@ -72,7 +72,7 @@ namespace Gibson
     {
         if (const CommandState* state = State(id); state && state->Active())
         {
-            return "already running";
+            return Reopen(id, context);
         }
 
         const gint64 now = g_get_real_time();
@@ -87,8 +87,26 @@ namespace Gibson
         {
             return "bad terminal setting: " + parseError;
         }
+        if (std::string spawnError = Spawn(*args, directory, context); !spawnError.empty())
+        {
+            return spawnError;
+        }
+
+        CommandState state;
+        state.unit = unit;
+        state.startedAt = now;
+        state.inTmux = m_tmux;
+        m_states[id] = state;
+        m_cpu.erase(unit);
+        std::cout << "command " << id << " started as " << unit << std::endl;
+        Notify(id);
+        return {};
+    }
+
+    std::string CommandRunner::Spawn(const std::vector<std::string>& args, const std::string& directory, GAppLaunchContext* context)
+    {
         std::vector<const char*> argv;
-        for (const std::string& arg : *args)
+        for (const std::string& arg : args)
         {
             argv.push_back(arg.c_str());
         }
@@ -116,15 +134,45 @@ namespace Gibson
             g_subprocess_wait_finish(G_SUBPROCESS(source), result, nullptr);
             g_object_unref(source);
         }, nullptr);
-
-        CommandState state;
-        state.unit = unit;
-        state.startedAt = now;
-        m_states[id] = state;
-        m_cpu.erase(unit);
-        std::cout << "command " << id << " started as " << unit << std::endl;
-        Notify(id);
         return {};
+    }
+
+    std::string CommandRunner::Reopen(const std::string& id, GAppLaunchContext* context)
+    {
+        constexpr const char* AlreadyRunning = "already running";
+        const CommandState* state = State(id);
+        if (state == nullptr || !state->Active() || !state->inTmux)
+        {
+            return AlreadyRunning;
+        }
+#ifdef _WIN32
+        (void)context;
+        return AlreadyRunning;
+#else
+        // How many clients the session has: none once its window was closed.
+        const std::string target = "=" + state->unit;
+        const char* query[] = {"tmux", "-L", TmuxSocket, "display-message", "-p", "-t", target.c_str(), "#{session_attached}", nullptr};
+        g_autofree char* out = nullptr;
+        gint status = 0;
+        if (!g_spawn_sync(nullptr, const_cast<char**>(query), nullptr, static_cast<GSpawnFlags>(G_SPAWN_SEARCH_PATH | G_SPAWN_STDERR_TO_DEV_NULL), nullptr, nullptr, &out,
+                nullptr, &status, nullptr) ||
+            !g_spawn_check_wait_status(status, nullptr) || out == nullptr || g_ascii_strtoll(out, nullptr, 10) != 0)
+        {
+            return AlreadyRunning;
+        }
+        std::string parseError;
+        const auto args = ReattachArgv(m_terminal, state->unit, parseError);
+        if (!args)
+        {
+            return "bad terminal setting: " + parseError;
+        }
+        const std::string error = Spawn(*args, g_get_home_dir(), context);
+        if (error.empty())
+        {
+            std::cout << "command " << id << " reopened in " << state->unit << std::endl;
+        }
+        return error;
+#endif
     }
 
     const CommandState* CommandRunner::State(const std::string& id) const

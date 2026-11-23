@@ -7,6 +7,7 @@
 #include <map>
 #include <set>
 #include <string>
+#include <vector>
 
 namespace Gibson
 {
@@ -25,6 +26,8 @@ namespace Gibson
 
         Status status{Status::Starting};
         std::string unit;
+        // Started in a tmux session (named `unit`), which outlives its window.
+        bool inTmux{};
         // Wall-clock microseconds.
         gint64 startedAt{};
         gint64 endedAt{};
@@ -57,9 +60,16 @@ namespace Gibson
         void SetTmux(bool inTmux) { m_tmux = inTmux; }
         ~CommandRunner();
 
-        // Empty on success, else why it could not start.
+        // Empty on success, else why it could not start. A command already
+        // running is reopened in a new window instead, when it can be (Reopen).
         std::string Run(const std::string& id, const std::string& name, const std::string& command, const std::string& cwd,
             GAppLaunchContext* context);
+
+        // A new window on a running command whose window was closed: its tmux
+        // session is still there, with no client. Empty on success, else
+        // "already running" (still in a window, or not in tmux) or why the
+        // terminal could not start.
+        std::string Reopen(const std::string& id, GAppLaunchContext* context);
 
         const CommandState* State(const std::string& id) const;
         const std::map<std::string, CommandState>& States() const { return m_states; }
@@ -75,6 +85,8 @@ namespace Gibson
         static void OnExitFile(GFileMonitor* monitor, GFile* file, GFile* other, GFileMonitorEvent event, gpointer data);
         bool ReadExit(CommandState& state);
         void Notify(const std::string& id);
+        // Starts the terminal `args` from `directory`; empty on success, else why not.
+        static std::string Spawn(const std::vector<std::string>& args, const std::string& directory, GAppLaunchContext* context);
 
         std::string m_terminal;
         bool m_tmux{false};

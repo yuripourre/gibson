@@ -58,6 +58,17 @@ namespace Gibson
     }
 #endif
 
+#ifndef _WIN32
+    TEST(ReattachArgv, OpensATmuxClientOfTheSessionInTheTerminal)
+    {
+        std::string error;
+        const auto argv = ReattachArgv("ptyxis --", "gibson-cmd-1-5", error);
+        ASSERT_TRUE(argv);
+        EXPECT_EQ(*argv, (std::vector<std::string>{"ptyxis", "--", "tmux", "-L", "gibson", "attach-session", "-t", "=gibson-cmd-1-5"}));
+        EXPECT_FALSE(ReattachArgv("ptyxis 'unclosed", "u", error));
+    }
+#endif
+
     TEST(LaunchArgv, ReportsABadTerminalSetting)
     {
         std::string error;

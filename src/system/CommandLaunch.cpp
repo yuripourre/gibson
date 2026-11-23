@@ -112,6 +112,25 @@ namespace Gibson
         return argv;
     }
 
+    std::optional<std::vector<std::string>> ReattachArgv(const std::string& terminal, const std::string& unit, std::string& error)
+    {
+        gint argc = 0;
+        g_auto(GStrv) prefix = nullptr;
+        g_autoptr(GError) parseError = nullptr;
+        if (!g_shell_parse_argv(terminal.c_str(), &argc, &prefix, &parseError))
+        {
+            error = parseError->message;
+            return std::nullopt;
+        }
+        std::vector<std::string> argv(prefix, prefix + argc);
+        for (const std::string& arg : {std::string("tmux"), std::string("-L"), std::string(TmuxSocket), std::string("attach-session"),
+                 std::string("-t"), "=" + unit})
+        {
+            argv.push_back(arg);
+        }
+        return argv;
+    }
+
     std::optional<int> ParseExitCode(std::string_view text)
     {
         if (text.empty() || text.back() != '\n')
