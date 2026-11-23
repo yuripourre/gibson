@@ -3,6 +3,8 @@
 # `make reload` installs and restarts the desktop on the new build, no logout.
 # On Windows (MSYS2) gibson-desktop does the extension's part: `make install`
 # makes it start Gibson as the desktop at login, and starts it now.
+# On a computer with no screen, `make install-headless` installs gibson-headless
+# as a systemd user service instead (see README, Headless).
 
 BUILD_DIR  ?= build
 BUILD_TYPE ?= Release
@@ -12,15 +14,28 @@ TESTS      ?= OFF
 BIN_DIR     = $(PREFIX)/bin
 EXT_UUID    = gibson@yuripourre.github.com
 EXT_DIR     = $(HOME)/.local/share/gnome-shell/extensions/$(EXT_UUID)
+# HEADLESS=ON builds only what needs no display (gibson-headless, gibson-gen, gibson-exec,
+# gibson-attach), with no GTK, GL or PipeWire. It is on by itself where GTK 4 is missing,
+# so an update sent to a server builds there; HEADLESS=OFF insists on the desktop.
+ifeq ($(origin HEADLESS),undefined)
+HEADLESS   := $(shell pkg-config --exists gtk4 2>/dev/null || echo ON)
+endif
+HEADLESS_ON = $(filter ON on 1 yes YES true TRUE,$(HEADLESS))
+CMAKE_HEADLESS = -DGIBSON_HEADLESS=$(if $(HEADLESS_ON),ON,OFF)
+UNIT_NAME   = gibson-headless.service
+UNIT_DIR    = $(HOME)/.config/systemd/user
 
-.PHONY: all deps-check configure build test test-asan dev install install-files reload remote-update uninstall clean
+.PHONY: all deps-check configure build test test-asan dev install install-files install-headless reload remote-update uninstall clean
 
 all: build
 
 # MSYS2 (MINGW/MSYS) is the Windows build. gio-unix and PipeWire stay on Linux.
 deps-check:
 	@os=`uname -s`; \
-	if echo "$$os" | grep -Eq 'MINGW|MSYS|CYGWIN'; then \
+	if [ -n "$(HEADLESS_ON)" ]; then \
+		pkgs="glib-2.0 gio-2.0 gio-unix-2.0 gdk-pixbuf-2.0 libcrypto"; \
+		hint="Fedora: sudo dnf install glib2-devel gdk-pixbuf2-devel openssl-devel glib-networking cmake ninja-build gcc-c++ (HEADLESS=ON: no display)"; \
+	elif echo "$$os" | grep -Eq 'MINGW|MSYS|CYGWIN'; then \
 		pkgs="gtk4 epoxy pangocairo gdk-pixbuf-2.0 libcrypto"; \
 		hint="MSYS2 UCRT64: pacman -S mingw-w64-ucrt-x86_64-gtk4 mingw-w64-ucrt-x86_64-libepoxy mingw-w64-ucrt-x86_64-pango mingw-w64-ucrt-x86_64-gdk-pixbuf2 mingw-w64-ucrt-x86_64-openssl mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-gtest make"; \
 	else \
@@ -38,12 +53,13 @@ deps-check:
 	else echo "All build dependencies found."; fi
 
 $(BUILD_DIR)/build.ninja:
-	cmake -S . -B $(BUILD_DIR) -G Ninja -DCMAKE_BUILD_TYPE=$(BUILD_TYPE)
+	cmake -S . -B $(BUILD_DIR) -G Ninja -DCMAKE_BUILD_TYPE=$(BUILD_TYPE) $(CMAKE_HEADLESS)
 
 configure: $(BUILD_DIR)/build.ninja
 
 build: configure
-	cmake -S . -B $(BUILD_DIR) -DGIBSON_TESTS=$(TESTS) >/dev/null
+	@if [ -n "$(HEADLESS_ON)" ]; then echo "HEADLESS=ON: building only the programs that need no display."; fi
+	cmake -S . -B $(BUILD_DIR) -DGIBSON_TESTS=$(TESTS) $(CMAKE_HEADLESS) >/dev/null
 	cmake --build $(BUILD_DIR)
 
 test: TESTS = ON
@@ -76,7 +92,7 @@ dev: build
 # stopped). gibson-desktop.ini tells gibson-desktop, which starts at login
 # without MSYS2's PATH, where Gibson's DLLs and MSYS2's bash are.
 install-files: build
-	install -d $(BIN_DIR) $(EXT_DIR) $(PREFIX)/share/gibson/icons $(PREFIX)/share/gibson/services $(PREFIX)/share/gibson/update
+	install -d $(BIN_DIR) $(PREFIX)/share/gibson/icons $(PREFIX)/share/gibson/services $(PREFIX)/share/gibson/update
 	@os=`uname -s`; \
 	if echo "$$os" | grep -Eq 'MINGW|MSYS|CYGWIN'; then \
 		for f in gibson gibson-attach gibson-gen gibson-desktop; do \
@@ -90,7 +106,8 @@ install-files: build
 		printf 'path=%s\npath=%s\nmsystem=%s\n' "`cygpath -w $${MINGW_PREFIX:-/ucrt64}/bin`" "`cygpath -w /usr/bin`" "$${MSYSTEM:-UCRT64}" \
 			> $(BIN_DIR)/gibson-desktop.ini; \
 	else \
-		install -m 755 $(BUILD_DIR)/gibson $(BIN_DIR)/gibson && \
+		if [ -z "$(HEADLESS_ON)" ]; then install -m 755 $(BUILD_DIR)/gibson $(BIN_DIR)/gibson || exit 1; fi; \
+		install -m 755 $(BUILD_DIR)/gibson-headless $(BIN_DIR)/gibson-headless && \
 		install -m 755 $(BUILD_DIR)/gibson-attach $(BIN_DIR)/gibson-attach && \
 		install -m 755 $(BUILD_DIR)/gibson-gen $(BIN_DIR)/gibson-gen || exit 1; \
 	fi
@@ -104,8 +121,10 @@ install-files: build
 	@os=`uname -s`; \
 	if echo "$$os" | grep -Eq 'MINGW|MSYS|CYGWIN'; then \
 		echo "Windows: gibson-desktop starts Gibson as the desktop; the GNOME extension is not installed."; \
+	elif [ -n "$(HEADLESS_ON)" ]; then \
+		echo "HEADLESS=ON: no desktop here, so the GNOME extension is not installed."; \
 	else \
-		install -m 644 extension/metadata.json extension/extension.js $(EXT_DIR)/; \
+		install -d $(EXT_DIR) && install -m 644 extension/metadata.json extension/extension.js $(EXT_DIR)/; \
 	fi
 	install -m 644 data/icons/*.svg data/icons/*.glb $(PREFIX)/share/gibson/icons/
 	install -m 644 data/services/*.ini $(PREFIX)/share/gibson/services/
@@ -116,6 +135,29 @@ install-files: build
 		cygpath -m '$(CURDIR)' > $(PREFIX)/share/gibson/source; \
 	else \
 		printf '%s\n' '$(CURDIR)' > $(PREFIX)/share/gibson/source; \
+	fi
+
+# A computer with no screen: gibson-headless as a systemd user service, started
+# now and at every boot (with lingering, also before anyone logs in).
+install-headless: install-files
+	@os=`uname -s`; \
+	if echo "$$os" | grep -Eq 'MINGW|MSYS|CYGWIN'; then echo "gibson-headless is for Linux."; exit 1; fi
+	install -d $(UNIT_DIR)
+	sed 's|@BIN_DIR@|$(BIN_DIR)|g' data/systemd/$(UNIT_NAME).in > $(UNIT_DIR)/$(UNIT_NAME)
+	chmod 644 $(UNIT_DIR)/$(UNIT_NAME)
+	systemctl --user daemon-reload
+	systemctl --user enable $(UNIT_NAME)
+	systemctl --user restart $(UNIT_NAME)
+	@echo
+	@echo "Installed. gibson-headless runs now as a user service:"
+	@echo "  journalctl --user -u gibson-headless -f     its log (pairing codes show up here)"
+	@echo "  gibson-headless status | pending | accept <code>"
+	@if [ "`loginctl show-user $$USER -p Linger --value 2>/dev/null`" != yes ]; then \
+		echo "To keep it running with nobody logged in (and start it at boot):"; \
+		echo "  sudo loginctl enable-linger $$USER"; \
+	fi
+	@if pgrep -xf '$(BIN_DIR)/gibson' >/dev/null 2>&1; then \
+		echo "The desktop Gibson is running here too: only one of them shares, and gibson-headless waits for it to quit."; \
 	fi
 
 install: install-files
@@ -149,10 +191,15 @@ reload: install-files
 		if ls $(BIN_DIR)/gibson-desktop.exe.old-* >/dev/null 2>&1; then \
 			echo "gibson-desktop changed too: the new one takes over at the next login."; \
 		fi; \
-	elif pkill -xf '$(BIN_DIR)/gibson'; then \
-		echo "Restarted: the extension brings the new build up in a second."; \
 	else \
-		echo "Gibson is not running as the desktop; nothing to restart."; \
+		restarted=0; \
+		if pkill -xf '$(BIN_DIR)/gibson'; then \
+			echo "Restarted: the extension brings the new build up in a second."; restarted=1; \
+		fi; \
+		if command -v systemctl >/dev/null && systemctl --user is-active --quiet $(UNIT_NAME) 2>/dev/null; then \
+			systemctl --user restart $(UNIT_NAME) && echo "Restarted gibson-headless on the new build." && restarted=1; \
+		fi; \
+		if [ $$restarted = 0 ]; then echo "Gibson is not running as the desktop or as gibson-headless; nothing to restart."; fi; \
 	fi
 
 # Updates another computer over SSH, no Git: sends this tree, builds it there,
@@ -167,9 +214,14 @@ uninstall:
 		if [ -x "$(BIN_DIR)/gibson-desktop.exe" ]; then "$(BIN_DIR)/gibson-desktop.exe" --uninstall || true; fi; \
 		rm -f $(BIN_DIR)/gibson-desktop.exe $(BIN_DIR)/gibson-desktop.ini $(BIN_DIR)/*.exe.old-* 2>/dev/null || true; \
 	else \
-		gnome-extensions disable $(EXT_UUID) || true; \
+		command -v gnome-extensions >/dev/null && gnome-extensions disable $(EXT_UUID) || true; \
+		if [ -f $(UNIT_DIR)/$(UNIT_NAME) ]; then \
+			systemctl --user disable --now $(UNIT_NAME) || true; \
+			rm -f $(UNIT_DIR)/$(UNIT_NAME); \
+			systemctl --user daemon-reload || true; \
+		fi; \
 	fi
-	rm -f $(BIN_DIR)/gibson $(BIN_DIR)/gibson-attach $(BIN_DIR)/gibson-gen $(BIN_DIR)/gen-dispatch $(BIN_DIR)/gibson-run $(BIN_DIR)/gibson-update
+	rm -f $(BIN_DIR)/gibson $(BIN_DIR)/gibson-headless $(BIN_DIR)/gibson-attach $(BIN_DIR)/gibson-gen $(BIN_DIR)/gen-dispatch $(BIN_DIR)/gibson-run $(BIN_DIR)/gibson-update
 	rm -f $(PREFIX)/share/gibson/setup-generate
 	rm -rf $(EXT_DIR)
 

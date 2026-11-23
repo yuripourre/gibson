@@ -7,7 +7,9 @@
 #
 # The archive is unpacked in a scratch folder, checked, and only the files
 # that differ are copied into <source-dir> (which keeps its build/ folder, so
-# only what changed is compiled). The previous binary is kept as gibson.prev.
+# only what changed is compiled). The previous binary is kept as gibson.prev
+# (gibson-headless.prev on a computer with no screen, which `make reload`
+# restarts as its systemd user service).
 # Everything is logged in ~/.local/share/gibson/update/update.log.
 #
 # On Windows (MSYS2's bash) the same, with gibson.exe kept as gibson.prev.exe,
@@ -39,6 +41,7 @@ else
     binary=$HOME/.local/bin/gibson
     kept=$binary$KEPT_SUFFIX
 fi
+headless_binary=$HOME/.local/bin/gibson-headless
 log=$work_dir/$LOG_NAME
 installed_extension=$HOME/.local/share/gnome-shell/extensions/$EXTENSION_UUID
 
@@ -97,8 +100,9 @@ done < <(find "$stage/tree" -type f -print0)
 echo "$copied files changed"
 
 extension_changed=0
-# Windows has no GNOME extension; gibson-desktop restarts Gibson there.
-if [[ $windows == 0 ]]; then
+# Windows has no GNOME extension; gibson-desktop restarts Gibson there. A
+# computer with no screen has none installed: gibson-headless needs no logout.
+if [[ $windows == 0 && -d $installed_extension ]]; then
     for name in "${EXTENSION_FILES[@]}"; do
         if ! cmp -s "$source_dir/extension/$name" "$installed_extension/$name" 2>/dev/null; then
             extension_changed=1
@@ -112,6 +116,9 @@ make build || fail "The new version did not build."
 
 if [[ -f $binary ]]; then
     cp -p "$binary" "$kept"
+fi
+if [[ $windows == 0 && -f $headless_binary ]]; then
+    cp -p "$headless_binary" "$headless_binary$KEPT_SUFFIX"
 fi
 make reload
 

@@ -111,6 +111,7 @@ layering fails to compile. Lowest first:
 | `src/attach` | | `gibson-attach`, run inside the terminal for a remote command: it joins the terminal to the stream over a private unix socket (no GTK; installed beside `gibson`) |
 | `src/exec` | gen | `gibson-exec`, which runs a command on a paired computer from a terminal, the way `gibson-gen` runs jobs: it finds the computer through the running Gibson and connects with this computer's identity (no GTK; not on Windows) |
 | `src/gen` | share | `gibson-gen`, which runs asset generation jobs (attached or detached) on a paired computer: it asks the running Gibson who is paired over a private socket (`LocalApi`) and talks to them itself with this computer's identity (no GTK; installed beside `gibson`) |
+| `src/headless` | share, world | `gibson-headless`, Gibson for a computer with no screen: the `ShareService` on a plain GLib main loop with the system sampling, the pairing requests waiting for `gibson-headless accept <code>` (`PairQueue`), the private control socket it is asked on (`Control`, `ControlServer`), and the log lines it writes instead of drawing (`PeerLog`). No GTK, GL or PipeWire; not on Windows |
 | `src/render` | model | layout and culling; the `Scene` (its parts under `scene/`: animation, blocks, shadows, labels, picking); the `Camera` (under `camera/`: inertia, glide, flights, walking); and the OpenGL `GlRenderer`, a list of passes under `passes/` (sky, floor, blocks, shadows, floor strips, textured quads) |
 | `src/landscape` | render, system | the live system as a list of `LandPart`s under `parts/` (sky, CPU, memory, circuits, apps, containers, sockets, river, links, doors, wall, commands, symlinks), each quantizing its slice of a snapshot and drawing it with the builders beside them (`Obelisk`, `MemoryTank`, `River`…); `MakeBuiltinParts` lists them, `Landscape` runs them and decides when to redraw (`RedrawTracker`), and `LandAtlas` holds the label and icon pictures; a door and an island come from `PeerSlots`, `DoorBuilder`, `IslandBuilder` and `PeerText` |
 | `src/ui` | everything | the window and the app's parts, wired by `App`: `PointerInput` and `KeyboardInput` (with `ObjectDrag`, `HeldKeys` and the key binding table in `Keymap`), the `Navigator` (a `NavigationStack`, the `WorldLoader` and `BrowseLoader`, `Places`, the `Presenter` and the `LocationPrompt`), `Highlights`, `FrameLoop`, `FileActions`, `WorldActions` (a facade over `ObjectPlacer`, `ObjectEditor`, `ObjectAssigner`, `LookActions` and `CommandActions`, with the dialogs of each object kind in `kinds/`), `LiveMarks`, `Sharing` (a facade over `ShareHost`, `PeerDirectory`, `ShareNotifier`, `DoorActions` and `RemoteFiles`, under `sharing/`), the `ActionRegistry` under `actions/` that every menu action is registered in, `ThemeWatch`, `PauseControl`, the menus (`Menus`, `ContextMenu`) and dialogs (`NameDialog`, `FormDialog`) |
@@ -310,9 +311,17 @@ make test                             # builds and runs the unit tests (GoogleTe
 make test-asan                        # the same with AddressSanitizer and UBSan, in build-asan/ (low priority, half the cores)
 make dev                              # in a normal window
 make dev ARGS=--root=$HOME/Downloads  # another folder
-make install                          # binaries (gibson, gibson-attach, gibson-gen) + GNOME extension (Windows: gibson-desktop)
-make reload                           # install, and restart the desktop on the new build
+make install                          # binaries (gibson, gibson-headless, gibson-attach, gibson-gen) + GNOME extension (Windows: gibson-desktop)
+make install-headless                 # a computer with no screen: the binaries + the gibson-headless user service (below)
+make reload                           # install, and restart the desktop (or gibson-headless) on the new build
 ```
+
+On a computer with no screen, `make build` builds only what needs no display
+(`gibson-headless`, `gibson-gen`, `gibson-exec`, `gibson-attach`) when GTK 4 is
+not installed, or when asked with `HEADLESS=ON`; then GLib, OpenSSL and
+gdk-pixbuf are all it needs (Fedora: `sudo dnf install glib2-devel
+gdk-pixbuf2-devel openssl-devel glib-networking cmake ninja-build gcc-c++`, and
+`make deps-check HEADLESS=ON` to check). `HEADLESS=OFF` insists on the desktop.
 
 `make build`, `make install` and `make reload` leave the tests out (so an update
 does not compile them); `make test` turns them on, as does `TESTS=ON make build`.
@@ -332,6 +341,55 @@ logout. A change to `extension/extension.js` still needs a new session; to try
 one without logging out, run `dbus-run-session -- gnome-shell --nested --wayland`
 and enable the extension in there. Its output goes to
 the journal: `journalctl --user -t gibson -f`. Remove it with `make uninstall`.
+
+### A computer with no screen
+
+A server, or a GPU box in a cupboard, runs `gibson-headless` instead: the same
+Gibson for the other computers (a pad and a door on their screens, its live
+stats while they look, pairing, the shared folder, remote commands, generation
+jobs and updates, as its `gibson.conf` allows them), with no window, GL, GTK or
+GNOME. What the desktop would show goes to its log.
+
+```sh
+make install-headless                        # build (headless where there is no GTK 4), install, enable and start the service
+sudo loginctl enable-linger $USER            # once: keep it running with nobody logged in, and start it at boot
+journalctl --user -u gibson-headless -f      # its log
+gibson-headless status                       # its name, fingerprint, port, what it allows, who it is paired with
+```
+
+It runs as `~/.config/systemd/user/gibson-headless.service` (restarted when it
+fails; `systemctl --user stop gibson-headless` stops it). Only Gibson's own
+process is stopped with it, so detached jobs and an update being installed
+outlive a restart, as they outlive the desktop Gibson.
+
+**Pairing.** Double-click its door on a computer with a screen. That screen shows
+six digits, and the headless one writes the same request to its log:
+
+    “Yuri on laptop” (3f9a2c1b7d04) wants to pair, code 482913. If its screen shows the same code, run within a minute: gibson-headless accept 482913
+
+On the headless computer (over SSH), check the code is the one on the screen and:
+
+```sh
+gibson-headless pending          # the requests waiting, with their codes and time left
+gibson-headless accept 482913    # or: gibson-headless decline 482913
+```
+
+A request waits a minute, like the prompt on a screen, and nothing pairs
+without the code being typed. `accept` talks to the running service over
+`$XDG_RUNTIME_DIR/gibson/headless.sock`, which only this user can open. A
+headless computer cannot ask to pair itself yet: pair it from a computer with a
+screen.
+
+**What it allows** is in its `gibson.conf` as usual (`remote-commands=true`,
+`generate=true`, `share=`...; `make install-headless` sets up the `run` worker
+as `make install` does). `updates=auto` lets paired computers update it (Update
+Gibson There, or `gibson-update`): it builds headless, keeps the old binary as
+`gibson-headless.prev` and restarts the service. With `updates=ask`, the
+default, there is nobody to ask, so it refuses updates as `updates=off` does.
+`sharing=false` leaves it nothing to do: it exits and is not restarted. Only
+one Gibson of a user shares at a time: while the desktop Gibson runs,
+`gibson-headless` waits and tries again every ten seconds. `make uninstall`
+removes the service too.
 
 ### Generating assets on another computer from a terminal
 

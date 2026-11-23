@@ -1,0 +1,20 @@
+# Gibson for a computer with no screen (make install-headless puts this in
+# ~/.config/systemd/user). Its log: journalctl --user -u gibson-headless -f
+[Unit]
+Description=Gibson without a screen: found and paired by the other Gibsons, runs what gibson.conf allows them
+
+[Service]
+Type=exec
+ExecStart=@BIN_DIR@/gibson-headless
+# 75: the desktop Gibson shares here now; try again until it quits.
+Restart=on-failure
+RestartSec=10
+# 64 and 78: wrong arguments, or sharing=false in gibson.conf: restarting will not help.
+RestartPreventExitStatus=64 78
+# Only Gibson stops: detached jobs and an update being installed outlive it,
+# as they outlive the desktop Gibson (the update is what restarts it).
+KillMode=process
+TimeoutStopSec=15
+
+[Install]
+WantedBy=default.target

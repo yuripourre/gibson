@@ -66,7 +66,8 @@ namespace Gibson
         gboolean OnTerminate(gpointer data)
         {
             g_main_loop_quit(static_cast<GMainLoop*>(data));
-            return G_SOURCE_REMOVE;
+            // Kept until Run removes it, so a second signal is not left to the default handler.
+            return G_SOURCE_CONTINUE;
         }
     }
 
