@@ -38,6 +38,12 @@ namespace Gibson
     // The model name from /proc/driver/nvidia/gpus/*/information, or empty.
     std::string NvidiaModelName(const HostFiles& files);
 
+    // A PCI device's name in `pciIds` (the text of hwdata's pci.ids), looked up
+    // under its vendor: the part in brackets when there is one ("Navi 48 [Radeon
+    // AI PRO R9700]" is "Radeon AI PRO R9700"), else the whole name; empty when
+    // not listed. `vendor` and `device` as sysfs writes them ("0x1002").
+    std::string PciDeviceName(std::string_view pciIds, std::string_view vendor, std::string_view device);
+
     // Wire name for a STATS disk triple carrying VRAM.
     std::string VramStatsDiskName(std::string_view model);
     constexpr std::string_view VramStatsPrefix = "vram";

@@ -3,9 +3,10 @@
 #include "VideoParsers.h"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <optional>
-
+#include <set>
 #include <string>
 
 namespace Gibson
@@ -13,6 +14,8 @@ namespace Gibson
     namespace
     {
         constexpr const char* DrmClass = "/sys/class/drm/";
+        // hwdata's list of PCI ids, for the cards' names.
+        constexpr std::array<const char*, 2> PciIdsFiles{"/usr/share/hwdata/pci.ids", "/usr/share/misc/pci.ids"};
 
         bool IsDrmCard(std::string_view name)
         {
@@ -36,22 +39,11 @@ namespace Gibson
             return slash == std::string::npos ? path : path.substr(slash + 1);
         }
 
-        struct CardVram
+        // `device` is the card's resolved sysfs device folder.
+        VideoMemory ReadCard(const HostFiles& files, NvidiaMemory& nvidia, std::map<std::string, FdinfoVram>& fdinfos, const std::string& device,
+            const std::string& model)
         {
-            double total{};
-            double used{};
-            std::string name;
-        };
-
-        CardVram ReadCard(const HostFiles& files, NvidiaMemory& nvidia, FdinfoVram& fdinfo, const std::string& cardName)
-        {
-            CardVram card;
-            const std::string cardPath = DrmClass + cardName;
-            const std::string device = files.Resolve(cardPath + "/device");
-            if (device.empty() || !files.Exists(device))
-            {
-                return card;
-            }
+            VideoMemory card;
             const std::string driverLink = files.Link(device + "/driver");
             const std::string driver = driverLink.empty() ? std::string{} : Basename(files.Resolve(driverLink));
             const std::string pdev = Basename(device);
@@ -66,7 +58,7 @@ namespace Gibson
                 }
                 card.total = static_cast<double>(total);
                 card.used = static_cast<double>(std::min(ParseVramBytes(files.Read(usedPath)), total));
-                card.name = driver.empty() ? "GPU" : driver;
+                card.name = !model.empty() ? model : driver.empty() ? "GPU" : driver;
                 return card;
             }
             if (driver != "nvidia")
@@ -88,39 +80,63 @@ namespace Gibson
                 return card;
             }
             card.total = static_cast<double>(bar);
-            card.used = static_cast<double>(std::min(fdinfo.Sum(files, pdev), bar));
-            const std::string model = NvidiaModelName(files);
-            card.name = model.empty() ? "NVIDIA" : model;
+            card.used = static_cast<double>(std::min(fdinfos[pdev].Sum(files, pdev), bar));
+            const std::string nvidiaModel = NvidiaModelName(files);
+            card.name = !model.empty() ? model : nvidiaModel.empty() ? "NVIDIA" : nvidiaModel;
             return card;
         }
     }
 
 #ifndef _WIN32
+    std::string VideoProbe::ModelOf(const std::string& device, const std::string& pdev)
+    {
+        const auto known = m_models.find(pdev);
+        if (known != m_models.end())
+        {
+            return known->second;
+        }
+        std::string model;
+        const std::string vendor = m_files.Read(device + "/vendor");
+        const std::string id = m_files.Read(device + "/device");
+        for (const char* file : PciIdsFiles)
+        {
+            if (m_files.Exists(file))
+            {
+                model = PciDeviceName(m_files.Read(file), vendor, id);
+                break;
+            }
+        }
+        m_models[pdev] = model;
+        return model;
+    }
+
     void VideoProbe::Read(SystemSample& sample)
     {
-        sample.vramTotal = 0;
-        sample.vramUsed = 0;
-        sample.vramName.clear();
-        CardVram best;
+        sample.gpus.clear();
+        std::set<std::string> seen;
         for (const std::string& name : m_files.List(DrmClass))
         {
             if (!IsDrmCard(name))
             {
                 continue;
             }
-            const CardVram card = ReadCard(m_files, *m_nvidia, m_fdinfo, name);
-            if (card.total > best.total)
+            const std::string device = m_files.Resolve(DrmClass + name + "/device");
+            if (device.empty() || !m_files.Exists(device) || !seen.insert(device).second)
             {
-                best = card;
+                continue;
+            }
+            VideoMemory card = ReadCard(m_files, *m_nvidia, m_fdinfo, device, ModelOf(device, Basename(device)));
+            if (card.total > 0)
+            {
+                sample.gpus.push_back(std::move(card));
             }
         }
-        if (best.total <= 0)
+        // The biggest first (the dedicated card before an integrated one's carve-out).
+        std::stable_sort(sample.gpus.begin(), sample.gpus.end(), [](const VideoMemory& a, const VideoMemory& b) { return a.total > b.total; });
+        if (sample.gpus.size() > MaxGpus)
         {
-            return;
+            sample.gpus.resize(MaxGpus);
         }
-        sample.vramTotal = best.total;
-        sample.vramUsed = best.used;
-        sample.vramName = best.name;
     }
 #endif
 }

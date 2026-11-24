@@ -84,16 +84,18 @@ namespace Gibson
         {
             out.boxes.push_back(std::move(box));
         }
-        if (known && peer.stats.vramTotal > 0)
+        const size_t gpus = known ? std::min(peer.stats.gpus.size(), MaxIslandGpus) : 0;
+        for (size_t i = 0; i < gpus; ++i)
         {
-            const float vfill = Fraction(peer.stats.vramUsed, peer.stats.vramTotal);
-            std::string vdetail = FormatSize(peer.stats.vramUsed) + " of " + FormatSize(peer.stats.vramTotal);
-            if (!peer.stats.vramName.empty())
+            const VideoMemory& gpu = peer.stats.gpus[i];
+            const float vfill = Fraction(gpu.used, gpu.total);
+            std::string vdetail = FormatSize(gpu.used) + " of " + FormatSize(gpu.total);
+            if (!gpu.name.empty())
             {
-                vdetail += "\n" + peer.stats.vramName;
+                vdetail += "\n" + gpu.name;
             }
             std::vector<LandBox> videoBoxes;
-            BuildStationVideo(x, z, scale, lit, vfill, signals, out, &videoBoxes, peer.name, target, vdetail);
+            BuildStationVideo(x, z, scale, lit, vfill, signals, out, &videoBoxes, peer.name, target, vdetail, i, VideoTitle(i, gpus));
             for (LandBox& box : videoBoxes)
             {
                 out.boxes.push_back(std::move(box));

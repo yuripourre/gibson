@@ -16,6 +16,8 @@
 
 #include <gtest/gtest.h>
 
+#include <tuple>
+
 namespace Gibson
 {
     using namespace ProcFixtures;
@@ -97,9 +99,10 @@ namespace Gibson
         files.Add("/sys/devices/pci/0000:01:00.0/mem_info_vram_used", "1073741824\n");
         files.AddLink("/sys/devices/pci/0000:01:00.0/driver", "amdgpu");
         const SystemSample sample = ReadWith(VideoProbe{files});
-        EXPECT_DOUBLE_EQ(sample.vramTotal, 8589934592);
-        EXPECT_DOUBLE_EQ(sample.vramUsed, 1073741824);
-        EXPECT_EQ(sample.vramName, "amdgpu");
+        ASSERT_EQ(sample.gpus.size(), 1u);
+        EXPECT_DOUBLE_EQ(sample.gpus[0].total, 8589934592);
+        EXPECT_DOUBLE_EQ(sample.gpus[0].used, 1073741824);
+        EXPECT_EQ(sample.gpus[0].name, "amdgpu");
     }
 
     TEST(VideoProbe, AsksNvmlForNvidiaCardsSoCudaCounts)
@@ -110,9 +113,10 @@ namespace Gibson
         const GpuMemory card{.total = 25769803776.0, .used = 20401094656.0, .name = "NVIDIA GeForce RTX 3090"};
         const SystemSample sample = ReadWith(VideoProbe{files, std::make_unique<FakeNvidia>(card, &asked)});
         EXPECT_EQ(asked, "0000:01:00.0");
-        EXPECT_DOUBLE_EQ(sample.vramTotal, card.total);
-        EXPECT_DOUBLE_EQ(sample.vramUsed, card.used);
-        EXPECT_EQ(sample.vramName, card.name);
+        ASSERT_EQ(sample.gpus.size(), 1u);
+        EXPECT_DOUBLE_EQ(sample.gpus[0].total, card.total);
+        EXPECT_DOUBLE_EQ(sample.gpus[0].used, card.used);
+        EXPECT_EQ(sample.gpus[0].name, card.name);
     }
 
     TEST(VideoProbe, WithoutNvmlFallsBackToTheBarAndFdinfo)
@@ -120,9 +124,10 @@ namespace Gibson
         FakeFiles files;
         AddNvidiaCard(files);
         const SystemSample sample = ReadWith(VideoProbe{files, std::make_unique<FakeNvidia>(std::nullopt)});
-        EXPECT_DOUBLE_EQ(sample.vramTotal, 256.0 * 1024 * 1024);
-        EXPECT_DOUBLE_EQ(sample.vramUsed, 64.0 * 1024 * 1024);
-        EXPECT_EQ(sample.vramName, "NVIDIA");
+        ASSERT_EQ(sample.gpus.size(), 1u);
+        EXPECT_DOUBLE_EQ(sample.gpus[0].total, 256.0 * 1024 * 1024);
+        EXPECT_DOUBLE_EQ(sample.gpus[0].used, 64.0 * 1024 * 1024);
+        EXPECT_EQ(sample.gpus[0].name, "NVIDIA");
     }
 
     TEST(VideoProbe, AmdCardsNeverAskNvml)
@@ -136,7 +141,49 @@ namespace Gibson
         std::string asked = "none";
         const SystemSample sample = ReadWith(VideoProbe{files, std::make_unique<FakeNvidia>(GpuMemory{1, 0, "NVIDIA"}, &asked)});
         EXPECT_EQ(asked, "none");
-        EXPECT_DOUBLE_EQ(sample.vramUsed, 40);
+        ASSERT_EQ(sample.gpus.size(), 1u);
+        EXPECT_DOUBLE_EQ(sample.gpus[0].used, 40);
+    }
+
+    TEST(VideoProbe, ReadsEveryCardTheBiggestFirstNamedFromPciIds)
+    {
+        // Hunyuan: a Radeon AI PRO R9700 and the Ryzen's integrated GPU, the small one listed first.
+        FakeFiles files;
+        files.AddLink("/sys/class/drm/card1/device", "/sys/devices/pci/0000:7c:00.0");
+        files.AddLink("/sys/class/drm/card2/device", "/sys/devices/pci/0000:03:00.0");
+        // A connector of the same card is no card of its own.
+        files.AddLink("/sys/class/drm/card2-DP-4/device", "/sys/devices/pci/0000:03:00.0");
+        for (const auto& [pdev, total, used, id] :
+            {std::tuple{"0000:7c:00.0", "2147483648", "310947840", "0x13c0"}, std::tuple{"0000:03:00.0", "32061259776", "59912192", "0x7551"}})
+        {
+            const std::string device = std::string("/sys/devices/pci/") + pdev;
+            files.Add(device, "");
+            files.Add(device + "/mem_info_vram_total", std::string(total) + "\n");
+            files.Add(device + "/mem_info_vram_used", std::string(used) + "\n");
+            files.Add(device + "/vendor", "0x1002\n");
+            files.Add(device + "/device", std::string(id) + "\n");
+            files.AddLink(device + "/driver", "amdgpu");
+        }
+        files.Add("/usr/share/hwdata/pci.ids",
+            "# comment\n10de  NVIDIA Corporation\n\t13c0  GM204 [GeForce GTX 980]\n"
+            "1002  Advanced Micro Devices, Inc. [AMD/ATI]\n\t13c0  Granite Ridge [Radeon 610M]\n\t7551  Navi 48 [Radeon AI PRO R9700]\n");
+        const SystemSample sample = ReadWith(VideoProbe{files});
+        ASSERT_EQ(sample.gpus.size(), 2u);
+        EXPECT_EQ(sample.gpus[0], (VideoMemory{"Radeon AI PRO R9700", 59912192, 32061259776}));
+        EXPECT_EQ(sample.gpus[1], (VideoMemory{"Radeon 610M", 310947840, 2147483648}));
+    }
+
+    TEST(VideoParsers, APciDeviceIsNamedUnderItsOwnVendor)
+    {
+        const std::string ids = "10de  NVIDIA Corporation\n\t13c0  GM204 [GeForce GTX 980]\n\t\t1043 8504  subsystem\n"
+                                "1002  Advanced Micro Devices, Inc. [AMD/ATI]\n\t13c0  Granite Ridge [Radeon 610M]\n\t1304  Kaveri\n"
+                                "1003  Other\n\t7551  Not this one\n";
+        EXPECT_EQ(PciDeviceName(ids, "0x1002\n", "0x13c0\n"), "Radeon 610M");
+        EXPECT_EQ(PciDeviceName(ids, "0x10de", "0x13C0"), "GeForce GTX 980");
+        EXPECT_EQ(PciDeviceName(ids, "0x1002", "0x1304"), "Kaveri");
+        EXPECT_EQ(PciDeviceName(ids, "0x1002", "0x7551"), "");
+        EXPECT_EQ(PciDeviceName(ids, "bad", "0x7551"), "");
+        EXPECT_EQ(PciDeviceName("", "0x1002", "0x13c0"), "");
     }
 
     TEST(PressureProbe, ReadsAllThreeStalls)

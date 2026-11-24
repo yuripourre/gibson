@@ -1,5 +1,7 @@
 #pragma once
 
+#include "VideoMemory.h"
+
 #include <glib.h>
 
 #include <cstdint>
@@ -173,10 +175,9 @@ namespace Gibson
         // Every system service, failed first, then by name.
         std::vector<SystemService> services;
 
-        // Dedicated GPU VRAM (0 when none or unknown).
-        double vramUsed{};
-        double vramTotal{};
-        std::string vramName;
+        // Each GPU's memory (dedicated VRAM, or an integrated GPU's carve-out),
+        // the biggest first, at most MaxGpus; empty when none or unknown.
+        std::vector<VideoMemory> gpus;
     };
 
     // Samples the system about once a second on a worker thread, while

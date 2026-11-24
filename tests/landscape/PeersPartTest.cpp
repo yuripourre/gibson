@@ -235,9 +235,7 @@ namespace Gibson
     {
         PeerView bob = Peer("b", "Bob", PeerState::Online, true);
         bob.stats.known = true;
-        bob.stats.vramUsed = 2e9;
-        bob.stats.vramTotal = 8e9;
-        bob.stats.vramName = "RTX";
+        bob.stats.gpus = {{"RTX", 2e9, 8e9}};
         PeersPart part;
         part.Set({bob});
         LandGeometry out;
@@ -247,6 +245,28 @@ namespace Gibson
         };
         ASSERT_NE(titled("Bob · Video"), out.boxes.end());
         EXPECT_NE(titled("Bob · Video")->pick.detail.find("RTX"), std::string::npos);
+    }
+
+    TEST(PeersPart, AnIslandShowsATankForEachOfTwoGpus)
+    {
+        PeerView bob = Peer("b", "Bob", PeerState::Online, true);
+        bob.stats.known = true;
+        bob.stats.gpus = {{"Radeon AI PRO R9700", 9e9, 32e9}, {"Radeon 610M", 3e8, 2e9}, {"third", 1, 2}};
+        PeersPart part;
+        part.Set({bob});
+        LandGeometry out;
+        Boxes(part, out);
+        const auto titled = [&](const std::string& title) {
+            return std::find_if(out.boxes.begin(), out.boxes.end(), [&](const LandBox& box) { return box.pick.title == title; });
+        };
+        ASSERT_NE(titled("Bob · Video 1"), out.boxes.end());
+        ASSERT_NE(titled("Bob · Video 2"), out.boxes.end());
+        EXPECT_EQ(titled("Bob · Video"), out.boxes.end());
+        EXPECT_NE(titled("Bob · Video 1")->pick.detail.find("R9700"), std::string::npos);
+        EXPECT_NE(titled("Bob · Video 2")->pick.detail.find("610M"), std::string::npos);
+        // Side by side, the second further out from the memory; the third has no room.
+        EXPECT_LT(titled("Bob · Video 2")->max.x, titled("Bob · Video 1")->min.x);
+        EXPECT_EQ(titled("Bob · Video 3"), out.boxes.end());
     }
 
     TEST(PeersPart, AnIslandOfAComputerThatToldNothingHasNoDiskBlocks)

@@ -61,9 +61,16 @@ namespace Gibson
     // Sizes the pad to what stands on it, from the tanks this machine has.
     void FitStation(District& district, const SystemSnapshot& snapshot);
 
-    // Where the local video tank stands from the pad's center: past the swap
-    // tank when there is one, else in its place.
-    float LocalVideoX(bool hasSwap);
+    // Where the local video tank of GPU `gpu` (0: the biggest) stands from the
+    // pad's center: past the swap tank when there is one, else in its place,
+    // and each next GPU's a column further out.
+    float LocalVideoX(bool hasSwap, size_t gpu = 0);
+
+    // GPUs a peer's island shows tanks for (it has room for two beside its memory).
+    inline constexpr size_t MaxIslandGpus = 2;
+
+    // A GPU tank's name: "Video" for a computer's only GPU, "Video 1", "Video 2"... for several.
+    std::string VideoTitle(size_t gpu, size_t gpus);
 
     // A disk's name on the floor: the last part of its path, kept short.
     std::string DiskLabelName(const std::string& path);
@@ -142,6 +149,9 @@ namespace Gibson
         const std::string& target = {}, const std::string& cpuDetail = {}, const std::string& memoryDetail = {},
         const std::string& swapDetail = {}, const std::shared_ptr<const ModelMesh>& prismModel = nullptr);
 
+    // The video tank of GPU `gpu` (0: the biggest), each next one a column
+    // further out (diskStep); `title` heads its hover card after the name.
     void BuildStationVideo(float x, float z, const StationScale& scale, bool lit, float vramFill, const Signals& signals, LandGeometry& out,
-        std::vector<LandBox>* boxes = nullptr, const std::string& namePrefix = {}, const std::string& target = {}, const std::string& detail = {});
+        std::vector<LandBox>* boxes = nullptr, const std::string& namePrefix = {}, const std::string& target = {}, const std::string& detail = {},
+        size_t gpu = 0, const std::string& title = "Video");
 }

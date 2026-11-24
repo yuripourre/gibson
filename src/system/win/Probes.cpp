@@ -401,46 +401,54 @@ namespace Gibson
 
     void VideoProbe::Read(SystemSample& sample)
     {
-        sample.vramTotal = 0;
-        sample.vramUsed = 0;
-        sample.vramName.clear();
+        sample.gpus.clear();
         IDXGIFactory1* factory = nullptr;
         if (FAILED(CreateDXGIFactory1(IID_IDXGIFactory1, reinterpret_cast<void**>(&factory))))
         {
             return;
         }
-        LUID luid{};
-        UINT vendor = 0;
+        struct Adapter
+        {
+            VideoMemory memory;
+            LUID luid{};
+            UINT vendor{};
+        };
+        std::vector<Adapter> adapters;
         IDXGIAdapter1* adapter = nullptr;
         for (UINT index = 0; factory->EnumAdapters1(index, &adapter) != DXGI_ERROR_NOT_FOUND; ++index)
         {
             DXGI_ADAPTER_DESC1 desc{};
-            if (SUCCEEDED(adapter->GetDesc1(&desc)) && (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) == 0 &&
-                static_cast<double>(desc.DedicatedVideoMemory) > sample.vramTotal)
+            if (SUCCEEDED(adapter->GetDesc1(&desc)) && (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) == 0 && desc.DedicatedVideoMemory > 0)
             {
-                sample.vramTotal = static_cast<double>(desc.DedicatedVideoMemory);
-                sample.vramName = Narrow(desc.Description);
-                luid = desc.AdapterLuid;
-                vendor = desc.VendorId;
+                adapters.push_back({{Narrow(desc.Description), 0, static_cast<double>(desc.DedicatedVideoMemory)}, desc.AdapterLuid, desc.VendorId});
             }
             adapter->Release();
         }
         factory->Release();
-        if (sample.vramTotal <= 0)
-        {
-            return;
-        }
-        if (vendor == NvidiaVendor)
-        {
-            if (const std::optional<GpuMemory> memory = m_nvidia->Largest())
-            {
-                sample.vramTotal = memory->total;
-                sample.vramUsed = memory->used;
-                return;
-            }
-        }
+        std::stable_sort(adapters.begin(), adapters.end(), [](const Adapter& a, const Adapter& b) { return a.memory.total > b.memory.total; });
         static AdapterMemoryCounters counters;
-        sample.vramUsed = std::min(counters.Used(luid), sample.vramTotal);
+        bool nvidiaTaken = false;
+        for (Adapter& card : adapters)
+        {
+            if (sample.gpus.size() >= MaxGpus)
+            {
+                break;
+            }
+            // NVML knows the biggest NVIDIA card's use best (CUDA's too).
+            if (card.vendor == NvidiaVendor && !nvidiaTaken)
+            {
+                nvidiaTaken = true;
+                if (const std::optional<GpuMemory> memory = m_nvidia->Largest())
+                {
+                    card.memory.total = memory->total;
+                    card.memory.used = memory->used;
+                    sample.gpus.push_back(card.memory);
+                    continue;
+                }
+            }
+            card.memory.used = std::min(counters.Used(card.luid), card.memory.total);
+            sample.gpus.push_back(card.memory);
+        }
     }
 
     void NetworkProbe::Read(SystemSample& sample)

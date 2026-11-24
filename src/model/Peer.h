@@ -2,6 +2,8 @@
 
 // Other machines running Gibson, as plain data for the landscape.
 
+#include "VideoMemory.h"
+
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -72,9 +74,8 @@ namespace Gibson
         int cores{};
         double memUsed{};
         double memTotal{};
-        double vramUsed{};
-        double vramTotal{};
-        std::string vramName;
+        // Its GPUs' memory, the biggest first (at most MaxGpus).
+        std::vector<VideoMemory> gpus;
         std::vector<PeerDisk> disks;
         bool known{};
         // Sorted by port, at most MaxPeerPorts.

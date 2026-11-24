@@ -1,6 +1,7 @@
 #include "PeerText.h"
 
 #include "Format.h"
+#include "Station.h"
 
 #include <algorithm>
 
@@ -140,12 +141,13 @@ namespace Gibson
                 text += " of " + std::to_string(stats.cores) + " cores";
             }
             text += "\nMemory " + FormatSize(stats.memUsed) + " of " + FormatSize(stats.memTotal);
-            if (stats.vramTotal > 0)
+            for (size_t i = 0; i < stats.gpus.size(); ++i)
             {
-                text += "\nVideo " + FormatSize(stats.vramUsed) + " of " + FormatSize(stats.vramTotal);
-                if (!stats.vramName.empty())
+                const VideoMemory& gpu = stats.gpus[i];
+                text += "\n" + VideoTitle(i, stats.gpus.size()) + " " + FormatSize(gpu.used) + " of " + FormatSize(gpu.total);
+                if (!gpu.name.empty())
                 {
-                    text += " · " + stats.vramName;
+                    text += " · " + gpu.name;
                 }
             }
             for (const PeerDisk& disk : stats.disks)

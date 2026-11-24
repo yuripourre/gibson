@@ -71,13 +71,16 @@ namespace Gibson
     TEST(SelfStats, VramStepsLikeMemory)
     {
         SystemSnapshot snapshot = Snapshot(0, 0);
-        snapshot.vramTotal = 1000;
-        snapshot.vramUsed = 403;
-        snapshot.vramName = "GPU";
+        snapshot.gpus = {{"GPU", 403, 1000}, {"iGPU", 25, 200}};
         const PeerStats stats = StatsFromSnapshot(snapshot);
-        EXPECT_DOUBLE_EQ(stats.vramUsed, 400);
-        EXPECT_DOUBLE_EQ(stats.vramTotal, 1000);
-        EXPECT_EQ(stats.vramName, "GPU");
+        ASSERT_EQ(stats.gpus.size(), 2u);
+        EXPECT_EQ(stats.gpus[0], (VideoMemory{"GPU", 400, 1000}));
+        EXPECT_EQ(stats.gpus[1], (VideoMemory{"iGPU", 26, 200}));
+        // The second GPU moving is worth telling too.
+        SystemSnapshot busier = snapshot;
+        busier.gpus[1].used = 100;
+        EXPECT_FALSE(WorthSending(stats, StatsFromSnapshot(snapshot)));
+        EXPECT_TRUE(WorthSending(stats, StatsFromSnapshot(busier)));
     }
 
     TEST(ApplyPorts, ListeningPortsAreSortedWithTheirExposure)

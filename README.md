@@ -16,7 +16,7 @@ Around the world, the machine itself is laid out as a landscape:
 | | |
 |---|---|
 | Sky | memory in use: calm, then amber, then red; swap shows as haze, memory pressure darkens it |
-| Obelisk | this machine on a station pad: a stepped CPU pyramid glowing with package temperature, a pillar per core in an arc behind it, the pad's rim reddening as tasks stall waiting for CPU; RAM, swap and video tanks to its left, disks to its right, each tank in a column of its own; listening-port plates in a row along the front; the pad is only as wide as what stands on it |
+| Obelisk | this machine on a station pad: a stepped CPU pyramid glowing with package temperature, a pillar per core in an arc behind it, the pad's rim reddening as tasks stall waiting for CPU; RAM, swap and video tanks to its left (one video tank per GPU, the biggest first: a dedicated card's VRAM and an AMD integrated GPU's carve-out, each named from `pci.ids` in its hover card), disks to its right, each tank in a column of its own; listening-port plates in a row along the front; the pad is only as wide as what stands on it |
 | Memory | (on the station pad) a tank filled to memory in use, amber then red as it fills; swap in a second tank when present; a red line counts processes killed for lack of memory in the last hour |
 | Circuits | a trace from the app that opened each connection to its server, wearing that app's icon when it is the only one talking there; pulses run out for new connections and in for accepted ones, red sparks mark failed attempts and resets, dashed traces are still connecting. Traffic with another Gibson computer has one wire, the bus from this pad to that computer's door, and its pulses run along it, around every turn |
 | Sockets | small plates in a row along the front of the pad, one per listening port, with the port number painted on: green when only this machine can reach it, amber when it listens on the network; a port keeps its place while others come and go |
@@ -662,7 +662,7 @@ else needs setting up: each one appears as a smaller station pad in front of the
   notification says how it all went when the queue is empty; a drop that
   fails does not stop the ones behind it.
 - **See how they are.** A paired computer's island shows its CPU prism, memory
-  block and fullest disks live, but only while your window is showing, and a computer
+  block, a video tank for each of its two biggest GPUs and its fullest disks live, but only while your window is showing, and a computer
   that is off, asleep or out of reach is shown grey with that said, with when
   it was last seen. Its floor says how busy and how hot its CPU is ("CPU 34%  ·
   62 °C", as your own pad does), and its prism glows with the heat; the

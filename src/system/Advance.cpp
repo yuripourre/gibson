@@ -182,9 +182,11 @@ namespace Gibson
     void AdvanceVideo(const SystemSample& previous, const SystemSample& current, SystemSnapshot& s)
     {
         (void)previous;
-        s.vramTotal = current.vramTotal;
-        s.vramUsed = std::min(current.vramUsed, current.vramTotal);
-        s.vramName = current.vramName;
+        s.gpus = current.gpus;
+        for (VideoMemory& gpu : s.gpus)
+        {
+            gpu.used = std::min(gpu.used, gpu.total);
+        }
     }
 
     const std::vector<AdvanceStep>& BuiltinAdvanceSteps()

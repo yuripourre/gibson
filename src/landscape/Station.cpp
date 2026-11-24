@@ -119,13 +119,18 @@ namespace Gibson
     void FitStation(District& district, const SystemSnapshot& snapshot)
     {
         // Memory, then swap and video outward on the left; the disks on the right.
-        district.padLeft = ReachOf(1 + (snapshot.swapTotal > 0 ? 1 : 0) + (snapshot.vramTotal > 0 ? 1 : 0));
+        district.padLeft = ReachOf(1 + (snapshot.swapTotal > 0 ? 1 : 0) + snapshot.gpus.size());
         district.padRight = ReachOf(snapshot.disks.size());
     }
 
-    float LocalVideoX(bool hasSwap)
+    float LocalVideoX(bool hasSwap, size_t gpu)
     {
-        return -LocalColumnX - LocalColumnStep * (hasSwap ? 2.0f : 1.0f);
+        return -LocalColumnX - LocalColumnStep * ((hasSwap ? 2.0f : 1.0f) + static_cast<float>(gpu));
+    }
+
+    std::string VideoTitle(size_t gpu, size_t gpus)
+    {
+        return gpus > 1 ? "Video " + std::to_string(gpu + 1) : std::string("Video");
     }
 
     std::string DiskLabelName(const std::string& path)
@@ -315,10 +320,11 @@ namespace Gibson
     }
 
     void BuildStationVideo(float x, float z, const StationScale& scale, bool lit, float vramFill, const Signals& signals, LandGeometry& out,
-        std::vector<LandBox>* boxes, const std::string& namePrefix, const std::string& target, const std::string& detail)
+        std::vector<LandBox>* boxes, const std::string& namePrefix, const std::string& target, const std::string& detail, size_t gpu,
+        const std::string& title)
     {
         const float tz = z + scale.tankZ;
-        const float vx = x + scale.videoX;
+        const float vx = x + scale.videoX - static_cast<float>(gpu) * scale.diskStep;
         const Vec3 color = lit ? VideoFillColor(signals, vramFill) : signals.stone;
         BuildTank({vx, scale.padHeight, tz}, scale.tankWidth, scale.tankHeight, scale.tankDepth, scale.tankInset, vramFill, signals.stone, color,
             out);
@@ -326,7 +332,7 @@ namespace Gibson
         {
             boxes->push_back({{vx - scale.tankWidth / 2, scale.padHeight, tz - scale.tankDepth / 2},
                 {vx + scale.tankWidth / 2, scale.padHeight + scale.tankHeight, tz + scale.tankDepth / 2},
-                {namePrefix + " · Video", detail, {vx, scale.padHeight + scale.tankHeight, tz}, 0, target}});
+                {namePrefix + " · " + title, detail, {vx, scale.padHeight + scale.tankHeight, tz}, 0, target}});
         }
     }
 }

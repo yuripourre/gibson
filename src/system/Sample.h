@@ -92,8 +92,7 @@ namespace Gibson
         std::vector<Container> containers;
         // Every system *.service, already joined with its file state.
         std::vector<SystemService> services;
-        double vramUsed{};
-        double vramTotal{};
-        std::string vramName;
+        // Each GPU's memory, the biggest first (at most MaxGpus); empty when none or unknown.
+        std::vector<VideoMemory> gpus;
     };
 }

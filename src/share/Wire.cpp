@@ -191,11 +191,18 @@ namespace Gibson
             fields.push_back(Count(stats.disks[i].used));
             fields.push_back(Count(stats.disks[i].total));
         }
-        if (stats.vramTotal > 0)
+        // Each GPU as a "vram <model>" triple, the biggest last: an older Gibson
+        // keeps only the last one it reads.
+        const size_t gpus = std::min(stats.gpus.size(), MaxGpus);
+        for (size_t i = gpus; i-- > 0;)
         {
-            fields.push_back(SanitizeText(VramStatsDiskName(stats.vramName), MaxDiskName));
-            fields.push_back(Count(stats.vramUsed));
-            fields.push_back(Count(stats.vramTotal));
+            const VideoMemory& gpu = stats.gpus[i];
+            if (gpu.total > 0)
+            {
+                fields.push_back(SanitizeText(VramStatsDiskName(gpu.name), MaxDiskName));
+                fields.push_back(Count(gpu.used));
+                fields.push_back(Count(gpu.total));
+            }
         }
         if (!stats.ports.empty())
         {
@@ -229,20 +236,26 @@ namespace Gibson
         stats.cores = static_cast<int>(std::clamp(ClampedBytes(body[2]), 0.0, static_cast<double>(MaxCores)));
         stats.memTotal = ClampedBytes(body[4]);
         stats.memUsed = std::min(ClampedBytes(body[3]), stats.memTotal);
-        for (size_t i = StatsHeaderFields; i + DiskFields <= body.size() && stats.disks.size() < MaxPeerDisks; i += DiskFields)
+        // Every triple is read, so the GPUs after a full list of disks are not lost.
+        for (size_t i = StatsHeaderFields; i + DiskFields <= body.size(); i += DiskFields)
         {
             const std::string name = SanitizeText(body[i], MaxDiskName);
             const double total = ClampedBytes(body[i + 2]);
             const double used = std::min(ClampedBytes(body[i + 1]), total);
             if (IsVramStatsDiskName(name))
             {
-                stats.vramTotal = total;
-                stats.vramUsed = used;
-                stats.vramName = VramModelFromStatsDiskName(name);
+                if (total > 0 && stats.gpus.size() < MaxGpus)
+                {
+                    stats.gpus.push_back({VramModelFromStatsDiskName(name), used, total});
+                }
                 continue;
             }
-            stats.disks.push_back({name, used, total});
+            if (stats.disks.size() < MaxPeerDisks)
+            {
+                stats.disks.push_back({name, used, total});
+            }
         }
+        std::stable_sort(stats.gpus.begin(), stats.gpus.end(), [](const VideoMemory& a, const VideoMemory& b) { return a.total > b.total; });
         stats.ports = std::move(ports);
         stats.known = true;
         return stats;

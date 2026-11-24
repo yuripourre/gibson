@@ -5,17 +5,17 @@ namespace Gibson
     void VideoPart::Update(const SystemSnapshot& s, LandContext& context)
     {
         (void)context;
-        if (s.vramTotal <= 0)
+        m_state.used.resize(s.gpus.size(), 0.0f);
+        for (size_t i = 0; i < s.gpus.size(); ++i)
         {
-            m_state.used = 0;
-            return;
+            const VideoMemory& gpu = s.gpus[i];
+            Snap(m_state.used[i], gpu.total > 0 ? static_cast<float>(gpu.used / gpu.total) : 0.0f, 0.01f);
         }
-        Snap(m_state.used, static_cast<float>(s.vramUsed / s.vramTotal), 0.01f);
     }
 
     void VideoPart::Build(LandContext& context, LandGeometry& out) const
     {
-        if (context.snapshot == nullptr || context.snapshot->vramTotal <= 0)
+        if (context.snapshot == nullptr || context.snapshot->gpus.empty())
         {
             return;
         }

@@ -36,11 +36,12 @@ namespace Gibson
         stats.cores = static_cast<int>(snapshot.cores.size());
         stats.memTotal = snapshot.memTotal;
         stats.memUsed = Stepped(snapshot.memUsed, snapshot.memTotal, FillStepPercent);
-        if (snapshot.vramTotal > 0)
+        for (const VideoMemory& gpu : snapshot.gpus)
         {
-            stats.vramTotal = snapshot.vramTotal;
-            stats.vramUsed = Stepped(snapshot.vramUsed, snapshot.vramTotal, FillStepPercent);
-            stats.vramName = snapshot.vramName;
+            if (gpu.total > 0 && stats.gpus.size() < MaxGpus)
+            {
+                stats.gpus.push_back({gpu.name, Stepped(gpu.used, gpu.total, FillStepPercent), gpu.total});
+            }
         }
         for (const Disk& disk : snapshot.disks)
         {
@@ -95,15 +96,22 @@ namespace Gibson
     bool WorthSending(const PeerStats& sent, const PeerStats& next)
     {
         if (!sent.known || sent.cores != next.cores || sent.memTotal != next.memTotal || sent.disks.size() != next.disks.size() ||
-            sent.vramTotal != next.vramTotal || sent.vramName != next.vramName || sent.ports != next.ports)
+            sent.gpus.size() != next.gpus.size() || sent.ports != next.ports)
         {
             return true;
         }
         if (std::abs(next.cpuPercent - sent.cpuPercent) >= CpuStepPercent * SendThresholdSteps ||
-            Moved(sent.memUsed, next.memUsed, next.memTotal, FillStepPercent) ||
-            Moved(sent.vramUsed, next.vramUsed, next.vramTotal, FillStepPercent))
+            Moved(sent.memUsed, next.memUsed, next.memTotal, FillStepPercent))
         {
             return true;
+        }
+        for (size_t i = 0; i < next.gpus.size(); ++i)
+        {
+            if (sent.gpus[i].name != next.gpus[i].name || sent.gpus[i].total != next.gpus[i].total ||
+                Moved(sent.gpus[i].used, next.gpus[i].used, next.gpus[i].total, FillStepPercent))
+            {
+                return true;
+            }
         }
         for (size_t i = 0; i < next.disks.size(); ++i)
         {

@@ -187,6 +187,77 @@ namespace Gibson
         return {};
     }
 
+    std::string PciDeviceName(std::string_view pciIds, std::string_view vendor, std::string_view device)
+    {
+        // "0x1002\n" to "1002".
+        auto id = [](std::string_view text) {
+            while (!text.empty() && (text.back() == '\n' || text.back() == ' '))
+            {
+                text.remove_suffix(1);
+            }
+            if (text.starts_with("0x") || text.starts_with("0X"))
+            {
+                text.remove_prefix(2);
+            }
+            std::string out(text);
+            for (char& c : out)
+            {
+                c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            }
+            return out;
+        };
+        const std::string vendorId = id(vendor);
+        const std::string deviceId = id(device);
+        if (vendorId.size() != 4 || deviceId.size() != 4)
+        {
+            return {};
+        }
+        bool inVendor = false;
+        size_t start = 0;
+        while (start < pciIds.size())
+        {
+            size_t end = pciIds.find('\n', start);
+            if (end == std::string_view::npos)
+            {
+                end = pciIds.size();
+            }
+            const std::string_view line = pciIds.substr(start, end - start);
+            start = end + 1;
+            if (line.empty() || line[0] == '#')
+            {
+                continue;
+            }
+            if (line[0] != '\t')
+            {
+                // A vendor line ("1002  Advanced Micro Devices..."); past ours, it is not listed.
+                if (inVendor)
+                {
+                    return {};
+                }
+                inVendor = line.starts_with(vendorId) && line.size() > 4 && line[4] == ' ';
+                continue;
+            }
+            // "\t7551  Navi 48 [Radeon AI PRO R9700]"; subsystems ("\t\t...") are skipped.
+            if (!inVendor || line.size() < 7 || line[1] == '\t' || line.substr(1, 4) != deviceId)
+            {
+                continue;
+            }
+            std::string_view name = line.substr(5);
+            while (!name.empty() && name.front() == ' ')
+            {
+                name.remove_prefix(1);
+            }
+            const size_t open = name.rfind('[');
+            const size_t close = name.rfind(']');
+            if (open != std::string_view::npos && close != std::string_view::npos && close > open + 1)
+            {
+                return std::string(name.substr(open + 1, close - open - 1));
+            }
+            return std::string(name);
+        }
+        return {};
+    }
+
     std::string VramStatsDiskName(std::string_view model)
     {
         if (model.empty())

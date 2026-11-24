@@ -88,10 +88,12 @@ namespace Gibson
 
         SystemSnapshot many;
         many.swapTotal = 1;
-        many.vramTotal = 1;
+        many.gpus = {{"big", 0, 2}, {"small", 0, 1}};
         many.disks.assign(6, Disk{"/", 1, 1, 0});
         FitStation(large, many);
-        EXPECT_GT(large.padLeft, -LocalVideoX(true) + local.tankWidth / 2);
+        // Both GPUs' tanks, each a column further out, are on the pad.
+        EXPECT_FLOAT_EQ(LocalVideoX(true, 1), LocalVideoX(true) - local.diskStep);
+        EXPECT_GT(large.padLeft, -LocalVideoX(true, 1) + local.tankWidth / 2);
         EXPECT_GT(large.padRight, local.diskX + 5 * local.diskStep + local.tankWidth / 2);
     }
 
@@ -222,6 +224,8 @@ namespace Gibson
         EXPECT_LT(last + island.tankWidth / 2, island.padWidth / 2);
         // Memory and video stay on the pad as well.
         EXPECT_GT(island.videoX - island.tankWidth / 2, -island.padWidth / 2);
+        // The last GPU tank an island shows is on its pad too.
+        EXPECT_GT(island.videoX - static_cast<float>(MaxIslandGpus - 1) * island.diskStep - island.tankWidth / 2, -island.padWidth / 2);
         EXPECT_GT(std::fabs(island.videoX - island.memoryX), island.tankWidth);
 
         const District district;

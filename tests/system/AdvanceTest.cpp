@@ -6,16 +6,15 @@
 
 namespace Gibson
 {
-    TEST(Advance, CopiesDedicatedVramFromTheLaterSample)
+    TEST(Advance, CopiesEveryGpusVramFromTheLaterSample)
     {
         SystemSample before, after;
-        after.vramTotal = 16e9;
-        after.vramUsed = 4e9;
-        after.vramName = "Test GPU";
+        after.gpus = {{"Test GPU", 4e9, 16e9}, {"Integrated", 3e9, 2e9}};
         const SystemSnapshot s = Advance(before, after);
-        EXPECT_DOUBLE_EQ(s.vramTotal, 16e9);
-        EXPECT_DOUBLE_EQ(s.vramUsed, 4e9);
-        EXPECT_EQ(s.vramName, "Test GPU");
+        ASSERT_EQ(s.gpus.size(), 2u);
+        EXPECT_EQ(s.gpus[0], (VideoMemory{"Test GPU", 4e9, 16e9}));
+        // Never more used than there is.
+        EXPECT_DOUBLE_EQ(s.gpus[1].used, 2e9);
     }
 
     TEST(Advance, ComputesLevelsFromTheLaterSample)
