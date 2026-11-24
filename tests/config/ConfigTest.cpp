@@ -187,6 +187,24 @@ namespace Gibson
         EXPECT_EQ(config.icons.count("blank"), 0u);
     }
 
+    TEST(Config, TheNetworkScansStayOffUntilAsked)
+    {
+        const Config fresh = Config::Parse("", Defaults(), "/h");
+        EXPECT_FALSE(fresh.scanDevices);
+        EXPECT_FALSE(fresh.scanWifi);
+        const auto devices = Config::WithScanDevices("[gibson]\nstocks=true\n", true);
+        ASSERT_TRUE(devices);
+        const Config one = Config::Parse(*devices, Defaults(), "/h");
+        EXPECT_TRUE(one.scanDevices);
+        EXPECT_FALSE(one.scanWifi);
+        EXPECT_TRUE(one.stocks);
+        const auto both = Config::WithScanWifi(*devices, true);
+        ASSERT_TRUE(both);
+        EXPECT_TRUE(Config::Parse(*both, Defaults(), "/h").scanWifi);
+        EXPECT_FALSE(Config::Parse(*Config::WithScanDevices(*both, false), Defaults(), "/h").scanDevices);
+        EXPECT_FALSE(Config::Parse("[gibson]\nscan-wifi=maybe\n", Defaults(), "/h").scanWifi);
+    }
+
     TEST(Config, StocksStayOffUntilAsked)
     {
         EXPECT_FALSE(Config::Parse("", Defaults(), "/h").stocks);

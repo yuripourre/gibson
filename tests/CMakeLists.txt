@@ -91,6 +91,7 @@ set(GIBSON_SHARE_TESTS
     share/HostProbeTest.cpp
     share/WireTest.cpp
     share/NamesTest.cpp
+    share/NeighbourParsersTest.cpp
     share/PeerTableTest.cpp
     share/PlatformTest.cpp
     share/PluginTest.cpp

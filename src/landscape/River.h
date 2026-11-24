@@ -42,6 +42,12 @@ namespace Gibson
     float BuildRiver(const District& district, const RiverLanes& lanes, const SystemSnapshot& snapshot, size_t hosts, bool dark,
         LandGeometry& out);
 
+    // Where the lamp post in `slot` stands on the near bank (x), and the row's z.
+    float LinkPostX(const District& district, size_t slot);
+    float LinkPostZ(const District& district);
+    // The gap between neighbouring lamp posts.
+    inline constexpr float LinkPostStep = 1.6f;
+
     // A post per network interface on the river's near bank, right of the
     // middle, in `slots` (names by place, AssignSlots): the lamp is lit while
     // up, blue for a VPN, dark when down; the name lies in front.

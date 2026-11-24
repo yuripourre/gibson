@@ -34,6 +34,9 @@ namespace Gibson
         bool stocksOn{};
         // Sharing is on, so a computer can be added by address (a rented server).
         bool canAddComputers{};
+        // The network's devices, and the Wi-Fi networks, are showing.
+        bool devicesOn{};
+        bool wifiOn{};
     };
 
     // The floor's menu: adding things to the world, or acting on the folder.

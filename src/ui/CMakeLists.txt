@@ -81,6 +81,8 @@ gibson_package(ui
         Sharing.cpp
         ShellBridge.cpp
         StocksFeed.cpp
+        FeedThread.cpp
+        NetworkFeeds.cpp
         ThemeWatch.cpp
         Walking.cpp
         Window.cpp

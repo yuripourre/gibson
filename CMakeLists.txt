@@ -54,7 +54,7 @@ endif()
 if(WIN32)
     add_library(gibson_win INTERFACE)
     target_compile_definitions(gibson_win INTERFACE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00)
-    target_link_libraries(gibson_win INTERFACE ws2_32 iphlpapi pdh dxgi ole32 oleaut32 wbemuuid advapi32 shell32 powrprof psapi user32
+    target_link_libraries(gibson_win INTERFACE ws2_32 iphlpapi wlanapi pdh dxgi ole32 oleaut32 wbemuuid advapi32 shell32 powrprof psapi user32
         dwmapi gdi32 comctl32 wtsapi32 uuid)
 endif()
 

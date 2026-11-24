@@ -30,6 +30,9 @@ namespace Gibson
     //                              PIN Gibson shows) can see and type into them (off until set)
     //   web-port=47616             the port that page is served on
     //   stocks=false               S&P 500 and MSFT as mountains past the river (off until set)
+    //   scan-devices=false         the devices on the local network on the near bank: the neighbour
+    //                              table, filled by a gentle sweep every 10 min (off until set)
+    //   scan-wifi=false            the Wi-Fi networks in range at the near bank's water edge (off until set)
     //   stocks-range=1d            how far back the candles go: 1d, 3d or 7d
     //   stocks-pace=1h             how often they are fetched: 1h, 1m or 5s
     //   cpu-model=                 a model on top of the CPU prism, shown to paired computers too:
@@ -75,6 +78,9 @@ namespace Gibson
         int webPort{47616};
         // S&P 500 and MSFT candles on an island past the river.
         bool stocks{false};
+        // The devices on the local network, and the Wi-Fi networks in range.
+        bool scanDevices{false};
+        bool scanWifi{false};
         // "1d", "3d" or "7d". How far back those candles go.
         std::string stockSpan{"1d"};
         // "1h", "1m" or "5s". How often they are fetched.
@@ -132,6 +138,11 @@ namespace Gibson
         // The same for stocks.
         static std::optional<std::string> WithStocks(const std::string& data, bool on);
         static bool SaveStocks(bool on);
+        // The same for scan-devices and scan-wifi.
+        static std::optional<std::string> WithScanDevices(const std::string& data, bool on);
+        static bool SaveScanDevices(bool on);
+        static std::optional<std::string> WithScanWifi(const std::string& data, bool on);
+        static bool SaveScanWifi(bool on);
         // The same for stocks-range ("1d", "3d", "7d") and stocks-pace ("1h", "1m", "5s").
         static std::optional<std::string> WithStockSpan(const std::string& data, const std::string& span);
         static bool SaveStockSpan(const std::string& span);

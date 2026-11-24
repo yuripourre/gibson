@@ -43,6 +43,8 @@ namespace Gibson
         m_peersPart = built.peers;
         m_webPart = built.web;
         m_stocksPart = built.stocks;
+        m_neighboursPart = built.neighbours;
+        m_linksPart = built.links;
     }
 
     void Landscape::SetTheme(bool dark)
@@ -203,6 +205,32 @@ namespace Gibson
     void Landscape::SetStocks(StockCharts charts)
     {
         if (m_stocksPart->Set(std::move(charts)))
+        {
+            Refresh(m_context.now);
+        }
+    }
+
+    void Landscape::SetNetworkDevices(std::vector<NetworkDevice> devices)
+    {
+        if (m_neighboursPart->SetDevices(std::move(devices)))
+        {
+            Refresh(m_context.now);
+        }
+    }
+
+    void Landscape::SetWifi(WifiScan scan)
+    {
+        // The card on the network this computer is on stands behind the pad, not on the bank.
+        std::string card;
+        for (const WifiNetwork& network : scan.networks)
+        {
+            if (network.connected)
+            {
+                card = network.iface;
+            }
+        }
+        const bool moved = m_linksPart->SetDetached(card);
+        if (m_neighboursPart->SetWifi(std::move(scan)) || moved)
         {
             Refresh(m_context.now);
         }

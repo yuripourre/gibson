@@ -609,6 +609,11 @@ namespace Gibson
         // Upload runs the other way.
         EXPECT_GT(out.flows[2].segment[0], out.flows[2].segment[2]);
         EXPECT_EQ(Texts(out), (std::vector<std::string>{"↓ 2.0 MB/s", "↑ quiet"}));
+        // The rates lie on the far bank, clear of the near bank's posts, devices and masts.
+        for (const LandLabel& label : out.labels)
+        {
+            EXPECT_LT(label.z, RiverFarEdge(Here));
+        }
         EXPECT_LT(back, Here.oz);
         EXPECT_FLOAT_EQ(back, RiverFarEdge(Here));
         EXPECT_NE(out.boxes[0].pick.detail.find("3 hosts"), std::string::npos);

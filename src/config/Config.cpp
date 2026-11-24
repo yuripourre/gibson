@@ -246,6 +246,26 @@ namespace Gibson
         return SaveBool("stocks", on);
     }
 
+    std::optional<std::string> Config::WithScanDevices(const std::string& data, bool on)
+    {
+        return WithBool(data, "scan-devices", on);
+    }
+
+    bool Config::SaveScanDevices(bool on)
+    {
+        return SaveBool("scan-devices", on);
+    }
+
+    std::optional<std::string> Config::WithScanWifi(const std::string& data, bool on)
+    {
+        return WithBool(data, "scan-wifi", on);
+    }
+
+    bool Config::SaveScanWifi(bool on)
+    {
+        return SaveBool("scan-wifi", on);
+    }
+
     std::optional<std::string> Config::WithStockSpan(const std::string& data, const std::string& span)
     {
         return WithString(data, "stocks-range", span);
@@ -389,6 +409,18 @@ namespace Gibson
         if (!error)
         {
             config.stocks = stocks;
+        }
+        g_clear_error(&error);
+        const gboolean scanDevices = g_key_file_get_boolean(file, "gibson", "scan-devices", &error);
+        if (!error)
+        {
+            config.scanDevices = scanDevices;
+        }
+        g_clear_error(&error);
+        const gboolean scanWifi = g_key_file_get_boolean(file, "gibson", "scan-wifi", &error);
+        if (!error)
+        {
+            config.scanWifi = scanWifi;
         }
         g_clear_error(&error);
         if (g_autofree char* span = g_key_file_get_string(file, "gibson", "stocks-range", nullptr))

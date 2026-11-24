@@ -22,8 +22,10 @@ Around the world, the machine itself is laid out as a landscape:
 | Sockets | small plates in a row along the front of the pad, one per listening port, with the port number painted on: green when only this machine can reach it, amber when it listens on the network; a port keeps its place while others come and go |
 | Apps | a building per app and session service (from the user's cgroups, a few tiny reads each), in a block to the right of the pad and as deep as it, as tall as its memory, hotter with CPU, named on the floor; an app keeps its place until it exits. A terminal wears the icon of the one command running in it, and an AppImage the icon from its mount. A window running Claude Code has a lamp on its front: cyan while it works, amber while it waits for an answer, green once done (from its title and `~/.claude/sessions`, nothing to set up) |
 | Containers | the same for Docker and podman containers, in a block to the left of the pad: long and low, with a lid in the engine's color and its mascot (a whale for Docker, a seal for podman) on the front; named by the engine only when a new one appears |
-| River | download (near lane) and upload (far lane), wider and faster with traffic, in a channel that never changes size, muddied amber as TCP retransmits; still below 32 kB/s |
+| River | download (near lane) and upload (far lane), wider and faster with traffic, in a channel that never changes size, muddied amber as TCP retransmits; still below 32 kB/s. The rates (↓ and ↑) are written on the far bank |
 | Links | a lamp post per network interface on the near bank: lit while up, blue for a VPN, dark when down |
+| Devices | the other devices on your local network, a small block each in a row on the near bank left of the lamp posts, the router first and taller with two antennas; lit when seen in the last 5 minutes. Hover for the name, address, MAC and maker. Off until Show Network Devices on the floor's menu (`scan-devices`; see Your network) |
+| Wi-Fi | the Wi-Fi networks in range, a mast each right at the near bank's water edge, in order of their names (hidden ones last), taller for a stronger signal, named above its lamp: green for the one you are on, orange for an open one. Your Wi-Fi card's lamp post moves from the bank to just behind your pad, and a trace runs from it to that mast (back down the middle, between the islands), and from each device seen through the same Wi-Fi. Hover for the signal, band and channel, security and how many access points. Off until Show Wi-Fi Networks on the floor's menu (`scan-wifi`; see Your network) |
 | Computers | every other Gibson on the network as a smaller copy of the same station on a pad in front of the river: CPU pyramid, memory block and up to three disk blocks, with a door at the front edge for pairing, browsing and sending (see [Other computers](#other-computers)), joined to this pad by a right-angled bus |
 | Figures | the system's services as small robots, and the generation workers in hard hats (see Worker figures). While figures roam (Let Figures Roam on the floor's menu, `figures-roam`, on by default) they wander their ground and pads, idle workers standing too; hold Ctrl and they all run home |
 | Stocks | an island past the far bank of the river: S&P 500 and MSFT, candles for 1, 3 or 7 days, green when a candle closed up and hot when it closed down; right-click the island for the range, how often it refreshes, and Refresh now. Off until Show Stocks on the floor's menu (`stocks` in `gibson.conf`) |
@@ -614,6 +616,7 @@ world never touches the file.
 | Right-click the floor | Add File, Add Folder, Add Web Link, Add Command, Add Computer (with sharing on: a rented server, see Rented computers), Go to Folder, Let Figures Roam / Stop Figures Roaming, Use / Leave Low Power Mode, Show / Hide Window Pictures, Allow / Stop Browser Terminals, Allow / Stop Remote Commands (with sharing on), Refresh |
 | Ctrl (held) | the roaming services and workers run home |
 | Show Stocks | on the world's floor menu: an island past the river with S&P 500 and MSFT; Hide Stocks turns it off |
+| Show Network Devices, Show Wi-Fi Networks | on the world's floor menu: what is around this computer on its network (see Your network); Hide turns each off |
 | Right-click the stock island | 1 day, 3 days or 7 days; refresh every hour, every minute or every 5 seconds; Refresh now |
 | Right-click an object | Open or Run, Edit or Rename Label, Remove from World, Copy Path/Address/Command, Show in Files |
 | Drop files or links | from Files or a browser, onto the floor |
@@ -636,6 +639,31 @@ whole folder, into the world.
 A command can be anything you would type in a terminal, including aliases
 from your shell's rc file (it runs in an interactive shell). The terminal stays
 open after it ends, so you can read its output; press Enter to close it.
+
+## Your network
+
+Two views of what is around this computer, each off until you turn it on from
+the floor's menu, remembered in `gibson.conf`. What they find stays on this
+computer: none of it is sent to paired computers.
+
+- **Show Network Devices** (`scan-devices=true`) reads the kernel's neighbour
+  table every 30 seconds (`/proc/net/arp`; `GetIpNetTable2` on Windows). Every
+  10 minutes it first sends one empty UDP datagram to the discard port (9) of
+  each address on your subnet, 20 a second, which makes the kernel look each
+  one up, so quiet devices land in the table too. That is all it sends: no
+  ping, no port scan, and a subnet bigger than a /22 is not swept. Names come
+  from reverse DNS (a router often knows its DHCP clients' names), else one
+  mDNS question per device; makers from the MAC's prefix in hwdata's
+  `oui.txt` (not on Windows). A phone that makes up its MAC per network shows
+  as a "private address". Containers' and VMs' bridges are left out, and so
+  are the other computers running Gibson, which have islands. A device not
+  seen for an hour goes.
+- **Show Wi-Fi Networks** (`scan-wifi=true`) asks NetworkManager on Linux, or
+  the WLAN API on Windows, for the networks the adapters see every 30 seconds,
+  and asks them to look again every 2 minutes. Access points of one network
+  count as one mast; hidden networks come last. Windows 11 24H2 and later list
+  networks only for apps allowed Location (Settings, Privacy & security,
+  Location): without it the one mast says so.
 
 ## Other computers
 
@@ -1050,6 +1078,8 @@ models=~/.local/share/gibson/models # cached 3D looks
 cpu-model=                       # a model on the CPU prism, shown to paired computers: a file (~/robot.glb) or the key it was saved as
 sharing=true                     # the doors to other computers running Gibson
 share=~/Public                   # the folder other computers can browse and send into
+scan-devices=false               # the devices on the local network on the near bank (see Your network)
+scan-wifi=false                  # the Wi-Fi networks in range at the near bank's water edge
 remote-commands=false            # let paired computers run commands here (full access as you)
 web-terminals=false              # commands run in tmux and a browser on the network, with a PIN, can use their terminals
 web-port=47616                   # the port of that page

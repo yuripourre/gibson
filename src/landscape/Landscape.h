@@ -48,6 +48,11 @@ namespace Gibson
     //             stalls
     //   commands  memory and CPU gauges, a heartbeat while running, a flash on exit
     //   stocks    an island past the far bank: S&P 500 and MSFT candles, off until asked
+    //   devices   a block per device on the local network on the near bank, left of the
+    //             lamp posts, the router first; off until asked
+    //   wifi      a mast per Wi-Fi network in range at the near bank's water edge, as tall
+    //             as its signal, the one this computer is on in the middle, lit green, with
+    //             a bus to it from this pad and the devices on it; off until asked
     //
     // Each part is a LandPart under parts/ (SkyPart, CpuPart, MemoryPart,
     // CircuitsPart, AppsPart, ...), drawing with the builders beside this
@@ -102,6 +107,10 @@ namespace Gibson
         void SetWebTerminals(bool on, std::string detail);
         // S&P 500 and MSFT candles for the island past the river. Empty draws nothing.
         void SetStocks(StockCharts charts);
+        // The devices on the local network, for the near bank; empty draws nothing.
+        void SetNetworkDevices(std::vector<NetworkDevice> devices);
+        // The Wi-Fi networks in range, at the water's edge; empty draws nothing.
+        void SetWifi(WifiScan scan);
         // The desktop's open windows, for the apps' buildings.
         void SetWindows(std::vector<OpenWindow> windows);
         // The windows whose live picture is showing.
@@ -182,6 +191,8 @@ namespace Gibson
         PeersPart* m_peersPart{};
         WebPart* m_webPart{};
         StocksPart* m_stocksPart{};
+        NeighboursPart* m_neighboursPart{};
+        LinksPart* m_linksPart{};
 
         SkyColors m_sky{};
         LandGeometry m_geometry;

@@ -1,9 +1,9 @@
 if(WIN32)
     set(GIBSON_SHARE_FS win/ShareFs.cpp)
-    set(GIBSON_SHARE_WIN win/Net.cpp win/LocalPipe.cpp)
+    set(GIBSON_SHARE_WIN win/Net.cpp win/LocalPipe.cpp win/WifiScan.cpp)
 else()
     set(GIBSON_SHARE_FS ShareFs.cpp)
-    set(GIBSON_SHARE_WIN)
+    set(GIBSON_SHARE_WIN WifiScan.cpp)
 endif()
 
 gibson_package(share
@@ -31,6 +31,8 @@ gibson_package(share
         Listener.cpp
         LocalApi.cpp
         Names.cpp
+        NeighbourParsers.cpp
+        NeighbourScan.cpp
         Net.cpp
         Pairing.cpp
         PeerBook.cpp

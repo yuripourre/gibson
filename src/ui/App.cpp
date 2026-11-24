@@ -11,6 +11,7 @@
 #include "Sharing.h"
 #include "ShellBridge.h"
 #include "Stocks.h"
+#include "NetworkFeeds.h"
 #include "StocksFeed.h"
 #include "Walking.h"
 #include "WebTerminals.h"
@@ -172,6 +173,26 @@ namespace Gibson
             m_app.frames->Ambient();
             m_app.frames->Invalidate();
         });
+        m_devices = std::make_unique<NetworkDevicesFeed>(m_app);
+        m_actions.Add("toggle-network-devices", [this](const std::string&) {
+            const bool on = !m_app.config.scanDevices;
+            m_app.config.scanDevices = on;
+            if (!Config::SaveScanDevices(on))
+            {
+                std::cerr << "cannot save scan-devices to gibson.conf; it holds until Gibson restarts" << std::endl;
+            }
+            m_devices->SetOn(on);
+        });
+        m_wifi = std::make_unique<WifiFeed>(m_app);
+        m_actions.Add("toggle-wifi", [this](const std::string&) {
+            const bool on = !m_app.config.scanWifi;
+            m_app.config.scanWifi = on;
+            if (!Config::SaveScanWifi(on))
+            {
+                std::cerr << "cannot save scan-wifi to gibson.conf; it holds until Gibson restarts" << std::endl;
+            }
+            m_wifi->SetOn(on);
+        });
         m_stocks = std::make_unique<StocksFeed>(m_app);
         m_actions.Add("toggle-stocks", [this](const std::string&) {
             const bool on = !m_app.config.stocks;
@@ -230,6 +251,9 @@ namespace Gibson
         {
             m_stocks->SetOn(true);
         }
+        // After sharing has started, so the other Gibsons are known and left out.
+        m_devices->SetOn(m_app.config.scanDevices);
+        m_wifi->SetOn(m_app.config.scanWifi);
     }
 
     App::~App()
@@ -237,6 +261,14 @@ namespace Gibson
         if (m_stocks)
         {
             m_stocks->SetOn(false);
+        }
+        if (m_devices)
+        {
+            m_devices->SetOn(false);
+        }
+        if (m_wifi)
+        {
+            m_wifi->SetOn(false);
         }
         m_previews.reset();
         m_app.previews = nullptr;

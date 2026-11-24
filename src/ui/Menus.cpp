@@ -18,6 +18,8 @@ namespace Gibson
             menu[1].push_back({context.figuresRoam ? "Stop Figures Ro_aming" : "Let Figures Ro_am", "toggle-figure-roaming"});
             menu[1].push_back({context.lowPower ? "Leave _Low Power Mode" : "Use _Low Power Mode", "toggle-low-power"});
             menu[1].push_back({context.stocksOn ? "Hide _Stocks" : "Show _Stocks", "toggle-stocks"});
+            menu[1].push_back({context.devicesOn ? "Hide Network _Devices" : "Show Network _Devices", "toggle-network-devices"});
+            menu[1].push_back({context.wifiOn ? "Hide W_i-Fi Networks" : "Show W_i-Fi Networks", "toggle-wifi"});
             if (context.canToggleWindows)
             {
                 menu[1].push_back({context.windowsShown ? "Hide Window _Pictures" : "Show Window _Pictures", "toggle-window-previews"});

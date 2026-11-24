@@ -14,10 +14,12 @@ namespace Gibson
         constexpr float RiverGap = 21.5f;
         constexpr double StillRate = 32 * 1024;
         constexpr float LabelHeight = 0.28f;
+        // The rates' labels, this far past the far bank.
+        constexpr float RateLabelGap = 0.45f;
         // Link posts, in front of the near bank.
         constexpr float LinkGap = 0.9f;
         constexpr float FirstLink = 5;
-        constexpr float LinkStep = 1.6f;
+        constexpr float LinkStep = LinkPostStep;
         constexpr float PostHeight = 0.55f;
         constexpr float LampSize = 0.2f;
         constexpr float MaxLane = 3.5f;
@@ -79,8 +81,10 @@ namespace Gibson
             errors += link.errors;
             drops += link.drops;
         }
-        out.labels.push_back({"↓ " + RateText(s.rxRate), ox - 3, zr + Bed / 2 + 0.45f, LabelHeight, TextColorsFor(dark).down, 1});
-        out.labels.push_back({"↑ " + RateText(s.txRate), ox + 3, zr + Bed / 2 + 0.45f, LabelHeight, TextColorsFor(dark).up, 1});
+        // On the far bank: the near one has the lamp posts, the devices and the Wi-Fi masts.
+        const float labelZ = zr - Bed / 2 - RateLabelGap;
+        out.labels.push_back({"↓ " + RateText(s.rxRate), ox - 3, labelZ, LabelHeight, TextColorsFor(dark).down, 1});
+        out.labels.push_back({"↑ " + RateText(s.txRate), ox + 3, labelZ, LabelHeight, TextColorsFor(dark).up, 1});
         out.boxes.push_back({{ox - reach, 0, zr - Bed / 2}, {ox + reach, 0.25f, zr + Bed / 2},
             {"Network",
                 "↓ " + FormatRate(s.rxRate) + "  ↑ " + FormatRate(s.txRate) + "\n" + std::to_string(s.sockets.size()) + " connections to " +
@@ -90,12 +94,22 @@ namespace Gibson
         return RiverFarEdge(district);
     }
 
+    float LinkPostX(const District& district, size_t slot)
+    {
+        return district.ox + FirstLink + static_cast<float>(slot) * LinkStep;
+    }
+
+    float LinkPostZ(const District& district)
+    {
+        return district.oz - RiverGap + Bed / 2 + LinkGap;
+    }
+
     void BuildLinks(const District& district, const std::vector<std::string>& slots, const std::vector<NetLink>& links, bool dark,
         LandGeometry& out)
     {
         const Palette& palette = PaletteFor(dark);
         const Signals& signals = SignalsFor(dark);
-        const float z = district.oz - RiverGap + Bed / 2 + LinkGap;
+        const float z = LinkPostZ(district);
         for (size_t slot = 0; slot < slots.size(); ++slot)
         {
             const auto link = std::find_if(links.begin(), links.end(), [&](const NetLink& l) { return l.name == slots[slot]; });
@@ -103,7 +117,7 @@ namespace Gibson
             {
                 continue;
             }
-            const float x = district.ox + FirstLink + static_cast<float>(slot) * LinkStep;
+            const float x = LinkPostX(district, slot);
             const Vec3 lamp = !link->up ? signals.stone : link->vpn ? signals.up : signals.ok;
             out.blocks.push_back(Block(x, 0, z, 0.08f, PostHeight, 0.08f, signals.stone));
             out.blocks.push_back(Lit(Block(x, PostHeight, z, LampSize, LampSize, LampSize, lamp), link->up ? 0.9f : 0));

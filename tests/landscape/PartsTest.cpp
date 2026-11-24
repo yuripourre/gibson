@@ -11,6 +11,7 @@
 #include "parts/SocketsPart.h"
 #include "parts/SymlinksPart.h"
 #include "parts/PeerSlots.h"
+#include "parts/NeighbourParts.h"
 #include "parts/StocksPart.h"
 #include "parts/WallPart.h"
 #include "parts/WebPart.h"
@@ -359,6 +360,200 @@ namespace Gibson
         EXPECT_EQ(part->builds, before + 2);
         // Its blocks are a culling range of their own.
         EXPECT_EQ(landscape.Geometry().blockRanges.back().count, 1u);
+    }
+
+    TEST(NeighbourParts, DrawNothingUntilAskedAndSaySoWhenTheyCannot)
+    {
+        Fixture f;
+        NeighboursPart part;
+        EXPECT_FALSE(part.SetDevices({}));
+        EXPECT_FALSE(part.SetWifi({}));
+        EXPECT_TRUE(f.Build(part).blocks.empty());
+        // Asked for, with no Wi-Fi to read: one dark mast that says why.
+        EXPECT_TRUE(part.SetWifi({{}, "NetworkManager is not running."}));
+        const LandGeometry out = f.Build(part);
+        ASSERT_EQ(out.boxes.size(), 1u);
+        EXPECT_EQ(out.boxes[0].pick.detail, "NetworkManager is not running.");
+        EXPECT_TRUE(out.flows.empty());
+    }
+
+    namespace
+    {
+        std::vector<NetworkDevice> SomeDevices()
+        {
+            return {
+                {"192.168.50.1", "10:7c:61:7a:cc:b0", "", "ASUSTek COMPUTER INC.", "wlan0", true, 1000},
+                {"192.168.50.94", "8a:55:dc:fd:10:90", "Pixel-7-Pro", "private address", "wlan0", false, 1000},
+                {"192.168.50.120", "b8:27:eb:12:34:56", "", "Raspberry Pi Foundation", "eth0", false, 200},
+            };
+        }
+    }
+
+    TEST(NeighbourParts, DevicesStandOnTheNearBankLeftOfTheLampPostsTheRouterFirst)
+    {
+        Fixture f;
+        f.context.wallUs = 1000LL * 1000000;
+        NeighboursPart part;
+        std::vector<NetworkDevice> devices = SomeDevices();
+        EXPECT_TRUE(part.SetDevices(devices));
+        EXPECT_FALSE(part.SetDevices(devices));
+        const LandGeometry out = f.Build(part);
+        ASSERT_EQ(out.boxes.size(), 3u);
+        EXPECT_EQ(out.boxes[0].pick.title, "ASUSTek COMPUTER INC.");
+        EXPECT_NE(out.boxes[0].pick.detail.find("The router"), std::string::npos);
+        EXPECT_EQ(out.boxes[1].pick.title, "Pixel-7-Pro");
+        EXPECT_NE(out.boxes[2].pick.detail.find("seen 13m ago"), std::string::npos) << out.boxes[2].pick.detail;
+        // On the lamp posts' row, left of the first one and of each other, clear of it.
+        float previous = LinkPostX(f.context.district, 0);
+        for (const LandBox& box : out.boxes)
+        {
+            EXPECT_FLOAT_EQ((box.min.z + box.max.z) / 2, LinkPostZ(f.context.district));
+            EXPECT_LT(box.max.x, previous - 0.3f);
+            previous = box.min.x;
+        }
+        // In front of the river, behind the other computers' islands.
+        EXPECT_GT(LinkPostZ(f.context.district), RiverNearEdge(f.context.district));
+        const Vec3 island = IslandCenter(f.context.district, 0, PeerSlots::MaxDoors);
+        EXPECT_LT(LinkPostZ(f.context.district) + 0.5f, island.z - IslandScale().padDepth / 2);
+        // Without Wi-Fi to join, no bus.
+        EXPECT_TRUE(out.flows.empty());
+        // A device keeps its place when another goes.
+        const Vec3 pixel = NetworkDevicePlace(f.context.district, 1);
+        devices.erase(devices.begin());
+        EXPECT_TRUE(part.SetDevices(devices));
+        const LandGeometry fewer = f.Build(part);
+        ASSERT_EQ(fewer.boxes.size(), 2u);
+        EXPECT_FLOAT_EQ((fewer.boxes[0].min.x + fewer.boxes[0].max.x) / 2, pixel.x);
+    }
+
+    TEST(NeighbourParts, WifiMastsStandAtTheWatersEdgeInOrderOfTheirNames)
+    {
+        Fixture f;
+        NeighboursPart part;
+        WifiScan scan;
+        // As the scan has them: the one we are on first, then by strength.
+        scan.networks = {{"Home", 97, 2457, "WPA2", true, "wlan0", 2}, {"cafe", 40, 2412, "Open", false, "", 1},
+            {"(hidden)", 20, 5180, "WPA3", false, "", 1}, {"Attic", 30, 2412, "WPA2", false, "", 1}};
+        EXPECT_TRUE(part.SetWifi(scan));
+        const LandGeometry out = f.Build(part);
+        // Four masts, then this computer's card behind its pad.
+        ASSERT_EQ(out.boxes.size(), 5u);
+        EXPECT_EQ(out.boxes[4].pick.title, "wlan0");
+        // By name, ignoring case, the hidden last; left to right, centred on the district.
+        std::vector<std::string> names;
+        for (size_t i = 0; i < 4; ++i)
+        {
+            names.push_back(out.boxes[i].pick.title);
+            if (i > 0)
+            {
+                EXPECT_GT(out.boxes[i].min.x, out.boxes[i - 1].max.x);
+            }
+        }
+        EXPECT_EQ(names, (std::vector<std::string>{"Attic", "cafe", "Home", "(hidden)"}));
+        const float middle = (out.boxes[0].min.x + out.boxes[3].max.x) / 2;
+        EXPECT_NEAR(middle, f.context.district.ox, 0.01f);
+        // Right at the water's edge, in front of the bus and the devices' row.
+        for (size_t i = 0; i < 4; ++i)
+        {
+            const float z = (out.boxes[i].min.z + out.boxes[i].max.z) / 2;
+            EXPECT_GT(z, RiverNearEdge(f.context.district));
+            EXPECT_LT(z, RiverNearEdge(f.context.district) + 0.15f);
+        }
+        EXPECT_LT(NeighbourBusZ(f.context.district), LinkPostZ(f.context.district) - 0.3f);
+        // Height is still the signal: Home (97%) the tallest, the hidden (20%) the shortest.
+        EXPECT_GT(out.boxes[2].max.y, out.boxes[0].max.y);
+        EXPECT_GT(out.boxes[0].max.y, out.boxes[3].max.y);
+        EXPECT_NE(out.boxes[2].pick.detail.find("This computer is on it (wlan0)"), std::string::npos);
+        EXPECT_NE(out.boxes[1].pick.detail.find("Not protected"), std::string::npos);
+        EXPECT_EQ(out.boxes[3].pick.detail.rfind("Signal 20% · 5 GHz, channel 36 · WPA3", 0), 0u) << out.boxes[3].pick.detail;
+        // Names stand above the lamps, not on the bank.
+        for (const LandLabel& label : out.labels)
+        {
+            EXPECT_TRUE(label.upright);
+        }
+        // The bus goes up the mast we are on, wherever its name puts it.
+        const Vec3 home = WifiMastPlace(f.context.district, 2, 4);
+        EXPECT_TRUE(std::any_of(out.flows.begin(), out.flows.end(), [&](const FlowInstance& flow) {
+            return std::fabs(flow.segment[0] - home.x) < 0.01f && std::fabs(flow.segment[2] - home.x) < 0.01f &&
+                   std::fabs(std::min(flow.segment[1], flow.segment[3]) - home.z) < 0.05f;
+        }));
+    }
+
+    TEST(NeighbourParts, TheDevicesOnOurWifiAndThisPadAreWiredToItsMast)
+    {
+        Fixture f;
+        NeighboursPart part;
+        part.SetDevices(SomeDevices());
+        WifiScan scan;
+        scan.networks = {{"Home", 97, 2457, "WPA2", true, "wlan0", 2}};
+        part.SetWifi(scan);
+        const LandGeometry out = f.Build(part);
+        const District& d = f.context.district;
+        const float busZ = NeighbourBusZ(d);
+        auto vertical = [&](float x, float z0, float z1) {
+            return std::any_of(out.flows.begin(), out.flows.end(), [&](const FlowInstance& flow) {
+                const float fx0 = flow.segment[0], fz0 = flow.segment[1], fx1 = flow.segment[2], fz1 = flow.segment[3];
+                return std::fabs(fx0 - x) < 0.01f && std::fabs(fx1 - x) < 0.01f && std::min(fz0, fz1) <= std::min(z0, z1) + 0.05f &&
+                       std::max(fz0, fz1) >= std::max(z0, z1) - 0.05f;
+            });
+        };
+        // The router and the phone are on wlan0: wired; the Pi is on eth0: not.
+        EXPECT_TRUE(vertical(NetworkDevicePlace(d, 0).x, LinkPostZ(d) - 0.15f, busZ));
+        EXPECT_TRUE(vertical(NetworkDevicePlace(d, 1).x, LinkPostZ(d) - 0.15f, busZ));
+        EXPECT_FALSE(vertical(NetworkDevicePlace(d, 2).x, LinkPostZ(d) - 0.15f, busZ));
+        // The mast joins the trunk, and this pad's trace comes straight back down the middle.
+        EXPECT_TRUE(vertical(WifiMastPlace(d, 0, 1).x, busZ, WifiMastPlace(d, 0, 1).z));
+        const Vec3 station = LocalStationCenter(d);
+        EXPECT_TRUE(vertical(station.x, station.z - LocalScale().padDepth / 2, RiverNearEdge(d) + 1.75f));
+        // Through a gap in the devices' row: no device stands on the pad trace's last leg.
+        const auto leg = std::find_if(out.flows.begin(), out.flows.end(), [&](const FlowInstance& flow) {
+            const float* g = flow.segment;
+            return std::fabs(g[0] - g[2]) < 0.01f && std::fabs(std::min(g[1], g[3]) - busZ) < 0.05f && std::max(g[1], g[3]) > LinkPostZ(d) + 0.5f;
+        });
+        ASSERT_NE(leg, out.flows.end());
+        for (size_t slot = 0; slot < NeighboursPart::MaxDevices; ++slot)
+        {
+            EXPECT_GT(std::fabs(NetworkDevicePlace(d, slot).x - leg->segment[0]), 0.3f) << slot;
+        }
+        // This computer's Wi-Fi card stands just behind its pad, on that trace, clear of the first row of hosts.
+        const Vec3 card = WifiCardPlace(d);
+        EXPECT_FLOAT_EQ(card.x, station.x);
+        EXPECT_LT(card.z, station.z - LocalScale().padDepth / 2);
+        EXPECT_GT(card.z, d.oz - 3.5f + 0.4f);
+        const auto cardBox = std::find_if(out.boxes.begin(), out.boxes.end(), [](const LandBox& box) { return box.pick.title == "wlan0"; });
+        ASSERT_NE(cardBox, out.boxes.end());
+        EXPECT_NE(cardBox->pick.detail.find("On Home"), std::string::npos);
+        // Not on that network any more: no bus, and no card behind the pad.
+        scan.networks[0].connected = false;
+        part.SetWifi(scan);
+        const LandGeometry off = f.Build(part);
+        EXPECT_TRUE(off.flows.empty());
+        EXPECT_TRUE(std::none_of(off.boxes.begin(), off.boxes.end(), [](const LandBox& box) { return box.pick.title == "wlan0"; }));
+    }
+
+    TEST(LinksPart, ADetachedInterfaceLeavesItsPlaceOnTheBankEmpty)
+    {
+        Fixture f;
+        LinksPart part;
+        SystemSnapshot snapshot;
+        snapshot.links = {{"enp3s0", true, false, 0, 0}, {"wlan0", true, false, 0, 0}, {"wg0", true, true, 0, 0}};
+        f.Update(part, snapshot);
+        const auto titles = [&] {
+            std::vector<std::string> names;
+            for (const LandBox& box : f.Build(part).boxes)
+            {
+                names.push_back(box.pick.title);
+            }
+            return names;
+        };
+        EXPECT_EQ(titles(), (std::vector<std::string>{"enp3s0", "wlan0", "wg0"}));
+        EXPECT_TRUE(part.SetDetached("wlan0"));
+        EXPECT_FALSE(part.SetDetached("wlan0"));
+        EXPECT_EQ(titles(), (std::vector<std::string>{"enp3s0", "wg0"}));
+        // The others keep their places.
+        EXPECT_FLOAT_EQ(f.Build(part).boxes[1].pick.anchor.x, LinkPostX(f.context.district, 2));
+        EXPECT_TRUE(part.SetDetached(""));
+        EXPECT_EQ(titles().size(), 3u);
     }
 
     TEST(StocksPart, DrawsNothingUntilItHasBars)

@@ -43,6 +43,7 @@ gibson_package(landscape
         parts/WebPart.cpp
         parts/SocketsPart.cpp
         parts/StocksPart.cpp
+        parts/NeighbourParts.cpp
         parts/SymlinksPart.cpp
         parts/WallPart.cpp
         parts/WorkersBuilder.cpp

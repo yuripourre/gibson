@@ -131,7 +131,7 @@ namespace Gibson
     {
         const auto actions = Actions(FloorMenu({true, false, false}));
         EXPECT_EQ(actions, (std::vector<std::string>{"add-file", "add-folder", "add-url", "add-command", "go-to", "toggle-figure-roaming", "toggle-low-power",
-            "toggle-stocks", "refresh"}));
+            "toggle-stocks", "toggle-network-devices", "toggle-wifi", "refresh"}));
     }
 
     TEST(FloorMenu, TheWorldTogglesFiguresRoaming)
@@ -153,7 +153,7 @@ namespace Gibson
         EXPECT_EQ(FloorMenu({true, false, false, true, false})[1].back().label, "Show Window _Pictures");
         EXPECT_EQ(FloorMenu({true, false, false, true, true})[1].back().action, "toggle-window-previews");
         // Without the live landscape there is nothing to toggle, and rooms have other things to offer.
-        EXPECT_EQ(FloorMenu({true, false, false, false, false})[1].size(), 4u);
+        EXPECT_EQ(FloorMenu({true, false, false, false, false})[1].size(), 6u);
         for (const std::string& action : Actions(FloorMenu({false, false, false, true, true})))
         {
             EXPECT_NE(action, "toggle-window-previews");
@@ -171,6 +171,36 @@ namespace Gibson
         for (const std::string& action : Actions(FloorMenu({true, false, false, true, true, false, false})))
         {
             EXPECT_NE(action, "toggle-web-terminals");
+        }
+    }
+
+    TEST(FloorMenu, TheWorldTogglesTheNetworkDevicesAndWifi)
+    {
+        auto label = [](const std::string& action, bool on) {
+            FloorContext context{true, false, false};
+            context.devicesOn = on;
+            context.wifiOn = on;
+            for (const auto& section : FloorMenu(context))
+            {
+                for (const auto& entry : section)
+                {
+                    if (entry.action == action)
+                    {
+                        return entry.label;
+                    }
+                }
+            }
+            return std::string();
+        };
+        EXPECT_EQ(label("toggle-network-devices", false), "Show Network _Devices");
+        EXPECT_EQ(label("toggle-network-devices", true), "Hide Network _Devices");
+        EXPECT_EQ(label("toggle-wifi", false), "Show W_i-Fi Networks");
+        EXPECT_EQ(label("toggle-wifi", true), "Hide W_i-Fi Networks");
+        // Not inside a folder.
+        for (const std::string& action : Actions(FloorMenu({false, false, false})))
+        {
+            EXPECT_NE(action, "toggle-wifi");
+            EXPECT_NE(action, "toggle-network-devices");
         }
     }
 

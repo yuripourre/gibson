@@ -33,6 +33,8 @@ namespace Gibson
     class CpuModelActions;
     class Sharing;
     class StocksFeed;
+    class NetworkDevicesFeed;
+    class WifiFeed;
     class WebTerminals;
 
     class App
@@ -92,5 +94,7 @@ namespace Gibson
         std::unique_ptr<WindowPreviews> m_previews;
         // Destroyed while the landscape and the frame loop still exist.
         std::unique_ptr<StocksFeed> m_stocks;
+        std::unique_ptr<NetworkDevicesFeed> m_devices;
+        std::unique_ptr<WifiFeed> m_wifi;
     };
 }
