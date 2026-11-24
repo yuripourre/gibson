@@ -14,6 +14,8 @@ namespace Gibson
     {
         constexpr double Percent = 100.0;
         constexpr double InstalledRecheckSeconds = 60.0;
+        // A new address with no link change (a DHCP renewal) is noticed within this.
+        constexpr double LinksRecheckSeconds = 60.0;
 
         // `value` rounded to a whole number of `steps` of `total`.
         double Stepped(double value, double total, int stepPercent)
@@ -158,7 +160,22 @@ namespace Gibson
         return names;
     }
 
-    void SelfStatsFeed::Publish(ShareService& service, const SystemSnapshot& snapshot, const ServiceCatalog& services)
+    std::vector<PeerLink> LinksFromSnapshot(const SystemSnapshot& snapshot, const std::vector<Iface>& ifaces)
+    {
+        std::vector<PeerLink> links;
+        for (const NetLink& link : snapshot.links)
+        {
+            if (links.size() >= MaxPeerLinks)
+            {
+                break;
+            }
+            const auto iface = std::find_if(ifaces.begin(), ifaces.end(), [&](const Iface& i) { return i.name == link.name; });
+            links.push_back({link.name, iface == ifaces.end() ? std::string() : FormatIpv4(iface->address), link.vpn ? 'v' : link.wireless ? 'w' : 'e', link.up});
+        }
+        return links;
+    }
+
+    void SelfStatsFeed::Publish(ShareService& service, const SystemSnapshot& snapshot, const ServiceCatalog& services, bool shareLinks)
     {
         PeerStats next = StatsFromSnapshot(snapshot);
         if (service.BeingWatched())
@@ -174,6 +191,26 @@ namespace Gibson
         ApplyPorts(next, snapshot, m_installedPorts);
         m_celsius = SteppedCpuTemp(m_celsius, snapshot.packageTemp);
         service.SetLocalCpuTemp(m_celsius);
+        if (!shareLinks)
+        {
+            // Told once (an empty NETLINKS), so the islands drop what they showed.
+            m_links.clear();
+            m_linksReadAt = 0;
+            service.SetLocalNetLinks({});
+        }
+        else
+        {
+            const double now = static_cast<double>(g_get_monotonic_time()) / G_USEC_PER_SEC;
+            const auto same = [](const NetLink& a, const NetLink& b) { return a.name == b.name && a.up == b.up && a.vpn == b.vpn && a.wireless == b.wireless; };
+            const bool changed = !std::equal(m_links.begin(), m_links.end(), snapshot.links.begin(), snapshot.links.end(), same);
+            if (changed || m_linksReadAt <= 0 || now - m_linksReadAt >= LinksRecheckSeconds)
+            {
+                m_links = snapshot.links;
+                m_linksReadAt = now;
+                // Sent only when different from what was told (StatsExchange::SetNetLinks).
+                service.SetLocalNetLinks(LinksFromSnapshot(snapshot, LocalInterfaces(false)));
+            }
+        }
         // Changes only when a listener comes or goes; sent only then.
         service.SetLocalPortNames(PortNames(next, snapshot, services));
         if (WorthSending(m_sent, next))

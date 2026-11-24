@@ -560,7 +560,7 @@ namespace Gibson
                 continue;
             }
             const bool vpn = row.Type == IF_TYPE_PPP || row.Type == IF_TYPE_TUNNEL || IsTunnelName(name);
-            sample.links.push_back({name, row.OperStatus == IfOperStatusUp, vpn});
+            sample.links.push_back({name, row.OperStatus == IfOperStatusUp, vpn, row.Type == IF_TYPE_IEEE80211});
         }
         FreeMibTable(table);
         std::sort(sample.links.begin(), sample.links.end(), [](const auto& a, const auto& b) { return a.name < b.name; });

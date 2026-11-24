@@ -146,7 +146,7 @@ namespace Gibson
         m_monitor.Start([this](const SystemSnapshot& snapshot) {
             if (m_service)
             {
-                m_stats.Publish(*m_service, snapshot, m_services);
+                m_stats.Publish(*m_service, snapshot, m_services, !m_config.lowPower);
             }
         });
         m_monitor.SetRunning(m_service->BeingWatched());

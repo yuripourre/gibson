@@ -69,6 +69,14 @@ namespace Gibson
         void Handle(ControlSession& session, const Fields& frame) override;
     };
 
+    // The other computer's network interfaces (NETLINKS).
+    class NetLinksHandler : public ControlHandler
+    {
+    public:
+        std::string_view Verb() const override { return "NETLINKS"; }
+        void Handle(ControlSession& session, const Fields& frame) override;
+    };
+
     // The model on the other computer's CPU prism (PRISMMODEL).
     class PrismModelHandler : public ControlHandler
     {

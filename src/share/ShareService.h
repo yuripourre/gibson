@@ -158,6 +158,8 @@ namespace Gibson
         void SetLocalWebPort(uint16_t port);
         // How hot our CPU is (°C, 0: unknown), for watchers to show (CPUTEMP).
         void SetLocalCpuTemp(int celsius);
+        // This computer's network interfaces, for the paired computers' islands.
+        void SetLocalNetLinks(std::vector<PeerLink> links);
         // The key of the model on our CPU prism (empty: a plain one), for
         // watchers to show (PRISMMODEL) and fetch (PRISMMESH). Held until Start.
         void SetLocalPrismModel(const std::string& key);
@@ -315,6 +317,7 @@ namespace Gibson
         std::map<std::string, uint16_t> m_peerWebPort;
         // How hot each paired computer's CPU is, as it last told (CPUTEMP).
         std::map<std::string, int> m_peerCpuTemp;
+        std::map<std::string, std::vector<PeerLink>> m_peerLinks;
         // The model on each paired computer's CPU prism, as it last told (PRISMMODEL).
         std::map<std::string, std::string> m_peerPrismModel;
         // The jobs running here (by their board key), when each started, and when they were last redrawn.

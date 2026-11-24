@@ -31,6 +31,17 @@ namespace Gibson
         // Back from the front edge, past the door, and still in front of the workers.
         constexpr float PortRowInset = 0.9f;
         // "CPU 34%  ·  62 °C" on the pad's floor in front of the prism, as on this computer's own pad.
+        // Its network interfaces: a column of little lamp posts along the pad's
+        // right side, past the disks, from the back toward the front.
+        constexpr float LinkSideInset = 0.25f;
+        constexpr float LinkBackInset = 0.45f;
+        constexpr float LinkStep = 0.45f;
+        constexpr float LinkPostWidth = 0.05f;
+        constexpr float LinkPostHeight = 0.32f;
+        constexpr float LinkLamp = 0.13f;
+        constexpr float LinkAntenna = 0.18f;
+        constexpr float LinkLabelHeight = 0.11f;
+        constexpr float LinkLabelLift = 0.12f;
         constexpr float CpuLabelZ = 0.75f;
         constexpr float CpuLabelHeight = 0.24f;
 
@@ -54,8 +65,14 @@ namespace Gibson
         return StationFrontEdge(center, IslandScale().padDepth);
     }
 
+    Vec3 IslandLinkPlace(float x, float z, const StationScale& scale, size_t index)
+    {
+        return {x + scale.padWidth / 2 - LinkSideInset, 0, z - scale.padDepth / 2 + LinkBackInset + static_cast<float>(index) * LinkStep};
+    }
+
     void BuildIsland(const PeerView& peer, float x, float z, bool lit, const std::string& target, const std::string& detail, const Signals& signals,
-        bool dark, const ServiceCatalog* services, LandGeometry& out, const ModelRoam& roam, const std::shared_ptr<const ModelMesh>& prismModel)
+        bool dark, const ServiceCatalog* services, LandGeometry& out, const ModelRoam& roam, const std::shared_ptr<const ModelMesh>& prismModel,
+        bool links)
     {
         const bool known = lit && peer.stats.known;
         const StationScale scale = IslandScale();
@@ -85,13 +102,14 @@ namespace Gibson
             out.boxes.push_back(std::move(box));
         }
         const size_t gpus = known ? std::min(peer.stats.gpus.size(), MaxIslandGpus) : 0;
+        const std::vector<VideoMemory> shownGpus(peer.stats.gpus.begin(), peer.stats.gpus.begin() + static_cast<std::ptrdiff_t>(gpus));
         for (size_t i = 0; i < gpus; ++i)
         {
             const VideoMemory& gpu = peer.stats.gpus[i];
             const float vfill = Fraction(gpu.used, gpu.total);
             const std::string vdetail = VideoDetail(gpu);
             std::vector<LandBox> videoBoxes;
-            BuildStationVideo(x, z, scale, lit, vfill, signals, out, &videoBoxes, peer.name, target, vdetail, i, VideoTitle(i, gpus));
+            BuildStationVideo(x, z, scale, lit, vfill, signals, out, &videoBoxes, peer.name, target, vdetail, i, VideoTitle(shownGpus, i));
             for (LandBox& box : videoBoxes)
             {
                 out.boxes.push_back(std::move(box));
@@ -172,6 +190,36 @@ namespace Gibson
             out.boxes.push_back({{cx - MonolithWidth / 2, scale.padHeight, back - MonolithDepth / 2}, {cx + MonolithWidth / 2, scale.padHeight + MonolithHeight, back + MonolithDepth / 2},
                 {peer.name + " · " + Truncated(title, MaxCommandTitleChars), command.command + (lit ? "\nDouble-click to run it on " + peer.name : std::string()),
                     {cx, scale.padHeight + MonolithHeight, back}, 0, lit ? RunScheme + peer.fingerprint + "/" + command.id : target}});
+        }
+        // Its network interfaces, as it told (NETLINKS); not in low power mode.
+        if (known && links)
+        {
+            const size_t count = std::min(peer.links.size(), MaxPeerLinks);
+            for (size_t i = 0; i < count; ++i)
+            {
+                const PeerLink& link = peer.links[i];
+                const Vec3 at = IslandLinkPlace(x, z, scale, i);
+                const Vec3 lamp = !lit || !link.up ? signals.stone : link.kind == 'v' ? signals.up : signals.ok;
+                const float base = scale.padHeight;
+                out.blocks.push_back(Block(at.x, base, at.z, LinkPostWidth, LinkPostHeight, LinkPostWidth, signals.stone));
+                out.blocks.push_back(Lit(Block(at.x, base + LinkPostHeight, at.z, LinkLamp, LinkLamp, LinkLamp, lamp), lit && link.up ? 0.9f : 0));
+                float top = base + LinkPostHeight + LinkLamp;
+                if (link.kind == 'w')
+                {
+                    // A Wi-Fi card has an antenna.
+                    out.blocks.push_back(Block(at.x + LinkLamp / 3, top, at.z, LinkPostWidth / 2, LinkAntenna, LinkPostWidth / 2, signals.stone));
+                    top += LinkAntenna;
+                }
+                LandLabel name{link.name, at.x, at.z, LinkLabelHeight, PaletteFor(dark).subtext, lit ? 1.0f : 0.6f};
+                name.upright = true;
+                name.y = top + LinkLabelLift;
+                out.labels.push_back(name);
+                const std::string kind = link.kind == 'w' ? "Wi-Fi" : link.kind == 'v' ? "VPN" : "Wired";
+                out.boxes.push_back({{at.x - LinkLamp, base, at.z - LinkLamp}, {at.x + LinkLamp, top, at.z + LinkLamp},
+                    {peer.name + " · " + link.name,
+                        kind + " · " + (link.up ? "up" : "down") + (link.address.empty() ? std::string() : "\n" + link.address),
+                        {at.x, top, at.z}, 0, target}});
+            }
         }
         // Last, to keep the pieces' order: the deck the rim shows around.
         BuildPadDeck(x, z, scale.padWidth, scale.padDepth, scale, signals, out);

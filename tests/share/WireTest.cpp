@@ -214,6 +214,23 @@ namespace Gibson
         EXPECT_FALSE(ParsePrismModel({"WEBPORT", key}));
     }
 
+    TEST(NetLinks, RoundTripAndRefuseWhatIsMalformed)
+    {
+        const std::vector<PeerLink> links{{"enp2s0", "192.168.50.178", 'e', true}, {"wlp8s0", "192.168.50.141", 'w', true}, {"wg0", "", 'v', false}};
+        const Fields frame = EncodeNetLinks(links);
+        EXPECT_EQ(frame, (Fields{"NETLINKS", "3", "enp2s0", "192.168.50.178", "e", "1", "wlp8s0", "192.168.50.141", "w", "1", "wg0", "-", "v", "0"}));
+        EXPECT_EQ(ParseNetLinks(frame), std::optional<std::vector<PeerLink>>{links});
+        // At most MaxPeerLinks go.
+        EXPECT_EQ(EncodeNetLinks(std::vector<PeerLink>(12, links[0])).size(), 2 + MaxPeerLinks * 4);
+        EXPECT_EQ(ParseNetLinks({"NETLINKS", "0"}), std::optional<std::vector<PeerLink>>{std::vector<PeerLink>{}});
+        EXPECT_FALSE(ParseNetLinks({"NETLINKS", "1", "eth0", "not-an-address", "e", "1"}));
+        EXPECT_FALSE(ParseNetLinks({"NETLINKS", "1", "eth0", "-", "x", "1"}));
+        EXPECT_FALSE(ParseNetLinks({"NETLINKS", "1", "eth0", "-", "e", "yes"}));
+        EXPECT_FALSE(ParseNetLinks({"NETLINKS", "2", "eth0", "-", "e", "1"}));
+        EXPECT_FALSE(ParseNetLinks({"NETLINKS", "9", "a", "-", "e", "1"}));
+        EXPECT_FALSE(ParseNetLinks({"CPUTEMP", "60"}));
+    }
+
     TEST(CpuTemp, RoundTripsAndClamps)
     {
         EXPECT_EQ(ParseCpuTemp(EncodeCpuTemp(65)), std::optional<int>{65});

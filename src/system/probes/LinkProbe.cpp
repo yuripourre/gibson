@@ -81,9 +81,10 @@ namespace Gibson
             const std::string dir = Net + name + "/";
             const std::vector<std::string> state = Lines(m_files.Read(dir + "operstate"));
             const bool up = !state.empty() && (state.front() == "up" || state.front() == "unknown");
-            const bool vpn = m_files.Read(dir + "uevent").find("DEVTYPE=wireguard") != std::string::npos ||
-                ToNumber(m_files.Read(dir + "type")) == NoLinkLayer;
-            sample.links.push_back({name, up, vpn});
+            const std::string uevent = m_files.Read(dir + "uevent");
+            const bool vpn = uevent.find("DEVTYPE=wireguard") != std::string::npos || ToNumber(m_files.Read(dir + "type")) == NoLinkLayer;
+            const bool wireless = uevent.find("DEVTYPE=wlan") != std::string::npos || m_files.Exists(dir + "wireless");
+            sample.links.push_back({name, up, vpn, wireless});
         }
         std::sort(sample.links.begin(), sample.links.end(), [](const auto& a, const auto& b) { return a.name < b.name; });
     }

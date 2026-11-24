@@ -283,6 +283,11 @@ namespace Gibson
             {
                 view.celsius = heat->second;
             }
+            const auto links = m_peerLinks.find(view.fingerprint);
+            if (links != m_peerLinks.end() && view.paired)
+            {
+                view.links = links->second;
+            }
             view.host = m_hosts.EntryOf(view.fingerprint);
             const auto prism = m_peerPrismModel.find(view.fingerprint);
             if (prism != m_peerPrismModel.end() && view.paired)
@@ -465,6 +470,18 @@ namespace Gibson
             if (known != port)
             {
                 known = port;
+                Publish();
+            }
+        };
+        events.netLinks = [this](const std::string& fingerprint, const std::vector<PeerLink>& links) {
+            if (!m_book.IsPaired(fingerprint))
+            {
+                return;
+            }
+            std::vector<PeerLink>& known = m_peerLinks[fingerprint];
+            if (known != links)
+            {
+                known = links;
                 Publish();
             }
         };
@@ -897,6 +914,14 @@ namespace Gibson
         }
     }
 
+    void ShareService::SetLocalNetLinks(std::vector<PeerLink> links)
+    {
+        if (m_running)
+        {
+            m_stats.SetNetLinks(std::move(links));
+        }
+    }
+
     void ShareService::SetLocalWebPort(uint16_t port)
     {
         if (m_running)
@@ -925,6 +950,7 @@ namespace Gibson
         m_peerPortNames.erase(fingerprint);
         m_peerWebPort.erase(fingerprint);
         m_peerCpuTemp.erase(fingerprint);
+        m_peerLinks.erase(fingerprint);
         m_peerPrismModel.erase(fingerprint);
         Publish();
     }

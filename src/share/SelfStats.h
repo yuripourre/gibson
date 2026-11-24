@@ -3,6 +3,7 @@
 // What this machine tells the ones watching it, in the same steps the
 // landscape quantizes to, so numbers that do not visibly move send nothing.
 
+#include "Net.h"
 #include "Peer.h"
 #include "ServiceCatalog.h"
 #include "SystemMonitor.h"
@@ -48,13 +49,23 @@ namespace Gibson
     // functions above shape it: the stats when they moved enough, the names
     // on the ports when a listener came or went, and the services installed
     // here (looked for at most once a minute, and only while watched).
+    // This computer's interfaces for NETLINKS: each link of the snapshot (at most
+    // MaxPeerLinks) with its IPv4 address from `ifaces`, Wi-Fi, wired or VPN.
+    std::vector<PeerLink> LinksFromSnapshot(const SystemSnapshot& snapshot, const std::vector<Iface>& ifaces);
+
     class SelfStatsFeed
     {
     public:
-        void Publish(ShareService& service, const SystemSnapshot& snapshot, const ServiceCatalog& services);
+        // `shareLinks` off (low power mode): this computer's interfaces are not
+        // read or told, and the paired computers are told it has none to show.
+        void Publish(ShareService& service, const SystemSnapshot& snapshot, const ServiceCatalog& services, bool shareLinks = true);
 
     private:
         PeerStats m_sent;
+        // The links as last read, and when their addresses were: they are read
+        // again (getifaddrs) only when a link comes, goes or changes, or a minute on.
+        std::vector<NetLink> m_links;
+        double m_linksReadAt{};
         int m_celsius{};
         std::vector<int> m_installedPorts;
         double m_installedCheckedAt{};

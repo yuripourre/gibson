@@ -152,6 +152,19 @@ namespace Gibson
         bool operator==(const PeerWorker&) const = default;
     };
 
+    // One of a computer's network interfaces, as it tells (NETLINKS).
+    struct PeerLink
+    {
+        std::string name;
+        // IPv4, as text; empty when it has none (a VPN, or down).
+        std::string address;
+        // 'w' Wi-Fi, 'e' wired, 'v' a VPN.
+        char kind{'e'};
+        bool up{};
+        bool operator==(const PeerLink&) const = default;
+    };
+    inline constexpr size_t MaxPeerLinks = 8;
+
     struct PeerView
     {
         std::string fingerprint;
@@ -194,6 +207,8 @@ namespace Gibson
         // Its CPU package temperature, °C, in 5° steps, as it last told (CPUTEMP);
         // 0 when not known (no sensor there, or an older Gibson).
         int celsius{};
+        // Its network interfaces, as it last told (NETLINKS); empty for an older Gibson.
+        std::vector<PeerLink> links;
         // The gibson.conf hosts= entry it was added by, when it is reached by
         // address instead of by beacon (a rented server); empty otherwise.
         std::string host;

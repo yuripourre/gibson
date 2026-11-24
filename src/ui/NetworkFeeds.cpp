@@ -1,11 +1,17 @@
 #include "NetworkFeeds.h"
 
 #include "AppContext.h"
+#include "DeviceInfo.h"
+#include "DeviceRisk.h"
 #include "FrameLoop.h"
 #include "NeighbourScan.h"
+#include "PortCheck.h"
 #include "Sharing.h"
 #include "WifiScan.h"
+#include "Window.h"
+#include "parts/NeighbourParts.h"
 #include "probes/LinkProbe.h"
+#include "sharing/ShareNotifier.h"
 
 #include <glib.h>
 
@@ -26,6 +32,14 @@ namespace Gibson
         constexpr double ForgottenAfterSeconds = 3600;
         constexpr int WifiEverySeconds = 30;
         constexpr int WifiScanEveryReads = 4;
+        // How long a port has to answer Check This Device.
+        constexpr int CheckTimeoutMs = 600;
+
+        // A device's red flag follows its MAC across new addresses; else its address.
+        std::string DeviceKey(const NetworkDevice& device)
+        {
+            return device.mac.empty() ? device.address : device.mac;
+        }
 
         double WallNow()
         {
@@ -46,6 +60,7 @@ namespace Gibson
         {
             std::map<uint32_t, NetworkDevice> seen;
             std::map<uint32_t, double> namedAt;
+            std::map<uint32_t, double> identifiedAt;
             std::map<std::string, std::string> vendors;
             std::set<std::string> askedVendors;
             double sweptAt{-SweepEverySeconds};
@@ -113,9 +128,22 @@ namespace Gibson
                     memory.namedAt[entry.address] = now;
                     device.name = LookUpName(entry.address);
                 }
+                // A TV or a cast device says what it is and runs, as it does to the Google Home app.
+                const DeviceKind kind = KindOfDevice(device);
+                const auto identified = memory.identifiedAt.find(entry.address);
+                if ((kind == DeviceKind::Tv || kind == DeviceKind::Speaker) &&
+                    (identified == memory.identifiedAt.end() || now - identified->second >= NameKeptSeconds))
+                {
+                    memory.identifiedAt[entry.address] = now;
+                    const DeviceIdentity identity = LookUpIdentity(entry.address);
+                    device.model = identity.model;
+                    device.software = identity.software;
+                    device.label = identity.label;
+                }
             }
             std::erase_if(memory.seen, [&](const auto& item) { return now - item.second.lastSeen >= ForgottenAfterSeconds; });
             std::erase_if(memory.namedAt, [&](const auto& item) { return !memory.seen.contains(item.first); });
+            std::erase_if(memory.identifiedAt, [&](const auto& item) { return !memory.seen.contains(item.first); });
             std::vector<NetworkDevice> devices;
             for (const auto& [address, device] : memory.seen)
             {
@@ -155,20 +183,95 @@ namespace Gibson
                 {
                     return;
                 }
-                deliver([this, devices = std::move(devices)]() mutable {
-                    // The other Gibsons have islands of their own.
-                    if (m_app.sharing != nullptr)
-                    {
-                        for (const PeerView& peer : m_app.sharing->Directory().All())
-                        {
-                            std::erase_if(devices, [&](const NetworkDevice& device) { return !peer.self && device.address == peer.address; });
-                        }
-                    }
-                    m_app.landscape.SetNetworkDevices(std::move(devices));
-                    Redraw(m_app);
-                });
+                deliver([this, devices = std::move(devices)]() mutable { Show(std::move(devices)); });
                 go = wait(TableEverySeconds);
             }
+        });
+    }
+
+    void FoldPeers(std::vector<NetworkDevice>& devices, const std::vector<PeerView>& peers)
+    {
+        std::set<std::string> addresses;
+        std::set<std::string> names;
+        for (const PeerView& peer : peers)
+        {
+            if (peer.self)
+            {
+                continue;
+            }
+            addresses.insert(peer.address);
+            for (const PeerLink& link : peer.links)
+            {
+                if (!link.address.empty())
+                {
+                    addresses.insert(link.address);
+                }
+            }
+            // An older Gibson does not tell its interfaces: its others answer to the same name.
+            for (const NetworkDevice& device : devices)
+            {
+                if (device.address == peer.address && !device.name.empty())
+                {
+                    names.insert(device.name);
+                }
+            }
+        }
+        addresses.erase("");
+        std::erase_if(devices, [&](const NetworkDevice& device) { return addresses.contains(device.address) || names.contains(device.name); });
+    }
+
+    void NetworkDevicesFeed::Show(std::vector<NetworkDevice> devices)
+    {
+        // The other Gibsons have islands of their own, with all their interfaces.
+        if (m_app.sharing != nullptr)
+        {
+            FoldPeers(devices, m_app.sharing->Directory().All());
+        }
+        for (NetworkDevice& device : devices)
+        {
+            const auto flag = m_warnings.find(DeviceKey(device));
+            device.warning = flag == m_warnings.end() ? std::string() : flag->second;
+        }
+        m_devices = devices;
+        m_app.landscape.SetNetworkDevices(std::move(devices));
+        Redraw(m_app);
+    }
+
+    void NetworkDevicesFeed::Check(const std::string& uri)
+    {
+        if (!uri.starts_with(DeviceUriScheme) || m_check.Running())
+        {
+            return;
+        }
+        const std::string address = uri.substr(std::string_view(DeviceUriScheme).size());
+        const auto found = std::find_if(m_devices.begin(), m_devices.end(), [&](const NetworkDevice& d) { return d.address == address; });
+        if (found == m_devices.end())
+        {
+            return;
+        }
+        const NetworkDevice device = *found;
+        m_check.Start([this, device](const FeedThread::Wait&, const FeedThread::Stopping& stopping, const FeedThread::Deliver& deliver) {
+            const std::vector<uint16_t> open = OpenTcpPorts(ParseIpv4(device.address), CheckedPorts(), CheckTimeoutMs, stopping);
+            if (stopping())
+            {
+                return;
+            }
+            const DeviceAssessment assessment = AssessPorts(KindOfDevice(device), open);
+            deliver([this, device, assessment] {
+                m_check.Stop();
+                if (assessment.red)
+                {
+                    m_warnings[DeviceKey(device)] = assessment.warning;
+                }
+                else
+                {
+                    m_warnings.erase(DeviceKey(device));
+                }
+                Show(m_devices);
+                const std::string title =
+                    (assessment.red ? "Red flags on " : "No red flags on ") + DeviceTitle(device);
+                ShowAlert(m_app.window ? m_app.window->Gtk() : nullptr, title, DeviceReport(device, assessment), {"Close"}, nullptr, [](int) {});
+            });
         });
     }
 

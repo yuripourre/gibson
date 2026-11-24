@@ -243,8 +243,71 @@ namespace Gibson
         const auto titled = [&](const std::string& title) {
             return std::find_if(out.boxes.begin(), out.boxes.end(), [&](const LandBox& box) { return box.pick.title == title; });
         };
-        ASSERT_NE(titled("Bob · Video"), out.boxes.end());
-        EXPECT_NE(titled("Bob · Video")->pick.detail.find("RTX"), std::string::npos);
+        // Named after its card, with what it holds.
+        ASSERT_NE(titled("Bob · RTX"), out.boxes.end());
+        EXPECT_EQ(titled("Bob · RTX")->pick.detail, "2.0 GB of 8.0 GB");
+    }
+
+    TEST(PeersPart, AnIslandShowsEachOfItsNetworkInterfaces)
+    {
+        PeerView conan = Peer("c", "Conan", PeerState::Online, true);
+        conan.stats.known = true;
+        conan.stats.disks = {{"/", 1, 2}, {"/home", 1, 2}, {"/data", 1, 2}};
+        conan.links = {{"enp2s0", "192.168.50.178", 'e', true}, {"wlp8s0", "192.168.50.141", 'w', true}, {"wg0", "", 'v', false}};
+        PeersPart part;
+        part.Set({conan});
+        LandGeometry out;
+        Boxes(part, out);
+        const auto titled = [&](const std::string& title) {
+            return std::find_if(out.boxes.begin(), out.boxes.end(), [&](const LandBox& box) { return box.pick.title == title; });
+        };
+        const auto wired = titled("Conan · enp2s0");
+        const auto wifi = titled("Conan · wlp8s0");
+        const auto vpn = titled("Conan · wg0");
+        ASSERT_NE(wired, out.boxes.end());
+        ASSERT_NE(wifi, out.boxes.end());
+        ASSERT_NE(vpn, out.boxes.end());
+        EXPECT_EQ(wired->pick.detail, "Wired · up\n192.168.50.178");
+        EXPECT_EQ(wifi->pick.detail, "Wi-Fi · up\n192.168.50.141");
+        EXPECT_EQ(vpn->pick.detail, "VPN · down");
+        // The Wi-Fi card's antenna stands taller.
+        EXPECT_GT(wifi->max.y, wired->max.y);
+        // A column along the pad's right side, back to front, clear of the disks and on the pad.
+        EXPECT_LT(wired->max.z, wifi->min.z);
+        const auto disk = titled("Conan · /data");
+        ASSERT_NE(disk, out.boxes.end());
+        // The pad's box is the widest of those named after the computer (the door's is another).
+        auto pad = out.boxes.end();
+        for (auto it = out.boxes.begin(); it != out.boxes.end(); ++it)
+        {
+            if (it->pick.title == "Conan" && (pad == out.boxes.end() || it->max.x - it->min.x > pad->max.x - pad->min.x))
+            {
+                pad = it;
+            }
+        }
+        ASSERT_NE(pad, out.boxes.end());
+        for (const auto& link : {wired, wifi, vpn})
+        {
+            EXPECT_GT(link->min.x, disk->max.x);
+            EXPECT_LT(link->max.x, pad->max.x);
+            EXPECT_GT(link->min.z, pad->min.z);
+            EXPECT_LT(link->max.z, pad->max.z);
+        }
+    }
+
+    TEST(PeersPart, InLowPowerModeIslandsLeaveTheirInterfacesOut)
+    {
+        PeerView conan = Peer("c", "Conan", PeerState::Online, true);
+        conan.stats.known = true;
+        conan.links = {{"enp2s0", "192.168.50.178", 'e', true}, {"wlp8s0", "192.168.50.141", 'w', true}};
+        PeersPart part;
+        part.Set({conan});
+        LandContext context = Context();
+        context.lowPower = true;
+        LandGeometry out;
+        part.Build(context, out);
+        EXPECT_TRUE(std::none_of(out.boxes.begin(), out.boxes.end(), [](const LandBox& box) { return box.pick.title.find("enp2s0") != std::string::npos; }));
+        EXPECT_TRUE(std::any_of(out.boxes.begin(), out.boxes.end(), [](const LandBox& box) { return box.pick.title == "Conan · CPU"; }));
     }
 
     TEST(PeersPart, AnIslandShowsATankForEachOfTwoGpus)
@@ -259,14 +322,20 @@ namespace Gibson
         const auto titled = [&](const std::string& title) {
             return std::find_if(out.boxes.begin(), out.boxes.end(), [&](const LandBox& box) { return box.pick.title == title; });
         };
-        ASSERT_NE(titled("Bob · Video 1"), out.boxes.end());
-        ASSERT_NE(titled("Bob · Video 2"), out.boxes.end());
-        EXPECT_EQ(titled("Bob · Video"), out.boxes.end());
-        EXPECT_NE(titled("Bob · Video 1")->pick.detail.find("R9700"), std::string::npos);
-        EXPECT_NE(titled("Bob · Video 2")->pick.detail.find("610M"), std::string::npos);
+        // Each named after its card.
+        const auto big = titled("Bob · Radeon AI PRO R9700");
+        const auto small = titled("Bob · Radeon 610M");
+        ASSERT_NE(big, out.boxes.end());
+        ASSERT_NE(small, out.boxes.end());
+        EXPECT_EQ(titled("Bob · Video 1"), out.boxes.end());
         // Side by side, the second further out from the memory; the third has no room.
-        EXPECT_LT(titled("Bob · Video 2")->max.x, titled("Bob · Video 1")->min.x);
-        EXPECT_EQ(titled("Bob · Video 3"), out.boxes.end());
+        EXPECT_LT(small->max.x, big->min.x);
+        EXPECT_EQ(titled("Bob · third"), out.boxes.end());
+        // Two of the same card are told apart; a card with no name is "Video".
+        EXPECT_EQ(VideoTitle({{"RTX 4090", 1, 2}, {"RTX 4090", 1, 2}}, 0), "RTX 4090 (1)");
+        EXPECT_EQ(VideoTitle({{"RTX 4090", 1, 2}, {"RTX 4090", 1, 2}}, 1), "RTX 4090 (2)");
+        EXPECT_EQ(VideoTitle({{"", 1, 2}}, 0), "Video");
+        EXPECT_EQ(VideoTitle({{"A", 1, 2}, {"", 1, 2}}, 1), "Video 2");
     }
 
     TEST(PeersPart, AnIslandOfAComputerThatToldNothingHasNoDiskBlocks)

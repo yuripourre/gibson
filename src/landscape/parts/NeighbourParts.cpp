@@ -196,10 +196,12 @@ namespace Gibson
             }
             const Vec3 at = NetworkDevicePlace(context.district, slot);
             const bool recent = now - device->lastSeen < DeviceRecentSeconds;
-            const Vec3 color = recent ? (device->router ? signals.ok : signals.trace) : signals.stone;
+            const bool warned = !device->warning.empty();
+            // A red flag from Check This Device stands out, seen lately or not.
+            const Vec3 color = warned ? signals.alert : recent ? (device->router ? signals.ok : signals.trace) : signals.stone;
             const float width = device->router ? RouterWidth : DeviceSize;
             const float height = device->router ? RouterHeight : DeviceSize;
-            out.blocks.push_back(Lit(Block(at.x, 0, at.z, width, height, DeviceSize, color), recent ? 0.45f : 0.0f));
+            out.blocks.push_back(Lit(Block(at.x, 0, at.z, width, height, DeviceSize, color), warned ? 0.8f : recent ? 0.45f : 0.0f));
             float top = height;
             if (device->router)
             {
@@ -217,12 +219,27 @@ namespace Gibson
             {
                 detail += " · " + device->mac;
             }
-            if (!device->vendor.empty() && device->vendor != title)
+            if (!device->model.empty() && device->model != title)
+            {
+                detail += "\n" + device->model;
+            }
+            else if (!device->vendor.empty() && device->vendor != title)
             {
                 detail += "\n" + device->vendor;
             }
+            if (!device->label.empty())
+            {
+                detail += "\nCalled “" + device->label + "” in Google Home";
+            }
+            if (!device->software.empty())
+            {
+                detail += "\nSoftware: " + device->software;
+            }
             detail += std::string("\n") + (device->router ? "The router · " : "") + "on " + device->iface + " · seen " + Ago(now - device->lastSeen);
-            out.boxes.push_back({{at.x - PickHalf, 0, at.z - PickHalf}, {at.x + PickHalf, top, at.z + PickHalf}, {title, detail, {at.x, top, at.z}}});
+            detail += warned ? "\nRed flag: " + device->warning + " (right-click to check again)" : std::string("\nRight-click to check it");
+            LandPick pick{title, detail, {at.x, top, at.z}};
+            pick.uri = DeviceUriScheme + device->address;
+            out.boxes.push_back({{at.x - PickHalf, 0, at.z - PickHalf}, {at.x + PickHalf, top, at.z + PickHalf}, pick});
         }
     }
 

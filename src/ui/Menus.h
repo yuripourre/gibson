@@ -66,6 +66,8 @@ namespace Gibson
     // and a fetch right now. `span` is "1d", "3d" or "7d"; `pace` is "1h", "1m" or "5s".
     // The current choice is marked.
     Menu StockMenu(const std::string& span, const std::string& pace);
+    // A device on the local network (Show Network Devices).
+    Menu DeviceMenu();
 
     // A generation worker's figure, on another computer's island or our own pad.
     struct WorkerContext

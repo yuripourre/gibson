@@ -7,6 +7,7 @@
 #include "Layout.h"
 #include "Menus.h"
 #include "WebTerminals.h"
+#include "parts/NeighbourParts.h"
 #include "parts/WebPart.h"
 #include "Navigator.h"
 #include "Obelisk.h"
@@ -150,6 +151,11 @@ namespace Gibson
         {
             m_app.menuUri = land->uri;
             menu = StockMenu(m_app.config.stockSpan, m_app.config.stockPace);
+        }
+        else if (land && land->uri.starts_with(DeviceUriScheme))
+        {
+            m_app.menuUri = land->uri;
+            menu = DeviceMenu();
         }
         else if (land && land->uri == CpuPrismUri)
         {

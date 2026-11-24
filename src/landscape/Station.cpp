@@ -128,19 +128,30 @@ namespace Gibson
         return -LocalColumnX - LocalColumnStep * ((hasSwap ? 2.0f : 1.0f) + static_cast<float>(gpu));
     }
 
-    std::string VideoTitle(size_t gpu, size_t gpus)
+    std::string VideoTitle(const std::vector<VideoMemory>& gpus, size_t gpu)
     {
-        return gpus > 1 ? "Video " + std::to_string(gpu + 1) : std::string("Video");
+        const std::string& name = gpus[gpu].name;
+        if (name.empty())
+        {
+            return gpus.size() > 1 ? "Video " + std::to_string(gpu + 1) : std::string("Video");
+        }
+        // Two of the same card: told apart by their place.
+        size_t same = 0;
+        size_t place = 0;
+        for (size_t i = 0; i < gpus.size(); ++i)
+        {
+            if (gpus[i].name == name)
+            {
+                ++same;
+                place = i <= gpu ? same : place;
+            }
+        }
+        return same > 1 ? name + " (" + std::to_string(place) + ")" : name;
     }
 
     std::string VideoDetail(const VideoMemory& gpu)
     {
-        std::string detail = FormatSize(gpu.used) + " of " + FormatSize(gpu.total) + (gpu.shared ? " shared memory (half the RAM)" : "");
-        if (!gpu.name.empty())
-        {
-            detail += "\n" + gpu.name;
-        }
-        return detail;
+        return FormatSize(gpu.used) + " of " + FormatSize(gpu.total) + (gpu.shared ? " shared memory (half the RAM)" : "");
     }
 
     std::string DiskLabelName(const std::string& path)

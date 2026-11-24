@@ -183,6 +183,7 @@ namespace Gibson
             }
             m_devices->SetOn(on);
         });
+        m_actions.Add("check-device", [this](const std::string&) { m_devices->Check(m_app.menuUri); });
         m_wifi = std::make_unique<WifiFeed>(m_app);
         m_actions.Add("toggle-wifi", [this](const std::string&) {
             const bool on = !m_app.config.scanWifi;

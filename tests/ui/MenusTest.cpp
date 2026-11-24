@@ -174,6 +174,12 @@ namespace Gibson
         }
     }
 
+    TEST(DeviceMenu, OffersTheCheck)
+    {
+        EXPECT_EQ(Actions(DeviceMenu()), std::vector<std::string>{"check-device"});
+        EXPECT_EQ(DeviceMenu()[0][0].label, "_Check This Device");
+    }
+
     TEST(FloorMenu, TheWorldTogglesTheNetworkDevicesAndWifi)
     {
         auto label = [](const std::string& action, bool on) {

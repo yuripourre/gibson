@@ -51,19 +51,18 @@ namespace Gibson
         constexpr Vec3 DefaultCross = Hex(0x1e9e4a);
         // The update being installed: a clear red, apart from the pink among the others (not left to the name's hash).
         constexpr Vec3 UpdateHat = Hex(0xe5322d);
-        // A job on the GPU, or a free GPU slot, of any worker: orange, kept out of
-        // the hues below so it always means the GPU.
-        constexpr Vec3 GpuHat = Hex(0xff9a3c);
+        // A job on the GPU, or a free GPU slot, of any worker: violet, kept out of
+        // the hues below so it always means the GPU (orange is hot, everywhere).
+        constexpr Vec3 GpuHat = Hex(0xa86bff);
         // Every other worker: saturated, so they read on the navy floor by
         // night and the pale board by day, far enough apart to tell side by
-        // side, and none of them yellow or green (the default worker's) or
-        // orange (the GPU's).
-        constexpr std::array<Vec3, 5> HatColors{{
+        // side, and none of them yellow or green (the default worker's),
+        // violet (the GPU's) or orange (hot).
+        constexpr std::array<Vec3, 4> HatColors{{
             Hex(0x3fe6ff), // cyan
             Hex(0xff4fd8), // magenta
             Hex(0x4f7dff), // electric blue
             Hex(0xff6f8e), // pink
-            Hex(0xa86bff), // violet
         }};
         // Their plus: the body's dark, on every one of those.
         constexpr Vec3 DarkCross = BodyColor;

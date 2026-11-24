@@ -5,10 +5,21 @@
 // networks in range, found on threads of their own and shown in the landscape.
 
 #include "FeedThread.h"
+#include "Neighbours.h"
+
+#include <map>
+#include <string>
+#include <vector>
 
 namespace Gibson
 {
     class AppContext;
+    struct PeerView;
+
+    // Leaves out of `devices` the other computers running Gibson: their addresses,
+    // every address of the interfaces they told (NETLINKS), and, for an older one
+    // that tells none, any device of the same name as the one at its address.
+    void FoldPeers(std::vector<NetworkDevice>& devices, const std::vector<PeerView>& peers);
 
     // The devices on the local network: the neighbour table every 30 s, a
     // gentle sweep that fills it every 10 min, names and makers looked up.
@@ -17,10 +28,22 @@ namespace Gibson
     public:
         explicit NetworkDevicesFeed(AppContext& app);
         void SetOn(bool on);
+        // Check This Device: tries its ports (a thread of its own), shows the
+        // report, and keeps any red flag on it until it is checked again.
+        // `uri` is the device's gibson-device:// uri.
+        void Check(const std::string& uri);
 
     private:
+        // The devices as found, with the other Gibsons left out and the red flags on.
+        void Show(std::vector<NetworkDevice> devices);
+
         AppContext& m_app;
         FeedThread m_thread;
+        FeedThread m_check;
+        // What is shown now (main loop).
+        std::vector<NetworkDevice> m_devices;
+        // Red flags by MAC (else address), from Check This Device.
+        std::map<std::string, std::string> m_warnings;
     };
 
     // The Wi-Fi networks in range, read every 30 s, the adapters asked to

@@ -194,6 +194,29 @@ namespace Gibson
         return EncodeCpuTemp(m_cpuTemp);
     }
 
+    void StatsExchange::SetNetLinks(std::vector<PeerLink> links)
+    {
+        {
+            std::lock_guard lock(m_mutex);
+            if (m_netLinks == links)
+            {
+                return;
+            }
+            m_netLinks = links;
+        }
+        m_links.SendToSubscribers(EncodeNetLinks(links));
+    }
+
+    std::optional<Fields> StatsExchange::SharedNetLinksFrame() const
+    {
+        std::lock_guard lock(m_mutex);
+        if (m_netLinks.empty())
+        {
+            return std::nullopt;
+        }
+        return EncodeNetLinks(m_netLinks);
+    }
+
     void StatsExchange::SetPrismModel(const std::string& key)
     {
         {

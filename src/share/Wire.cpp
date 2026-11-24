@@ -1,6 +1,7 @@
 #include "Wire.h"
 
 #include "Names.h"
+#include "Net.h"
 #include "VideoParsers.h"
 
 #include <glib.h>
@@ -282,6 +283,52 @@ namespace Gibson
     Fields EncodeCpuTemp(int celsius)
     {
         return {"CPUTEMP", std::to_string(std::clamp(celsius, 0, MaxCpuCelsius))};
+    }
+
+    namespace
+    {
+        // An interface's name: Windows aliases ("Wi-Fi 2", "Ethernet") can be long.
+        constexpr size_t MaxLinkNameBytes = 64;
+    }
+
+    Fields EncodeNetLinks(const std::vector<PeerLink>& links)
+    {
+        const size_t count = std::min(links.size(), MaxPeerLinks);
+        Fields fields{"NETLINKS", std::to_string(count)};
+        for (size_t i = 0; i < count; ++i)
+        {
+            const PeerLink& link = links[i];
+            const bool knownKind = link.kind == 'w' || link.kind == 'e' || link.kind == 'v';
+            fields.push_back(SanitizeText(link.name, MaxLinkNameBytes));
+            fields.push_back(ParseIpv4(link.address) != 0 ? link.address : std::string("-"));
+            fields.push_back(std::string(1, knownKind ? link.kind : 'e'));
+            fields.push_back(link.up ? "1" : "0");
+        }
+        return fields;
+    }
+
+    std::optional<std::vector<PeerLink>> ParseNetLinks(const Fields& fields)
+    {
+        unsigned long count = 0;
+        if (fields.size() < 2 || fields[0] != "NETLINKS" || !ParseNumber(fields[1], MaxPeerLinks, count) || fields.size() != 2 + count * 4)
+        {
+            return std::nullopt;
+        }
+        std::vector<PeerLink> links;
+        for (size_t i = 0; i < count; ++i)
+        {
+            const size_t at = 2 + i * 4;
+            const std::string& address = fields[at + 1];
+            const std::string& kind = fields[at + 2];
+            const std::string& up = fields[at + 3];
+            if (kind.size() != 1 || std::string_view("wev").find(kind[0]) == std::string_view::npos || (up != "0" && up != "1") ||
+                (address != "-" && ParseIpv4(address) == 0))
+            {
+                return std::nullopt;
+            }
+            links.push_back({SanitizeText(fields[at], MaxLinkNameBytes), address == "-" ? std::string() : address, kind[0], up == "1"});
+        }
+        return links;
     }
 
     std::optional<int> ParseCpuTemp(const Fields& fields)

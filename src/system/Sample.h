@@ -45,6 +45,7 @@ namespace Gibson
             std::string name;
             bool up{};
             bool vpn{};
+            bool wireless{};
         };
         std::vector<LinkState> links;
         // Errors and drops, both ways, by interface.

@@ -26,7 +26,7 @@ Around the world, the machine itself is laid out as a landscape:
 | Links | a lamp post per network interface on the near bank: lit while up, blue for a VPN, dark when down |
 | Devices | the other devices on your local network, a small block each in a row on the near bank left of the lamp posts, the router first and taller with two antennas; lit when seen in the last 5 minutes. Hover for the name, address, MAC and maker. Off until Show Network Devices on the floor's menu (`scan-devices`; see Your network) |
 | Wi-Fi | the Wi-Fi networks in range, a mast each right at the near bank's water edge, in order of their names (hidden ones last), taller for a stronger signal, named above its lamp: green for the one you are on, orange for an open one. Your Wi-Fi card's lamp post moves from the bank to just behind your pad, and a trace runs from it to that mast (back down the middle, between the islands), and from each device seen through the same Wi-Fi. Hover for the signal, band and channel, security and how many access points. Off until Show Wi-Fi Networks on the floor's menu (`scan-wifi`; see Your network) |
-| Computers | every other Gibson on the network as a smaller copy of the same station on a pad in front of the river: CPU pyramid, memory block and up to three disk blocks, with a door at the front edge for pairing, browsing and sending (see [Other computers](#other-computers)), joined to this pad by a right-angled bus |
+| Computers | every other Gibson on the network as a smaller copy of the same station on a pad in front of the river: CPU pyramid, memory block and up to three disk blocks, a lamp post per network interface along its right side (green up, blue VPN, dark down, an antenna on a Wi-Fi card; not in low power mode), with a door at the front edge for pairing, browsing and sending (see [Other computers](#other-computers)), joined to this pad by a right-angled bus |
 | Figures | the system's services as small robots, and the generation workers in hard hats (see Worker figures). While figures roam (Let Figures Roam on the floor's menu, `figures-roam`, on by default) they wander their ground and pads, idle workers standing too; hold Ctrl and they all run home |
 | Stocks | an island past the far bank of the river: S&P 500 and MSFT, candles for 1, 3 or 7 days, green when a candle closed up and hot when it closed down; right-click the island for the range, how often it refreshes, and Refresh now. Off until Show Stocks on the floor's menu (`stocks` in `gibson.conf`) |
 | Wall | (on the station pad) one tank per disk in the row beside the CPU, filled to how full it is, brighter while busy, frames reddened by I/O stalls |
@@ -656,8 +656,26 @@ computer: none of it is sent to paired computers.
   mDNS question per device; makers from the MAC's prefix in hwdata's
   `oui.txt` (not on Windows). A phone that makes up its MAC per network shows
   as a "private address". Containers' and VMs' bridges are left out, and so
-  are the other computers running Gibson, which have islands. A device not
-  seen for an hour goes.
+  are the other computers running Gibson, which have islands, with every
+  address of theirs (each tells its interfaces, once when a computer starts
+  watching it and again only when one changes; an older Gibson's other
+  interfaces are known by sharing its name). A device not seen for an hour goes.
+- A TV or cast device (a Google Nest, a Chromecast, a Google/Android TV) also
+  says what it is, as it does to the Google Home app: its model (Sony's own
+  page gives the exact one, "Sony BRAVIA KD-50X85J"), its software ("Cast
+  3.72.446070, no update waiting · Sony API 5.7.0") and the name it has in
+  Google Home, in its hover card. Asked once an hour, read only, and only of
+  devices that look like one by their maker or name.
+- **Check This Device** (right-click a device on the bank) tries 40 TCP ports
+  of it from this computer, 16 at a time, each connection closed at once, and
+  says what each open one is: expected for what the device looks like (casting
+  on a Nest or a TV, a web page on the router), worth a look, or a red flag:
+  ADB (5555, the usual way Android TVs and boxes are taken over), telnet,
+  a proxy, IRC or a known backdoor port anywhere, and SSH, FTP or remote
+  desktop on a TV, speaker or phone. A device with a red flag turns red on the
+  bank until it is checked again. It cannot see what a device says to the
+  internet (that goes through the router, not this computer) nor whether its
+  software is up to date, so no red flag does not mean a device is clean.
 - **Show Wi-Fi Networks** (`scan-wifi=true`) asks NetworkManager on Linux, or
   the WLAN API on Windows, for the networks the adapters see every 30 seconds,
   and asks them to look again every 2 minutes. Access points of one network
@@ -886,12 +904,12 @@ else needs setting up: each one appears as a smaller station pad in front of the
 
   - **Colors are worker types.** The default worker (`gen-dispatch`'s built-in
     `run`) is yellow with a green plus. An update being installed is red.
-    Every other worker has a hue of its own (cyan, magenta, blue, pink or
-    violet, picked by its name, the same on every computer) with a dark plus,
+    Every other worker has a hue of its own (cyan, magenta, blue or pink,
+    picked by its name, the same on every computer) with a dark plus,
     and its name under the figure. Free slots are yellow, since any job may
     land there.
-  - **Orange is the GPU.** A job that holds a GPU slot (`--needs gpu`), of any
-    worker, is orange with a dark plus, and so is each free GPU slot
+  - **Violet is the GPU.** A job that holds a GPU slot (`--needs gpu`), of any
+    worker, is violet with a dark plus, and so is each free GPU slot
     (`[gen-resources] gpu`, first among the free ones; its title says "free
     GPU slot"). A computer with an older Gibson does not say which jobs are on
     its GPU, so its figures keep their worker's color.

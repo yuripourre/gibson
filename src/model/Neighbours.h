@@ -28,6 +28,15 @@ namespace Gibson
         bool router{};
         // When it was last in the table, in seconds since the epoch.
         double lastSeen{};
+        // What a TV or cast device says it is (DeviceInfo): "Sony BRAVIA KD-50X85J",
+        // and its software, "Cast 3.72.446070, no update waiting · Sony API 5.7.0".
+        std::string model{};
+        std::string software{};
+        // What its owner called it in the Google Home app ("Family Room Sala").
+        std::string label{};
+        // What Check This Device found wrong ("Open: ADB (Android debugging) (5555)");
+        // empty when it was not checked or nothing was.
+        std::string warning{};
         bool operator==(const NetworkDevice&) const = default;
     };
 

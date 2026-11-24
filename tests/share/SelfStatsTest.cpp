@@ -167,4 +167,16 @@ namespace Gibson
         // The sensor went away.
         EXPECT_EQ(SteppedCpuTemp(65, 0), 0);
     }
+
+    TEST(SelfStats, TheInterfacesToldAreTheLinksWithTheirAddresses)
+    {
+        SystemSnapshot snapshot;
+        snapshot.links = {{"enp2s0", true, false, 0, 0, false}, {"wlp8s0", true, false, 0, 0, true}, {"wg0", true, true, 0, 0, false}};
+        const std::vector<Iface> ifaces{{"enp2s0", ParseIpv4("192.168.50.178"), ParseIpv4("255.255.255.0"), 0},
+            {"wlp8s0", ParseIpv4("192.168.50.141"), ParseIpv4("255.255.255.0"), 0}};
+        const std::vector<PeerLink> links = LinksFromSnapshot(snapshot, ifaces);
+        EXPECT_EQ(links, (std::vector<PeerLink>{{"enp2s0", "192.168.50.178", 'e', true}, {"wlp8s0", "192.168.50.141", 'w', true}, {"wg0", "", 'v', true}}));
+        snapshot.links.assign(12, snapshot.links[0]);
+        EXPECT_EQ(LinksFromSnapshot(snapshot, ifaces).size(), MaxPeerLinks);
+    }
 }

@@ -57,6 +57,8 @@ namespace Gibson
         // Errors and drops since the previous snapshot, both ways.
         uint64_t errors{};
         uint64_t drops{};
+        // A Wi-Fi card.
+        bool wireless{};
     };
 
     // A Claude Code session running in a terminal, from the file it keeps

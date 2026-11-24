@@ -394,6 +394,7 @@ namespace Gibson
         FakeFiles files;
         files.Add("/sys/class/net/wlan0/operstate", "up\n");
         files.Add("/sys/class/net/wlan0/type", "1\n");
+        files.Add("/sys/class/net/wlan0/uevent", "DEVTYPE=wlan\nINTERFACE=wlan0\n");
         files.Add("/sys/class/net/eth0/operstate", "down\n");
         files.Add("/sys/class/net/wg0/operstate", "unknown\n");
         files.Add("/sys/class/net/wg0/uevent", "DEVTYPE=wireguard\nINTERFACE=wg0\n");
@@ -410,6 +411,11 @@ namespace Gibson
         EXPECT_TRUE(links[1].vpn);
         EXPECT_EQ(links[2].name, "wg0");
         EXPECT_TRUE(links[2].up);
+        // A Wi-Fi card says so; the wired and the VPNs are not.
+        EXPECT_EQ(links[3].name, "wlan0");
+        EXPECT_TRUE(links[3].wireless);
+        EXPECT_FALSE(links[0].wireless);
+        EXPECT_FALSE(links[2].wireless);
         EXPECT_TRUE(links[2].vpn);
         EXPECT_EQ(links[3].name, "wlan0");
         EXPECT_FALSE(links[3].vpn);

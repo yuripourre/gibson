@@ -395,6 +395,16 @@ namespace Gibson
         f.context.wallUs = 1000LL * 1000000;
         NeighboursPart part;
         std::vector<NetworkDevice> devices = SomeDevices();
+        // What a TV says it is shows in its card.
+        std::vector<NetworkDevice> told = devices;
+        told[1].model = "Sony BRAVIA KD-50X85J";
+        told[1].software = "Cast 3.72.446070, no update waiting · Sony API 5.7.0";
+        told[1].label = "Family Room Sala";
+        EXPECT_TRUE(part.SetDevices(told));
+        const std::string card = f.Build(part).boxes[1].pick.detail;
+        EXPECT_NE(card.find("\nSony BRAVIA KD-50X85J"), std::string::npos) << card;
+        EXPECT_NE(card.find("Software: Cast 3.72.446070, no update waiting · Sony API 5.7.0"), std::string::npos) << card;
+        EXPECT_NE(card.find("Called “Family Room Sala” in Google Home"), std::string::npos) << card;
         EXPECT_TRUE(part.SetDevices(devices));
         EXPECT_FALSE(part.SetDevices(devices));
         const LandGeometry out = f.Build(part);
@@ -417,6 +427,20 @@ namespace Gibson
         EXPECT_LT(LinkPostZ(f.context.district) + 0.5f, island.z - IslandScale().padDepth / 2);
         // Without Wi-Fi to join, no bus.
         EXPECT_TRUE(out.flows.empty());
+        // Each answers to its own right-click menu.
+        EXPECT_EQ(out.boxes[1].pick.uri, std::string(DeviceUriScheme) + "192.168.50.94");
+        EXPECT_NE(out.boxes[1].pick.detail.find("Right-click to check it"), std::string::npos);
+        // A red flag from Check This Device paints it the alarm's color and says why.
+        std::vector<NetworkDevice> flagged = devices;
+        flagged[1].warning = "Open: ADB (Android debugging) (5555)";
+        EXPECT_TRUE(part.SetDevices(flagged));
+        const LandGeometry red = f.Build(part);
+        EXPECT_NE(red.boxes[1].pick.detail.find("Red flag: Open: ADB"), std::string::npos);
+        const Vec3 alert = SignalsFor(f.context.dark).alert;
+        EXPECT_TRUE(std::any_of(red.blocks.begin(), red.blocks.end(), [&](const BlockInstance& b) {
+            return std::fabs(b.color[0] - alert.x) < 1e-4f && std::fabs(b.color[1] - alert.y) < 1e-4f;
+        }));
+        EXPECT_TRUE(part.SetDevices(devices));
         // A device keeps its place when another goes.
         const Vec3 pixel = NetworkDevicePlace(f.context.district, 1);
         devices.erase(devices.begin());

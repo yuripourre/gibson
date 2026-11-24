@@ -74,6 +74,11 @@ namespace Gibson
     constexpr int MaxCpuCelsius = 150;
     Fields EncodeCpuTemp(int celsius);
     std::optional<int> ParseCpuTemp(const Fields& fields);
+    // NETLINKS <count> then <name> <ipv4 or -> <w|e|v> <0|1> for each, at most
+    // MaxPeerLinks: the interfaces of the computer sending it. An older Gibson
+    // ignores the frame.
+    Fields EncodeNetLinks(const std::vector<PeerLink>& links);
+    std::optional<std::vector<PeerLink>> ParseNetLinks(const Fields& fields);
 
     // A PRISMMODEL frame says which model a computer stands on its CPU prism:
     // the key of its mesh (64 lowercase hex, its SHA-256), or none for a plain

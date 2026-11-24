@@ -5,6 +5,11 @@
 
 namespace Gibson
 {
+    Menu DeviceMenu()
+    {
+        return {{{"_Check This Device", "check-device"}}};
+    }
+
     Menu FloorMenu(const FloorContext& context)
     {
         if (context.inWorld)

@@ -116,17 +116,17 @@ namespace Gibson
         }
         // Worker types differ from one another, as far as the colors go.
         EXPECT_GE(hats.size(), 4u);
-        // A GPU job is orange whatever its worker, and no worker is orange by its name;
+        // A GPU job is violet whatever its worker, and no worker is violet (or orange, hot) by its name;
         // the update being installed stays red.
         const WorkerColors gpu = WorkerColorsOf("run", true);
-        EXPECT_TRUE(same(gpu.hat, Hex(0xff9a3c)));
+        EXPECT_TRUE(same(gpu.hat, Hex(0xa86bff)));
         EXPECT_TRUE(same(WorkerColorsOf("tm", true).hat, gpu.hat));
         EXPECT_LT(gpu.cross.x + gpu.cross.y + gpu.cross.z, 1.0f);
         EXPECT_TRUE(std::none_of(hats.begin(), hats.end(), [&](Vec3 hat) { return same(hat, gpu.hat); }));
         EXPECT_TRUE(same(WorkerColorsOf(UpdateWorkerName, true).hat, WorkerColorsOf(UpdateWorkerName).hat));
     }
 
-    TEST(Workers, GpuJobsAndFreeGpuSlotsWearOrange)
+    TEST(Workers, GpuJobsAndFreeGpuSlotsWearViolet)
     {
         // Three at once, one of them on the GPU (gen-jobs=3, [gen-resources] gpu=1 cpu=2), as Hunyuan is.
         PeerView peer = Peer("b", "Hunyuan", PeerState::Online);

@@ -31,8 +31,11 @@ gibson_package(share
         Listener.cpp
         LocalApi.cpp
         Names.cpp
+        DeviceInfo.cpp
+        DeviceRisk.cpp
         NeighbourParsers.cpp
         NeighbourScan.cpp
+        PortCheck.cpp
         Net.cpp
         Pairing.cpp
         PeerBook.cpp

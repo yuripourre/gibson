@@ -9,7 +9,7 @@
 // computer is away. A figure's colors are its worker type's
 // (WorkerColorsOf): a free slot takes the default worker's, since any job
 // may land there. A job holding a GPU slot, and each free GPU slot
-// ([gen-resources] gpu, first among the free ones), is orange instead.
+// ([gen-resources] gpu, first among the free ones), is violet instead.
 // A computer that lists no workers has no figures.
 // Each answers to hover with what it does and to right-click with its menu
 // (gibson-worker://<fingerprint>/<worker>/<figure>).
@@ -51,7 +51,7 @@ namespace Gibson
         // default worker when listed, else the first.
         std::string worker;
         std::string uri;
-        // Its job holds a GPU slot, or it is a free GPU slot: an orange hat.
+        // Its job holds a GPU slot, or it is a free GPU slot: a violet hat.
         bool gpu{};
     };
 

@@ -69,10 +69,11 @@ namespace Gibson
     // GPUs a peer's island shows tanks for (it has room for two beside its memory).
     inline constexpr size_t MaxIslandGpus = 2;
 
-    // A GPU tank's name: "Video" for a computer's only GPU, "Video 1", "Video 2"... for several.
-    std::string VideoTitle(size_t gpu, size_t gpus);
-    // A GPU tank's hover text: "1.2 GB of 16 GB" and its name, or for an integrated
-    // GPU with no VRAM "325 MB of 16 GB shared memory (half the RAM)" and its name.
+    // A GPU tank's name: the card's ("Radeon AI PRO R9700"), with "(1)", "(2)"
+    // when two cards share it; "Video" (or "Video 1", "Video 2"...) for one with none.
+    std::string VideoTitle(const std::vector<VideoMemory>& gpus, size_t gpu);
+    // A GPU tank's hover text: "1.2 GB of 16 GB", or for an integrated GPU with
+    // no VRAM "325 MB of 16 GB shared memory (half the RAM)".
     std::string VideoDetail(const VideoMemory& gpu);
 
     // A disk's name on the floor: the last part of its path, kept short.

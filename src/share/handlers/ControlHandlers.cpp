@@ -31,6 +31,10 @@ namespace Gibson
         {
             session.link.Enqueue(*heat);
         }
+        if (const auto links = session.services.stats.SharedNetLinksFrame())
+        {
+            session.link.Enqueue(*links);
+        }
         session.link.Enqueue(session.services.stats.SharedPrismModelFrame());
         ControlServices& services = session.services;
         session.Post([&services, peer = session.peer] {
@@ -139,6 +143,20 @@ namespace Gibson
                 if (services.events.cpuTemp)
                 {
                     services.events.cpuTemp(peer, celsius);
+                }
+            });
+        }
+    }
+
+    void NetLinksHandler::Handle(ControlSession& session, const Fields& frame)
+    {
+        if (auto links = ParseNetLinks(frame))
+        {
+            ControlServices& services = session.services;
+            session.Post([&services, peer = session.peer, links = std::move(*links)] {
+                if (services.events.netLinks)
+                {
+                    services.events.netLinks(peer, links);
                 }
             });
         }

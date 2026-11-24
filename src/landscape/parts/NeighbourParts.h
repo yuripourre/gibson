@@ -32,6 +32,8 @@ namespace Gibson
     // Where this computer's Wi-Fi card's lamp post stands: just behind its pad,
     // in the middle, where the trace to the mast leaves.
     Vec3 WifiCardPlace(const District& district);
+    // What a device's box answers to (its right-click menu): gibson-device://<address>.
+    inline constexpr const char* DeviceUriScheme = "gibson-device://";
     // A device seen this recently is lit.
     inline constexpr double DeviceRecentSeconds = 300;
 

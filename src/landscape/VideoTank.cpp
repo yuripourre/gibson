@@ -38,7 +38,7 @@ namespace Gibson
             std::string detail = VideoDetail(gpu);
             out.boxes.push_back({{at.x - scale.tankWidth / 2, at.y, at.z - scale.tankDepth / 2},
                 {at.x + scale.tankWidth / 2, at.y + scale.tankHeight, at.z + scale.tankDepth / 2 + 0.1f},
-                {VideoTitle(i, count), detail, {at.x, at.y + scale.tankHeight, at.z}}});
+                {VideoTitle(s.gpus, i), detail, {at.x, at.y + scale.tankHeight, at.z}}});
         }
     }
 }

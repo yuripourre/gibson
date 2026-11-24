@@ -81,7 +81,7 @@ namespace Gibson
         s.retransmit = sent > 0 ? std::min(1.0f, static_cast<float>(retransmitted) / static_cast<float>(sent)) : 0;
         for (const SystemSample::LinkState& state : current.links)
         {
-            NetLink link{state.name, state.up, state.vpn, 0, 0};
+            NetLink link{state.name, state.up, state.vpn, 0, 0, state.wireless};
             const auto now = current.linkFaults.find(state.name);
             const auto before = previous.linkFaults.find(state.name);
             if (now != current.linkFaults.end() && before != previous.linkFaults.end())

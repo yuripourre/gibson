@@ -64,7 +64,7 @@ namespace Gibson
         std::string security;
         bool active{};
         // The interface that sees it.
-        std::string iface;
+        std::string iface{};
     };
     // NetworkManager's 802.11 flags as a word: "Open", "WEP", "WPA", "WPA2", "WPA3", "WPA2/WPA3".
     std::string NmSecurity(uint32_t flags, uint32_t wpaFlags, uint32_t rsnFlags);

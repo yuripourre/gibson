@@ -36,6 +36,8 @@ namespace Gibson
         std::function<void(const std::string& fingerprint, uint16_t port)> webPort;
         // How hot its CPU is (°C; 0: it cannot tell).
         std::function<void(const std::string& fingerprint, int celsius)> cpuTemp;
+        // Its network interfaces.
+        std::function<void(const std::string& fingerprint, const std::vector<PeerLink>& links)> netLinks;
         // The key of the model on its CPU prism (empty: a plain one).
         std::function<void(const std::string& fingerprint, const std::string& key)> prismModel;
         // It asked for our stats (its window shows).

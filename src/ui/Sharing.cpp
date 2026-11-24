@@ -90,7 +90,8 @@ namespace Gibson
         {
             return;
         }
-        m_stats.Publish(*service, snapshot, m_app.services);
+        // In low power mode the interfaces are neither read nor told.
+        m_stats.Publish(*service, snapshot, m_app.services, !m_app.config.lowPower);
     }
 
     void Sharing::PushSharedCommands()

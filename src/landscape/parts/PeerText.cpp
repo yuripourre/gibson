@@ -144,12 +144,7 @@ namespace Gibson
             for (size_t i = 0; i < stats.gpus.size(); ++i)
             {
                 const VideoMemory& gpu = stats.gpus[i];
-                text += "\n" + VideoTitle(i, stats.gpus.size()) + " " + FormatSize(gpu.used) + " of " + FormatSize(gpu.total) +
-                        (gpu.shared ? " shared" : "");
-                if (!gpu.name.empty())
-                {
-                    text += " · " + gpu.name;
-                }
+                text += "\n" + VideoTitle(stats.gpus, i) + " " + FormatSize(gpu.used) + " of " + FormatSize(gpu.total) + (gpu.shared ? " shared" : "");
             }
             for (const PeerDisk& disk : stats.disks)
             {

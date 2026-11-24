@@ -92,6 +92,8 @@ set(GIBSON_SHARE_TESTS
     share/WireTest.cpp
     share/NamesTest.cpp
     share/NeighbourParsersTest.cpp
+    share/DeviceRiskTest.cpp
+    share/DeviceInfoTest.cpp
     share/PeerTableTest.cpp
     share/PlatformTest.cpp
     share/PluginTest.cpp
