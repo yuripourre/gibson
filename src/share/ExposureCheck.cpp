@@ -83,6 +83,19 @@ namespace Gibson
         }
     }
 
+    std::optional<std::string> ReadBanner(uint32_t address, uint16_t port, int timeoutMs)
+    {
+        const std::string reply = Exchange(address, port, {}, 64, timeoutMs);
+        return reply.empty() ? std::nullopt : std::optional<std::string>{reply};
+    }
+
+    std::optional<std::string> HttpGet(uint32_t address, uint16_t port, const std::string& path, int timeoutMs)
+    {
+        const std::string request = "GET " + path + " HTTP/1.1\r\nHost: " + FormatIpv4(address) + "\r\nAccept: */*\r\nConnection: close\r\n\r\n";
+        const std::string reply = Exchange(address, port, request, 4096, timeoutMs);
+        return reply.empty() ? std::nullopt : std::optional<std::string>{reply};
+    }
+
     std::string AdbReplyState(const std::string& reply)
     {
         if (reply.size() < 4)

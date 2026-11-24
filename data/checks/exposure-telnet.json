@@ -1,0 +1,9 @@
+{
+  "id": "exposure-telnet",
+  "title": "Telnet login open in the clear",
+  "severity": "high",
+  "advice": "Disable telnet on the device; use it over nothing untrusted. Many botnets (Mirai) spread through open telnet.",
+  "match": { "port": 23 },
+  "read": { "from": "banner", "port": 23 },
+  "when": { "present": true }
+}

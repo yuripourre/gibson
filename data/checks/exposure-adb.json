@@ -1,0 +1,10 @@
+{
+  "id": "exposure-adb",
+  "title": "ADB (Android debugging) open with no authorization",
+  "severity": "high",
+  "references": ["https://developer.android.com/tools/adb"],
+  "advice": "Turn off Developer options / USB-network debugging on the device. If you did not turn it on, factory-reset it and change your Wi-Fi password.",
+  "match": { "port": 5555 },
+  "read": { "from": "adb-state" },
+  "when": { "equals": "no-auth" }
+}

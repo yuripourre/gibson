@@ -95,7 +95,7 @@ dev: build
 # stopped). gibson-desktop.ini tells gibson-desktop, which starts at login
 # without MSYS2's PATH, where Gibson's DLLs and MSYS2's bash are.
 install-files: $(if $(PREBUILT),,build)
-	install -d $(BIN_DIR) $(PREFIX)/share/gibson/icons $(PREFIX)/share/gibson/services $(PREFIX)/share/gibson/update
+	install -d $(BIN_DIR) $(PREFIX)/share/gibson/icons $(PREFIX)/share/gibson/services $(PREFIX)/share/gibson/checks $(PREFIX)/share/gibson/update
 	@os=`uname -s`; \
 	if echo "$$os" | grep -Eq 'MINGW|MSYS|CYGWIN'; then \
 		for f in gibson gibson-attach gibson-gen gibson-desktop; do \
@@ -133,6 +133,7 @@ install-files: $(if $(PREBUILT),,build)
 	fi
 	install -m 644 data/icons/*.svg data/icons/*.glb $(PREFIX)/share/gibson/icons/
 	install -m 644 data/services/*.ini $(PREFIX)/share/gibson/services/
+	install -m 644 data/checks/*.json data/checks/README.md $(PREFIX)/share/gibson/checks/
 	install -m 755 data/update/apply-update.sh $(PREFIX)/share/gibson/update/apply-update.sh
 	@# Where the source is, for Update Gibson There; as C:/... on Windows, where Gibson is not an MSYS program.
 	@os=`uname -s`; \

@@ -671,7 +671,12 @@ computer: none of it is sent to paired computers.
   with a red flag turns red until it is checked again, and a dialog lists them
   all with what to do. It is non-destructive — the same connect-and-read as
   Check This Device, never a login or a password — so it shows what is open,
-  not whether a device is truly safe.
+  not whether a device is truly safe. The checks are data, not code: each is a
+  JSON file in `data/checks/` (your own in `~/.config/gibson/checks/`), keyed on
+  the CVE id with a CPE 2.3 name and an NVD-style version range, so the set grows
+  by dropping a file in — see `data/checks/README.md`. A check can only read
+  facts the standard way (a port, a banner, a version the device gives up without
+  a login); it can never send a payload.
 - **Check This Device** (right-click a device on the bank) tries 40 TCP ports
   of it from this computer, 16 at a time, each connection closed at once, and
   says what each open one is: expected for what the device looks like (casting

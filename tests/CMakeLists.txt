@@ -19,6 +19,7 @@ gibson_tests(util
     util/TextTest.cpp
     util/UrisTest.cpp
     util/ExePathTest.cpp
+    util/JsonTest.cpp
     util/WinQuoteTest.cpp)
 if(NOT GIBSON_HEADLESS)
     gibson_tests(desktop
@@ -95,6 +96,7 @@ set(GIBSON_SHARE_TESTS
     share/DeviceRiskTest.cpp
     share/DeviceInfoTest.cpp
     share/ExposureCheckTest.cpp
+    share/SecurityChecksTest.cpp
     share/PeerTableTest.cpp
     share/PlatformTest.cpp
     share/PluginTest.cpp

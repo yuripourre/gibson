@@ -6,6 +6,7 @@
 #include "FrameLoop.h"
 #include "NeighbourScan.h"
 #include "PortCheck.h"
+#include "SecurityChecks.h"
 #include "Sharing.h"
 #include "WifiScan.h"
 #include "Window.h"
@@ -281,7 +282,43 @@ namespace Gibson
             return {};
         }
         const std::vector<Exposure> exposures = CheckExposure(ip, open, ExposureTimeoutMs, stopping);
-        return AssessDevice(KindOfDevice(device), open, exposures);
+        DeviceAssessment assessment = AssessDevice(KindOfDevice(device), open, exposures);
+        if (stopping())
+        {
+            return assessment;
+        }
+        // The data-driven checks (data/checks/*.json): loaded once, read-only probes.
+        if (!m_checksLoaded)
+        {
+            m_checks = LoadChecks(CheckFolders());
+            m_checksLoaded = true;
+        }
+        CheckProbes probes;
+        probes.portOpen = [&](uint16_t port) { return std::find(open.begin(), open.end(), port) != open.end(); };
+        probes.banner = [&](uint16_t port) { return ReadBanner(ip, port, ExposureTimeoutMs); };
+        probes.http = [&](uint16_t port, const std::string& path) { return HttpGet(ip, port, path, ExposureTimeoutMs); };
+        probes.adbState = [&] { return AdbState(ip, ExposureTimeoutMs); };
+        probes.webNoLogin = [&](uint16_t port) { return WebWithoutLogin(ip, port, ExposureTimeoutMs) ? std::optional<std::string>{"yes"} : std::nullopt; };
+        for (const CheckResult& result : RunChecks(m_checks, device, open, probes))
+        {
+            const bool vulnerable = result.status == CheckStatus::Vulnerable;
+            PortFinding finding;
+            finding.port = result.check.read.port;
+            finding.verdict = vulnerable ? PortVerdict::RedFlag : PortVerdict::WorthALook;
+            finding.service = result.check.cve + (result.check.title.empty() ? "" : " — " + result.check.title);
+            finding.why = vulnerable ? result.check.advice : ("version not readable from outside — " + result.check.manual);
+            if (!result.check.references.empty())
+            {
+                finding.why += " [" + result.check.references.front() + "]";
+            }
+            assessment.findings.insert(assessment.findings.begin(), std::move(finding));
+            if (vulnerable)
+            {
+                assessment.red = true;
+                assessment.warning += (assessment.warning.empty() ? "" : "; ") + result.check.cve;
+            }
+        }
+        return assessment;
     }
 
     void NetworkDevicesFeed::Keep(const NetworkDevice& device, const DeviceAssessment& assessment)

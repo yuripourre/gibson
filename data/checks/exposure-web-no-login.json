@@ -1,0 +1,9 @@
+{
+  "id": "exposure-web-admin",
+  "title": "Web page served with no sign of a login",
+  "severity": "medium",
+  "advice": "If this is an admin page, set a password on the device. A login page that returns 200 is fine; this fires only when no login is detected.",
+  "match": { "port": 80 },
+  "read": { "from": "web-no-login", "port": 80 },
+  "when": { "present": true }
+}

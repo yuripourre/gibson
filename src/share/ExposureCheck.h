@@ -43,6 +43,14 @@ namespace Gibson
     // Whether an HTTP response (headers, then body) is an unprotected page.
     bool HttpUnprotected(const std::string& response);
 
+    // A service's greeting on `port` (telnet, FTP, UPnP...), up to a few bytes;
+    // nullopt when it does not connect. The read Gibson's data-driven checks use
+    // for `"from": "banner"`.
+    std::optional<std::string> ReadBanner(uint32_t address, uint16_t port, int timeoutMs);
+    // A plain GET of `path` on `port`, the whole response (headers and body);
+    // nullopt when it does not connect. For `"from": "http"`. Sends only a GET.
+    std::optional<std::string> HttpGet(uint32_t address, uint16_t port, const std::string& path, int timeoutMs);
+
     // Every exposure of the device at `address`, given its `open` ports (from
     // OpenTcpPorts). `stop` ends it early. Only the ports present are probed.
     std::vector<Exposure> CheckExposure(uint32_t address, const std::vector<uint16_t>& open, int timeoutMs, const std::function<bool()>& stop);

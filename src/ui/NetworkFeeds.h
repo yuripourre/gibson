@@ -6,6 +6,7 @@
 
 #include "DeviceRisk.h"
 #include "FeedThread.h"
+#include "SecurityChecks.h"
 #include "Neighbours.h"
 
 #include <map>
@@ -52,6 +53,9 @@ namespace Gibson
         std::vector<NetworkDevice> m_devices;
         // Red flags by MAC (else address), from Check This Device.
         std::map<std::string, std::string> m_warnings;
+        // The data-driven CVE/exposure checks (data/checks/*.json), loaded once.
+        std::vector<SecurityCheck> m_checks;
+        bool m_checksLoaded{};
     };
 
     // The Wi-Fi networks in range, read every 30 s, the adapters asked to
