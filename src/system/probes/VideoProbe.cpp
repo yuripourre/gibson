@@ -61,6 +61,22 @@ namespace Gibson
                 card.name = !model.empty() ? model : driver.empty() ? "GPU" : driver;
                 return card;
             }
+            if (driver == "i915" || driver == "xe")
+            {
+                // Intel's integrated GPU has no VRAM: what its programs hold in RAM,
+                // out of half of it, the most Windows lets it take.
+                const uint64_t ram = MemTotalBytes(files.Read("/proc/meminfo"));
+                if (ram == 0)
+                {
+                    return card;
+                }
+                card.total = static_cast<double>(ram / 2);
+                FdinfoVram& system = fdinfos.try_emplace(pdev + " system", FdinfoRegion::System).first->second;
+                card.used = std::min(static_cast<double>(system.Sum(files, pdev)), card.total);
+                card.name = !model.empty() ? model : "Intel";
+                card.shared = true;
+                return card;
+            }
             if (driver != "nvidia")
             {
                 return card;
@@ -131,8 +147,9 @@ namespace Gibson
                 sample.gpus.push_back(std::move(card));
             }
         }
-        // The biggest first (the dedicated card before an integrated one's carve-out).
-        std::stable_sort(sample.gpus.begin(), sample.gpus.end(), [](const VideoMemory& a, const VideoMemory& b) { return a.total > b.total; });
+        // Cards with VRAM, the biggest first (a dedicated card before an integrated
+        // one's carve-out), then shared memory.
+        std::stable_sort(sample.gpus.begin(), sample.gpus.end(), BeforeInGpuOrder);
         if (sample.gpus.size() > MaxGpus)
         {
             sample.gpus.resize(MaxGpus);

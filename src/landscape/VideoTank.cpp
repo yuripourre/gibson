@@ -31,14 +31,11 @@ namespace Gibson
             BuildStationVideo(center.x, center.z, scale, true, fill, signals, out, nullptr, {}, {}, {}, i);
             const Vec3 at = VideoPlace(district, hasSwap, i);
             const float labelZ = at.z + scale.tankDepth / 2 + TankLabelGap;
-            // "vram 12%", or with several GPUs "vram1 12%", "vram2 3%".
-            const std::string label = count > 1 ? "vram" + std::to_string(i + 1) : std::string("vram");
+            // "vram 12%", or with several GPUs "vram1 12%", "shared2 3%".
+            const std::string kind = gpu.shared ? "shared" : "vram";
+            const std::string label = count > 1 ? kind + std::to_string(i + 1) : kind;
             out.labels.push_back(PadLabel(label + " " + Percent(fill), at.x, labelZ, TankLabelHeight, palette.subtext));
-            std::string detail = FormatSize(gpu.used) + " of " + FormatSize(gpu.total);
-            if (!gpu.name.empty())
-            {
-                detail += "\n" + gpu.name;
-            }
+            std::string detail = VideoDetail(gpu);
             out.boxes.push_back({{at.x - scale.tankWidth / 2, at.y, at.z - scale.tankDepth / 2},
                 {at.x + scale.tankWidth / 2, at.y + scale.tankHeight, at.z + scale.tankDepth / 2 + 0.1f},
                 {VideoTitle(i, count), detail, {at.x, at.y + scale.tankHeight, at.z}}});

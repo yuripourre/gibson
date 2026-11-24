@@ -191,15 +191,15 @@ namespace Gibson
             fields.push_back(Count(stats.disks[i].used));
             fields.push_back(Count(stats.disks[i].total));
         }
-        // Each GPU as a "vram <model>" triple, the biggest last: an older Gibson
-        // keeps only the last one it reads.
+        // Each GPU as a "vram <model>" triple, in reverse order so the biggest card
+        // with VRAM is last: an older Gibson keeps only the last one it reads.
         const size_t gpus = std::min(stats.gpus.size(), MaxGpus);
         for (size_t i = gpus; i-- > 0;)
         {
             const VideoMemory& gpu = stats.gpus[i];
             if (gpu.total > 0)
             {
-                fields.push_back(SanitizeText(VramStatsDiskName(gpu.name), MaxDiskName));
+                fields.push_back(SanitizeText(VramStatsDiskName(gpu.name, gpu.shared), MaxDiskName));
                 fields.push_back(Count(gpu.used));
                 fields.push_back(Count(gpu.total));
             }
@@ -246,7 +246,7 @@ namespace Gibson
             {
                 if (total > 0 && stats.gpus.size() < MaxGpus)
                 {
-                    stats.gpus.push_back({VramModelFromStatsDiskName(name), used, total});
+                    stats.gpus.push_back({VramModelFromStatsDiskName(name), used, total, IsSharedVramStatsDiskName(name)});
                 }
                 continue;
             }
@@ -255,7 +255,7 @@ namespace Gibson
                 stats.disks.push_back({name, used, total});
             }
         }
-        std::stable_sort(stats.gpus.begin(), stats.gpus.end(), [](const VideoMemory& a, const VideoMemory& b) { return a.total > b.total; });
+        std::stable_sort(stats.gpus.begin(), stats.gpus.end(), BeforeInGpuOrder);
         stats.ports = std::move(ports);
         stats.known = true;
         return stats;

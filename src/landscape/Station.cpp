@@ -133,6 +133,16 @@ namespace Gibson
         return gpus > 1 ? "Video " + std::to_string(gpu + 1) : std::string("Video");
     }
 
+    std::string VideoDetail(const VideoMemory& gpu)
+    {
+        std::string detail = FormatSize(gpu.used) + " of " + FormatSize(gpu.total) + (gpu.shared ? " shared memory (half the RAM)" : "");
+        if (!gpu.name.empty())
+        {
+            detail += "\n" + gpu.name;
+        }
+        return detail;
+    }
+
     std::string DiskLabelName(const std::string& path)
     {
         const size_t slash = path.find_last_not_of('/') == std::string::npos ? std::string::npos : path.rfind('/', path.find_last_not_of('/'));

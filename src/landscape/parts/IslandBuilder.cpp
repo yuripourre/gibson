@@ -89,11 +89,7 @@ namespace Gibson
         {
             const VideoMemory& gpu = peer.stats.gpus[i];
             const float vfill = Fraction(gpu.used, gpu.total);
-            std::string vdetail = FormatSize(gpu.used) + " of " + FormatSize(gpu.total);
-            if (!gpu.name.empty())
-            {
-                vdetail += "\n" + gpu.name;
-            }
+            const std::string vdetail = VideoDetail(gpu);
             std::vector<LandBox> videoBoxes;
             BuildStationVideo(x, z, scale, lit, vfill, signals, out, &videoBoxes, peer.name, target, vdetail, i, VideoTitle(i, gpus));
             for (LandBox& box : videoBoxes)

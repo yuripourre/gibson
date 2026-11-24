@@ -12,7 +12,8 @@ namespace Gibson
     // Every GPU's memory, the biggest first: mem_info on AMD and Intel discrete
     // (and an AMD integrated GPU's carve-out), NVML on NVIDIA (CUDA's memory is
     // never in fdinfo), or without NVML the PCI BAR plus fdinfo; each named from
-    // pci.ids. Skips cards with no total (an Intel integrated GPU). On Windows:
+    // pci.ids. An Intel integrated GPU, which has no VRAM, is shared memory:
+    // the RAM its programs hold (fdinfo) out of half the RAM. On Windows:
     // DXGI for the cards, NVML or the GPU Adapter Memory counters for their use.
     class VideoProbe : public Probe
     {

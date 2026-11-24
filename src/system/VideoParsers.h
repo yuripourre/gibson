@@ -23,17 +23,33 @@ namespace Gibson
     // are the GPU's, so a sample reads only those, plus the processes that
     // appeared since. A full scan every FullScanEvery samples finds fds that
     // existing processes opened later.
+    // Which memory of a GPU's clients is summed: its VRAM, or the RAM an
+    // integrated GPU holds (i915's drm-resident-system*, xe's drm-resident-gtt).
+    enum class FdinfoRegion
+    {
+        Vram,
+        System,
+    };
+
     class FdinfoVram
     {
     public:
         static constexpr unsigned FullScanEvery = 30;
+        explicit FdinfoVram(FdinfoRegion region = FdinfoRegion::Vram)
+            : m_region{region}
+        {
+        }
         uint64_t Sum(const HostFiles& files, std::string_view pdev);
 
     private:
+        FdinfoRegion m_region;
         unsigned m_sinceFull{};
         std::set<std::string> m_seen;
         std::set<std::string> m_clients;
     };
+
+    // MemTotal from /proc/meminfo, in bytes (0 when missing).
+    uint64_t MemTotalBytes(std::string_view meminfo);
 
     // The model name from /proc/driver/nvidia/gpus/*/information, or empty.
     std::string NvidiaModelName(const HostFiles& files);
@@ -44,9 +60,12 @@ namespace Gibson
     // not listed. `vendor` and `device` as sysfs writes them ("0x1002").
     std::string PciDeviceName(std::string_view pciIds, std::string_view vendor, std::string_view device);
 
-    // Wire name for a STATS disk triple carrying VRAM.
-    std::string VramStatsDiskName(std::string_view model);
+    // Wire name for a STATS disk triple carrying VRAM: "vram <model>", or for
+    // shared memory "vram shared <model>" (an older Gibson shows "shared <model>").
+    std::string VramStatsDiskName(std::string_view model, bool shared = false);
     constexpr std::string_view VramStatsPrefix = "vram";
+    // Whether a STATS VRAM name is shared memory.
+    bool IsSharedVramStatsDiskName(std::string_view name);
 
     // Whether a STATS disk name carries VRAM instead of a mount.
     bool IsVramStatsDiskName(std::string_view name);

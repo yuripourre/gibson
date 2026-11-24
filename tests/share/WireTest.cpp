@@ -171,6 +171,25 @@ namespace Gibson
         EXPECT_EQ(parsed->gpus, stats.gpus);
     }
 
+    TEST(Stats, SharedMemoryTravelsAsSuchAndAfterTheCardsWithVram)
+    {
+        PeerStats stats;
+        stats.known = true;
+        stats.memTotal = 64e9;
+        stats.gpus = {{"NVIDIA GeForce RTX 4090 Laptop GPU", 1e9, 16e9}, {"Intel Arc Graphics", 3e8, 32e9, true}};
+        const Fields encoded = EncodeStats(stats);
+        EXPECT_NE(std::find(encoded.begin(), encoded.end(), "vram shared Intel Arc Graphics"), encoded.end());
+        // An older Gibson keeps the last: the card with VRAM, though the shared memory is bigger.
+        const auto last = std::find_if(encoded.rbegin(), encoded.rend(), [](const std::string& field) { return IsVramStatsDiskName(field); });
+        EXPECT_EQ(*last, "vram NVIDIA GeForce RTX 4090 Laptop GPU");
+        const std::optional<PeerStats> parsed = ParseStats(encoded);
+        ASSERT_TRUE(parsed.has_value());
+        EXPECT_EQ(parsed->gpus, stats.gpus);
+        EXPECT_EQ(VramModelFromStatsDiskName("vram shared"), "");
+        EXPECT_TRUE(IsSharedVramStatsDiskName("vram shared"));
+        EXPECT_FALSE(IsSharedVramStatsDiskName("vram sharedness"));
+    }
+
     TEST(Stats, OldFramesStillParseWithoutVramFields)
     {
         const Fields fields{"STATS", "20", "4", "4000000000", "16000000000", "/", "50000000000", "100000000000"};

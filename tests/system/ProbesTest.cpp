@@ -173,6 +173,36 @@ namespace Gibson
         EXPECT_EQ(sample.gpus[1], (VideoMemory{"Radeon 610M", 310947840, 2147483648}));
     }
 
+    TEST(VideoProbe, AnIntelIntegratedGpuIsSharedMemoryAfterTheCardWithVram)
+    {
+        // This laptop: an RTX 4090 Laptop GPU and Meteor Lake's Arc Graphics, which has no VRAM.
+        FakeFiles files;
+        AddNvidiaCard(files);
+        files.AddLink("/sys/class/drm/card0/device", "/sys/devices/pci/0000:00:02.0");
+        files.Add("/sys/devices/pci/0000:00:02.0", "");
+        files.AddLink("/sys/devices/pci/0000:00:02.0/driver", "i915");
+        files.Add("/sys/devices/pci/0000:00:02.0/vendor", "0x8086\n");
+        files.Add("/sys/devices/pci/0000:00:02.0/device", "0x7d55\n");
+        files.Add("/usr/share/hwdata/pci.ids", "8086  Intel Corporation\n\t7d55  Meteor Lake-P [Intel Arc Graphics]\n");
+        files.Add("/proc/meminfo", "MemTotal:       65536000 kB\nMemFree: 1 kB\n");
+        // Two programs; one has two fds of one client. Units as i915 writes them, and a plain byte count.
+        files.Add("/proc/8/fdinfo/4", "drm-driver:\ti915\ndrm-pdev:\t0000:00:02.0\ndrm-client-id:\t5\n"
+                                     "drm-total-system0:\t500 MiB\ndrm-resident-system0:\t300 MiB\ndrm-resident-stolen-local0:\t0\n");
+        files.Add("/proc/8/fdinfo/5", "drm-driver:\ti915\ndrm-pdev:\t0000:00:02.0\ndrm-client-id:\t5\ndrm-resident-system0:\t300 MiB\n");
+        files.Add("/proc/9/fdinfo/3", "drm-driver:\ti915\ndrm-pdev:\t0000:00:02.0\ndrm-client-id:\t6\ndrm-resident-system0:\t26214400\n");
+        const GpuMemory rtx{.total = 17171480576.0, .used = 1e9, .name = "NVIDIA GeForce RTX 4090 Laptop GPU"};
+        const SystemSample sample = ReadWith(VideoProbe{files, std::make_unique<FakeNvidia>(rtx)});
+        ASSERT_EQ(sample.gpus.size(), 2u);
+        // The card with VRAM first, though half the RAM (32 GB) is more than its 16 GB.
+        EXPECT_EQ(sample.gpus[0].name, rtx.name);
+        EXPECT_FALSE(sample.gpus[0].shared);
+        const VideoMemory& arc = sample.gpus[1];
+        EXPECT_TRUE(arc.shared);
+        EXPECT_EQ(arc.name, "Intel Arc Graphics");
+        EXPECT_DOUBLE_EQ(arc.total, 65536000.0 * 1024 / 2);
+        EXPECT_DOUBLE_EQ(arc.used, 325.0 * 1024 * 1024);
+    }
+
     TEST(VideoParsers, APciDeviceIsNamedUnderItsOwnVendor)
     {
         const std::string ids = "10de  NVIDIA Corporation\n\t13c0  GM204 [GeForce GTX 980]\n\t\t1043 8504  subsystem\n"

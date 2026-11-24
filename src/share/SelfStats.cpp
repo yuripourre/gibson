@@ -40,7 +40,7 @@ namespace Gibson
         {
             if (gpu.total > 0 && stats.gpus.size() < MaxGpus)
             {
-                stats.gpus.push_back({gpu.name, Stepped(gpu.used, gpu.total, FillStepPercent), gpu.total});
+                stats.gpus.push_back({gpu.name, Stepped(gpu.used, gpu.total, FillStepPercent), gpu.total, gpu.shared});
             }
         }
         for (const Disk& disk : snapshot.disks)
@@ -107,7 +107,7 @@ namespace Gibson
         }
         for (size_t i = 0; i < next.gpus.size(); ++i)
         {
-            if (sent.gpus[i].name != next.gpus[i].name || sent.gpus[i].total != next.gpus[i].total ||
+            if (sent.gpus[i].name != next.gpus[i].name || sent.gpus[i].total != next.gpus[i].total || sent.gpus[i].shared != next.gpus[i].shared ||
                 Moved(sent.gpus[i].used, next.gpus[i].used, next.gpus[i].total, FillStepPercent))
             {
                 return true;

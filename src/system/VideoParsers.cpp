@@ -20,15 +20,18 @@ namespace Gibson
             return !name.empty() && std::all_of(name.begin(), name.end(), [](unsigned char c) { return std::isdigit(c) != 0; });
         }
 
-        uint64_t KiBLineBytes(std::string_view line)
+        // "65536 KiB", "325 MiB", or a plain number of bytes, as the DRM fdinfo spec has it.
+        uint64_t LineBytes(std::string_view line)
         {
             const auto words = Words(line);
             if (words.empty())
             {
                 return 0;
             }
-            const uint64_t kib = ToNumber(words[0]);
-            return kib * 1024;
+            const uint64_t value = ToNumber(words[0]);
+            const std::string unit = words.size() > 1 ? words[1] : std::string();
+            constexpr uint64_t Kibi = 1024;
+            return unit == "KiB" ? value * Kibi : unit == "MiB" ? value * Kibi * Kibi : unit == "GiB" ? value * Kibi * Kibi * Kibi : value;
         }
 
         std::string FieldAfter(std::string_view text, std::string_view key)
@@ -52,6 +55,12 @@ namespace Gibson
         bool VramFdinfoLine(std::string_view key)
         {
             return key == "drm-memory-vram" || key == "drm-resident-vram";
+        }
+
+        // What an integrated GPU holds in RAM: i915's system region, xe's gtt.
+        bool SystemFdinfoLine(std::string_view key)
+        {
+            return key.starts_with("drm-resident-system") || key.starts_with("drm-resident-gtt");
         }
     }
 
@@ -142,11 +151,14 @@ namespace Gibson
             for (const std::string& line : Lines(text))
             {
                 const auto colon = line.find(':');
-                if (colon == std::string::npos || !VramFdinfoLine(line.substr(0, colon)))
+                const std::string key = colon == std::string::npos ? std::string() : line.substr(0, colon);
+                if (colon == std::string::npos || !(m_region == FdinfoRegion::Vram ? VramFdinfoLine(key) : SystemFdinfoLine(key)))
                 {
                     continue;
                 }
-                bytes = std::max(bytes, KiBLineBytes(line.substr(colon + 1)));
+                // VRAM: the biggest of what is said; RAM: its regions (system0, system1...) add up.
+                const uint64_t value = LineBytes(line.substr(colon + 1));
+                bytes = m_region == FdinfoRegion::Vram ? std::max(bytes, value) : bytes + value;
             }
             if (bytes > 0)
             {
@@ -185,6 +197,19 @@ namespace Gibson
             }
         }
         return {};
+    }
+
+    uint64_t MemTotalBytes(std::string_view meminfo)
+    {
+        for (const std::string& line : Lines(meminfo))
+        {
+            if (line.starts_with("MemTotal:"))
+            {
+                const auto words = Words(line.substr(9));
+                return words.empty() ? 0 : ToNumber(words[0]) * 1024;
+            }
+        }
+        return 0;
     }
 
     std::string PciDeviceName(std::string_view pciIds, std::string_view vendor, std::string_view device)
@@ -258,13 +283,29 @@ namespace Gibson
         return {};
     }
 
-    std::string VramStatsDiskName(std::string_view model)
+    namespace
     {
-        if (model.empty())
+        constexpr std::string_view SharedWord = "shared";
+    }
+
+    std::string VramStatsDiskName(std::string_view model, bool shared)
+    {
+        std::string name(VramStatsPrefix);
+        if (shared)
         {
-            return std::string(VramStatsPrefix);
+            name += " " + std::string(SharedWord);
         }
-        return std::string(VramStatsPrefix) + " " + std::string(model);
+        if (!model.empty())
+        {
+            name += " " + std::string(model);
+        }
+        return name;
+    }
+
+    bool IsSharedVramStatsDiskName(std::string_view name)
+    {
+        const std::string prefix = std::string(VramStatsPrefix) + " " + std::string(SharedWord);
+        return name == prefix || name.starts_with(prefix + " ");
     }
 
     bool IsVramStatsDiskName(std::string_view name)
@@ -279,6 +320,11 @@ namespace Gibson
             return {};
         }
         constexpr std::string_view prefix = "vram ";
+        if (IsSharedVramStatsDiskName(name))
+        {
+            const size_t skip = prefix.size() + SharedWord.size() + 1;
+            return name.size() > skip ? std::string(name.substr(skip)) : std::string();
+        }
         if (name.starts_with(prefix))
         {
             return std::string(name.substr(prefix.size()));

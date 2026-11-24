@@ -71,6 +71,9 @@ namespace Gibson
 
     // A GPU tank's name: "Video" for a computer's only GPU, "Video 1", "Video 2"... for several.
     std::string VideoTitle(size_t gpu, size_t gpus);
+    // A GPU tank's hover text: "1.2 GB of 16 GB" and its name, or for an integrated
+    // GPU with no VRAM "325 MB of 16 GB shared memory (half the RAM)" and its name.
+    std::string VideoDetail(const VideoMemory& gpu);
 
     // A disk's name on the floor: the last part of its path, kept short.
     std::string DiskLabelName(const std::string& path);
