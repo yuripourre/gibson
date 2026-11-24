@@ -4,7 +4,7 @@
 // these without needing a GL context.
 
 #include "Theme.h"
-#include "math.h"
+#include "VecMath.h"
 
 namespace Gibson
 {

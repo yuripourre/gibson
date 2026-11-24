@@ -5,6 +5,7 @@
 // side sees the same paired fingerprint as for everything else.
 
 #include "Channel.h"
+#include "ExePath.h"
 #include "GenCli.h"
 #include "Generation.h"
 #include "Identity.h"
@@ -574,6 +575,7 @@ int SuperviseMain(int argc, char** argv);
 
 int main(int argc, char** argv)
 {
+    Gibson::UseBundledGioModules();
 #ifdef _WIN32
     if (argc >= 5 && std::strcmp(argv[1], "supervise") == 0)
     {

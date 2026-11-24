@@ -11,7 +11,7 @@
 #else
 #include <ftw.h>
 #include <sys/statvfs.h>
-#include <sys/xattr.h>
+#include "PosixPort.h"
 #include <unistd.h>
 #endif
 
@@ -89,7 +89,7 @@ namespace Gibson
         }
 #ifndef _WIN32
         // From that computer, wherever it is copied to: never launched as a program.
-        fsetxattr(fd, FromAttribute, fingerprint.data(), fingerprint.size(), 0);
+        SetFileAttribute(fd, FromAttribute, fingerprint.data(), fingerprint.size());
 #endif
         std::vector<char> buffer(ChunkBytes);
         uint64_t left = size;

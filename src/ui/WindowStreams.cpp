@@ -5,14 +5,6 @@
 #include <iostream>
 #include <string>
 
-// PipeWire's headers include <math.h> inside extern "C", and on our include
-// path that name is Gibson's math.h. Including it here first makes theirs a
-// no-op; they then need from the C one only these.
-#include "math.h"
-using std::isinf;
-using std::isnormal;
-using std::signbit;
-
 #include <pipewire/pipewire.h>
 #include <spa/buffer/meta.h>
 #include <spa/param/video/format-utils.h>

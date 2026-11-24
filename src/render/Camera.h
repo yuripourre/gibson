@@ -5,7 +5,7 @@
 #include "camera/Glide.h"
 #include "camera/OrbitInertia.h"
 #include "camera/Poses.h"
-#include "math.h"
+#include "VecMath.h"
 
 #include <functional>
 #include <optional>

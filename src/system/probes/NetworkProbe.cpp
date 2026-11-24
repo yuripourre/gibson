@@ -4,12 +4,12 @@
 
 namespace Gibson
 {
+#if !defined(_WIN32) && !defined(__APPLE__)
     namespace
     {
         constexpr size_t MaxSockets = 512;
     }
 
-#ifndef _WIN32
     void NetworkProbe::Read(SystemSample& sample)
     {
         for (const auto& [name, counters] : ParseNetDevices(m_files.Read("/proc/net/dev")))

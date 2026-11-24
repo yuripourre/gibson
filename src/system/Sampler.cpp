@@ -72,7 +72,10 @@ namespace Gibson
         probes.push_back(std::make_unique<DiskProbe>(files));
         probes.push_back(std::make_unique<AppProbe>(files, manager, ClaudeSessionsDir()));
         probes.push_back(std::make_unique<ContainerProbe>(files, manager, AskDockerSocket));
+#ifndef __APPLE__
+        // systemd's units, over the system bus; macOS has neither.
         probes.push_back(std::make_unique<ServiceProbe>());
+#endif
         return probes;
     }
 }

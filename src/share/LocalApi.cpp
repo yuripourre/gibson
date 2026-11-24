@@ -12,6 +12,8 @@
 #include <sys/stat.h>
 #include <sys/un.h>
 #include <unistd.h>
+
+#include "PosixPort.h"
 #endif
 
 #include <cerrno>
@@ -376,7 +378,7 @@ namespace Gibson
         g_autofree char* folder = g_path_get_dirname(path.c_str());
         g_mkdir_with_parents(folder, PrivateFolderMode);
         unlink(path.c_str());
-        const int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+        const int fd = SocketCloseOnExec(AF_UNIX, SOCK_STREAM, 0);
         if (fd < 0)
         {
             return -1;
@@ -401,7 +403,7 @@ namespace Gibson
         {
             return -1;
         }
-        const int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+        const int fd = SocketCloseOnExec(AF_UNIX, SOCK_STREAM, 0);
         if (fd >= 0 && connect(fd, reinterpret_cast<sockaddr*>(&address), sizeof(address)) != 0)
         {
             close(fd);
@@ -412,9 +414,7 @@ namespace Gibson
 
     bool FromThisUser(int fd)
     {
-        ucred credentials{};
-        socklen_t length = sizeof(credentials);
-        return getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &credentials, &length) == 0 && credentials.uid == getuid();
+        return PeerIsThisUser(fd);
     }
 
     bool SendAllFd(int fd, std::string_view bytes)
@@ -444,7 +444,7 @@ namespace Gibson
 
     int AcceptLocal(int listener)
     {
-        return accept4(listener, nullptr, nullptr, SOCK_CLOEXEC);
+        return AcceptCloseOnExec(listener);
     }
 
     int ReadLocal(int fd, char* buffer, size_t length)

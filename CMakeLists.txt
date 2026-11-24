@@ -21,7 +21,13 @@ endif()
 # gibson-exec, gibson-attach): no GTK, GL, Pango or PipeWire to install.
 option(GIBSON_HEADLESS "Build only the programs that need no display" OFF)
 if(GIBSON_HEADLESS AND WIN32)
-    message(FATAL_ERROR "GIBSON_HEADLESS is for Linux; Windows builds the desktop")
+    message(FATAL_ERROR "GIBSON_HEADLESS is for Linux and macOS; Windows builds the desktop")
+endif()
+# macOS runs Gibson with no screen only (the desktop is GNOME's or Windows'):
+# gibson-headless as a launchd agent, with the terminal programs beside it.
+if(APPLE AND NOT GIBSON_HEADLESS)
+    message(STATUS "macOS: building the headless programs only (GIBSON_HEADLESS=ON)")
+    set(GIBSON_HEADLESS ON CACHE BOOL "Build only the programs that need no display" FORCE)
 endif()
 
 find_package(PkgConfig REQUIRED)
@@ -80,7 +86,7 @@ endif()
 #   landscape  the live system, built around the world
 #   attach     the local socket between Gibson and the gibson-attach bridge in a terminal
 #   ui         the GTK window and the app's parts
-#   headless   gibson-headless: sharing with no screen (no GTK; not on Windows)
+#   headless   gibson-headless: sharing with no screen (no GTK; Linux and macOS)
 function(gibson_package name)
     cmake_parse_arguments(PACKAGE "" "" "SOURCES;DEPENDS" ${ARGN})
     if(PACKAGE_SOURCES)

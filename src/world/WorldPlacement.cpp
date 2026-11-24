@@ -1,6 +1,6 @@
 #include "WorldPlacement.h"
 
-#include "math.h"
+#include "VecMath.h"
 
 #include <algorithm>
 #include <cmath>

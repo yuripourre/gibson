@@ -3,7 +3,7 @@
 #include "EntryAnimations.h"
 #include "Layout.h"
 #include "SceneLabels.h"
-#include "math.h"
+#include "VecMath.h"
 
 #include <optional>
 

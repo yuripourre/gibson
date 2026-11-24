@@ -7,6 +7,14 @@
 #include <windows.h>
 
 #include <algorithm>
+#elif defined(__APPLE__)
+#include <glib.h>
+#include <mach-o/dyld.h>
+
+#include <climits>
+#include <cstdint>
+#include <cstdlib>
+#include <vector>
 #else
 #include <climits>
 #include <unistd.h>
@@ -47,6 +55,21 @@ namespace Gibson
         }
         wide.resize(length);
         return FromWide(wide);
+#elif defined(__APPLE__)
+        // macOS has no /proc: dyld knows the path it was started by, which may hold symlinks.
+        uint32_t size = 0;
+        _NSGetExecutablePath(nullptr, &size);
+        std::vector<char> exe(size + 1, '\0');
+        if (size == 0 || _NSGetExecutablePath(exe.data(), &size) != 0)
+        {
+            return {};
+        }
+        char resolved[PATH_MAX];
+        if (realpath(exe.data(), resolved) != nullptr)
+        {
+            return resolved;
+        }
+        return exe.data();
 #else
         char exe[PATH_MAX];
         const ssize_t length = readlink("/proc/self/exe", exe, sizeof(exe) - 1);
@@ -56,6 +79,27 @@ namespace Gibson
         }
         exe[length] = '\0';
         return exe;
+#endif
+    }
+
+    void UseBundledGioModules()
+    {
+#ifdef __APPLE__
+        if (g_getenv("GIO_MODULE_DIR") != nullptr)
+        {
+            return;
+        }
+        const std::string exe = ExecutablePath();
+        const size_t slash = exe.rfind('/');
+        if (slash == std::string::npos)
+        {
+            return;
+        }
+        const std::string modules = exe.substr(0, slash) + "/../lib/gibson/gio/modules";
+        if (g_file_test(modules.c_str(), G_FILE_TEST_IS_DIR))
+        {
+            g_setenv("GIO_MODULE_DIR", modules.c_str(), TRUE);
+        }
 #endif
     }
 }

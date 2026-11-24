@@ -4,10 +4,10 @@
 
 #include "AttachWire.h"
 
+#include <fcntl.h>
 #include <poll.h>
 #include <signal.h>
 #include <sys/ioctl.h>
-#include <sys/signalfd.h>
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <termios.h>
@@ -28,6 +28,20 @@ namespace
     constexpr int ExitStatusMask = 0xff;
     constexpr const char* Dim = "\033[2m";
     constexpr const char* Reset = "\033[0m";
+
+    // The write end of the pipe SIGWINCH is noted on.
+    volatile sig_atomic_t ResizeWriteFd = -1;
+
+    void NoteResize(int)
+    {
+        const int saved = errno;
+        const char byte = 1;
+        if (ResizeWriteFd >= 0)
+        {
+            [[maybe_unused]] const ssize_t ignored = write(ResizeWriteFd, &byte, 1);
+        }
+        errno = saved;
+    }
 
     class RawTerminal
     {
@@ -87,7 +101,11 @@ namespace
             return -1;
         }
         std::strcpy(address.sun_path, path);
-        const int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+        const int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+        if (fd >= 0)
+        {
+            fcntl(fd, F_SETFD, FD_CLOEXEC);
+        }
         if (fd >= 0 && connect(fd, reinterpret_cast<sockaddr*>(&address), sizeof(address)) != 0)
         {
             close(fd);
@@ -129,11 +147,23 @@ int main(int argc, char** argv)
         return FailureStatus;
     }
 
-    sigset_t winch;
-    sigemptyset(&winch);
-    sigaddset(&winch, SIGWINCH);
-    sigprocmask(SIG_BLOCK, &winch, nullptr);
-    const int signals = signalfd(-1, &winch, SFD_CLOEXEC);
+    // A resized window: the handler wakes the loop through a pipe (signalfd is Linux's alone).
+    int resizePipe[2] = {-1, -1};
+    if (pipe(resizePipe) == 0)
+    {
+        for (const int end : resizePipe)
+        {
+            fcntl(end, F_SETFD, FD_CLOEXEC);
+            fcntl(end, F_SETFL, fcntl(end, F_GETFL) | O_NONBLOCK);
+        }
+        ResizeWriteFd = resizePipe[1];
+        struct sigaction onResize{};
+        onResize.sa_handler = NoteResize;
+        sigemptyset(&onResize.sa_mask);
+        onResize.sa_flags = SA_RESTART;
+        sigaction(SIGWINCH, &onResize, nullptr);
+    }
+    const int signals = resizePipe[0];
 
     RawTerminal terminal;
     if (!SendSize(socketFd))
@@ -158,8 +188,13 @@ int main(int argc, char** argv)
         }
         if (waits[2].revents & POLLIN)
         {
-            signalfd_siginfo info;
-            if (read(signals, &info, sizeof(info)) > 0 && !SendSize(socketFd))
+            char drained[64];
+            bool resized = false;
+            while (read(signals, drained, sizeof(drained)) > 0)
+            {
+                resized = true;
+            }
+            if (resized && !SendSize(socketFd))
             {
                 return FailureStatus;
             }

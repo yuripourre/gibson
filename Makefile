@@ -4,7 +4,8 @@
 # On Windows (MSYS2) gibson-desktop does the extension's part: `make install`
 # makes it start Gibson as the desktop at login, and starts it now.
 # On a computer with no screen, `make install-headless` installs gibson-headless
-# as a systemd user service instead (see README, Headless).
+# as a systemd user service instead (see README, Headless). On macOS (Homebrew)
+# only the headless programs build, and install-headless makes it a launchd agent.
 
 BUILD_DIR  ?= build
 BUILD_TYPE ?= Release
@@ -20,6 +21,15 @@ EXT_DIR     = $(HOME)/.local/share/gnome-shell/extensions/$(EXT_UUID)
 # HEADLESS=ON builds only what needs no display (gibson-headless, gibson-gen, gibson-exec,
 # gibson-attach), with no GTK, GL or PipeWire. It is on by itself where GTK 4 is missing,
 # so an update sent to a server builds there; HEADLESS=OFF insists on the desktop.
+UNAME_S    := $(shell uname -s)
+ifeq ($(UNAME_S),Darwin)
+HEADLESS   := ON
+# Homebrew keeps OpenSSL out of the default paths (keg-only): pkg-config is told where.
+BREW_OPENSSL := $(shell brew --prefix openssl@3 2>/dev/null)
+ifneq ($(BREW_OPENSSL),)
+export PKG_CONFIG_PATH := $(BREW_OPENSSL)/lib/pkgconfig$(if $(PKG_CONFIG_PATH),:$(PKG_CONFIG_PATH))
+endif
+endif
 ifeq ($(origin HEADLESS),undefined)
 HEADLESS   := $(shell pkg-config --exists gtk4 2>/dev/null || echo ON)
 endif
@@ -27,15 +37,25 @@ HEADLESS_ON = $(filter ON on 1 yes YES true TRUE,$(HEADLESS))
 CMAKE_HEADLESS = -DGIBSON_HEADLESS=$(if $(HEADLESS_ON),ON,OFF)
 UNIT_NAME   = gibson-headless.service
 UNIT_DIR    = $(HOME)/.config/systemd/user
+# macOS: the launchd agent in place of the unit.
+AGENT_LABEL = io.github.yuripourre.gibson-headless
+AGENT_FILE  = $(HOME)/Library/LaunchAgents/$(AGENT_LABEL).plist
+AGENT_LOG   = $(HOME)/Library/Logs/gibson-headless.log
+# The launchd domain: the login session's, or the user's own over SSH with nobody logged in.
+AGENT_DOMAIN = $$(launchctl print gui/$$(id -u) >/dev/null 2>&1 && echo gui/$$(id -u) || echo user/$$(id -u))
 
-.PHONY: all deps-check configure build test test-asan dev install install-files install-headless reload remote-update vps-install uninstall clean
+.PHONY: all deps-check configure build test test-asan dev install install-files install-headless reload remote-update vps-install macos-cross uninstall clean
 
 all: build
 
 # MSYS2 (MINGW/MSYS) is the Windows build. gio-unix and PipeWire stay on Linux.
 deps-check:
-	@os=`uname -s`; \
-	if [ -n "$(HEADLESS_ON)" ]; then \
+	@os=`uname -s`; missing=""; \
+	if [ "$$os" = Darwin ]; then \
+		pkgs="glib-2.0 gio-2.0 gio-unix-2.0 libcrypto"; \
+		hint="macOS: xcode-select --install, then brew install glib glib-networking openssl@3 pkg-config cmake ninja"; \
+		[ -d "`brew --prefix glib-networking 2>/dev/null`/lib/gio/modules" ] || missing=" glib-networking"; \
+	elif [ -n "$(HEADLESS_ON)" ]; then \
 		pkgs="glib-2.0 gio-2.0 gio-unix-2.0 libcrypto"; \
 		hint="Fedora: sudo dnf install glib2-devel openssl-devel glib-networking cmake ninja-build gcc-c++ (HEADLESS=ON: no display)"; \
 	elif echo "$$os" | grep -Eq 'MINGW|MSYS|CYGWIN'; then \
@@ -45,7 +65,6 @@ deps-check:
 		pkgs="gtk4 epoxy pangocairo gio-unix-2.0 gdk-pixbuf-2.0 libcrypto libpipewire-0.3"; \
 		hint="Fedora: sudo dnf install gtk4-devel libepoxy-devel pango-devel gdk-pixbuf2-devel openssl-devel pipewire-devel gtest-devel cmake ninja-build gcc-c++ tmux"; \
 	fi; \
-	missing=""; \
 	for pkg in $$pkgs; do \
 		pkg-config --exists $$pkg || missing="$$missing $$pkg"; \
 	done; \
@@ -146,10 +165,25 @@ install-files: $(if $(PREBUILT),,build)
 	fi
 
 # A computer with no screen: gibson-headless as a systemd user service, started
-# now and at every boot (with lingering, also before anyone logs in).
+# now and at every boot (with lingering, also before anyone logs in). On macOS a
+# launchd agent, started now and at every login.
 install-headless: install-files
 	@os=`uname -s`; \
-	if echo "$$os" | grep -Eq 'MINGW|MSYS|CYGWIN'; then echo "gibson-headless is for Linux."; exit 1; fi
+	if echo "$$os" | grep -Eq 'MINGW|MSYS|CYGWIN'; then echo "gibson-headless is for Linux and macOS."; exit 1; fi
+ifeq ($(UNAME_S),Darwin)
+	install -d $(dir $(AGENT_FILE)) $(dir $(AGENT_LOG))
+	sed -e 's|@BIN_DIR@|$(BIN_DIR)|g' -e 's|@LOG@|$(AGENT_LOG)|g' data/launchd/$(AGENT_LABEL).plist.in > $(AGENT_FILE)
+	chmod 644 $(AGENT_FILE)
+	-@launchctl bootout $(AGENT_DOMAIN)/$(AGENT_LABEL) 2>/dev/null
+	launchctl bootstrap $(AGENT_DOMAIN) $(AGENT_FILE)
+	@echo
+	@echo "Installed. gibson-headless runs now as a launchd agent ($(AGENT_LABEL)):"
+	@echo "  tail -f $(AGENT_LOG)     its log (pairing codes show up here)"
+	@echo "  gibson-headless status | pending | accept <code>"
+	@echo "It starts at every login; for a Mac nobody logs in to, turn on automatic login."
+	@echo "If other computers do not see this one, allow gibson-headless in System Settings,"
+	@echo "Privacy & Security, Local Network, and allow incoming connections in the firewall."
+else
 	install -d $(UNIT_DIR)
 	sed 's|@BIN_DIR@|$(BIN_DIR)|g' data/systemd/$(UNIT_NAME).in > $(UNIT_DIR)/$(UNIT_NAME)
 	chmod 644 $(UNIT_DIR)/$(UNIT_NAME)
@@ -167,10 +201,15 @@ install-headless: install-files
 	@if pgrep -xf '$(BIN_DIR)/gibson' >/dev/null 2>&1; then \
 		echo "The desktop Gibson is running here too: only one of them shares, and gibson-headless waits for it to quit."; \
 	fi
+endif
 
 install: install-files
 	@os=`uname -s`; \
-	if echo "$$os" | grep -Eq 'MINGW|MSYS|CYGWIN'; then \
+	if [ "$$os" = Darwin ]; then \
+		echo; \
+		echo "Installed the headless programs. macOS has no Gibson desktop: make install-headless"; \
+		echo "starts gibson-headless as a launchd agent."; \
+	elif echo "$$os" | grep -Eq 'MINGW|MSYS|CYGWIN'; then \
 		"$(BIN_DIR)/gibson-desktop.exe" --install || exit 1; \
 		echo; \
 		echo "Installed. Gibson is the desktop now (primary monitor), and starts at every login."; \
@@ -207,6 +246,9 @@ reload: install-files
 		if command -v systemctl >/dev/null && systemctl --user is-active --quiet $(UNIT_NAME) 2>/dev/null; then \
 			systemctl --user restart $(UNIT_NAME) && echo "Restarted gibson-headless on the new build." && restarted=1; \
 		fi; \
+		if [ "$$os" = Darwin ] && launchctl print $(AGENT_DOMAIN)/$(AGENT_LABEL) >/dev/null 2>&1; then \
+			launchctl kickstart -k $(AGENT_DOMAIN)/$(AGENT_LABEL) && echo "Restarted gibson-headless on the new build." && restarted=1; \
+		fi; \
 		if [ $$restarted = 0 ]; then echo "Gibson is not running as the desktop or as gibson-headless; nothing to restart."; fi; \
 	fi
 
@@ -223,11 +265,21 @@ remote-update:
 vps-install:
 	@scripts/vps-install.sh $(if $(VPS_USER),--user '$(VPS_USER)') '$(REMOTE)'
 
+# Builds the headless programs for macOS here on Linux (osxcross) and packs them
+# with their libraries in dist/gibson-headless-macos-<arch>.tar.gz; on the Mac,
+# unpack it and run its install.sh. See scripts/macos-cross.sh.
+#   make macos-cross [ARCH=arm64|x86_64] [OSXCROSS=~/osxcross/target]
+macos-cross:
+	@ARCH='$(or $(ARCH),arm64)' scripts/macos-cross.sh
+
 uninstall:
 	@os=`uname -s`; \
 	if echo "$$os" | grep -Eq 'MINGW|MSYS|CYGWIN'; then \
 		if [ -x "$(BIN_DIR)/gibson-desktop.exe" ]; then "$(BIN_DIR)/gibson-desktop.exe" --uninstall || true; fi; \
 		rm -f $(BIN_DIR)/gibson-desktop.exe $(BIN_DIR)/gibson-desktop.ini $(BIN_DIR)/*.exe.old-* 2>/dev/null || true; \
+	elif [ "$$os" = Darwin ]; then \
+		launchctl bootout $(AGENT_DOMAIN)/$(AGENT_LABEL) 2>/dev/null || true; \
+		rm -f $(AGENT_FILE); \
 	else \
 		command -v gnome-extensions >/dev/null && gnome-extensions disable $(EXT_UUID) || true; \
 		if [ -f $(UNIT_DIR)/$(UNIT_NAME) ]; then \

@@ -123,7 +123,11 @@ namespace Gibson
         const int fd = ConnectLocal(path);
         if (fd < 0)
         {
+#ifdef __APPLE__
+            error = "Headless Gibson is not running: nothing answers on " + path + ". (launchctl print gui/$(id -u)/io.github.yuripourre.gibson-headless)";
+#else
             error = "Headless Gibson is not running: nothing answers on " + path + ". (systemctl --user status gibson-headless)";
+#endif
             return false;
         }
         std::string text;

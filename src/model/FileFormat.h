@@ -11,7 +11,7 @@
 
 #include "Entry.h"
 #include "Shape.h"
-#include "math.h"
+#include "VecMath.h"
 
 #include <memory>
 #include <string>

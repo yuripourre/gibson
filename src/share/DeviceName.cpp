@@ -5,6 +5,10 @@
 
 #include <glib.h>
 
+#ifdef __APPLE__
+#include <SystemConfiguration/SystemConfiguration.h>
+#endif
+
 namespace Gibson
 {
     namespace
@@ -49,10 +53,32 @@ namespace Gibson
             }
             return pretty;
         }
+
+#ifdef __APPLE__
+        // The Computer Name of System Settings, General, About ("Ana's MacBook Air").
+        std::string PrettyFromComputerName()
+        {
+            CFStringRef name = SCDynamicStoreCopyComputerName(nullptr, nullptr);
+            if (name == nullptr)
+            {
+                return {};
+            }
+            char buffer[256] = {};
+            const bool ok = CFStringGetCString(name, buffer, sizeof(buffer), kCFStringEncodingUTF8);
+            CFRelease(name);
+            return ok ? std::string(buffer) : std::string();
+        }
+#endif
     }
 
     std::string DeviceName()
     {
+#ifdef __APPLE__
+        if (const std::string computer = PrettyFromComputerName(); !computer.empty())
+        {
+            return SanitizeText(computer, MaxPeerNameBytes);
+        }
+#endif
         std::string pretty = PrettyFromGroupedFile();
         if (pretty.empty())
         {

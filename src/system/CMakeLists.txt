@@ -3,6 +3,9 @@ set(GIBSON_SYSTEM_POSIX Pty.cpp)
 if(WIN32)
     set(GIBSON_SYSTEM_WIN win/Probes.cpp win/TopWindows.cpp)
     set(GIBSON_SYSTEM_POSIX)
+elseif(APPLE)
+    # CPU, memory, disks, interfaces and their counters (macOS has no /proc or /sys).
+    set(GIBSON_SYSTEM_WIN mac/Probes.cpp)
 endif()
 
 gibson_package(system

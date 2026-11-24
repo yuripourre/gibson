@@ -315,7 +315,8 @@ make test-asan                        # the same with AddressSanitizer and UBSan
 make dev                              # in a normal window
 make dev ARGS=--root=$HOME/Downloads  # another folder
 make install                          # binaries (gibson, gibson-headless, gibson-attach, gibson-gen) + GNOME extension (Windows: gibson-desktop)
-make install-headless                 # a computer with no screen: the binaries + the gibson-headless user service (below)
+make install-headless                 # a computer with no screen: the binaries + the gibson-headless user service (below; a launchd agent on macOS)
+make macos-cross                      # on Linux: the headless programs for a Mac, packed with their libraries (see A Mac)
 make reload                           # install, and restart the desktop (or gibson-headless) on the new build
 ```
 
@@ -394,6 +395,48 @@ default, there is nobody to ask, so it refuses updates as `updates=off` does.
 one Gibson of a user shares at a time: while the desktop Gibson runs,
 `gibson-headless` waits and tries again every ten seconds. `make uninstall`
 removes the service too.
+
+### A Mac
+
+macOS runs the headless Gibson only (`gibson-headless`, `gibson-gen`,
+`gibson-exec`, `gibson-attach`, `gibson-audit`; there is no Gibson desktop
+there), as a launchd agent in place of the systemd service. Pairing, the
+shared folder, remote commands, generation jobs and `gibson-headless status |
+pending | accept` work as above. Two ways to get it:
+
+```sh
+# On the Mac, with Homebrew: builds there, and updates from paired computers build there too.
+xcode-select --install
+brew install glib glib-networking openssl@3 pkg-config cmake ninja
+make install-headless
+
+# On Linux, with osxcross (https://github.com/tpoechtrager/osxcross): a copy carrying its libraries.
+make macos-cross                    # ARCH=x86_64 for an Intel Mac; dist/gibson-headless-macos-arm64.tar.gz
+# then on the Mac, which needs nothing installed:
+tar -xzf gibson-headless-macos-arm64.tar.gz && gibson-headless-macos-arm64/install.sh
+```
+
+`make macos-cross` gets GLib, OpenSSL and glib-networking for the Mac from
+MacPorts' binary packages the first time, builds against them, and packs the
+programs with those libraries (and GIO's TLS module) under `lib/gibson`.
+`install.sh` copies them into `~/.local`, signs them again ad hoc (Apple silicon
+runs no unsigned code), and starts the agent; `--no-service` only installs the
+files, `--uninstall` removes them.
+
+The agent is `~/Library/LaunchAgents/io.github.yuripourre.gibson-headless.plist`
+(restarted when it fails; only Gibson's own process stops with it, as
+`KillMode=process` does), its log `~/Library/Logs/gibson-headless.log`.
+`launchctl kickstart -k gui/$(id -u)/io.github.yuripourre.gibson-headless`
+restarts it, `make uninstall` removes it. A user's agents start at login: for a
+Mac nobody logs in to, turn on automatic login. If the other computers do not
+see it, allow `gibson-headless` in System Settings, Privacy & Security, Local
+Network, and incoming connections in the firewall.
+
+What its pad shows the others: CPU (each core), memory and swap, its disks (one
+per APFS container), the network rates and its interfaces (Wi-Fi, wired ports
+on a network, VPN tunnels carrying an address). Not there yet: listening ports,
+temperature, GPUs, the devices and Wi-Fi networks around it. Remote commands
+run in the user's shell with no systemd scope around them.
 
 ### Rented computers (VPS)
 

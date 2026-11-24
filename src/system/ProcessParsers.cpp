@@ -2,6 +2,8 @@
 
 #include "Text.h"
 
+#include <glib.h>
+
 #include <charconv>
 #include <map>
 
@@ -369,8 +371,10 @@ namespace Gibson
         }
         ClaudeSession session{pid, status, 0, field("cwd"), field("name")};
         const std::string changed = field("statusUpdatedAt");
-        double ms = 0;
-        if (std::from_chars(changed.data(), changed.data() + changed.size(), ms).ec == std::errc{})
+        // g_ascii_strtod, not from_chars: macOS's libc++ has no floating-point from_chars before macOS 26.
+        char* end = nullptr;
+        const double ms = g_ascii_strtod(changed.c_str(), &end);
+        if (end != changed.c_str())
         {
             session.statusChangedMs = static_cast<int64_t>(ms);
         }

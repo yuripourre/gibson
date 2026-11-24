@@ -70,6 +70,12 @@ namespace Gibson
         (void)haveSystemdRun;
         (void)unit;
         return {"bash", script, archive, sourceFolder, sender};
+#elif defined(__APPLE__)
+        // No systemd-run or setsid(1): the launchd agent abandons its process
+        // group (AbandonProcessGroup), so the installer outlives the restart.
+        (void)haveSystemdRun;
+        (void)unit;
+        return {"bash", script, archive, sourceFolder, sender};
 #else
         std::vector<std::string> command;
         if (haveSystemdRun)

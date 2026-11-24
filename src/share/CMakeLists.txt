@@ -76,3 +76,8 @@ gibson_package(share
         gibson_util
         PkgConfig::GLIB
         PkgConfig::CRYPTO)
+
+# macOS: the Computer Name (DeviceName), from the system configuration.
+if(APPLE)
+    target_link_libraries(gibson_share PUBLIC "-framework SystemConfiguration" "-framework CoreFoundation")
+endif()

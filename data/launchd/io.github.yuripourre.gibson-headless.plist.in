@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Gibson for a Mac with no screen in use: found and paired by the other Gibsons,
+  runs what gibson.conf allows them. The macOS counterpart of
+  data/systemd/gibson-headless.service.in; `make install-headless` (or the
+  install.sh of a cross-built copy) puts it in ~/Library/LaunchAgents.
+  Its log: tail -f ~/Library/Logs/gibson-headless.log
+-->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>io.github.yuripourre.gibson-headless</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>@BIN_DIR@/gibson-headless</string>
+    </array>
+    <key>RunAtLoad</key>
+    <true/>
+    <!-- Started again when it fails (75: the desktop Gibson shares here; try
+         again until it quits), every 10 seconds at most. -->
+    <key>KeepAlive</key>
+    <dict>
+        <key>SuccessfulExit</key>
+        <false/>
+    </dict>
+    <key>ThrottleInterval</key>
+    <integer>10</integer>
+    <!-- Only Gibson stops: detached jobs and an update being installed outlive
+         it (the update is what restarts it), as KillMode=process does. -->
+    <key>AbandonProcessGroup</key>
+    <true/>
+    <key>ExitTimeOut</key>
+    <integer>15</integer>
+    <!-- launchd's own PATH is /usr/bin:/bin:/usr/sbin:/sbin: Homebrew's tools
+         (and Gibson's) are what remote commands, jobs and updates run. -->
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>PATH</key>
+        <string>@BIN_DIR@:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+    </dict>
+    <key>StandardOutPath</key>
+    <string>@LOG@</string>
+    <key>StandardErrorPath</key>
+    <string>@LOG@</string>
+</dict>
+</plist>

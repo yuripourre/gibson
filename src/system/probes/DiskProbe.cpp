@@ -6,7 +6,7 @@
 
 namespace Gibson
 {
-#ifndef _WIN32
+#if !defined(_WIN32) && !defined(__APPLE__)
     void DiskProbe::Read(SystemSample& sample)
     {
         std::set<std::string> devices;

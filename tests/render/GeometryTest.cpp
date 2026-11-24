@@ -1,6 +1,6 @@
 #include "Geometry.h"
 
-#include "math.h"
+#include "VecMath.h"
 
 #include <gtest/gtest.h>
 

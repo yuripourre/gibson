@@ -6,13 +6,6 @@
 
 namespace Gibson
 {
-    namespace
-    {
-        constexpr const char* Net = "/sys/class/net/";
-        // What tun devices give as their link type: they have no link layer.
-        constexpr uint64_t NoLinkLayer = 65534;
-    }
-
     bool ShowLink(std::string_view name)
     {
         for (std::string_view hidden : {"lo", "veth", "docker", "br-", "virbr"})
@@ -69,7 +62,14 @@ namespace Gibson
         return false;
     }
 
-#ifndef _WIN32
+#if !defined(_WIN32) && !defined(__APPLE__)
+    namespace
+    {
+        constexpr const char* Net = "/sys/class/net/";
+        // What tun devices give as their link type: they have no link layer.
+        constexpr uint64_t NoLinkLayer = 65534;
+    }
+
     void LinkProbe::Read(SystemSample& sample)
     {
         for (const std::string& name : m_files.List(Net))

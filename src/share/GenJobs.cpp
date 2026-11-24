@@ -12,6 +12,12 @@
 #include <signal.h>
 #include <sys/wait.h>
 #include <unistd.h>
+
+#include "PosixPort.h"
+#endif
+#ifdef __APPLE__
+#include <libproc.h>
+#include <sys/sysctl.h>
 #endif
 
 #include <glib.h>
@@ -104,6 +110,13 @@ namespace Gibson
                 const unsigned long long ticks = value.QuadPart - static_cast<unsigned long long>(GetTickCount64()) * 10000ull;
                 return std::to_string(ticks);
             }();
+#elif defined(__APPLE__)
+            // macOS has no boot_id: the kernel's id for this boot session.
+            static const std::string boot = [] {
+                char uuid[64] = {};
+                size_t length = sizeof(uuid) - 1;
+                return sysctlbyname("kern.bootsessionuuid", uuid, &length, nullptr, 0) == 0 ? std::string(uuid) : std::string();
+            }();
 #else
             static const std::string boot = ReadSmall("/proc/sys/kernel/random/boot_id").value_or("");
 #endif
@@ -136,6 +149,20 @@ namespace Gibson
             ProcStat stat;
             stat.state = code == STILL_ACTIVE ? 'R' : 'Z';
             stat.start = start.QuadPart;
+            return stat;
+#elif defined(__APPLE__)
+            // No /proc: the kernel's process record, its state and start time (in microseconds).
+            kinfo_proc info{};
+            size_t length = sizeof(info);
+            int query[] = {CTL_KERN, KERN_PROC, KERN_PROC_PID, pid};
+            if (sysctl(query, 4, &info, &length, nullptr, 0) != 0 || length == 0)
+            {
+                return std::nullopt;
+            }
+            ProcStat stat;
+            stat.state = info.kp_proc.p_stat == SZOMB ? 'Z' : 'R';
+            const timeval started = info.kp_proc.p_starttime;
+            stat.start = static_cast<uint64_t>(started.tv_sec) * 1000000ull + static_cast<uint64_t>(started.tv_usec);
             return stat;
 #else
             const std::optional<std::string> text = ReadSmall("/proc/" + std::to_string(pid) + "/stat");
@@ -170,6 +197,11 @@ namespace Gibson
             }
 #ifdef _WIN32
             return true;
+#elif defined(__APPLE__)
+            proc_vnodepathinfo where{};
+            g_autofree char* canonical = realpath(folder.c_str(), nullptr);
+            return proc_pidinfo(pid, PROC_PIDVNODEPATHINFO, 0, &where, sizeof(where)) == sizeof(where) && canonical != nullptr &&
+                   std::string(where.pvi_cdir.vip_path) == canonical;
 #else
             char where[PATH_MAX];
             const std::string link = "/proc/" + std::to_string(pid) + "/cwd";
@@ -253,7 +285,7 @@ namespace Gibson
             argv.push_back(nullptr);
             int report[2] = {-1, -1};
             const int null = open("/dev/null", O_RDWR | O_CLOEXEC);
-            if (null < 0 || pipe2(report, O_CLOEXEC) != 0)
+            if (null < 0 || PipeCloseOnExec(report) != 0)
             {
                 for (int fd : {null, report[0], report[1]})
                 {
@@ -283,7 +315,7 @@ namespace Gibson
                     dup2(keepNull, STDIN_FILENO);
                     dup2(keepNull, STDOUT_FILENO);
                     dup2(keepNull, STDERR_FILENO);
-                    close_range(STDERR_FILENO + 1, ~0U, 0);
+                    CloseFrom(STDERR_FILENO + 1);
                     if (chdir(cwd.c_str()) != 0)
                     {
                         _exit(ExecFailedStatus);

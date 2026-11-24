@@ -45,16 +45,26 @@ namespace Gibson
 
     std::string HeadlessUsage()
     {
-        return "Gibson without a screen: found by the other Gibsons on the network, pairs with them, and\n"
-               "runs what gibson.conf allows them (remote commands, jobs, updates, the shared folder).\n"
-               "\n"
-               "  gibson-headless [run]            run it (the gibson-headless systemd user service does)\n"
+#ifdef __APPLE__
+        constexpr const char* Service = "the io.github.yuripourre.gibson-headless launchd agent";
+        constexpr const char* LogHint = "tail -f ~/Library/Logs/gibson-headless.log";
+#else
+        constexpr const char* Service = "the gibson-headless systemd user service";
+        constexpr const char* LogHint = "journalctl --user -u gibson-headless -f";
+#endif
+        return std::string("Gibson without a screen: found by the other Gibsons on the network, pairs with them, and\n"
+                           "runs what gibson.conf allows them (remote commands, jobs, updates, the shared folder).\n"
+                           "\n"
+                           "  gibson-headless [run]            run it (") +
+               Service +
+               " does)\n"
                "  gibson-headless status           who it is, what it allows, who it is paired with\n"
                "  gibson-headless pending          pairing requests waiting for an answer\n"
                "  gibson-headless accept <code>    pair with the computer that shows <code>\n"
                "  gibson-headless decline <code>   turn it down\n"
                "\n"
                "A pairing request waits a minute. Accept it only if the code is the one the other\n"
-               "computer's screen shows. The log: journalctl --user -u gibson-headless -f\n";
+               "computer's screen shows. The log: " +
+               LogHint + "\n";
     }
 }

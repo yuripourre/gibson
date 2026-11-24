@@ -5,11 +5,12 @@
 #ifndef _WIN32
 #include <fcntl.h>
 #include <poll.h>
-#include <pty.h>
 #include <signal.h>
 #include <sys/ioctl.h>
 #include <sys/wait.h>
 #include <unistd.h>
+
+#include "PosixPort.h"
 #else
 #include "WinPort.h"
 #include <windows.h>
@@ -158,7 +159,7 @@ namespace Gibson
                 m_pid = forkpty(&m_master, nullptr, nullptr, &window);
                 if (m_pid == 0)
                 {
-                    execvpe(launch.argv[0], launch.argv.data(), launch.environment);
+                    ExecWithEnvironment(launch.argv[0], launch.argv.data(), launch.environment);
                     _exit(ExecFailedStatus);
                 }
                 if (m_pid < 0)
@@ -238,7 +239,7 @@ namespace Gibson
                         }
                     }
                 };
-                if (pipe2(in, O_CLOEXEC) != 0 || pipe2(out, O_CLOEXEC) != 0 || pipe2(err, O_CLOEXEC) != 0)
+                if (PipeCloseOnExec(in) != 0 || PipeCloseOnExec(out) != 0 || PipeCloseOnExec(err) != 0)
                 {
                     shut(in);
                     shut(out);
@@ -257,7 +258,7 @@ namespace Gibson
                     dup2(in[0], STDIN_FILENO);
                     dup2(out[1], STDOUT_FILENO);
                     dup2(err[1], STDERR_FILENO);
-                    execvpe(launch.argv[0], launch.argv.data(), launch.environment);
+                    ExecWithEnvironment(launch.argv[0], launch.argv.data(), launch.environment);
                     _exit(ExecFailedStatus);
                 }
                 close(in[0]);

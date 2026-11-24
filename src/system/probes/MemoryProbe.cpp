@@ -5,7 +5,7 @@
 
 namespace Gibson
 {
-#ifndef _WIN32
+#if !defined(_WIN32) && !defined(__APPLE__)
     void MemoryProbe::Read(SystemSample& sample)
     {
         const MemInfo memory = ParseMeminfo(m_files.Read("/proc/meminfo"));

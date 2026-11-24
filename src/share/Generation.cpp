@@ -14,7 +14,7 @@
 #include "ExePath.h"
 #else
 #include <ftw.h>
-#include <sys/xattr.h>
+#include "PosixPort.h"
 #include <unistd.h>
 #endif
 
@@ -728,7 +728,7 @@ namespace Gibson
                 return false;
             }
 #ifndef _WIN32
-            return !S_ISREG(info.st_mode) || getxattr(path.c_str(), FromAttribute, nullptr, 0) < 0;
+            return !S_ISREG(info.st_mode) || !HasPathAttribute(path.c_str(), FromAttribute);
 #else
             return true;
 #endif
@@ -736,7 +736,7 @@ namespace Gibson
 #ifndef _WIN32
         // From that computer, wherever it is copied to: never launched as a program.
         // Where the folder's filesystem keeps no marks, each run gets new names instead.
-        setxattr(partial.c_str(), FromAttribute, fingerprint.data(), fingerprint.size(), 0);
+        SetPathAttribute(partial.c_str(), FromAttribute, fingerprint.data(), fingerprint.size());
 #else
         (void)fingerprint;
 #endif
@@ -752,7 +752,7 @@ namespace Gibson
         {
             return rename(partial.c_str(), path.c_str()) == 0;
         }
-        return renameat2(AT_FDCWD, partial.c_str(), AT_FDCWD, path.c_str(), RENAME_NOREPLACE) == 0;
+        return RenameNoReplace(AT_FDCWD, partial.c_str(), AT_FDCWD, path.c_str()) == 0;
 #endif
     }
 

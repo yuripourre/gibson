@@ -12,6 +12,8 @@
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
+
+#include "PosixPort.h"
 #else
 #include "WinPort.h"
 #include <windows.h>
@@ -89,7 +91,7 @@ namespace Gibson
                 int out[2] = {-1, -1};
                 int err[2] = {-1, -1};
                 const int null = open("/dev/null", O_RDWR | O_CLOEXEC);
-                if (null < 0 || pipe2(err, O_CLOEXEC) != 0 || (wantOut && pipe2(out, O_CLOEXEC) != 0))
+                if (null < 0 || PipeCloseOnExec(err) != 0 || (wantOut && PipeCloseOnExec(out) != 0))
                 {
                     for (int fd : {null, out[0], out[1], err[0], err[1]})
                     {
@@ -122,7 +124,7 @@ namespace Gibson
                     dup2(keepNull, STDERR_FILENO);
                     dup2(keepOut, ScriptOut);
                     dup2(keepErr, ScriptErr);
-                    close_range(ScriptErr + 1, ~0U, 0);
+                    CloseFrom(ScriptErr + 1);
                     if (chdir(cwd.c_str()) != 0)
                     {
                         _exit(ExecFailedStatus);

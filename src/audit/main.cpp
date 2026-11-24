@@ -12,6 +12,7 @@
 #include "DeviceInfo.h"
 #include "DeviceInventory.h"
 #include "DeviceRisk.h"
+#include "ExePath.h"
 #include "ExposureCheck.h"
 #include "NeighbourScan.h"
 #include "Net.h"
@@ -165,6 +166,7 @@ namespace
 
 int main(int argc, char** argv)
 {
+    Gibson::UseBundledGioModules();
     std::vector<std::string> args(argv + 1, argv + argc);
     if (!args.empty() && (args[0] == "list" || args[0] == "--list"))
     {

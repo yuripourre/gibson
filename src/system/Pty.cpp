@@ -5,7 +5,7 @@
 #include <fcntl.h>
 #include <glib.h>
 #include <poll.h>
-#include <pty.h>
+#include "PosixPort.h"
 #include <signal.h>
 #include <sys/ioctl.h>
 #include <sys/wait.h>
@@ -61,7 +61,7 @@ namespace Gibson
         m_pid = forkpty(&m_master, nullptr, nullptr, &window);
         if (m_pid == 0)
         {
-            execvpe(argv[0], argv.data(), environment);
+            ExecWithEnvironment(argv[0], argv.data(), environment);
             _exit(ExecFailedStatus);
         }
         g_strfreev(environment);

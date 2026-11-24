@@ -6,7 +6,7 @@
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
-#include <sys/xattr.h>
+#include "PosixPort.h"
 #include <unistd.h>
 
 #include <glib.h>
@@ -279,7 +279,7 @@ namespace Gibson
         }
         fchmod(file, FileMode);
         // Best effort: file systems without user xattrs just do not record it.
-        fsetxattr(file, FromAttribute, fromFingerprint.data(), fromFingerprint.size(), 0);
+        SetFileAttribute(file, FromAttribute, fromFingerprint.data(), fromFingerprint.size());
         writer.Abort();
         writer.m_folder = parent;
         writer.m_file = file;
@@ -332,7 +332,7 @@ namespace Gibson
         for (int tries = 0; tries < MaxRenameTries; ++tries)
         {
             const std::string candidate = UniqueName(m_name, [&](const std::string& n) { return Exists(m_folder, n); });
-            if (renameat2(m_folder, m_partial.c_str(), m_folder, candidate.c_str(), RENAME_NOREPLACE) == 0)
+            if (RenameNoReplace(m_folder, m_partial.c_str(), m_folder, candidate.c_str()) == 0)
             {
                 finalName = candidate;
                 close(m_folder);

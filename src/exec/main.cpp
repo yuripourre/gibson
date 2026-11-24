@@ -5,6 +5,7 @@
 
 #include "BulkClient.h"
 #include "Channel.h"
+#include "ExePath.h"
 #include "ExecCli.h"
 #include "GenCli.h"
 #include "Identity.h"
@@ -207,6 +208,7 @@ namespace
 
 int main(int argc, char** argv)
 {
+    Gibson::UseBundledGioModules();
     signal(SIGPIPE, SIG_IGN);
     std::string error;
     const std::optional<ExecCommandLine> line = ParseExecCommandLine(std::vector<std::string>(argv + 1, argv + argc), error);

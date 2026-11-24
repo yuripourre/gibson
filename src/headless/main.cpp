@@ -1,6 +1,7 @@
 // gibson-headless: Gibson for a computer with no screen (see Headless.h and HeadlessCli.h).
 
 #include "Config.h"
+#include "ExePath.h"
 #include "Headless.h"
 #include "HeadlessCli.h"
 
@@ -10,6 +11,7 @@
 
 int main(int argc, char** argv)
 {
+    Gibson::UseBundledGioModules();
     using namespace Gibson;
     const HeadlessCommand command = ParseHeadlessArgs(std::vector<std::string>(argv + 1, argv + argc));
     if (command.help)
