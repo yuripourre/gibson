@@ -33,6 +33,7 @@ gibson_package(share
         Names.cpp
         DeviceInfo.cpp
         DeviceRisk.cpp
+        ExposureCheck.cpp
         NeighbourParsers.cpp
         NeighbourScan.cpp
         PortCheck.cpp

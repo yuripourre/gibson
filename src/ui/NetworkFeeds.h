@@ -4,6 +4,7 @@
 // (scan-devices, scan-wifi): the devices on the local network and the Wi-Fi
 // networks in range, found on threads of their own and shown in the landscape.
 
+#include "DeviceRisk.h"
 #include "FeedThread.h"
 #include "Neighbours.h"
 
@@ -32,8 +33,15 @@ namespace Gibson
         // report, and keeps any red flag on it until it is checked again.
         // `uri` is the device's gibson-device:// uri.
         void Check(const std::string& uri);
+        // Audits every device on the bank (not this computer, not paired Gibsons)
+        // for exposure, shows each red flag as it goes, and ends with a report.
+        void AuditAll();
 
     private:
+        // The non-destructive assessment of one device (ports + exposure probes).
+        DeviceAssessment Assess(const NetworkDevice& device, const std::function<bool()>& stopping);
+        // Keeps or clears a device's red flag by what the assessment found.
+        void Keep(const NetworkDevice& device, const DeviceAssessment& assessment);
         // The devices as found, with the other Gibsons left out and the red flags on.
         void Show(std::vector<NetworkDevice> devices);
 

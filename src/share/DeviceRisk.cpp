@@ -200,11 +200,30 @@ namespace Gibson
 
     DeviceAssessment AssessPorts(DeviceKind kind, const std::vector<uint16_t>& open)
     {
+        return AssessDevice(kind, open, {});
+    }
+
+    DeviceAssessment AssessDevice(DeviceKind kind, const std::vector<uint16_t>& open, const std::vector<Exposure>& exposures)
+    {
         DeviceAssessment assessment;
         assessment.kind = kind;
         std::vector<std::string> red;
+        // What the probes actually confirmed open is a red flag of its own: not
+        // "this port could be bad", but "this door is open".
+        std::vector<uint16_t> exposed;
+        for (const Exposure& exposure : exposures)
+        {
+            assessment.findings.push_back({exposure.port, PortVerdict::RedFlag, exposure.detail, {}});
+            red.push_back(exposure.detail);
+            exposed.push_back(exposure.port);
+        }
         for (const uint16_t port : open)
         {
+            // A port an exposure already covers is that one door: not listed twice.
+            if (std::find(exposed.begin(), exposed.end(), port) != exposed.end())
+            {
+                continue;
+            }
             const auto info = Ports().find(port);
             PortFinding finding;
             finding.port = port;

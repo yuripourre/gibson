@@ -6,6 +6,7 @@
 // telnet, a proxy). It cannot see what the device says to the internet, nor
 // its firmware: the report says so, and never calls a device clean.
 
+#include "ExposureCheck.h"
 #include "Neighbours.h"
 
 #include <cstdint>
@@ -58,6 +59,9 @@ namespace Gibson
         std::string warning;
     };
     DeviceAssessment AssessPorts(DeviceKind kind, const std::vector<uint16_t>& open);
+    // The same, with what the non-destructive probes found open (ExposureCheck):
+    // each exposure is a red finding in its own right, even with no risky port.
+    DeviceAssessment AssessDevice(DeviceKind kind, const std::vector<uint16_t>& open, const std::vector<Exposure>& exposures);
 
     // The report for the dialog: what was found, what it means, what to do, and
     // what this check cannot see.

@@ -666,14 +666,22 @@ computer: none of it is sent to paired computers.
   3.72.446070, no update waiting · Sony API 5.7.0") and the name it has in
   Google Home, in its hover card. Asked once an hour, read only, and only of
   devices that look like one by their maker or name.
+- **Audit Network for Exposure** (the floor's menu, while devices show) checks
+  every device on the bank at once and names the ones that are exposed: a device
+  with a red flag turns red until it is checked again, and a dialog lists them
+  all with what to do. It is non-destructive — the same connect-and-read as
+  Check This Device, never a login or a password — so it shows what is open,
+  not whether a device is truly safe.
 - **Check This Device** (right-click a device on the bank) tries 40 TCP ports
   of it from this computer, 16 at a time, each connection closed at once, and
   says what each open one is: expected for what the device looks like (casting
   on a Nest or a TV, a web page on the router), worth a look, or a red flag:
   ADB (5555, the usual way Android TVs and boxes are taken over), telnet,
   a proxy, IRC or a known backdoor port anywhere, and SSH, FTP or remote
-  desktop on a TV, speaker or phone. A device with a red flag turns red on the
-  bank until it is checked again. It cannot see what a device says to the
+  desktop on a TV, speaker or phone. It then reads what the risky ports offer,
+  still without logging in: ADB that accepts a connection and asks for no
+  authorization, a telnet login in the clear, a web page served with no sign of
+  a login. A device with a red flag turns red on the bank until it is checked again. It cannot see what a device says to the
   internet (that goes through the router, not this computer) nor whether its
   software is up to date, so no red flag does not mean a device is clean.
 - **Show Wi-Fi Networks** (`scan-wifi=true`) asks NetworkManager on Linux, or

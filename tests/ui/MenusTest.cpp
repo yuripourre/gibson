@@ -174,6 +174,24 @@ namespace Gibson
         }
     }
 
+    TEST(FloorMenu, OffersTheNetworkAuditOnlyWithDevicesOn)
+    {
+        auto has = [](bool devicesOn) {
+            FloorContext context{true, false, false};
+            context.devicesOn = devicesOn;
+            for (const std::string& action : Actions(FloorMenu(context)))
+            {
+                if (action == "audit-network")
+                {
+                    return true;
+                }
+            }
+            return false;
+        };
+        EXPECT_TRUE(has(true));
+        EXPECT_FALSE(has(false));
+    }
+
     TEST(DeviceMenu, OffersTheCheck)
     {
         EXPECT_EQ(Actions(DeviceMenu()), std::vector<std::string>{"check-device"});

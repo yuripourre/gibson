@@ -34,6 +34,41 @@ namespace Gibson
         constexpr int WifiScanEveryReads = 4;
         // How long a port has to answer Check This Device.
         constexpr int CheckTimeoutMs = 600;
+        // A probe that reads a banner waits a little longer than a bare connect.
+        constexpr int ExposureTimeoutMs = 1200;
+
+        // The audit's summary report and its title.
+        std::string AuditReport(const std::vector<std::pair<NetworkDevice, DeviceAssessment>>& results)
+        {
+            size_t red = 0;
+            std::string body;
+            for (const auto& [device, assessment] : results)
+            {
+                if (assessment.red)
+                {
+                    ++red;
+                }
+                body += (assessment.red ? "[!] " : "    ") + DeviceTitle(device) + " (" + device.address + ")\n";
+                if (assessment.red)
+                {
+                    body += "        " + assessment.warning + "\n";
+                }
+            }
+            std::string head = "Audited " + std::to_string(results.size()) + (results.size() == 1 ? " device" : " devices") + " on your network.\n";
+            head += red == 0 ? "Nothing on them is exposed to the network in a way this check can see.\n\n"
+                             : std::to_string(red) + (red == 1 ? " has" : " have") + " a red flag (see [!] below).\n\n";
+            return head + body +
+                   "\nThis connects to each device and reads what its services offer. It never logs in or sends a password, so it "
+                   "shows only what is open, not whether a device is truly safe: it cannot see a device's own traffic or its firmware. "
+                   "Fix a red flag by updating the device, turning off the service (ADB/developer options, remote access), setting a "
+                   "password, or moving the device to a guest network so it cannot reach your computers.";
+        }
+
+        std::string AuditTitle(const std::vector<std::pair<NetworkDevice, DeviceAssessment>>& results)
+        {
+            const size_t red = std::count_if(results.begin(), results.end(), [](const auto& r) { return r.second.red; });
+            return red == 0 ? "No exposed devices found" : std::to_string(red) + (red == 1 ? " device" : " devices") + " exposed";
+        }
 
         // A device's red flag follows its MAC across new addresses; else its address.
         std::string DeviceKey(const NetworkDevice& device)
@@ -237,6 +272,60 @@ namespace Gibson
         Redraw(m_app);
     }
 
+    DeviceAssessment NetworkDevicesFeed::Assess(const NetworkDevice& device, const std::function<bool()>& stopping)
+    {
+        const uint32_t ip = ParseIpv4(device.address);
+        const std::vector<uint16_t> open = OpenTcpPorts(ip, CheckedPorts(), CheckTimeoutMs, stopping);
+        if (stopping())
+        {
+            return {};
+        }
+        const std::vector<Exposure> exposures = CheckExposure(ip, open, ExposureTimeoutMs, stopping);
+        return AssessDevice(KindOfDevice(device), open, exposures);
+    }
+
+    void NetworkDevicesFeed::Keep(const NetworkDevice& device, const DeviceAssessment& assessment)
+    {
+        if (assessment.red)
+        {
+            m_warnings[DeviceKey(device)] = assessment.warning;
+        }
+        else
+        {
+            m_warnings.erase(DeviceKey(device));
+        }
+    }
+
+    void NetworkDevicesFeed::AuditAll()
+    {
+        if (m_check.Running())
+        {
+            return;
+        }
+        std::vector<NetworkDevice> devices = m_devices;
+        m_check.Start([this, devices](const FeedThread::Wait&, const FeedThread::Stopping& stopping, const FeedThread::Deliver& deliver) {
+            std::vector<std::pair<NetworkDevice, DeviceAssessment>> results;
+            for (const NetworkDevice& device : devices)
+            {
+                if (stopping())
+                {
+                    return;
+                }
+                DeviceAssessment assessment = Assess(device, stopping);
+                // Show each red flag on the bank as it is found.
+                deliver([this, device, assessment] {
+                    Keep(device, assessment);
+                    Show(m_devices);
+                });
+                results.emplace_back(device, std::move(assessment));
+            }
+            deliver([this, results] {
+                m_check.Stop();
+                ShowAlert(m_app.window ? m_app.window->Gtk() : nullptr, AuditTitle(results), AuditReport(results), {"Close"}, nullptr, [](int) {});
+            });
+        });
+    }
+
     void NetworkDevicesFeed::Check(const std::string& uri)
     {
         if (!uri.starts_with(DeviceUriScheme) || m_check.Running())
@@ -251,22 +340,14 @@ namespace Gibson
         }
         const NetworkDevice device = *found;
         m_check.Start([this, device](const FeedThread::Wait&, const FeedThread::Stopping& stopping, const FeedThread::Deliver& deliver) {
-            const std::vector<uint16_t> open = OpenTcpPorts(ParseIpv4(device.address), CheckedPorts(), CheckTimeoutMs, stopping);
+            const DeviceAssessment assessment = Assess(device, stopping);
             if (stopping())
             {
                 return;
             }
-            const DeviceAssessment assessment = AssessPorts(KindOfDevice(device), open);
             deliver([this, device, assessment] {
                 m_check.Stop();
-                if (assessment.red)
-                {
-                    m_warnings[DeviceKey(device)] = assessment.warning;
-                }
-                else
-                {
-                    m_warnings.erase(DeviceKey(device));
-                }
+                Keep(device, assessment);
                 Show(m_devices);
                 const std::string title =
                     (assessment.red ? "Red flags on " : "No red flags on ") + DeviceTitle(device);
