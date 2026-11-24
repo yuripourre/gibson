@@ -231,6 +231,7 @@ namespace Gibson
         {
             self.gen.queued = m_localQueued;
             self.gen.limit = m_settings.genLimits.jobs;
+            self.gen.gpuSlots = m_settings.genLimits.LimitOf("gpu").value_or(0);
         }
         views.push_back(std::move(self));
         for (PeerView& view : m_table.Views())
@@ -614,6 +615,7 @@ namespace Gibson
             local = {};
             local.job.running = true;
             local.job.label = job.label;
+            local.job.gpu = std::find(job.needs.begin(), job.needs.end(), "gpu") != job.needs.end();
             // A detached job Gibson finds still running when it starts began before it.
             local.startedAt = startedAt > 0 ? std::min(startedAt, Now()) : Now();
             LocalGenChanged(true);
@@ -711,6 +713,7 @@ namespace Gibson
         {
             jobs.front().queued = m_localQueued;
             jobs.front().limit = m_settings.genLimits.jobs;
+            jobs.front().gpuSlots = m_settings.genLimits.LimitOf("gpu").value_or(0);
         }
         return jobs;
     }
@@ -721,6 +724,7 @@ namespace Gibson
         PeerGenJob first;
         first.queued = m_localQueued;
         first.limit = m_settings.genLimits.jobs;
+        first.gpuSlots = m_settings.genLimits.LimitOf("gpu").value_or(0);
         if (!jobs.empty())
         {
             first = jobs.front();

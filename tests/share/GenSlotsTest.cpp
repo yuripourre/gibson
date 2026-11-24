@@ -258,7 +258,9 @@ namespace Gibson
         const Fields frame = EncodeGenJob(first, {second});
         // The first eight fields are the frame an older Gibson knows, about the first job.
         EXPECT_EQ(Fields(frame.begin(), frame.begin() + 8), (Fields{"GENJOB", "1", HexEncode("lifter"), "500", "", "600", HexEncode("run"), "2"}));
-        EXPECT_EQ(Fields(frame.begin() + 8, frame.end()), (Fields{"3", "1", HexEncode("render"), "-1", HexEncode("loading"), "30", HexEncode("tm")}));
+        // Then the limit and the jobs beside it, then (read by no older Gibson) which hold a GPU slot and how many there are.
+        EXPECT_EQ(Fields(frame.begin() + 8, frame.end()),
+            (Fields{"3", "1", HexEncode("render"), "-1", HexEncode("loading"), "30", HexEncode("tm"), "00", "0"}));
         std::vector<PeerGenJob> others;
         const auto back = ParseGenJob(frame, &others);
         ASSERT_TRUE(back);
@@ -289,8 +291,8 @@ namespace Gibson
         shortList[9] = "2";
         ASSERT_TRUE(ParseGenJob(shortList, &others));
         EXPECT_TRUE(others.empty());
-        // Idle: nothing beside it is sent.
-        EXPECT_EQ(EncodeGenJob(PeerGenJob{}, {second}).size(), 10u);
+        // Idle: nothing beside it is sent, only the GPU tail.
+        EXPECT_EQ(EncodeGenJob(PeerGenJob{}, {second}).size(), 12u);
     }
 
     TEST(GenSlots, TheBoardKeepsEveryRunningJobAndTheLastOneThatEnded)

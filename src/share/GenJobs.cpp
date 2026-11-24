@@ -638,7 +638,7 @@ namespace Gibson
         const std::string logPath = folder + "/" + LogFile;
         const std::shared_ptr<GenJobState> own = m_settings.board->Begin(id, job.peer, job.label, job.startedAt, id, job.needs);
         GenJobState& state = *own;
-        const GenJobRef ref{id, job.peer, job.label};
+        const GenJobRef ref{id, job.peer, job.label, job.needs};
 
         // What the log already holds (a job that ran on while Gibson was away) is
         // taken in quietly and told once; after that, line by line as it comes.

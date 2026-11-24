@@ -36,9 +36,11 @@ namespace Gibson
         Vec3 cross;
     };
     // The default worker's figures are yellow with a green plus; every other
-    // worker's take one of a few other hues (never yellow or green), picked
-    // by its name, the same everywhere and every time, with a dark plus.
-    WorkerColors WorkerColorsOf(const std::string& worker);
+    // worker's take one of a few other hues (never yellow, green or orange),
+    // picked by its name, the same everywhere and every time, with a dark plus.
+    // With `gpu` (the job holds a GPU slot, or the free slot is one) any worker's
+    // is orange with a dark plus; the update being installed stays red.
+    WorkerColors WorkerColorsOf(const std::string& worker, bool gpu = false);
 
     enum class WorkerPose
     {

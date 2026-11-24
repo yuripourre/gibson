@@ -116,6 +116,55 @@ namespace Gibson
         }
         // Worker types differ from one another, as far as the colors go.
         EXPECT_GE(hats.size(), 4u);
+        // A GPU job is orange whatever its worker, and no worker is orange by its name;
+        // the update being installed stays red.
+        const WorkerColors gpu = WorkerColorsOf("run", true);
+        EXPECT_TRUE(same(gpu.hat, Hex(0xff9a3c)));
+        EXPECT_TRUE(same(WorkerColorsOf("tm", true).hat, gpu.hat));
+        EXPECT_LT(gpu.cross.x + gpu.cross.y + gpu.cross.z, 1.0f);
+        EXPECT_TRUE(std::none_of(hats.begin(), hats.end(), [&](Vec3 hat) { return same(hat, gpu.hat); }));
+        EXPECT_TRUE(same(WorkerColorsOf(UpdateWorkerName, true).hat, WorkerColorsOf(UpdateWorkerName).hat));
+    }
+
+    TEST(Workers, GpuJobsAndFreeGpuSlotsWearOrange)
+    {
+        // Three at once, one of them on the GPU (gen-jobs=3, [gen-resources] gpu=1 cpu=2), as Hunyuan is.
+        PeerView peer = Peer("b", "Hunyuan", PeerState::Online);
+        peer.workers = {{"run", true, "", ""}};
+        peer.gen.running = true;
+        peer.gen.label = "handles";
+        peer.gen.worker = "run";
+        peer.gen.limit = 3;
+        peer.gen.gpuSlots = 1;
+        PeerGenJob corpus = peer.gen;
+        corpus.label = "corpus";
+        corpus.limit = 0;
+        corpus.gpuSlots = 0;
+        peer.otherGen = {corpus};
+        // Two CPU jobs: the free slot left is the GPU's.
+        std::vector<PadFigure> figures = PadFigures(peer);
+        ASSERT_EQ(figures.size(), 3u);
+        EXPECT_FALSE(figures[0].gpu);
+        EXPECT_FALSE(figures[1].gpu);
+        EXPECT_TRUE(figures[2].gpu);
+        LandGeometry out = Build({peer});
+        const ModelDrawBatch& hats = Batch(out, WorkerFigure().hat);
+        ASSERT_EQ(hats.instances.size(), 3u);
+        EXPECT_FLOAT_EQ(hats.instances[0].tint[0], WorkerColorsOf("run").hat.x);
+        EXPECT_FLOAT_EQ(hats.instances[2].tint[2], WorkerColorsOf("run", true).hat.z);
+        EXPECT_EQ(BoxFor(out, "gibson-worker://b/run/free1")->pick.title, "Hunyuan · free GPU slot");
+        // The GPU taken by the second job: it is orange, and the free slot is a CPU one.
+        peer.otherGen[0].gpu = true;
+        figures = PadFigures(peer);
+        EXPECT_TRUE(figures[1].gpu);
+        EXPECT_FALSE(figures[2].gpu);
+        out = Build({peer});
+        EXPECT_FLOAT_EQ(Batch(out, WorkerFigure().hat).instances[1].tint[2], WorkerColorsOf("run", true).hat.z);
+        EXPECT_EQ(BoxFor(out, "gibson-worker://b/run/free1")->pick.title, "Hunyuan · free slot");
+        // An older Gibson does not say how many GPU slots it has: no orange free slot.
+        peer.otherGen[0].gpu = false;
+        peer.gen.gpuSlots = 0;
+        EXPECT_FALSE(PadFigures(peer)[2].gpu);
     }
 
     TEST(Workers, StandWellBehindThePortsAndClearOfThePieces)

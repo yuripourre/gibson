@@ -1458,6 +1458,16 @@ namespace Gibson
             frame.push_back(WholeSeconds(other.elapsed));
             frame.push_back(HexEncode(other.worker.substr(0, MaxGenWorkerNameBytes)));
         }
+        // After all an older Gibson reads, so it ignores them: which of those jobs
+        // hold a GPU slot (a 0 or 1 for each, the first job's first), and how many
+        // GPU slots this computer has.
+        std::string gpu(1, job.gpu ? '1' : '0');
+        for (size_t i = 0; i < more; ++i)
+        {
+            gpu += others[i].gpu ? '1' : '0';
+        }
+        frame.push_back(gpu);
+        frame.push_back(std::to_string(std::clamp(job.gpuSlots, 0, MaxGenJobsAtOnce)));
         return frame;
     }
 
@@ -1495,10 +1505,15 @@ namespace Gibson
             job.limit = std::min(limit, MaxGenJobsAtOnce);
         }
         size_t more = 0;
-        if (job.running && frame.size() > 9 && WholeField(frame[9], more) && more < static_cast<size_t>(MaxGenJobsAtOnce) &&
-            frame.size() >= GenJobFirstFields + 2 + more * GenJobMoreFields)
+        const bool counted = frame.size() > 9 && WholeField(frame[9], more) && more < static_cast<size_t>(MaxGenJobsAtOnce) &&
+                             frame.size() >= GenJobFirstFields + 2 + more * GenJobMoreFields;
+        if (!counted)
         {
-            std::vector<PeerGenJob> beside;
+            more = 0;
+        }
+        std::vector<PeerGenJob> beside;
+        if (job.running && counted)
+        {
             for (size_t i = 0; i < more; ++i)
             {
                 const size_t at = GenJobFirstFields + 2 + i * GenJobMoreFields;
@@ -1513,10 +1528,29 @@ namespace Gibson
                 other.worker = WorkerField(frame[at + 4]);
                 beside.push_back(std::move(other));
             }
-            if (others)
+        }
+        // Nor which jobs hold a GPU slot, nor how many there are.
+        const size_t tail = GenJobFirstFields + 2 + more * GenJobMoreFields;
+        if (counted && frame.size() >= tail + 2)
+        {
+            const std::string& gpu = frame[tail];
+            if (gpu.size() == 1 + more && gpu.find_first_not_of("01") == std::string::npos)
             {
-                *others = std::move(beside);
+                job.gpu = gpu[0] == '1';
+                for (size_t i = 0; i < beside.size() && beside.size() == more; ++i)
+                {
+                    beside[i].gpu = gpu[i + 1] == '1';
+                }
             }
+            int slots = 0;
+            if (WholeField(frame[tail + 1], slots) && slots >= 0)
+            {
+                job.gpuSlots = std::min(slots, MaxGenJobsAtOnce);
+            }
+        }
+        if (others)
+        {
+            *others = std::move(beside);
         }
         return job;
     }

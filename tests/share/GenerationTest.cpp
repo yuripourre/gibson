@@ -394,9 +394,10 @@ namespace Gibson
         job.elapsed = 754.9;
         job.worker = "tm";
         job.queued = 2;
-        // The first eight fields as older Gibsons read them; then the limit (0: not said) and no jobs beside it.
+        // The first eight fields as older Gibsons read them; then the limit (0: not said) and no jobs beside it;
+        // then whether each job holds a GPU slot, and how many GPU slots there are.
         EXPECT_EQ(EncodeGenJob(job),
-            (Fields{"GENJOB", "1", HexEncode("lifter-v3"), "422", HexEncode("step 25296/60000"), "754", HexEncode("tm"), "2", "0", "0"}));
+            (Fields{"GENJOB", "1", HexEncode("lifter-v3"), "422", HexEncode("step 25296/60000"), "754", HexEncode("tm"), "2", "0", "0", "0", "0"}));
         const auto back = ParseGenJob(EncodeGenJob(job));
         ASSERT_TRUE(back);
         EXPECT_TRUE(back->running);
@@ -424,6 +425,47 @@ namespace Gibson
         EXPECT_FALSE(ParseGenJob({"GENJOB", "1", "zz", "5", "", "0"}));
         EXPECT_FALSE(ParseGenJob({"GENJOB", "1", HexEncode("x"), "5", "", "-3"}));
         EXPECT_FALSE(ParseGenJob({"GENJOB", "1", HexEncode("x"), "5", ""}));
+    }
+
+    TEST(GenWorkers, WhichJobsHoldTheGpuGoAfterWhatOlderGibsonsRead)
+    {
+        PeerGenJob first;
+        first.running = true;
+        first.label = "handles";
+        first.limit = 3;
+        first.gpuSlots = 1;
+        PeerGenJob beside = first;
+        beside.label = "hair";
+        beside.gpu = true;
+        const Fields frame = EncodeGenJob(first, {beside});
+        ASSERT_EQ(frame.size(), 17u);
+        EXPECT_EQ(frame[15], "01");
+        EXPECT_EQ(frame[16], "1");
+        std::vector<PeerGenJob> others;
+        const auto back = ParseGenJob(frame, &others);
+        ASSERT_TRUE(back);
+        EXPECT_FALSE(back->gpu);
+        EXPECT_EQ(back->gpuSlots, 1);
+        ASSERT_EQ(others.size(), 1u);
+        EXPECT_TRUE(others[0].gpu);
+        // From an older Gibson (no tail), or a tail that does not fit: no GPU said.
+        Fields old(frame.begin(), frame.end() - 2);
+        const auto older = ParseGenJob(old, &others);
+        ASSERT_TRUE(older);
+        EXPECT_EQ(older->gpuSlots, 0);
+        EXPECT_FALSE(others[0].gpu);
+        Fields bad = frame;
+        bad[15] = "1";
+        bad[16] = "-2";
+        const auto spoiled = ParseGenJob(bad, &others);
+        ASSERT_TRUE(spoiled);
+        EXPECT_FALSE(spoiled->gpu);
+        EXPECT_EQ(spoiled->gpuSlots, 0);
+        EXPECT_FALSE(others[0].gpu);
+        // An idle computer still says how many GPU slots it has.
+        PeerGenJob idle;
+        idle.gpuSlots = 2;
+        EXPECT_EQ(ParseGenJob(EncodeGenJob(idle))->gpuSlots, 2);
     }
 
     TEST(GenWorkers, TheWorkerLineNamesTheWorkerAndIsNotKeptAsALogLine)

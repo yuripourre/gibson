@@ -858,10 +858,15 @@ else needs setting up: each one appears as a smaller station pad in front of the
 
   - **Colors are worker types.** The default worker (`gen-dispatch`'s built-in
     `run`) is yellow with a green plus. An update being installed is red.
-    Every other worker has a hue of its own (cyan, magenta, orange, blue, pink
-    or violet, picked by its name, the same on every computer) with a dark
-    plus, and its name under the figure. Free slots are yellow, since any job
-    may land there.
+    Every other worker has a hue of its own (cyan, magenta, blue, pink or
+    violet, picked by its name, the same on every computer) with a dark plus,
+    and its name under the figure. Free slots are yellow, since any job may
+    land there.
+  - **Orange is the GPU.** A job that holds a GPU slot (`--needs gpu`), of any
+    worker, is orange with a dark plus, and so is each free GPU slot
+    (`[gen-resources] gpu`, first among the free ones; its title says "free
+    GPU slot"). A computer with an older Gibson does not say which jobs are on
+    its GPU, so its figures keep their worker's color.
   - **A job:** the worker stands and bobs, with its own bar and "42%" over
     its head; its title is the job's label. A job that reports no progress
     still has its bar, with a short glowing piece sweeping along it.

@@ -29,6 +29,7 @@
 //
 //   control   GENJOB <running 0|1> <label-hex> <permille, -1: none> <message-hex> <elapsed-seconds> [<worker-hex>] [<queued>]
 //             [<jobs-limit> <more> then <label-hex> <permille> <message-hex> <elapsed-seconds> <worker-hex> for each]
+//             [<gpu: a 0 or 1 for each job, the first's first> <gpu-slots>]
 //
 // The first job is the one that has run longest; the jobs it runs beside it
 // follow as <more> groups of five, with how many it runs at once. An older
@@ -605,6 +606,8 @@ namespace Gibson
         std::string key;
         std::string peer;
         std::string label;
+        // What it needs (GenSlots.h), so its figure can show a GPU job as one.
+        std::vector<std::string> needs{};
     };
 
     // What runs jobs on this computer, and what to tell the user about them.

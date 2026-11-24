@@ -51,13 +51,16 @@ namespace Gibson
         constexpr Vec3 DefaultCross = Hex(0x1e9e4a);
         // The update being installed: a clear red, apart from the pink among the others (not left to the name's hash).
         constexpr Vec3 UpdateHat = Hex(0xe5322d);
+        // A job on the GPU, or a free GPU slot, of any worker: orange, kept out of
+        // the hues below so it always means the GPU.
+        constexpr Vec3 GpuHat = Hex(0xff9a3c);
         // Every other worker: saturated, so they read on the navy floor by
         // night and the pale board by day, far enough apart to tell side by
-        // side, and none of them yellow or green, the default worker's.
-        constexpr std::array<Vec3, 6> HatColors{{
+        // side, and none of them yellow or green (the default worker's) or
+        // orange (the GPU's).
+        constexpr std::array<Vec3, 5> HatColors{{
             Hex(0x3fe6ff), // cyan
             Hex(0xff4fd8), // magenta
-            Hex(0xff9a3c), // orange
             Hex(0x4f7dff), // electric blue
             Hex(0xff6f8e), // pink
             Hex(0xa86bff), // violet
@@ -204,15 +207,19 @@ namespace Gibson
         return meshes;
     }
 
-    WorkerColors WorkerColorsOf(const std::string& worker)
+    WorkerColors WorkerColorsOf(const std::string& worker, bool gpu)
     {
-        if (worker == DefaultWorkerName)
-        {
-            return {DefaultHat, DefaultCross};
-        }
         if (worker == UpdateWorkerName)
         {
             return {UpdateHat, DarkCross};
+        }
+        if (gpu)
+        {
+            return {GpuHat, DarkCross};
+        }
+        if (worker == DefaultWorkerName)
+        {
+            return {DefaultHat, DefaultCross};
         }
         // FNV-1a over the name, mixed (splitmix64's finish): the same name, the same hue, on every computer.
         uint64_t hash = 0xcbf29ce484222325ull;

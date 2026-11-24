@@ -7,7 +7,7 @@
 #
 # The archive is unpacked in a scratch folder, checked, and only the files
 # that differ are copied into <source-dir> (which keeps its build/ folder, so
-# only what changed is compiled). The previous binary is kept as gibson.prev
+# only what changed is compiled); files it no longer has are removed there. The previous binary is kept as gibson.prev
 # (gibson-headless.prev on a computer with no screen, which `make reload`
 # restarts as its systemd user service).
 # Everything is logged in ~/.local/share/gibson/update/update.log.
@@ -98,6 +98,20 @@ while IFS= read -r -d '' file; do
     fi
 done < <(find "$stage/tree" -type f -print0)
 echo "$copied files changed"
+# What the update no longer has goes too: a file left from an older one (moved
+# since, as src/ui/sharing/UpdateCommands.h was to src/share/) is found first by
+# an #include beside it, and the build fails on the old declarations. The build
+# folders stay, so only what changed is compiled. <source-dir> is the update's
+# own copy (<update folder>/src), never a checkout someone works in.
+removed=0
+while IFS= read -r -d '' target; do
+    relative=${target#"$source_dir/"}
+    if [[ ! -e $stage/tree/$relative ]]; then
+        rm -f -- "$target"
+        removed=$((removed + 1))
+    fi
+done < <(find "$source_dir" \( -path "$source_dir/build*" -o -path "$source_dir/.cache" -o -path "$source_dir/.git" \) -prune -o -type f -print0)
+echo "$removed files removed"
 
 extension_changed=0
 # Windows has no GNOME extension; gibson-desktop restarts Gibson there. A

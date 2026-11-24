@@ -68,16 +68,22 @@ namespace Gibson
             // This computer's own job by its key, so its menu stops that one; another's by its place.
             const std::string name = peer.self && !job->key.empty() ? job->key : "job" + std::to_string(++other);
             figure.uri = MakeWorkerUri(peer.fingerprint, figure.worker, name);
+            figure.gpu = job->gpu;
             figures.push_back(std::move(figure));
         }
         if (peer.workers.empty())
         {
             return figures;
         }
+        // The GPU slots no job holds come first among the free ones, so they stand
+        // even when the row is cut short.
+        const int free = FreeJobSlots(peer);
+        const int gpuBusy = static_cast<int>(std::count_if(running.begin(), running.end(), [](const PeerGenJob* job) { return job->gpu; }));
+        const int freeGpu = std::clamp(peer.gen.gpuSlots - gpuBusy, 0, free);
         const std::string slot = SlotWorker(peer).name;
-        for (int i = 1; i <= FreeJobSlots(peer); ++i)
+        for (int i = 1; i <= free; ++i)
         {
-            figures.push_back({nullptr, slot, MakeWorkerUri(peer.fingerprint, slot, "free" + std::to_string(i))});
+            figures.push_back({nullptr, slot, MakeWorkerUri(peer.fingerprint, slot, "free" + std::to_string(i)), i <= freeGpu});
         }
         return figures;
     }
@@ -138,7 +144,7 @@ namespace Gibson
                 yaw = pose.yaw;
             }
             const WorkerPose pose = !lit ? WorkerPose::Away : busy ? WorkerPose::Busy : ready ? WorkerPose::Idle : WorkerPose::NotReady;
-            AddWorkerFigure(out, x, baseY, z, h, WorkerColorsOf(figure.worker), pose, now, signals, std::max(raised ? raised(figure.uri) : 0.0f, standing && lit ? 1.0f : 0.0f), yaw);
+            AddWorkerFigure(out, x, baseY, z, h, WorkerColorsOf(figure.worker, figure.gpu), pose, now, signals, std::max(raised ? raised(figure.uri) : 0.0f, standing && lit ? 1.0f : 0.0f), yaw);
             // A job's worker, when it is not the default one (a free slot is anyone's).
             if (job != nullptr && figure.worker != DefaultWorkerName)
             {
@@ -176,6 +182,7 @@ namespace Gibson
             // The job's label while it runs; the computer and what the figure is otherwise.
             const std::string title = job != nullptr && !job->label.empty() ? job->label
                                       : job != nullptr                     ? peer.name + " · " + figure.worker
+                                      : figure.gpu                         ? peer.name + " · free GPU slot"
                                                                            : peer.name + " · free slot";
             out.boxes.push_back({{x - h * PickHalf, baseY, z - h * PickHalf}, {x + h * PickHalf, top, z + h * PickHalf},
                 {title, WorkerDetail(peer, worker, job, wallNow), {x, top, z}, 0, figure.uri}});

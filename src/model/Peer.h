@@ -131,6 +131,11 @@ namespace Gibson
         // say (an older Gibson: one at a time). Like `queued`, the computer's,
         // kept on its first job.
         int limit{};
+        // It holds one of that computer's GPU slots (it needs gpu).
+        bool gpu{};
+        // How many GPU jobs that computer runs at once ([gen-resources] gpu); 0:
+        // none set, or an older Gibson. Like `limit`, kept on its first job.
+        int gpuSlots{};
         bool operator==(const PeerGenJob&) const = default;
     };
 

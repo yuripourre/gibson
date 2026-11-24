@@ -692,7 +692,7 @@ namespace Gibson
             return BulkNext::Continue;
         }
         AttachedScope busy(session.services.jobs, *key);
-        const GenJobRef ref{*key, session.peer, parsed->label};
+        const GenJobRef ref{*key, session.peer, parsed->label, *needs};
         std::shared_ptr<GenJobState> state;
         JobFolder job;
         if (!job.Make(settings.folder, parsed->spec))
