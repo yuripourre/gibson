@@ -6,6 +6,7 @@
 
 #include "DeviceRisk.h"
 #include "FeedThread.h"
+#include "DeviceInventory.h"
 #include "SecurityChecks.h"
 #include "Neighbours.h"
 
@@ -56,6 +57,8 @@ namespace Gibson
         // The data-driven CVE/exposure checks (data/checks/*.json), loaded once.
         std::vector<SecurityCheck> m_checks;
         bool m_checksLoaded{};
+        std::vector<InventoryEntry> m_inventory;
+        bool m_inventoryLoaded{};
     };
 
     // The Wi-Fi networks in range, read every 30 s, the adapters asked to

@@ -32,6 +32,7 @@ gibson_package(share
         LocalApi.cpp
         Names.cpp
         DeviceInfo.cpp
+        DeviceInventory.cpp
         DeviceRisk.cpp
         ExposureCheck.cpp
         SecurityChecks.cpp

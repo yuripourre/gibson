@@ -95,7 +95,7 @@ dev: build
 # stopped). gibson-desktop.ini tells gibson-desktop, which starts at login
 # without MSYS2's PATH, where Gibson's DLLs and MSYS2's bash are.
 install-files: $(if $(PREBUILT),,build)
-	install -d $(BIN_DIR) $(PREFIX)/share/gibson/icons $(PREFIX)/share/gibson/services $(PREFIX)/share/gibson/checks $(PREFIX)/share/gibson/update
+	install -d $(BIN_DIR) $(PREFIX)/share/gibson/icons $(PREFIX)/share/gibson/services $(PREFIX)/share/gibson/checks $(PREFIX)/share/gibson/devices $(PREFIX)/share/gibson/update
 	@os=`uname -s`; \
 	if echo "$$os" | grep -Eq 'MINGW|MSYS|CYGWIN'; then \
 		for f in gibson gibson-attach gibson-gen gibson-desktop; do \
@@ -112,7 +112,8 @@ install-files: $(if $(PREBUILT),,build)
 		if [ -z "$(HEADLESS_ON)" ]; then install -m 755 $(BUILD_DIR)/gibson $(BIN_DIR)/gibson || exit 1; fi; \
 		install -m 755 $(BUILD_DIR)/gibson-headless $(BIN_DIR)/gibson-headless && \
 		install -m 755 $(BUILD_DIR)/gibson-attach $(BIN_DIR)/gibson-attach && \
-		install -m 755 $(BUILD_DIR)/gibson-gen $(BIN_DIR)/gibson-gen || exit 1; \
+		install -m 755 $(BUILD_DIR)/gibson-gen $(BIN_DIR)/gibson-gen && \
+		install -m 755 $(BUILD_DIR)/gibson-audit $(BIN_DIR)/gibson-audit || exit 1; \
 	fi
 	install -m 755 scripts/gen-dispatch $(BIN_DIR)/gen-dispatch
 	install -m 755 scripts/gibson-run $(BIN_DIR)/gibson-run
@@ -134,6 +135,7 @@ install-files: $(if $(PREBUILT),,build)
 	install -m 644 data/icons/*.svg data/icons/*.glb $(PREFIX)/share/gibson/icons/
 	install -m 644 data/services/*.ini $(PREFIX)/share/gibson/services/
 	install -m 644 data/checks/*.json data/checks/README.md $(PREFIX)/share/gibson/checks/
+	install -m 644 data/devices/*.json data/devices/README.md $(PREFIX)/share/gibson/devices/
 	install -m 755 data/update/apply-update.sh $(PREFIX)/share/gibson/update/apply-update.sh
 	@# Where the source is, for Update Gibson There; as C:/... on Windows, where Gibson is not an MSYS program.
 	@os=`uname -s`; \

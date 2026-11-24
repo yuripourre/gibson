@@ -97,6 +97,7 @@ set(GIBSON_SHARE_TESTS
     share/DeviceInfoTest.cpp
     share/ExposureCheckTest.cpp
     share/SecurityChecksTest.cpp
+    share/DeviceInventoryTest.cpp
     share/PeerTableTest.cpp
     share/PlatformTest.cpp
     share/PluginTest.cpp

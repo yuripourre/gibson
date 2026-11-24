@@ -2,6 +2,7 @@
 
 #include "AppContext.h"
 #include "DeviceInfo.h"
+#include "DeviceInventory.h"
 #include "DeviceRisk.h"
 #include "FrameLoop.h"
 #include "NeighbourScan.h"
@@ -258,6 +259,17 @@ namespace Gibson
 
     void NetworkDevicesFeed::Show(std::vector<NetworkDevice> devices)
     {
+        // Your own notes (data/devices/*.json) lay over what was found, so a
+        // device with no model still gets one for the version checks to match.
+        if (!m_inventoryLoaded)
+        {
+            m_inventory = LoadInventory(InventoryFolders());
+            m_inventoryLoaded = true;
+        }
+        for (NetworkDevice& device : devices)
+        {
+            ApplyInventory(m_inventory, device);
+        }
         // The other Gibsons have islands of their own, with all their interfaces.
         if (m_app.sharing != nullptr)
         {

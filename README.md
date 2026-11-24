@@ -676,7 +676,12 @@ computer: none of it is sent to paired computers.
   the CVE id with a CPE 2.3 name and an NVD-style version range, so the set grows
   by dropping a file in — see `data/checks/README.md`. A check can only read
   facts the standard way (a port, a banner, a version the device gives up without
-  a login); it can never send a payload.
+  a login); it can never send a payload. From a terminal, `gibson-audit` does the
+  same (`gibson-audit list` shows the loaded checks, `gibson-audit` runs them,
+  `gibson-audit devices` lists what is on the network). Label your devices in
+  `data/devices/*.json` (your own in `~/.config/gibson/devices/`) so a device
+  that does not announce its model still gets one for the checks to match — see
+  `data/devices/README.md`.
 - **Check This Device** (right-click a device on the bank) tries 40 TCP ports
   of it from this computer, 16 at a time, each connection closed at once, and
   says what each open one is: expected for what the device looks like (casting
