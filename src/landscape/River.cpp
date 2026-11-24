@@ -14,8 +14,6 @@ namespace Gibson
         constexpr float RiverGap = 21.5f;
         constexpr double StillRate = 32 * 1024;
         constexpr float LabelHeight = 0.28f;
-        // The rates' labels, this far past the far bank.
-        constexpr float RateLabelGap = 0.45f;
         // Link posts, in front of the near bank.
         constexpr float LinkGap = 0.9f;
         constexpr float FirstLink = 5;
@@ -27,6 +25,8 @@ namespace Gibson
         // A channel wide enough for both lanes in flood, so the banks (and
         // the wall behind) stay put whatever the traffic.
         constexpr float Bed = 2 * MaxLane + LaneGap + 0.9f;
+        // The rates' labels: this far past the far (upload) lane's water, whatever its width.
+        constexpr float RateLabelWaterGap = 0.3f;
     }
 
     float LaneWidth(double rate)
@@ -81,8 +81,9 @@ namespace Gibson
             errors += link.errors;
             drops += link.drops;
         }
-        // On the far bank: the near one has the lamp posts, the devices and the Wi-Fi masts.
-        const float labelZ = zr - Bed / 2 - RateLabelGap;
+        // Just past the far lane's water, following it as traffic widens it: the near
+        // bank has the lamp posts, the devices and the Wi-Fi masts.
+        const float labelZ = zUp - lanes.upWidth / 2 - RateLabelWaterGap;
         out.labels.push_back({"↓ " + RateText(s.rxRate), ox - 3, labelZ, LabelHeight, TextColorsFor(dark).down, 1});
         out.labels.push_back({"↑ " + RateText(s.txRate), ox + 3, labelZ, LabelHeight, TextColorsFor(dark).up, 1});
         out.boxes.push_back({{ox - reach, 0, zr - Bed / 2}, {ox + reach, 0.25f, zr + Bed / 2},

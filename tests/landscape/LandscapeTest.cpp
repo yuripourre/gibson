@@ -609,10 +609,19 @@ namespace Gibson
         // Upload runs the other way.
         EXPECT_GT(out.flows[2].segment[0], out.flows[2].segment[2]);
         EXPECT_EQ(Texts(out), (std::vector<std::string>{"↓ 2.0 MB/s", "↑ quiet"}));
-        // The rates lie on the far bank, clear of the near bank's posts, devices and masts.
-        for (const LandLabel& label : out.labels)
+        // The rates stand just past the far lane's water, quiet or in flood, inside the bed
+        // and clear of the near bank's posts, devices and masts.
+        for (const float rate : {0.0, 1e12})
         {
-            EXPECT_LT(label.z, RiverFarEdge(Here));
+            LandGeometry river;
+            BuildRiver(Here, {LaneWidth(rate), LaneWidth(rate), 0, 0}, snapshot, 0, true, river);
+            const float upOuter = river.flows[2].segment[1] - river.flows[2].params[0] / 2;
+            for (const LandLabel& label : river.labels)
+            {
+                EXPECT_LT(label.z, upOuter) << rate;
+                EXPECT_GT(label.z, upOuter - 0.5f) << rate;
+                EXPECT_GT(label.z, RiverFarEdge(Here)) << rate;
+            }
         }
         EXPECT_LT(back, Here.oz);
         EXPECT_FLOAT_EQ(back, RiverFarEdge(Here));
@@ -626,7 +635,9 @@ namespace Gibson
         const float floodBack = BuildRiver(Here, {LaneWidth(1e12), LaneWidth(1e12), 9, 9}, {}, 0, true, flood);
         EXPECT_FLOAT_EQ(quietBack, floodBack);
         EXPECT_FLOAT_EQ(quiet.flows[0].params[0], flood.flows[0].params[0]);
-        EXPECT_FLOAT_EQ(quiet.labels[0].z, flood.labels[0].z);
+        // The rates follow the far lane out as it widens, but stay inside the channel.
+        EXPECT_LT(flood.labels[0].z, quiet.labels[0].z);
+        EXPECT_GT(flood.labels[0].z, quietBack);
         // The lanes in flood still fit the channel.
         const float bank = flood.flows[0].segment[1] + flood.flows[0].params[0] / 2;
         EXPECT_LE(flood.flows[1].segment[1] + flood.flows[1].params[0] / 2, bank);
