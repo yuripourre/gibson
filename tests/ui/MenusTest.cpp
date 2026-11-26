@@ -106,6 +106,37 @@ namespace Gibson
         EXPECT_TRUE(has(FloorMenu(context), "Stop Remote _Commands"));
     }
 
+    TEST(FloorMenu, OffersHeadlessOnlyOnTheDesktop)
+    {
+        FloorContext absent{true, false, false};
+        for (const std::string& action : Actions(FloorMenu(absent)))
+        {
+            EXPECT_NE(action, "headless-only");
+        }
+        FloorContext context{true, false, false};
+        context.canGoHeadless = true;
+        bool found = false;
+        for (const auto& section : FloorMenu(context))
+        {
+            for (const auto& item : section)
+            {
+                if (item.action == "headless-only")
+                {
+                    EXPECT_EQ(item.label, "Run _Headless Only");
+                    found = true;
+                }
+            }
+        }
+        EXPECT_TRUE(found);
+        // A room has no such handover, even when the desktop could.
+        FloorContext room{false, false, false};
+        room.canGoHeadless = true;
+        for (const std::string& action : Actions(FloorMenu(room)))
+        {
+            EXPECT_NE(action, "headless-only");
+        }
+    }
+
     TEST(FloorMenu, TheWorldTogglesLowPower)
     {
         auto label = [](bool on) {

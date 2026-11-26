@@ -44,6 +44,17 @@ namespace Gibson
     // shell cannot (it is gone, or the extension predates UpdateNotification).
     void UpdateNotification(uint32_t id, const std::string& title, const std::string& body, std::function<void(bool updated)> done);
 
+    // Asks the extension to leave the desktop down (`on`) or to launch it again.
+    // `done` gets false when the shell cannot (the extension that knows this is
+    // loaded at the next login).
+    void SetHeadlessOnly(bool on, std::function<void(bool accepted)> done);
+
+    // `systemctl --user start` or `stop` of gibson-headless.service. Starting is
+    // false only when the unit was never installed: a start that exits because
+    // this desktop still holds the share lock still counts, and the unit retries
+    // once this process quits. Stopping is false when systemctl cannot.
+    bool HeadlessUserService(bool start);
+
     // Calls `chosen` when a button of a notification is pressed.
     class NotificationWatch
     {

@@ -140,6 +140,20 @@ namespace Gibson
         EXPECT_FALSE(Config::Parse(*Config::WithLowPower(*on, false), Defaults(), "/h").lowPower);
     }
 
+    TEST(Config, RemembersHeadlessOnly)
+    {
+        EXPECT_FALSE(Config::Parse("", Defaults(), "/h").headlessOnly);
+        const auto on = Config::WithHeadlessOnly("[gibson]\nsharing=true\n", true);
+        ASSERT_TRUE(on);
+        const Config config = Config::Parse(*on, Defaults(), "/h");
+        EXPECT_TRUE(config.headlessOnly);
+        EXPECT_TRUE(config.sharing);
+        const auto off = Config::WithHeadlessOnly(*on, false);
+        ASSERT_TRUE(off);
+        EXPECT_FALSE(Config::Parse(*off, Defaults(), "/h").headlessOnly);
+        EXPECT_TRUE(Config::Parse(*off, Defaults(), "/h").sharing);
+    }
+
     TEST(Config, RemembersWhetherFiguresRoam)
     {
         EXPECT_TRUE(Config::Parse("", Defaults(), "/home/someone").figuresRoam);

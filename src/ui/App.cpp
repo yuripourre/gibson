@@ -28,6 +28,12 @@
 
 namespace Gibson
 {
+    namespace
+    {
+        // The confirm button of the headless-only alert; the first button cancels.
+        constexpr int HeadlessConfirmButton = 1;
+    }
+
     AppContext::AppContext(Options options)
         : options{std::move(options)}
         , config{Config::Load()}
@@ -173,6 +179,16 @@ namespace Gibson
             m_app.frames->Ambient();
             m_app.frames->Invalidate();
         });
+        m_actions.Add("headless-only", [this](const std::string&) {
+            ShowAlert(m_app.window ? m_app.window->Gtk() : nullptr, "Run headless only?",
+                "This computer stays on the network with no desktop, and the wallpaper comes back. Bring the desktop back with: gibson --desktop",
+                {"Cancel", "Run Headless Only"}, nullptr, [this](int chosen) {
+                    if (chosen == HeadlessConfirmButton)
+                    {
+                        GoHeadless();
+                    }
+                });
+        });
         m_devices = std::make_unique<NetworkDevicesFeed>(m_app);
         m_actions.Add("toggle-network-devices", [this](const std::string&) {
             const bool on = !m_app.config.scanDevices;
@@ -256,6 +272,47 @@ namespace Gibson
         // After sharing has started, so the other Gibsons are known and left out.
         m_devices->SetOn(m_app.config.scanDevices);
         m_wifi->SetOn(m_app.config.scanWifi);
+    }
+
+    void App::GoHeadless()
+    {
+        auto tell = [this](const char* title, const char* detail) {
+            ShowAlert(m_app.window ? m_app.window->Gtk() : nullptr, title, detail, {"Close"}, nullptr, [](int) {});
+        };
+        if (!Config::SaveHeadlessOnly(true))
+        {
+            std::cerr << "cannot save headless-only to gibson.conf" << std::endl;
+            tell("Could not remember this", "headless-only could not be written to gibson.conf.");
+            return;
+        }
+        m_app.config.headlessOnly = true;
+        auto revert = [this]() {
+            if (!Config::SaveHeadlessOnly(false))
+            {
+                std::cerr << "cannot clear headless-only in gibson.conf" << std::endl;
+            }
+            m_app.config.headlessOnly = false;
+        };
+        if (!HeadlessUserService(true))
+        {
+            revert();
+            tell("Headless Gibson is not installed", "Run make install-headless once, then try again.");
+            return;
+        }
+        SetHeadlessOnly(true, [this, revert](bool accepted) {
+            if (!accepted)
+            {
+                revert();
+                ShowAlert(m_app.window ? m_app.window->Gtk() : nullptr, "The desktop cannot step aside yet",
+                    "Log out and back in once, so the Gibson extension loads this, then try again.", {"Close"}, nullptr, [](int) {});
+                return;
+            }
+            GtkApplication* application = m_app.window ? gtk_window_get_application(m_app.window->Gtk()) : nullptr;
+            if (application != nullptr)
+            {
+                g_application_quit(G_APPLICATION(application));
+            }
+        });
     }
 
     App::~App()

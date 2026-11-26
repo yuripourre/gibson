@@ -231,6 +231,16 @@ namespace Gibson
         return SaveBool("low-power", on);
     }
 
+    std::optional<std::string> Config::WithHeadlessOnly(const std::string& data, bool on)
+    {
+        return WithBool(data, "headless-only", on);
+    }
+
+    bool Config::SaveHeadlessOnly(bool on)
+    {
+        return SaveBool("headless-only", on);
+    }
+
     bool Config::SaveWindowPreviews(bool shown)
     {
         return SaveBool("window-previews", shown);
@@ -365,6 +375,13 @@ namespace Gibson
         if (!error)
         {
             config.lowPower = lowPower;
+        }
+        g_clear_error(&error);
+
+        const gboolean headlessOnly = g_key_file_get_boolean(file, "gibson", "headless-only", &error);
+        if (!error)
+        {
+            config.headlessOnly = headlessOnly;
         }
         g_clear_error(&error);
         if (config.lowPower)

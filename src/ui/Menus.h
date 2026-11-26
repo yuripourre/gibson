@@ -37,6 +37,9 @@ namespace Gibson
         // The network's devices, and the Wi-Fi networks, are showing.
         bool devicesOn{};
         bool wifiOn{};
+        // This is the desktop instance with sharing on, so it can hand the machine to
+        // gibson-headless (not a windowed one, and not Windows).
+        bool canGoHeadless{};
     };
 
     // The floor's menu: adding things to the world, or acting on the folder.

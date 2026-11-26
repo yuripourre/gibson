@@ -396,6 +396,14 @@ one Gibson of a user shares at a time: while the desktop Gibson runs,
 `gibson-headless` waits and tries again every ten seconds. `make uninstall`
 removes the service too.
 
+**From a computer that has the desktop.** Right-click the floor and choose Run
+Headless Only. That writes `headless-only=true`, starts the user service, and
+tells the extension not to bring the window back, so the wallpaper returns and
+the other computers still see this one. It needs `make install-headless` to
+have been run once, and one new login after `extension.js` changes (GNOME loads
+the extension at login; until then the item stays on the desktop and says so).
+Bring the desktop back with `gibson --desktop`.
+
 ### A Mac
 
 macOS runs the headless Gibson only (`gibson-headless`, `gibson-gen`,

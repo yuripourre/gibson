@@ -22,6 +22,10 @@ namespace Gibson
             }
             menu[1].push_back({context.figuresRoam ? "Stop Figures Ro_aming" : "Let Figures Ro_am", "toggle-figure-roaming"});
             menu[1].push_back({context.lowPower ? "Leave _Low Power Mode" : "Use _Low Power Mode", "toggle-low-power"});
+            if (context.canGoHeadless)
+            {
+                menu[1].push_back({"Run _Headless Only", "headless-only"});
+            }
             menu[1].push_back({context.stocksOn ? "Hide _Stocks" : "Show _Stocks", "toggle-stocks"});
             menu[1].push_back({context.devicesOn ? "Hide Network _Devices" : "Show Network _Devices", "toggle-network-devices"});
             if (context.devicesOn)

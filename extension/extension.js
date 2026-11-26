@@ -58,6 +58,9 @@ const SHELL_IFACE = `
       <arg type="s" name="body" direction="in"/>
       <arg type="b" name="updated" direction="out"/>
     </method>
+    <method name="SetHeadlessOnly">
+      <arg type="b" name="on" direction="in"/>
+    </method>
     <signal name="WindowsChanged"/>
     <signal name="NotificationAction">
       <arg type="u" name="id"/>
@@ -82,6 +85,7 @@ const WINDOW_SIGNALS = [
 export default class GibsonExtension extends Extension {
     enable() {
         this._enabled = true;
+        this._headlessOnly = this._readHeadlessOnly();
         this._paused = null;
         this._checkId = 0;
         this._restartId = 0;
@@ -142,10 +146,38 @@ export default class GibsonExtension extends Extension {
             FocusApp: appId => this._focusApp(appId),
             Notify: (title, body, actions) => this._notify(title, body, actions),
             UpdateNotification: (id, title, body) => this._updateNotification(id, title, body),
+            SetHeadlessOnly: on => this._setHeadlessOnly(on),
         });
         this._dbus.export(Gio.DBus.session, SHELL_PATH);
 
-        this._launch();
+        if (!this._headlessOnly)
+            this._launch();
+    }
+
+    // headless-only in ~/.config/gibson/gibson.conf: the desktop stays down.
+    _readHeadlessOnly() {
+        try {
+            const file = new GLib.KeyFile();
+            const path = GLib.build_filenamev([GLib.get_user_config_dir(), 'gibson', 'gibson.conf']);
+            file.load_from_file(path, GLib.KeyFileFlags.NONE);
+            return file.get_boolean('gibson', 'headless-only');
+        } catch {
+            return false;
+        }
+    }
+
+    _setHeadlessOnly(on) {
+        this._headlessOnly = on;
+        if (this._restartId) {
+            GLib.source_remove(this._restartId);
+            this._restartId = 0;
+        }
+        // A process still exiting relaunches from its wait handler once the flag
+        // is clear. Starting another while it is alive would run two.
+        if (!on && !this._process)
+            this._launch();
+        else
+            this._updateCovers();
     }
 
     disable() {
@@ -197,6 +229,8 @@ export default class GibsonExtension extends Extension {
     }
 
     _launch() {
+        if (!this._enabled || this._headlessOnly)
+            return;
         const binary = this._binary();
         if (!binary) {
             console.error('Gibson: binary not found (run `make install`)');
@@ -247,8 +281,10 @@ export default class GibsonExtension extends Extension {
             this._client = null;
             this._desktopWindow = null;
             this._shownWindow = null;
-            if (!this._enabled)
+            if (!this._enabled || this._headlessOnly) {
+                this._updateCovers();
                 return;
+            }
             if ((GLib.get_monotonic_time() - started) / 1e6 > HEALTHY_RUN_SECONDS)
                 this._restartDelay = MIN_RESTART_DELAY;
             this._scheduleRestart();
@@ -257,7 +293,7 @@ export default class GibsonExtension extends Extension {
     }
 
     _scheduleRestart() {
-        if (this._restartId || !this._enabled)
+        if (this._restartId || !this._enabled || this._headlessOnly)
             return;
         const delay = this._restartDelay;
         this._restartDelay = Math.min(MAX_RESTART_DELAY, this._restartDelay * 2);

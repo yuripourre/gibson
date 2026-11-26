@@ -4,8 +4,11 @@
 //                          on Windows gibson-desktop launches it, and it pins itself)
 //   gibson --windowed      run in a normal window (development)
 //   gibson --root=PATH     show PATH instead of the configured folder
+//   gibson --desktop       leave headless-only and ask the extension to show the desktop again
 
 #include "App.h"
+#include "Config.h"
+#include "ShellBridge.h"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -125,8 +128,57 @@ namespace
     }
 }
 
+#ifndef _WIN32
+// Clears headless-only, stops gibson-headless, and asks the extension to launch
+// the desktop. Does nothing when the desktop was not standing aside. Does not
+// open a window: only a client the extension spawned can be the desktop.
+int ResumeDesktop()
+{
+    if (!Gibson::Config::Load().headlessOnly)
+    {
+        return 0;
+    }
+    if (!Gibson::Config::SaveHeadlessOnly(false))
+    {
+        std::cerr << "cannot clear headless-only in gibson.conf" << std::endl;
+        return 1;
+    }
+    if (!Gibson::HeadlessUserService(false))
+    {
+        std::cerr << "could not stop gibson-headless; the desktop may be unable to share until it stops" << std::endl;
+    }
+    GMainLoop* loop = g_main_loop_new(nullptr, FALSE);
+    bool accepted = false;
+    Gibson::SetHeadlessOnly(false, [&](bool ok) {
+        accepted = ok;
+        g_main_loop_quit(loop);
+    });
+    g_main_loop_run(loop);
+    g_main_loop_unref(loop);
+    if (!accepted)
+    {
+        std::cerr << "the desktop extension did not answer; log out and back in to bring the desktop back" << std::endl;
+        return 1;
+    }
+    return 0;
+}
+#endif
+
 int main(int argc, char** argv)
 {
+    for (int i = 1; i < argc; ++i)
+    {
+        if (std::strcmp(argv[i], "--desktop") == 0)
+        {
+#ifdef _WIN32
+            std::cerr << "gibson --desktop is for the GNOME desktop" << std::endl;
+            return 1;
+#else
+            return ResumeDesktop();
+#endif
+        }
+    }
+
     PreferIntegratedGpu();
 
     std::vector<char*> remaining{argv[0]};

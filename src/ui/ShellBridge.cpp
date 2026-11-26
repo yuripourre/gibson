@@ -8,6 +8,7 @@
 #include <iostream>
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace Gibson
 {
@@ -65,6 +66,50 @@ namespace Gibson
                 },
                 new Reply{std::move(reply)});
 #endif
+        }
+
+        constexpr const char* HeadlessUnit = "gibson-headless.service";
+
+        // Runs systemctl --user. `stdoutText` is filled when asked (the caller frees it).
+        bool RunSystemctl(const std::vector<const char*>& args, char** stdoutText)
+        {
+            std::vector<const char*> argv{"systemctl", "--user"};
+            argv.insert(argv.end(), args.begin(), args.end());
+            argv.push_back(nullptr);
+            g_autoptr(GError) error = nullptr;
+            const auto flags = static_cast<GSubprocessFlags>(
+                (stdoutText != nullptr ? G_SUBPROCESS_FLAGS_STDOUT_PIPE : G_SUBPROCESS_FLAGS_STDOUT_SILENCE) | G_SUBPROCESS_FLAGS_STDERR_SILENCE);
+            g_autoptr(GSubprocess) process = g_subprocess_newv(argv.data(), flags, &error);
+            if (process == nullptr)
+            {
+                std::cerr << "cannot run systemctl: " << (error ? error->message : "unknown") << std::endl;
+                return false;
+            }
+            if (stdoutText != nullptr)
+            {
+                if (!g_subprocess_communicate_utf8(process, nullptr, nullptr, stdoutText, nullptr, &error))
+                {
+                    std::cerr << "systemctl --user: " << (error ? error->message : "failed") << std::endl;
+                    return false;
+                }
+                return g_subprocess_get_successful(process);
+            }
+            if (!g_subprocess_wait_check(process, nullptr, &error))
+            {
+                std::cerr << "systemctl --user: " << (error ? error->message : "failed") << std::endl;
+                return false;
+            }
+            return true;
+        }
+
+        bool HeadlessUnitLoaded()
+        {
+            g_autofree char* state = nullptr;
+            if (!RunSystemctl({"show", "-p", "LoadState", "--value", HeadlessUnit}, &state) || state == nullptr)
+            {
+                return false;
+            }
+            return g_strcmp0(g_strstrip(state), "loaded") == 0;
         }
     }
 
@@ -219,6 +264,44 @@ namespace Gibson
             g_variant_get(reply, "(u)", &id);
             done(true, id);
         });
+    }
+
+    void SetHeadlessOnly(bool on, std::function<void(bool)> done)
+    {
+#ifdef _WIN32
+        (void)on;
+        Later([done = std::move(done)]() { done(false); });
+        return;
+#endif
+        CallShell("SetHeadlessOnly", g_variant_new("(b)", on ? TRUE : FALSE), [done = std::move(done)](GVariant*, const char* error) {
+            if (error)
+            {
+                std::cerr << "cannot set headless-only (" << error << "); the extension that can is loaded at the next login" << std::endl;
+            }
+            done(error == nullptr);
+        });
+    }
+
+    bool HeadlessUserService(bool start)
+    {
+#ifdef _WIN32
+        (void)start;
+        return false;
+#else
+        if (start && !HeadlessUnitLoaded())
+        {
+            std::cerr << HeadlessUnit << " is not installed (run make install-headless once)" << std::endl;
+            return false;
+        }
+        const bool ran = RunSystemctl({start ? "start" : "stop", HeadlessUnit}, nullptr);
+        if (!ran && start)
+        {
+            // The desktop still holds the share lock, so the service exits and retries.
+            std::cerr << "gibson-headless did not stay up; it retries once this desktop quits" << std::endl;
+            return true;
+        }
+        return ran;
+#endif
     }
 
     void UpdateNotification(uint32_t id, const std::string& title, const std::string& body, std::function<void(bool)> done)
