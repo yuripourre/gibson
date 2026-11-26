@@ -109,6 +109,11 @@ namespace Gibson
         return menu;
     }
 
+    Menu ShowMenu()
+    {
+        return {{{"_Stop Showing", "show-stop"}}};
+    }
+
     Menu CpuMenu(bool hasModel)
     {
         MenuSection section;

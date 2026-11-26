@@ -351,6 +351,20 @@ namespace Gibson
         return static_cast<uint16_t>(port);
     }
 
+    Fields EncodeShow(bool on)
+    {
+        return {"SHOW", on ? "1" : "0"};
+    }
+
+    std::optional<bool> ParseShow(const Fields& fields)
+    {
+        if (fields.size() != 2 || fields[0] != "SHOW" || (fields[1] != "0" && fields[1] != "1"))
+        {
+            return std::nullopt;
+        }
+        return fields[1] == "1";
+    }
+
     Fields EncodePrismModel(const std::string& key)
     {
         if (key.empty())

@@ -308,16 +308,17 @@ namespace Gibson
         // While dragging: the door or room under the pointer says whether it
         // takes the drop (a refusal shows the "no drop" cursor).
         auto over = +[](GtkDropTarget* target, double x, double y, gpointer data) -> GdkDragAction {
-            int count = 0;
+            std::vector<std::string> items;
             if (const GValue* value = gtk_drop_target_get_value(target); value && G_VALUE_HOLDS(value, GDK_TYPE_FILE_LIST))
             {
                 for (GSList* l = static_cast<GSList*>(g_value_get_boxed(value)); l; l = l->next)
                 {
-                    ++count;
+                    g_autofree char* uri = g_file_get_uri(G_FILE(l->data));
+                    items.emplace_back(uri);
                 }
             }
             const auto& callback = Self(data)->m_callbacks.dragOver;
-            const bool takes = !callback || callback(x, y, count);
+            const bool takes = !callback || callback(x, y, items);
             return takes ? static_cast<GdkDragAction>(GDK_ACTION_COPY) : static_cast<GdkDragAction>(0);
         };
         g_signal_connect(drop, "enter", G_CALLBACK(over), this);

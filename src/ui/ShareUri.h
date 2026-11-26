@@ -46,6 +46,11 @@ namespace Gibson
     bool IsWorkerUri(const std::string& uri);
     std::optional<WorkerRef> ParseWorkerUri(const std::string& uri);
 
+    // The screen on a computer that shows pictures: gibson-show://<fingerprint>.
+    bool IsShowUri(const std::string& uri);
+    std::optional<std::string> ParseShowUri(const std::string& uri);
+    std::string MakeShowUri(const std::string& fingerprint);
+
     // The path's segments, decoded.
     std::vector<std::string> ShareSegments(const std::string& path);
 }

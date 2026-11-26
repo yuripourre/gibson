@@ -22,8 +22,18 @@ namespace Gibson
     // has told nothing. All of it answers to the door's address (`target`).
     // A port's model that roams walks as `roam` says. `prismModel`, the model
     // the computer chose, stands on its CPU prism.
+    // A drag over the screen that shows pictures: whether the pointer is on it,
+    // whether the drop would be taken, and what to say.
+    struct ShowDrag
+    {
+        bool over{};
+        bool welcome{};
+        std::string hint;
+    };
+
     // `links` off (low power mode) leaves its network interfaces out.
+    // `dragging` lights the screen while a picture is held over it.
     void BuildIsland(const PeerView& peer, float x, float z, bool lit, const std::string& target, const std::string& detail, const Signals& signals,
         bool dark, const ServiceCatalog* services, LandGeometry& out, const ModelRoam& roam = {}, const std::shared_ptr<const ModelMesh>& prismModel = nullptr,
-        bool links = true);
+        bool links = true, const ShowDrag& dragging = {});
 }

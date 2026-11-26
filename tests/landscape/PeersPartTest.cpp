@@ -1087,4 +1087,43 @@ namespace Gibson
         // Taller than wide, standing on the floor.
         EXPECT_GT(llama->size.y, llama->size.x);
     }
+
+    TEST(ShowScreen, ALitIslandWithShowGrowsAScreen)
+    {
+        PeerView peer = Peer("b", "Bob", PeerState::Online, true);
+        peer.show = true;
+        const std::string uri = std::string(ShowScheme) + peer.fingerprint;
+        auto screen = [](const LandGeometry& out, const std::string& want) {
+            return std::find_if(out.boxes.begin(), out.boxes.end(), [&](const LandBox& box) { return box.pick.uri == want; });
+        };
+        LandGeometry shown;
+        BuildIsland(peer, 0, 0, true, "gibson://b", "", SignalsFor(true), true, nullptr, shown);
+        const auto box = screen(shown, uri);
+        ASSERT_NE(box, shown.boxes.end());
+        EXPECT_EQ(box->pick.title, "Bob");
+        EXPECT_GT(box->min.x, 0);
+        EXPECT_FLOAT_EQ(box->min.y, IslandScale().padHeight);
+        EXPECT_NE(box->pick.detail.find("Right-click to stop showing"), std::string::npos);
+
+        LandGeometry dark;
+        BuildIsland(peer, 0, 0, false, "", "", SignalsFor(true), true, nullptr, dark);
+        EXPECT_EQ(screen(dark, uri), dark.boxes.end());
+
+        peer.show = false;
+        LandGeometry plain;
+        BuildIsland(peer, 0, 0, true, "gibson://b", "", SignalsFor(true), true, nullptr, plain);
+        EXPECT_EQ(screen(plain, uri), plain.boxes.end());
+
+        peer.show = true;
+        ShowDrag dragging;
+        dragging.over = true;
+        dragging.welcome = true;
+        dragging.hint = "Show 2 files";
+        LandGeometry glowing;
+        BuildIsland(peer, 0, 0, true, "gibson://b", "", SignalsFor(true), true, nullptr, glowing, {}, nullptr, true, dragging);
+        const auto glowingBox = screen(glowing, uri);
+        ASSERT_NE(glowingBox, glowing.boxes.end());
+        EXPECT_EQ(glowingBox->pick.detail, "Show 2 files");
+        EXPECT_TRUE(std::any_of(glowing.labels.begin(), glowing.labels.end(), [](const LandLabel& label) { return label.text == "Show 2 files"; }));
+    }
 }

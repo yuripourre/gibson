@@ -394,4 +394,9 @@ namespace Gibson
     {
         EXPECT_EQ(Actions(RemoteCommandMenu()), (std::vector<std::string>{"open"}));
     }
+
+    TEST(ShowMenu, StopsTheShowing)
+    {
+        EXPECT_EQ(Actions(ShowMenu()), (std::vector<std::string>{"show-stop"}));
+    }
 }

@@ -62,6 +62,9 @@ namespace Gibson
     // (peer-cpu-model-set; it must allow remote commands), or have it taken off.
     Menu DoorMenu(const DoorContext& context);
 
+    // The screen on a computer that shows pictures: stop the one this computer started.
+    Menu ShowMenu();
+
     // This computer's CPU prism: a model to stand on it, or back to a plain one.
     Menu CpuMenu(bool hasModel);
 

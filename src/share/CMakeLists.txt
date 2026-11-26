@@ -49,6 +49,7 @@ gibson_package(share
         SelfStats.cpp
         SendPlan.cpp
         SendQueues.cpp
+        Show.cpp
         ShareSetup.cpp
         ShareClient.cpp
         ShareFolderWatch.cpp
@@ -69,6 +70,7 @@ gibson_package(share
         handlers/GenHandler.cpp
         handlers/GenJobHandlers.cpp
         handlers/PrismHandlers.cpp
+        handlers/ShowHandler.cpp
         handlers/UpdateHandler.cpp
     DEPENDS
         gibson_model

@@ -39,6 +39,8 @@ namespace Gibson
         void OnReceived(const std::string& sender, int count, const std::string& folder);
         // A paired computer started a command here.
         void OnRemoteRun(const std::string& sender, const std::string& name);
+        // A paired computer is showing a picture or a video on this screen.
+        void OnShowing(const std::string& sender, const std::string& summary);
         // A paired computer started a generation job here (`job` tells it from
         // the others running beside it); its progress and its end update that
         // job's own notification.

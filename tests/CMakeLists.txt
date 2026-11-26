@@ -90,6 +90,7 @@ gibson_tests(attach
 set(GIBSON_SHARE_TESTS
     share/GenSlotsTest.cpp
     share/HostProbeTest.cpp
+    share/ShowTest.cpp
     share/WireTest.cpp
     share/NamesTest.cpp
     share/NeighbourParsersTest.cpp

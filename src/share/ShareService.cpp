@@ -74,13 +74,23 @@ namespace Gibson
         , m_discovery{[this](const Beacon& beacon, uint32_t address) { HandleBeacon(beacon, address); }}
         , m_controlServices{m_pool, m_links, m_stats, m_sends, MakePeerEvents()}
         , m_linkManager{m_controlServices, m_protocol.control, m_client, m_identity, m_folder}
-        , m_bulkServer{m_protocol.bulk, BulkServices{m_fs, m_book, m_folder, m_exec, m_sharedCommands, m_updates, m_gen, m_jobs, m_prism}, m_pool, [this](const BulkReceipt& receipt) { OnBulkReceived(receipt); }}
+        , m_bulkServer{m_protocol.bulk, BulkServices{m_fs, m_book, m_folder, m_exec, m_sharedCommands, m_updates, m_gen, m_jobs, m_prism, &m_show}, m_pool,
+              [this](const BulkReceipt& receipt) { OnBulkReceived(receipt); }}
     {
         MakeBuiltinProtocol(m_protocol, ProtocolParts{m_selfName, m_pairing, m_linkManager, m_bulkServer});
         AddPlugin(MakeExecPlugin());
         AddPlugin(MakeUpdatePlugin());
         AddPlugin(MakeGenPlugin());
         AddPlugin(MakePrismPlugin());
+        m_show.SetStarted([this](const std::string& peer, const std::string& summary) {
+            const std::string sender = m_book.NameOf(peer);
+            m_pool.Post([this, sender, summary] {
+                if (m_callbacks.showing)
+                {
+                    m_callbacks.showing(sender, summary);
+                }
+            });
+        });
         // From a connection's thread to the app's.
         m_prism.SetSetter([this](const std::string& peer, const std::string& key, std::vector<uint8_t> mesh) {
             const std::string sender = m_book.NameOf(peer);
@@ -278,6 +288,11 @@ namespace Gibson
             {
                 view.webPort = web->second;
             }
+            const auto show = m_peerShow.find(view.fingerprint);
+            if (show != m_peerShow.end() && view.paired)
+            {
+                view.show = show->second;
+            }
             const auto heat = m_peerCpuTemp.find(view.fingerprint);
             if (heat != m_peerCpuTemp.end() && view.paired)
             {
@@ -470,6 +485,18 @@ namespace Gibson
             if (known != port)
             {
                 known = port;
+                Publish();
+            }
+        };
+        events.show = [this](const std::string& fingerprint, bool on) {
+            if (!m_book.IsPaired(fingerprint))
+            {
+                return;
+            }
+            bool& known = m_peerShow[fingerprint];
+            if (known != on)
+            {
+                known = on;
                 Publish();
             }
         };
@@ -930,6 +957,26 @@ namespace Gibson
         }
     }
 
+    void ShareService::SetRemoteCommands(bool on)
+    {
+        m_exec.enabled = on;
+        RefreshShow();
+    }
+
+    void ShareService::SetHasDisplay(bool has)
+    {
+        m_hasDisplay = has;
+        RefreshShow();
+    }
+
+    void ShareService::RefreshShow()
+    {
+        if (m_running)
+        {
+            m_stats.SetShow(m_exec.enabled.load() && m_hasDisplay);
+        }
+    }
+
     // ---- Who is paired ----
 
     void ShareService::SaveBook()
@@ -949,6 +996,7 @@ namespace Gibson
         m_peerWorkers.erase(fingerprint);
         m_peerPortNames.erase(fingerprint);
         m_peerWebPort.erase(fingerprint);
+        m_peerShow.erase(fingerprint);
         m_peerCpuTemp.erase(fingerprint);
         m_peerLinks.erase(fingerprint);
         m_peerPrismModel.erase(fingerprint);

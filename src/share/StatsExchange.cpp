@@ -252,6 +252,29 @@ namespace Gibson
         return EncodeWebPort(m_webPort);
     }
 
+    void StatsExchange::SetShow(bool on)
+    {
+        {
+            std::lock_guard lock(m_mutex);
+            if (m_show == on)
+            {
+                return;
+            }
+            m_show = on;
+        }
+        m_links.SendToSubscribers(EncodeShow(on));
+    }
+
+    std::optional<Fields> StatsExchange::SharedShowFrame() const
+    {
+        std::lock_guard lock(m_mutex);
+        if (!m_show)
+        {
+            return std::nullopt;
+        }
+        return EncodeShow(true);
+    }
+
     std::optional<Fields> StatsExchange::SharedGenFrame() const
     {
         {

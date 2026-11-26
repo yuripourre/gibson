@@ -166,6 +166,30 @@ namespace Gibson
         return MakeShareUri(parent->fingerprint, parent->path.empty() ? name : parent->path + Slash + name);
     }
 
+    bool IsShowUri(const std::string& uri)
+    {
+        return g_str_has_prefix(uri.c_str(), ShowScheme);
+    }
+
+    std::optional<std::string> ParseShowUri(const std::string& uri)
+    {
+        if (!IsShowUri(uri))
+        {
+            return std::nullopt;
+        }
+        const std::string fingerprint = uri.substr(std::strlen(ShowScheme));
+        if (!ValidFingerprint(fingerprint))
+        {
+            return std::nullopt;
+        }
+        return fingerprint;
+    }
+
+    std::string MakeShowUri(const std::string& fingerprint)
+    {
+        return std::string(ShowScheme) + fingerprint;
+    }
+
     std::string ShareParentUri(const std::string& uri)
     {
         const auto ref = ParseShareUri(uri);

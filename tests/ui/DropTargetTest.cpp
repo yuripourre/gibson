@@ -1,5 +1,8 @@
 #include "DropTarget.h"
 
+#include "TempDir.h"
+#include "sharing/ShareFiles.h"
+
 #include <gtest/gtest.h>
 
 namespace Gibson
@@ -56,5 +59,56 @@ namespace Gibson
         EXPECT_EQ(DropHint(Peer(PeerState::Online, false), false, 2), "Pair first");
         EXPECT_EQ(DropHint(Peer(PeerState::Off, true), false, 2), "Cannot send now");
         EXPECT_EQ(DropHint(Peer(PeerState::Online, true, true), false, 2), "Already here");
+    }
+
+    TEST(DecideDrop, AScreenTakesImagesInsteadOfTheDoor)
+    {
+        const PeerView peer = Peer(PeerState::Online, true);
+        const DropDecision decision = DecideDrop(&peer, "room", true);
+        EXPECT_EQ(decision.kind, DropKind::Show);
+        EXPECT_EQ(decision.fingerprint, "f");
+        EXPECT_TRUE(decision.screen);
+        EXPECT_FALSE(DecideDrop(&peer, {}).screen);
+    }
+
+    TEST(DecideDrop, AScreenThatCannotShowRefuses)
+    {
+        for (const PeerView& peer : {Peer(PeerState::Online, false), Peer(PeerState::Off, true), Peer(PeerState::Online, true, true)})
+        {
+            const DropDecision decision = DecideDrop(&peer, "room", true);
+            EXPECT_EQ(decision.kind, DropKind::Refused);
+            EXPECT_TRUE(decision.screen);
+            EXPECT_EQ(decision.fingerprint, "f");
+        }
+        const DropDecision missing = DecideDrop(nullptr, "room", true);
+        EXPECT_EQ(missing.kind, DropKind::Refused);
+        EXPECT_TRUE(missing.screen);
+        EXPECT_TRUE(missing.fingerprint.empty());
+    }
+
+    TEST(ShowHint, SaysWhatADropWouldShowOrWhyNot)
+    {
+        const PeerView online = Peer(PeerState::Online, true);
+        EXPECT_EQ(ShowHint(online, true, 0, true), "Drop to show");
+        EXPECT_EQ(ShowHint(online, true, 1, true), "Show 1 file");
+        EXPECT_EQ(ShowHint(online, true, 2, true), "Show 2 files");
+        EXPECT_EQ(ShowHint(online, false, 2, false), "Images and videos");
+        EXPECT_EQ(ShowHint(Peer(PeerState::Online, true, true), false, 1, true), "Already here");
+        EXPECT_EQ(ShowHint(Peer(PeerState::Online, false), false, 1, true), "Pair first");
+        EXPECT_EQ(ShowHint(Peer(PeerState::Off, true), false, 1, true), "Cannot show now");
+    }
+
+    TEST(ShowableDrop, OnlyRegularImageAndVideoFiles)
+    {
+        EXPECT_TRUE(ShowableDrop({}));
+        TestSupport::TempDir dir;
+        dir.MakeFile("photo.png", "x");
+        dir.MakeFile("clip.mp4", "x");
+        dir.MakeFile("notes.txt", "x");
+        dir.MakeFolder("album");
+        EXPECT_TRUE(ShowableDrop({PathUri(dir / "photo.png"), PathUri(dir / "clip.mp4")}));
+        EXPECT_FALSE(ShowableDrop({PathUri(dir / "photo.png"), PathUri(dir / "notes.txt")}));
+        EXPECT_FALSE(ShowableDrop({PathUri(dir / "album")}));
+        EXPECT_FALSE(ShowableDrop({"https://example.com/a.png"}));
     }
 }

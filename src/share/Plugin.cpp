@@ -1,6 +1,7 @@
 #include "Plugin.h"
 
 #include "handlers/ExecHandler.h"
+#include "handlers/ShowHandler.h"
 #include "handlers/GenHandler.h"
 #include "handlers/GenJobHandlers.h"
 #include "handlers/PrismHandlers.h"
@@ -49,6 +50,9 @@ namespace Gibson
                     {[](const BulkServices& services) { return services.exec.enabled.load(); }, "Remote commands are off on that computer."});
                 host.AddVerb(std::make_unique<ExecPipeHandler>(),
                     {[](const BulkServices& services) { return services.exec.enabled.load(); }, "Remote commands are off on that computer."});
+                const VerbGate remote{[](const BulkServices& services) { return services.exec.enabled.load(); }, "Remote commands are off on that computer."};
+                host.AddVerb(std::make_unique<ShowHandler>(), remote);
+                host.AddVerb(std::make_unique<ShowStopHandler>(), remote);
                 // Listing what is shared stays open to every paired computer.
                 host.AddVerb(std::make_unique<CommandsHandler>());
             }

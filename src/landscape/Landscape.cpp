@@ -95,6 +95,14 @@ namespace Gibson
         }
     }
 
+    void Landscape::SetShowDrop(const std::string& fingerprint, bool accepted, const std::string& hint)
+    {
+        if (m_peersPart->SetShowDrop(fingerprint, accepted, hint))
+        {
+            m_dirty = true;
+        }
+    }
+
     void Landscape::Prepare(float now)
     {
         m_context.now = now;

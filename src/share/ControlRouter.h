@@ -34,6 +34,8 @@ namespace Gibson
         std::function<void(const std::string& fingerprint, const std::vector<PeerPortName>& names)> portNames;
         // Where it serves its browser terminals (0: nowhere).
         std::function<void(const std::string& fingerprint, uint16_t port)> webPort;
+        // It will open a picture or a video fullscreen (SHOW).
+        std::function<void(const std::string& fingerprint, bool on)> show;
         // How hot its CPU is (°C; 0: it cannot tell).
         std::function<void(const std::string& fingerprint, int celsius)> cpuTemp;
         // Its network interfaces.

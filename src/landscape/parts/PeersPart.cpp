@@ -45,6 +45,18 @@ namespace Gibson
         return true;
     }
 
+    bool PeersPart::SetShowDrop(const std::string& fingerprint, bool accepted, const std::string& hint)
+    {
+        if (fingerprint == m_showFingerprint && accepted == m_showAccepted && hint == m_showHint)
+        {
+            return false;
+        }
+        m_showFingerprint = fingerprint;
+        m_showAccepted = accepted;
+        m_showHint = hint;
+        return true;
+    }
+
     namespace
     {
         // A row of worker figures toward the front left of an island, clear of
@@ -222,9 +234,16 @@ namespace Gibson
                 PadBounds(island.x - IslandScale().padWidth / 2, island.x + IslandScale().padWidth / 2, island.z, IslandScale().padDepth);
             // A port's model that roams keeps to its island, as the workers do.
             const auto chosen = context.peerCpuModels.find(peer.fingerprint);
+            ShowDrag showDrag;
+            if (!m_showFingerprint.empty() && peer.fingerprint == m_showFingerprint)
+            {
+                showDrag.over = true;
+                showDrag.welcome = m_showAccepted;
+                showDrag.hint = m_showHint;
+            }
             BuildIsland(peer, island.x, island.z, lit, target, detail, signals, context.dark, context.services, out,
                 {lit ? context.Placer() : FigurePlacer{}, context.now, islandPad}, chosen != context.peerCpuModels.end() ? chosen->second : nullptr,
-                !context.lowPower);
+                !context.lowPower, showDrag);
             const float padTop = IslandScale().padHeight;
             BuildWorkers(peer, {island.x + IslandWorkerX, island.z + IslandWorkerZ, IslandWorkerStep, IslandWorkerHeight, padTop, islandPad}, lit,
                 context.now, now, context.dark, out, raised, context.Placer(), context.walkers && context.walkers->Roaming());

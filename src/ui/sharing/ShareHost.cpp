@@ -2,6 +2,7 @@
 
 #include "ShareFiles.h"
 #include "ShareSetup.h"
+#include "Show.h"
 
 #include <iostream>
 
@@ -50,6 +51,7 @@ namespace Gibson
             m_service.reset();
             return false;
         }
+        m_service->SetHasDisplay(HasShowDisplay());
         return true;
     }
 

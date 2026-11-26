@@ -77,6 +77,10 @@ namespace Gibson
 
         // Files from this computer to a door or a remote room (file:// uris).
         void SendTo(const std::string& uri, const std::vector<std::string>& items) { m_remote.SendTo(uri, items); }
+        // Images and videos (file:// uris) opened fullscreen on that computer's screen.
+        void ShowFiles(const std::string& fingerprint, const std::vector<std::string>& items);
+        // show-stop: ends the showing this computer started on that screen.
+        void StopShow(const std::string& uri);
 
         // Commands on other computers: where one can run now, and running it there.
         std::vector<RemoteRuns::Target> RunTargets() const { return m_runs.Targets(); }

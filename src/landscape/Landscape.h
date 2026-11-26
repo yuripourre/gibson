@@ -79,6 +79,8 @@ namespace Gibson
         void SetPadAccent(bool accent);
         // Files are being dragged over a door (empty fingerprint: none).
         void SetDrop(const std::string& fingerprint, bool accepted, const std::string& hint);
+        // A picture or a video is being dragged over a computer's screen.
+        void SetShowDrop(const std::string& fingerprint, bool accepted, const std::string& hint);
         void SetSnapshot(const SystemSnapshot& snapshot, float now);
         void SetCommands(std::vector<CommandMark> marks, const CommandRunner& runner, float now);
         void SetLinks(std::vector<LinkMark> links);

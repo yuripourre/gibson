@@ -243,6 +243,18 @@ namespace Gibson
         EXPECT_FALSE(ParseCpuTemp({"WEBPORT", "65"}));
     }
 
+    TEST(ShowFlag, RoundTripsOnAndOff)
+    {
+        EXPECT_EQ(ParseShow(EncodeShow(true)), std::optional<bool>{true});
+        EXPECT_EQ(ParseShow(EncodeShow(false)), std::optional<bool>{false});
+        EXPECT_EQ(EncodeShow(true), (Fields{"SHOW", "1"}));
+        EXPECT_EQ(EncodeShow(false), (Fields{"SHOW", "0"}));
+        EXPECT_FALSE(ParseShow({"SHOW"}));
+        EXPECT_FALSE(ParseShow({"SHOW", "2"}));
+        EXPECT_FALSE(ParseShow({"SHOW", "1", "extra"}));
+        EXPECT_FALSE(ParseShow({"WEBPORT", "1"}));
+    }
+
     TEST(WebPort, RoundTripsIncludingOff)
     {
         EXPECT_EQ(ParseWebPort(EncodeWebPort(47616)), std::optional<uint16_t>{47616});

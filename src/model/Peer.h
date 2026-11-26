@@ -212,6 +212,9 @@ namespace Gibson
         // The gibson.conf hosts= entry it was added by, when it is reached by
         // address instead of by beacon (a rented server); empty otherwise.
         std::string host;
+        // It will open a picture or a video fullscreen (SHOW). False for an older
+        // Gibson, or one with no display, or with remote commands off.
+        bool show{};
     };
 
     // Every generation job running on it, the one that has run longest first.
@@ -248,4 +251,6 @@ namespace Gibson
     constexpr const char* RunScheme = "gibson-run://";
     // How a computer's worker figure is known: gibson-worker://<fingerprint>/<worker>.
     constexpr const char* WorkerScheme = "gibson-worker://";
+    // The screen on a computer that will show a picture or a video: gibson-show://<fingerprint>.
+    constexpr const char* ShowScheme = "gibson-show://";
 }

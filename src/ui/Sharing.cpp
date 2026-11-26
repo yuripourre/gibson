@@ -5,9 +5,11 @@
 #include "Navigator.h"
 #include "Config.h"
 #include "Window.h"
+#include "sharing/ShareFiles.h"
 #include "sharing/ShareNotifier.h"
 #include "SelfStats.h"
 #include "ShareUri.h"
+#include "Show.h"
 #include "WorldEntries.h"
 
 #include <glib.h>
@@ -45,6 +47,7 @@ namespace Gibson
         callbacks.askPairing = [this](const PairPrompt& prompt, std::function<void(bool)> answer) { m_notifier.AskToPair(prompt, std::move(answer)); };
         callbacks.received = [this](const std::string& sender, int count, const std::string& folder) { m_notifier.OnReceived(sender, count, folder); };
         callbacks.remoteRun = [this](const std::string& sender, const std::string& name) { m_notifier.OnRemoteRun(sender, name); };
+        callbacks.showing = [this](const std::string& sender, const std::string& summary) { m_notifier.OnShowing(sender, summary); };
         callbacks.generating = [this](const std::string& job, const std::string& sender, const std::string& label) {
             m_notifier.OnGenerating(job, sender, label);
         };
@@ -180,6 +183,39 @@ namespace Gibson
         m_prisms.Register(actions);
         m_hostActions.Register(actions);
         actions.Add("toggle-remote-commands", [this](const std::string&) { ToggleRemoteCommands(); });
+        actions.Add("show-stop", [this](const std::string& uri) { StopShow(uri); });
+    }
+
+    void Sharing::ShowFiles(const std::string& fingerprint, const std::vector<std::string>& items)
+    {
+        ShareService* service = m_host.Service();
+        if (service == nullptr)
+        {
+            return;
+        }
+        const std::vector<std::string> paths = FilePaths(items);
+        service->Show(fingerprint, paths, [this, alive = m_host.Alive()](bool ok, const std::string& error) {
+            if (!ok && alive.lock())
+            {
+                m_notifier.Note("Could not show", error, {}, nullptr);
+            }
+        });
+    }
+
+    void Sharing::StopShow(const std::string& uri)
+    {
+        ShareService* service = m_host.Service();
+        const auto fingerprint = ParseShowUri(uri);
+        if (service == nullptr || !fingerprint)
+        {
+            return;
+        }
+        service->StopShow(*fingerprint, [this, alive = m_host.Alive()](bool ok, const std::string& error) {
+            if (!ok && alive.lock())
+            {
+                m_notifier.Note("Could not stop showing", error, {}, nullptr);
+            }
+        });
     }
 
     void Sharing::ToggleRemoteCommands()

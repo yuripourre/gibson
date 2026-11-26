@@ -13,6 +13,7 @@
 #include "ShareFolderWatch.h"
 #include "ShareFs.h"
 #include "SharedCommands.h"
+#include "Show.h"
 #include "UpdateInbox.h"
 
 #include <memory>
@@ -34,6 +35,8 @@ namespace Gibson
         const GenSettings& gen;
         GenJobs& jobs;
         const PrismMeshes& prism;
+        // Opens a dropped picture or video fullscreen. Null when this build has none.
+        ShowStage* show{};
     };
 
     // One connection's requests, from one paired computer.

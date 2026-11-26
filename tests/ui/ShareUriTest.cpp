@@ -88,4 +88,15 @@ namespace Gibson
         EXPECT_FALSE(ParseWorkerUri("gibson-worker://" + Print + "/run/a/b"));
         EXPECT_FALSE(ParseWorkerUri("gibson-worker://" + Print + "/run/Free1"));
     }
+
+    TEST(ShowUri, NamesOneComputersScreen)
+    {
+        const std::string uri = MakeShowUri(Print);
+        EXPECT_TRUE(IsShowUri(uri));
+        EXPECT_EQ(ParseShowUri(uri), Print);
+        EXPECT_FALSE(IsShareUri(uri));
+        EXPECT_FALSE(ParseShowUri("gibson-show://nothex"));
+        EXPECT_FALSE(ParseShowUri(MakeShareUri(Print, {})));
+        EXPECT_FALSE(IsShowUri("gibson://" + Print));
+    }
 }

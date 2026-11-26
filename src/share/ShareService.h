@@ -107,6 +107,8 @@ namespace Gibson
         std::function<void(const std::string& fingerprint)> shareChanged;
         // A paired computer started a command here: who, and its name.
         std::function<void(const std::string& sender, const std::string& name)> remoteRun;
+        // A paired computer is showing a picture or a video here: who, and what ("photo.jpg", "3 files").
+        std::function<void(const std::string& sender, const std::string& summary)> showing;
         // A paired computer sent a new version of Gibson, kept in `archive`: who,
         // and whether the user must say yes before it is built (the policy is "ask").
         std::function<void(const std::string& sender, const std::string& archive, bool needsApproval)> updateReceived;
@@ -176,8 +178,11 @@ namespace Gibson
         // An update is being installed here (the label says from whom), shown as a worker at work; empty: it ended.
         void SetLocalUpdate(const std::string& label);
         // Whether paired computers may run commands here, from now on.
-        void SetRemoteCommands(bool on) { m_exec.enabled = on; }
+        void SetRemoteCommands(bool on);
         bool RemoteCommands() const { return m_exec.enabled; }
+        // This process can open a window (a desktop session). With remote commands on,
+        // paired computers are told, and the screen appears on their islands.
+        void SetHasDisplay(bool has);
         bool BeingWatched() const { return m_stats.BeingWatched(); }
 
         // Pairing: asks the peer, shows `progress` (the code first, then the result).
@@ -208,6 +213,12 @@ namespace Gibson
         // with the open stream, or null and why not.
         void OpenExec(const std::string& fingerprint, ExecRequest request,
             std::function<void(std::shared_ptr<ExecStream> stream, const std::string& error)> done);
+
+        // Sends local files to a paired computer and has it open them fullscreen.
+        // `done` runs on the main thread.
+        void Show(const std::string& fingerprint, std::vector<std::string> paths, std::function<void(bool ok, const std::string& error)> done);
+        // Stops the showing this computer started there. `done` runs on the main thread.
+        void StopShow(const std::string& fingerprint, std::function<void(bool ok, const std::string& error)> done);
 
         // The verbs this computer understands. Add handlers before Start().
         ShareProtocol& Protocol() { return m_protocol; }
@@ -248,6 +259,8 @@ namespace Gibson
         void OnSendStatus(const std::string& fingerprint, const SendStatus& status, bool idle);
         void OnPaired(const std::string& fingerprint, const std::string& name);
         void SaveBook();
+        // Tells watchers whether this computer will show a picture, from remote commands and the display.
+        void RefreshShow();
 
         // Worker threads.
         void HandleConnection(Channel& channel, const std::string& address);
@@ -292,6 +305,9 @@ namespace Gibson
         std::vector<ServiceSpec> m_pluginServices;
         ControlServices m_controlServices;
         LinkManager m_linkManager;
+        // Opens what a paired computer drops on the screen. Before the server, which points at it.
+        ShowStage m_show;
+        bool m_hasDisplay{};
         BulkServer m_bulkServer;
         LocalApi m_api;
 
@@ -315,6 +331,8 @@ namespace Gibson
         std::map<std::string, std::vector<PeerPortName>> m_peerPortNames;
         // Where each paired computer serves its browser terminals, as it last told (WEBPORT).
         std::map<std::string, uint16_t> m_peerWebPort;
+        // Whether each paired computer will show a picture or a video (SHOW).
+        std::map<std::string, bool> m_peerShow;
         // How hot each paired computer's CPU is, as it last told (CPUTEMP).
         std::map<std::string, int> m_peerCpuTemp;
         std::map<std::string, std::vector<PeerLink>> m_peerLinks;

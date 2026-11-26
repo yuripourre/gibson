@@ -60,8 +60,9 @@ namespace Gibson
         virtual void Contribute(PluginHost& host) = 0;
     };
 
-    // Remote commands: EXEC (run one here, with a terminal) and CMDS (list
-    // the ones shared), gated by the `remote-commands` setting.
+    // Remote commands: EXEC (run one here, with a terminal), SHOW (open a picture
+    // or a video fullscreen) and CMDS (list the ones shared), gated by the
+    // `remote-commands` setting. CMDS stays open.
     std::unique_ptr<Plugin> MakeExecPlugin();
     // UPDATE: a new Gibson sent over the link, gated by the `updates` setting.
     std::unique_ptr<Plugin> MakeUpdatePlugin();

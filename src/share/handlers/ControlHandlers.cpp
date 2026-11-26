@@ -27,6 +27,10 @@ namespace Gibson
         {
             session.link.Enqueue(*web);
         }
+        if (const auto show = session.services.stats.SharedShowFrame())
+        {
+            session.link.Enqueue(*show);
+        }
         if (const auto heat = session.services.stats.SharedCpuTempFrame())
         {
             session.link.Enqueue(*heat);
@@ -118,6 +122,20 @@ namespace Gibson
                 services.events.goodbye(peer, asleep);
             }
         });
+    }
+
+    void ShowFlagHandler::Handle(ControlSession& session, const Fields& frame)
+    {
+        if (const auto on = ParseShow(frame))
+        {
+            ControlServices& services = session.services;
+            session.Post([&services, peer = session.peer, on = *on] {
+                if (services.events.show)
+                {
+                    services.events.show(peer, on);
+                }
+            });
+        }
     }
 
     void WebPortHandler::Handle(ControlSession& session, const Fields& frame)

@@ -49,6 +49,8 @@ namespace Gibson
         MakeGenPlugin()->Contribute(host);
         EXPECT_NE(protocol.bulk.Find({"CMDS"}), nullptr);
         EXPECT_NE(protocol.bulk.Find({"EXEC", "a", "b", "c", "80", "24"}), nullptr);
+        EXPECT_NE(protocol.bulk.Find({"SHOW", "1"}), nullptr);
+        EXPECT_NE(protocol.bulk.Find({"SHOWSTOP"}), nullptr);
         EXPECT_NE(protocol.bulk.Find({"UPDATE", "10"}), nullptr);
         EXPECT_NE(protocol.bulk.Find({"GENCAPS"}), nullptr);
         EXPECT_NE(protocol.bulk.Find({"GENSTATUS"}), nullptr);

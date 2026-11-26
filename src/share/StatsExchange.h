@@ -63,6 +63,10 @@ namespace Gibson
         // sent to watchers when it changes and to each computer that subscribes.
         void SetWebPort(uint16_t port);
         std::optional<Fields> SharedWebPortFrame() const;
+        // This computer will open a dropped picture or video fullscreen (SHOW).
+        // Sent to watchers when it changes, and to each one that subscribes while it is on.
+        void SetShow(bool on);
+        std::optional<Fields> SharedShowFrame() const;
         // How hot this computer's CPU is (CPUTEMP), 0 when it cannot tell: sent to
         // watchers when it changes, and to each one when it starts watching.
         void SetCpuTemp(int celsius);
@@ -103,6 +107,7 @@ namespace Gibson
         std::vector<PeerWorker> m_workers;
         std::vector<PeerPortName> m_portNames;
         uint16_t m_webPort{};
+        bool m_show{};
         int m_cpuTemp{};
         std::vector<PeerLink> m_netLinks;
         std::string m_prismModel;

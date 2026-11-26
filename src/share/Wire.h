@@ -68,6 +68,12 @@ namespace Gibson
     Fields EncodeWebPort(uint16_t port);
     std::optional<uint16_t> ParseWebPort(const Fields& fields);
 
+    // A SHOW frame says this computer will open a picture or a video fullscreen
+    // (1), or will not (0). Its own frame, so an older Gibson passes it by.
+    // The bulk verb SHOW is a different connection.
+    Fields EncodeShow(bool on);
+    std::optional<bool> ParseShow(const Fields& fields);
+
     // A CPUTEMP frame says how hot a computer's CPU is (°C, whole; 0: it cannot tell).
     // Its own frame, beside STATS: an older Gibson ignores it, where a longer STATS
     // would make it drop the stats.

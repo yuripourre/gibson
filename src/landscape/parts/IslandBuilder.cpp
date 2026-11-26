@@ -44,6 +44,50 @@ namespace Gibson
         constexpr float LinkLabelLift = 0.12f;
         constexpr float CpuLabelZ = 0.75f;
         constexpr float CpuLabelHeight = 0.24f;
+        // A screen beside the door, on the front of the pad, facing this computer.
+        constexpr float ScreenWidth = 1.15f;
+        constexpr float ScreenHeight = 0.72f;
+        constexpr float ScreenBezel = 0.06f;
+        constexpr float ScreenDepth = 0.08f;
+        constexpr float ScreenPanelDepth = 0.02f;
+        constexpr float ScreenSide = 1.85f;
+        constexpr float ScreenRimInset = 0.12f;
+        constexpr float ScreenLabelGap = 0.28f;
+        constexpr float ScreenLabelHeight = 0.14f;
+        constexpr float ScreenPanelRed = 0.04f;
+        constexpr float ScreenPanelGreen = 0.05f;
+        constexpr float ScreenPanelBlue = 0.07f;
+        constexpr float ScreenWelcomeGlow = 0.35f;
+        constexpr float ScreenWelcomeLight = 0.8f;
+        // A drag that will not be taken still lights the panel, dimmer than one that will.
+        constexpr float ScreenDragLight = 0.25f;
+
+        void BuildShowScreen(const PeerView& peer, float x, float z, const StationScale& scale, const Signals& signals, bool dark, const ShowDrag& dragging,
+            LandGeometry& out)
+        {
+            const float front = z + scale.padDepth / 2;
+            const float sx = x + ScreenSide;
+            const float sz = front - ScreenDepth / 2 - ScreenRimInset;
+            const float base = scale.padHeight;
+            const float centerY = base + ScreenHeight / 2;
+            const bool welcome = dragging.over && dragging.welcome;
+            const Vec3 panelColor = welcome ? Lighten(signals.ok, ScreenWelcomeGlow)
+                : dragging.over ? signals.stone
+                                : Vec3{ScreenPanelRed, ScreenPanelGreen, ScreenPanelBlue};
+            out.blocks.push_back(Block(sx, centerY, sz, ScreenWidth, ScreenHeight, ScreenDepth, signals.stone));
+            const float panelZ = sz + (ScreenDepth - ScreenPanelDepth) / 2;
+            BlockInstance panel = Block(sx, centerY, panelZ, ScreenWidth - 2 * ScreenBezel, ScreenHeight - 2 * ScreenBezel, ScreenPanelDepth, panelColor);
+            const float glow = welcome ? ScreenWelcomeLight : dragging.over ? ScreenDragLight : 0;
+            out.blocks.push_back(Lit(panel, glow));
+            const std::string words = dragging.over && !dragging.hint.empty() ? dragging.hint : std::string("Show");
+            const Vec3 text = welcome ? TextColorsFor(dark).ok : PaletteFor(dark).subtext;
+            out.labels.push_back({words, sx, front + ScreenLabelGap, ScreenLabelHeight, text, 1});
+            const std::string detail = dragging.over && !dragging.hint.empty() ? dragging.hint
+                                                                                : std::string("Drop an image or a video to show it here\nRight-click to stop showing");
+            const float top = base + ScreenHeight;
+            out.boxes.push_back({{sx - ScreenWidth / 2, base, sz - ScreenDepth / 2}, {sx + ScreenWidth / 2, top, panelZ + ScreenPanelDepth / 2},
+                {peer.name, detail, {sx, top, sz}, 0, std::string(ShowScheme) + peer.fingerprint}});
+        }
 
         std::string Truncated(const std::string& text, size_t characters)
         {
@@ -72,7 +116,7 @@ namespace Gibson
 
     void BuildIsland(const PeerView& peer, float x, float z, bool lit, const std::string& target, const std::string& detail, const Signals& signals,
         bool dark, const ServiceCatalog* services, LandGeometry& out, const ModelRoam& roam, const std::shared_ptr<const ModelMesh>& prismModel,
-        bool links)
+        bool links, const ShowDrag& dragging)
     {
         const bool known = lit && peer.stats.known;
         const StationScale scale = IslandScale();
@@ -220,6 +264,10 @@ namespace Gibson
                         kind + " · " + (link.up ? "up" : "down") + (link.address.empty() ? std::string() : "\n" + link.address),
                         {at.x, top, at.z}, 0, target}});
             }
+        }
+        if (lit && peer.show)
+        {
+            BuildShowScreen(peer, x, z, scale, signals, dark, dragging, out);
         }
         // Last, to keep the pieces' order: the deck the rim shows around.
         BuildPadDeck(x, z, scale.padWidth, scale.padDepth, scale, signals, out);

@@ -1,6 +1,6 @@
 #pragma once
 
-// The verbs of a control link: SUBSCRIBE, UNSUBSCRIBE, STATS, GENJOB, WORKERS, GENERATION, GOODBYE.
+// The verbs of a control link: SUBSCRIBE, UNSUBSCRIBE, STATS, GENJOB, WORKERS, GENERATION, SHOW, GOODBYE.
 
 #include "ControlRouter.h"
 
@@ -50,6 +50,14 @@ namespace Gibson
     {
     public:
         std::string_view Verb() const override { return "PORTNAMES"; }
+        void Handle(ControlSession& session, const Fields& frame) override;
+    };
+
+    // Whether the other computer will open a picture or a video fullscreen (SHOW 0|1).
+    class ShowFlagHandler : public ControlHandler
+    {
+    public:
+        std::string_view Verb() const override { return "SHOW"; }
         void Handle(ControlSession& session, const Fields& frame) override;
     };
 

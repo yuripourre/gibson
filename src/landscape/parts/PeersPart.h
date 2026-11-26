@@ -27,6 +27,8 @@ namespace Gibson
         // them, `hint` says what a drop does or why not). Empty clears it.
         // Returns whether anything changed.
         bool SetDrop(const std::string& fingerprint, bool accepted, const std::string& hint);
+        // The same, for the screen that shows a picture or a video.
+        bool SetShowDrop(const std::string& fingerprint, bool accepted, const std::string& hint);
         void Update(const SystemSnapshot&, LandContext& context) override;
         void Build(LandContext& context, LandGeometry& out) const override;
         bool NeedsSnapshot() const override { return false; }
@@ -66,5 +68,8 @@ namespace Gibson
         std::string m_dropFingerprint;
         bool m_dropAccepted{};
         std::string m_dropHint;
+        std::string m_showFingerprint;
+        bool m_showAccepted{};
+        std::string m_showHint;
     };
 }

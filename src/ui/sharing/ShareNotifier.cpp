@@ -116,6 +116,13 @@ namespace Gibson
         Note("“" + computer + "” is running a command here", what, {}, nullptr);
     }
 
+    void ShareNotifier::OnShowing(const std::string& sender, const std::string& summary)
+    {
+        const std::string computer = SanitizeText(sender, MaxPeerNameBytes);
+        const std::string what = SanitizeText(summary, MaxNameBytes);
+        Note("“" + computer + "” is showing something here", what, {}, nullptr);
+    }
+
     void ShareNotifier::OnGenerating(const std::string& job, const std::string& sender, const std::string& label)
     {
         const std::string computer = SanitizeText(sender, MaxPeerNameBytes);

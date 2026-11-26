@@ -33,8 +33,9 @@ namespace Gibson
         void OnDragBegin(int button, double x, double y);
         void OnDrag(int button, double x, double y, double dx, double dy);
         void OnDragEnd() { m_drag.End(); }
-        // A drag of files is over (x, y); whether a drop there would be taken.
-        bool OnDragOver(double x, double y, int count);
+        // A drag of files (uris; empty when the source has not said) is over (x, y);
+        // whether a drop there would be taken.
+        bool OnDragOver(double x, double y, const std::vector<std::string>& items);
         void OnDragLeave();
         bool OnDrop(double x, double y, const std::vector<std::string>& items);
 

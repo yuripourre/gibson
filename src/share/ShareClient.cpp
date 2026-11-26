@@ -5,6 +5,9 @@
 
 #include "Names.h"
 #include "ShareClock.h"
+#include "Show.h"
+
+#include <gio/gio.h>
 
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -306,6 +309,126 @@ namespace Gibson
                 error = "Could not connect.";
             }
             m_pool.Post([done, stream, error] { done(stream, error); });
+        });
+    }
+
+    namespace
+    {
+        // Sends one file after SHOW was accepted: its name, its size, then its bytes.
+        bool SendShowFile(Channel& channel, const std::string& path, std::string& error)
+        {
+            g_autoptr(GFile) file = g_file_new_for_path(path.c_str());
+            g_autoptr(GFileInfo) info = g_file_query_info(file, G_FILE_ATTRIBUTE_STANDARD_SIZE "," G_FILE_ATTRIBUTE_STANDARD_TYPE,
+                G_FILE_QUERY_INFO_NOFOLLOW_SYMLINKS, nullptr, nullptr);
+            if (info == nullptr || g_file_info_get_file_type(info) != G_FILE_TYPE_REGULAR)
+            {
+                error = "Could not read the file.";
+                return false;
+            }
+            const uint64_t size = g_file_info_get_size(info);
+            if (size == 0 || size > MaxShowFileBytes)
+            {
+                error = size == 0 ? "A file is empty." : "A file is too large.";
+                return false;
+            }
+            g_autofree char* name = g_path_get_basename(path.c_str());
+            if (!ValidFileName(name) || !channel.WriteFrame({name, std::to_string(size)}))
+            {
+                error = "The connection broke while sending.";
+                return false;
+            }
+            g_autoptr(GFileInputStream) input = g_file_read(file, nullptr, nullptr);
+            if (input == nullptr)
+            {
+                error = "Could not read the file.";
+                return false;
+            }
+            std::vector<char> buffer(ChunkBytes);
+            uint64_t left = size;
+            while (left > 0)
+            {
+                const gsize want = static_cast<gsize>(std::min<uint64_t>(left, buffer.size()));
+                gsize got = 0;
+                g_autoptr(GError) readError = nullptr;
+                if (!g_input_stream_read_all(G_INPUT_STREAM(input), buffer.data(), want, &got, nullptr, &readError) || got != want ||
+                    !channel.WriteAll(buffer.data(), static_cast<size_t>(got)))
+                {
+                    error = "The connection broke while sending.";
+                    return false;
+                }
+                left -= got;
+            }
+            return true;
+        }
+    }
+
+    void ShareService::Show(const std::string& fingerprint, std::vector<std::string> paths, std::function<void(bool, const std::string&)> done)
+    {
+        std::string address;
+        uint16_t port = 0;
+        if (!m_running || !m_table.Paired(fingerprint) || !m_table.Where(fingerprint, address, port))
+        {
+            done(false, Unreachable);
+            return;
+        }
+        if (paths.empty())
+        {
+            done(false, ShowNothing);
+            return;
+        }
+        m_pool.Spawn([this, fingerprint, paths = std::move(paths), address, port, done = std::move(done)] {
+            auto finish = [this, done](bool ok, const std::string& error) { m_pool.Post([done, ok, error] { done(ok, error); }); };
+            std::string error;
+            TrackedChannel channel = m_client.Connect(address, port, fingerprint, error);
+            if (!channel)
+            {
+                finish(false, "Could not connect.");
+                return;
+            }
+            Fields reply;
+            if (!BulkClient::Exchange(*channel, {"SHOW", std::to_string(paths.size())}, reply))
+            {
+                finish(false, BulkClient::ReasonOf(reply, "Could not show."));
+                return;
+            }
+            for (const std::string& path : paths)
+            {
+                if (m_pool.Stopping() || !SendShowFile(*channel, path, error))
+                {
+                    finish(false, error.empty() ? "The connection broke while sending." : error);
+                    return;
+                }
+            }
+            Fields doneReply;
+            if (!channel->ReadFrame(doneReply) || doneReply.empty() || doneReply[0] != "OK")
+            {
+                finish(false, BulkClient::ReasonOf(doneReply, "Could not show."));
+                return;
+            }
+            finish(true, "");
+        });
+    }
+
+    void ShareService::StopShow(const std::string& fingerprint, std::function<void(bool, const std::string&)> done)
+    {
+        std::string address;
+        uint16_t port = 0;
+        if (!m_running || !m_table.Paired(fingerprint) || !m_table.Where(fingerprint, address, port))
+        {
+            done(false, Unreachable);
+            return;
+        }
+        m_pool.Spawn([this, fingerprint, address, port, done = std::move(done)] {
+            auto finish = [this, done](bool ok, const std::string& error) { m_pool.Post([done, ok, error] { done(ok, error); }); };
+            std::string error;
+            TrackedChannel channel = m_client.Connect(address, port, fingerprint, error);
+            Fields reply;
+            if (!channel || !BulkClient::Exchange(*channel, {"SHOWSTOP"}, reply))
+            {
+                finish(false, channel ? BulkClient::ReasonOf(reply, ShowStopNone) : "Could not connect.");
+                return;
+            }
+            finish(true, "");
         });
     }
 

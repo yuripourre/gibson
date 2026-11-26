@@ -118,6 +118,10 @@ namespace Gibson
                 {
                     m_app.sharing->RunShared(pick->uri);
                 }
+                else if (IsShowUri(pick->uri))
+                {
+                    // The screen shows what was dropped; a click does not open it.
+                }
                 else if (const auto worker = ParseWorkerUri(pick->uri))
                 {
                     // A worker figure: its computer's door.
@@ -161,6 +165,11 @@ namespace Gibson
         {
             m_app.menuUri = land->uri;
             menu = CpuMenu(!m_app.config.cpuModel.empty());
+        }
+        else if (land && m_app.sharing && IsShowUri(land->uri))
+        {
+            m_app.menuUri = land->uri;
+            menu = ShowMenu();
         }
         else if (land && m_app.sharing && IsWorkerUri(land->uri))
         {
@@ -302,38 +311,67 @@ namespace Gibson
     DropDecision PointerInput::DecideAt(const Ray& ray, int index) const
     {
         const PeerView* door = nullptr;
+        bool onScreen = false;
         if (m_app.sharing && index < 0)
         {
             if (const auto pick = m_app.landscape.Pick(ray); pick && !pick->uri.empty())
             {
-                const auto ref = ParseShareUri(pick->uri);
-                const auto& peers = m_app.sharing->Peers();
-                const auto found = std::find_if(peers.begin(), peers.end(), [&](const PeerView& p) { return ref && p.fingerprint == ref->fingerprint; });
-                door = found == peers.end() ? nullptr : &*found;
+                std::optional<std::string> fingerprint;
+                if (const auto shown = ParseShowUri(pick->uri))
+                {
+                    fingerprint = shown;
+                    onScreen = true;
+                }
+                else if (const auto ref = ParseShareUri(pick->uri))
+                {
+                    fingerprint = ref->fingerprint;
+                }
+                if (fingerprint)
+                {
+                    const auto& peers = m_app.sharing->Peers();
+                    const auto found = std::find_if(peers.begin(), peers.end(), [&](const PeerView& p) { return p.fingerprint == *fingerprint; });
+                    door = found == peers.end() ? nullptr : &*found;
+                }
             }
         }
         const auto room = ParseShareUri(m_app.navigator->Stack().back().uri);
-        return DecideDrop(door, room ? room->fingerprint : std::string());
+        return DecideDrop(door, room ? room->fingerprint : std::string(), onScreen);
     }
 
     void PointerInput::ClearDropFeedback()
     {
         m_app.landscape.SetDrop({}, false, {});
+        m_app.landscape.SetShowDrop({}, false, {});
         m_app.landscape.SetPadAccent(false);
         m_app.frames->Ambient();
     }
 
-    bool PointerInput::OnDragOver(double x, double y, int count)
+    bool PointerInput::OnDragOver(double x, double y, const std::vector<std::string>& items)
     {
         if (m_app.navigator->Busy() || (!m_app.navigator->InWorld() && !m_app.scene.HasBrowsePad()))
         {
             ClearDropFeedback();
             return false;
         }
+        const int count = static_cast<int>(items.size());
         const Ray ray = m_app.frames->RayAt(x, y);
         const DropDecision decision = DecideAt(ray, m_app.scene.PickEntry(ray));
         const auto& peers = m_app.sharing ? m_app.sharing->Peers() : std::vector<PeerView>{};
         const auto peer = std::find_if(peers.begin(), peers.end(), [&](const PeerView& p) { return p.fingerprint == decision.fingerprint; });
+        if (decision.screen)
+        {
+            const bool media = ShowableDrop(items);
+            const bool accepted = decision.kind == DropKind::Show && media;
+            m_app.landscape.SetDrop({}, false, {});
+            m_app.landscape.SetPadAccent(false);
+            if (peer != peers.end())
+            {
+                m_app.landscape.SetShowDrop(decision.fingerprint, accepted, ShowHint(*peer, accepted, count, media));
+            }
+            m_app.frames->Ambient();
+            return accepted;
+        }
+        m_app.landscape.SetShowDrop({}, false, {});
         switch (decision.kind)
         {
         case DropKind::Door:
@@ -341,7 +379,7 @@ namespace Gibson
             m_app.landscape.SetPadAccent(false);
             break;
         case DropKind::Refused:
-            m_app.landscape.SetDrop(decision.fingerprint, false, DropHint(*peer, false, count));
+            m_app.landscape.SetDrop(decision.fingerprint, false, peer == peers.end() ? std::string() : DropHint(*peer, false, count));
             m_app.landscape.SetPadAccent(false);
             break;
         case DropKind::Room:
@@ -351,6 +389,8 @@ namespace Gibson
         case DropKind::World:
             m_app.landscape.SetDrop({}, false, {});
             m_app.landscape.SetPadAccent(false);
+            break;
+        case DropKind::Show:
             break;
         }
         m_app.frames->Ambient();
@@ -375,6 +415,15 @@ namespace Gibson
         if (decision.kind == DropKind::Refused)
         {
             return false;
+        }
+        if (decision.screen)
+        {
+            if (decision.kind != DropKind::Show || !ShowableDrop(items))
+            {
+                return false;
+            }
+            m_app.sharing->ShowFiles(decision.fingerprint, items);
+            return true;
         }
         if (decision.kind == DropKind::Door || decision.kind == DropKind::Room)
         {
