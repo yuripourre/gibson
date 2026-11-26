@@ -315,7 +315,8 @@ make test-asan                        # the same with AddressSanitizer and UBSan
 make dev                              # in a normal window
 make dev ARGS=--root=$HOME/Downloads  # another folder
 make install                          # binaries (gibson, gibson-headless, gibson-attach, gibson-gen) + GNOME extension (Windows: gibson-desktop)
-make install-headless                 # a computer with no screen: the binaries + the gibson-headless user service (below; a launchd agent on macOS)
+make install -- --headless            # a computer with no screen: the same as install-headless, built with no display
+make install-headless                 # the same service (a launchd agent on macOS); headless build only where GTK 4 is missing
 make macos-cross                      # on Linux: the headless programs for a Mac, packed with their libraries (see A Mac)
 make rpi-cross                        # on Linux: Gibson for a 64-bit Raspberry Pi (see A Raspberry Pi)
 make live                             # a bootable Fedora ISO: desktop or console (see A live PC)
@@ -358,6 +359,7 @@ GNOME. What the desktop would show goes to its log.
 
 ```sh
 ./install.sh --headless                      # the packages (Fedora, Rocky, Alma, Debian, Ubuntu), lingering, then make install-headless
+make install -- --headless                   # build with no display, install, enable and start the service
 make install-headless                        # or by hand: build (headless where there is no GTK 4), install, enable and start the service
 sudo loginctl enable-linger $USER            # once, by hand: keep it running with nobody logged in, and start it at boot
 journalctl --user -u gibson-headless -f      # its log

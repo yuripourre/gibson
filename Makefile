@@ -3,9 +3,11 @@
 # `make reload` installs and restarts the desktop on the new build, no logout.
 # On Windows (MSYS2) gibson-desktop does the extension's part: `make install`
 # makes it start Gibson as the desktop at login, and starts it now.
-# On a computer with no screen, `make install-headless` installs gibson-headless
-# as a systemd user service instead (see README, Headless). On macOS (Homebrew)
-# only the headless programs build, and install-headless makes it a launchd agent.
+# On a computer with no screen, `make install -- --headless` installs gibson-headless
+# as a systemd user service instead (the same as `make install-headless`; see README,
+# Headless) and builds only the programs that need no display. GNU make reads a bare
+# `--headless` as an option of its own, so the `--` is required. On macOS (Homebrew)
+# only the headless programs build, and that install makes it a launchd agent.
 
 BUILD_DIR  ?= build
 BUILD_TYPE ?= Release
@@ -33,6 +35,20 @@ endif
 ifeq ($(origin HEADLESS),undefined)
 HEADLESS   := $(shell pkg-config --exists gtk4 2>/dev/null || echo ON)
 endif
+# `make install -- --headless`, and `make -- --headless` alone: the service
+# install, built with no display even where GTK 4 is installed. Beside another
+# goal the flag is only a marker. A HEADLESS= on the command line still wins.
+HEADLESS_FLAG := $(filter --headless,$(MAKECMDGOALS))
+ifeq ($(HEADLESS_FLAG),)
+HEADLESS_INSTALL :=
+else ifeq ($(filter-out install --headless,$(MAKECMDGOALS)),)
+HEADLESS_INSTALL := yes
+else
+HEADLESS_INSTALL :=
+endif
+ifneq ($(HEADLESS_INSTALL),)
+HEADLESS   := ON
+endif
 HEADLESS_ON = $(filter ON on 1 yes YES true TRUE,$(HEADLESS))
 CMAKE_HEADLESS = -DGIBSON_HEADLESS=$(if $(HEADLESS_ON),ON,OFF)
 UNIT_NAME   = gibson-headless.service
@@ -44,7 +60,7 @@ AGENT_LOG   = $(HOME)/Library/Logs/gibson-headless.log
 # The launchd domain: the login session's, or the user's own over SSH with nobody logged in.
 AGENT_DOMAIN = $$(launchctl print gui/$$(id -u) >/dev/null 2>&1 && echo gui/$$(id -u) || echo user/$$(id -u))
 
-.PHONY: all deps-check configure build test test-asan dev install install-files install-headless reload remote-update vps-install macos-cross rpi-cross live uninstall clean
+.PHONY: all deps-check configure build test test-asan dev install install-files install-headless --headless reload remote-update vps-install macos-cross rpi-cross live uninstall clean
 
 all: build
 
@@ -203,6 +219,20 @@ else
 	fi
 endif
 
+# `--headless` on its own is the same install. Beside another goal it is only a
+# marker: `make build -- --headless` builds as usual and does not start the service.
+ifeq ($(MAKECMDGOALS),--headless)
+--headless: install-headless
+	@:
+else
+--headless:
+	@:
+endif
+
+ifneq ($(HEADLESS_INSTALL),)
+install: install-headless
+	@:
+else
 install: install-files
 	@os=`uname -s`; \
 	if [ "$$os" = Darwin ]; then \
@@ -221,6 +251,7 @@ install: install-files
 		echo "  gnome-extensions enable $(EXT_UUID)"; \
 		echo "The extension starts Gibson as the desktop (and restarts it if it exits)."; \
 	fi
+endif
 
 # The extension restarts Gibson about a second after it exits, from the new
 # binary. Only the desktop instance is stopped (windowed ones have arguments).
