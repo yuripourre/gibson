@@ -318,6 +318,7 @@ make install                          # binaries (gibson, gibson-headless, gibso
 make install-headless                 # a computer with no screen: the binaries + the gibson-headless user service (below; a launchd agent on macOS)
 make macos-cross                      # on Linux: the headless programs for a Mac, packed with their libraries (see A Mac)
 make rpi-cross                        # on Linux: Gibson for a 64-bit Raspberry Pi (see A Raspberry Pi)
+make live                             # a bootable Fedora ISO: desktop or console (see A live PC)
 make reload                           # install, and restart the desktop (or gibson-headless) on the new build
 ```
 
@@ -405,6 +406,36 @@ the window back, so the wallpaper returns and the other computers still see
 this one. An extension loaded before it knew how to step aside is turned off
 for the session instead (it would have brought the window straight back).
 Bring the desktop back with `gibson --desktop`, which turns that extension on again.
+
+### A live PC
+
+A stick that boots a PC and leaves that PC's disk alone. GRUB offers two
+entries and, after 10 seconds, starts the first:
+
+- **Gibson** is the desktop. GNOME logs in as `gibson` and the extension
+  starts Gibson as the wallpaper.
+- **Gibson console** is a text console, logged in as `gibson`, with
+  `gibson-headless` so other Gibsons on the network see this machine.
+
+Every boot shows the menu again. Pair from a computer with a screen
+(double-click the door) and type the code here with `gibson-headless accept`.
+Wi-Fi is `nmtui`.
+
+What survives a reboot is the partition labeled `GIBSON` on the stick:
+identity, `gibson.conf`, who is paired, the world, and `~/Public`. The first
+boot of an empty one writes `updates=off` (the stick has no compiler) and
+`share=~/Public`. Sharing stays on. Remote commands stay off. A boot with no
+partition labeled `GIBSON` keeps nothing, and the console says so.
+
+```sh
+make live                                      # dist/gibson-live-x86_64.iso (Fedora, root, lorax, xorriso)
+sudo scripts/live-usb.sh --yes /dev/sdX        # writes the ISO and adds the persistence partition
+```
+
+`make live` needs the desktop build dependencies. The image is large because
+it contains GNOME, and it is x86_64 only. `scripts/live-qemu.sh` boots both
+menu entries under qemu and checks that the console fingerprint survives a
+reboot.
 
 ### A Mac
 

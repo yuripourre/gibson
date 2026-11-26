@@ -1,0 +1,7 @@
+[daemon]
+AutomaticLoginEnable=True
+AutomaticLogin=@GIBSON_USER@
+
+[security]
+
+[debug]

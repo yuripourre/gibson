@@ -1,0 +1,14 @@
+[Unit]
+Description=Mount the Gibson persistence partition on /home/gibson
+DefaultDependencies=no
+After=systemd-udev-trigger.service local-fs.target
+Before=systemd-logind.service user@@GIBSON_UID@.service systemd-user-sessions.service
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/gibson-persist
+
+[Install]
+WantedBy=sysinit.target

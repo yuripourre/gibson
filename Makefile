@@ -44,7 +44,7 @@ AGENT_LOG   = $(HOME)/Library/Logs/gibson-headless.log
 # The launchd domain: the login session's, or the user's own over SSH with nobody logged in.
 AGENT_DOMAIN = $$(launchctl print gui/$$(id -u) >/dev/null 2>&1 && echo gui/$$(id -u) || echo user/$$(id -u))
 
-.PHONY: all deps-check configure build test test-asan dev install install-files install-headless reload remote-update vps-install macos-cross rpi-cross uninstall clean
+.PHONY: all deps-check configure build test test-asan dev install install-files install-headless reload remote-update vps-install macos-cross rpi-cross live uninstall clean
 
 all: build
 
@@ -278,6 +278,11 @@ macos-cross:
 #   make rpi-cross [SUITE=trixie]
 rpi-cross:
 	@scripts/rpi-cross.sh
+
+# A Fedora live ISO: GRUB offers the Gibson desktop or a text console with
+# gibson-headless. Needs root, lorax, and xorriso. See scripts/live-image.sh.
+live:
+	@scripts/live-image.sh
 
 uninstall:
 	@os=`uname -s`; \

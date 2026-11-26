@@ -1,0 +1,71 @@
+# Gibson live image. scripts/live-image.sh fills the @TOKENS@ and runs
+# livemedia-creator. The Gibson files themselves are copied into the squashfs
+# afterwards (the virt install cannot see the host build tree).
+
+lang en_US.UTF-8
+keyboard us
+timezone UTC --utc
+selinux --permissive
+firewall --enabled --port=@LISTEN_PORT@:tcp,@BEACON_PORT@:udp
+network --bootproto=dhcp --device=link --activate --onboot=yes
+rootpw --lock
+user --name=@GIBSON_USER@ --uid=@GIBSON_UID@ --groups=wheel --password=unused --plaintext
+ignoredisk --only-use=sda
+zerombr
+clearpart --all --initlabel --disklabel=msdos --drives=sda
+part / --fstype=ext4 --size=@ROOT_MIB@ --ondisk=sda
+bootloader --timeout=1 --boot-drive=sda
+firstboot --disabled
+shutdown
+
+services --enabled=NetworkManager,firewalld
+
+url --url="https://dl.fedoraproject.org/pub/fedora/linux/releases/@RELEASE@/Everything/x86_64/os/"
+repo --name=updates --baseurl="https://dl.fedoraproject.org/pub/fedora/linux/updates/@RELEASE@/Everything/x86_64/"
+
+%packages
+@core
+kernel
+dracut-live
+grub2-pc
+grub2-efi-x64-cdboot
+shim-x64
+sudo
+python3
+dconf
+glib2
+openssl-libs
+glib-networking
+gtk4
+libepoxy
+pango
+gdk-pixbuf2
+pipewire
+wireplumber
+xdg-desktop-portal-gnome
+mesa-dri-drivers
+gnome-shell
+gdm
+gnome-session
+ptyxis
+adwaita-icon-theme
+default-fonts-core
+NetworkManager
+NetworkManager-wifi
+NetworkManager-tui
+linux-firmware
+firewalld
+%end
+
+%post --erroronfail
+#!/bin/bash
+set -euo pipefail
+systemctl set-default graphical.target
+systemctl enable gdm.service
+# Fedora enables kmsconvt as the VT, which replaces getty@tty1 and drops the
+# autologin. The console entry needs that getty.
+systemctl disable kmsconvt@.service
+systemctl enable getty@tty1.service
+passwd -d @GIBSON_USER@
+rm -f /root/anaconda-ks.cfg
+%end

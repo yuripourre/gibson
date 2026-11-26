@@ -1,0 +1,15 @@
+[Unit]
+Description=Qemu check for the Gibson live image (kernel cmdline gibson.smoke=)
+ConditionKernelCommandLine=|gibson.smoke=desktop
+ConditionKernelCommandLine=|gibson.smoke=console
+After=gibson-persist.service systemd-user-sessions.service
+Wants=gibson-persist.service
+
+[Service]
+Type=oneshot
+# Above DESKTOP_WAIT_SECONDS in gibson-smoke.sh (240), plus the settle before poweroff.
+TimeoutStartSec=320
+ExecStart=/usr/libexec/gibson-smoke
+
+[Install]
+WantedBy=multi-user.target
