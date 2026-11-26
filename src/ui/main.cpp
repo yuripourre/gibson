@@ -155,9 +155,9 @@ int ResumeDesktop()
     });
     g_main_loop_run(loop);
     g_main_loop_unref(loop);
-    if (!accepted)
+    if (!accepted && !Gibson::SetDesktopExtensionEnabled(true))
     {
-        std::cerr << "the desktop extension did not answer; log out and back in to bring the desktop back" << std::endl;
+        std::cerr << "the desktop extension did not answer and could not be turned back on; log out and back in" << std::endl;
         return 1;
     }
     return 0;

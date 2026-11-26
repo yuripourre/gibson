@@ -49,11 +49,18 @@ namespace Gibson
     // loaded at the next login).
     void SetHeadlessOnly(bool on, std::function<void(bool accepted)> done);
 
-    // `systemctl --user start` or `stop` of gibson-headless.service. Starting is
-    // false only when the unit was never installed: a start that exits because
+    // Turns the Gibson GNOME extension off or on. Off stops it from relaunching
+    // the desktop and drops its cover, which an extension loaded before
+    // SetHeadlessOnly can do. On brings the desktop back (`gibson --desktop`).
+    bool SetDesktopExtensionEnabled(bool enabled);
+
+    // `systemctl --user start` or `stop` of gibson-headless.service. Starting
+    // writes and enables that user service from the gibson-headless installed
+    // beside the desktop, when it is not there yet. A start that exits because
     // this desktop still holds the share lock still counts, and the unit retries
     // once this process quits. Stopping is false when systemctl cannot.
-    bool HeadlessUserService(bool start);
+    // `failure` receives the reason when starting or stopping does not succeed.
+    bool HeadlessUserService(bool start, std::string* failure = nullptr);
 
     // Calls `chosen` when a button of a notification is pressed.
     class NotificationWatch

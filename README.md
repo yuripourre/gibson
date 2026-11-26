@@ -397,12 +397,13 @@ one Gibson of a user shares at a time: while the desktop Gibson runs,
 removes the service too.
 
 **From a computer that has the desktop.** Right-click the floor and choose Run
-Headless Only. That writes `headless-only=true`, starts the user service, and
-tells the extension not to bring the window back, so the wallpaper returns and
-the other computers still see this one. It needs `make install-headless` to
-have been run once, and one new login after `extension.js` changes (GNOME loads
-the extension at login; until then the item stays on the desktop and says so).
-Bring the desktop back with `gibson --desktop`.
+Headless Only. That writes `headless-only=true`, starts `gibson-headless` (the
+program `make install` puts beside `gibson`; the user service is written then
+if `make install-headless` was never run), and tells the extension not to bring
+the window back, so the wallpaper returns and the other computers still see
+this one. An extension loaded before it knew how to step aside is turned off
+for the session instead (it would have brought the window straight back).
+Bring the desktop back with `gibson --desktop`, which turns that extension on again.
 
 ### A Mac
 

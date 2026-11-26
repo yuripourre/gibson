@@ -293,18 +293,20 @@ namespace Gibson
             }
             m_app.config.headlessOnly = false;
         };
-        if (!HeadlessUserService(true))
+        std::string why;
+        if (!HeadlessUserService(true, &why))
         {
             revert();
-            tell("Headless Gibson is not installed", "Run make install-headless once, then try again.");
+            tell("Could not start headless Gibson", why.empty() ? "The headless program installed beside this one could not be started." : why.c_str());
             return;
         }
         SetHeadlessOnly(true, [this, revert](bool accepted) {
-            if (!accepted)
+            if (!accepted && !SetDesktopExtensionEnabled(false))
             {
+                HeadlessUserService(false);
                 revert();
                 ShowAlert(m_app.window ? m_app.window->Gtk() : nullptr, "The desktop cannot step aside yet",
-                    "Log out and back in once, so the Gibson extension loads this, then try again.", {"Close"}, nullptr, [](int) {});
+                    "The Gibson extension would bring the window straight back, and it could not be turned off.", {"Close"}, nullptr, [](int) {});
                 return;
             }
             GtkApplication* application = m_app.window ? gtk_window_get_application(m_app.window->Gtk()) : nullptr;

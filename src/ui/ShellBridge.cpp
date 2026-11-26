@@ -1,5 +1,9 @@
 #include "ShellBridge.h"
 
+#include "ExePath.h"
+
+#include <glib/gstdio.h>
+
 #ifdef _WIN32
 #include "win/TrayNotifier.h"
 #include "win/WinShell.h"
@@ -71,45 +75,218 @@ namespace Gibson
         constexpr const char* HeadlessUnit = "gibson-headless.service";
 
         // Runs systemctl --user. `stdoutText` is filled when asked (the caller frees it).
-        bool RunSystemctl(const std::vector<const char*>& args, char** stdoutText)
+        // `failure` receives systemctl's own error text when it does not succeed.
+        bool RunSystemctl(const std::vector<const char*>& args, char** stdoutText, std::string* failure)
         {
             std::vector<const char*> argv{"systemctl", "--user"};
             argv.insert(argv.end(), args.begin(), args.end());
             argv.push_back(nullptr);
             g_autoptr(GError) error = nullptr;
             const auto flags = static_cast<GSubprocessFlags>(
-                (stdoutText != nullptr ? G_SUBPROCESS_FLAGS_STDOUT_PIPE : G_SUBPROCESS_FLAGS_STDOUT_SILENCE) | G_SUBPROCESS_FLAGS_STDERR_SILENCE);
+                (stdoutText != nullptr ? G_SUBPROCESS_FLAGS_STDOUT_PIPE : G_SUBPROCESS_FLAGS_STDOUT_SILENCE) | G_SUBPROCESS_FLAGS_STDERR_PIPE);
             g_autoptr(GSubprocess) process = g_subprocess_newv(argv.data(), flags, &error);
             if (process == nullptr)
             {
+                if (failure)
+                {
+                    *failure = error ? error->message : "cannot run systemctl";
+                }
                 std::cerr << "cannot run systemctl: " << (error ? error->message : "unknown") << std::endl;
                 return false;
             }
-            if (stdoutText != nullptr)
+            g_autofree char* stderrText = nullptr;
+            if (!g_subprocess_communicate_utf8(process, nullptr, nullptr, stdoutText, &stderrText, &error))
             {
-                if (!g_subprocess_communicate_utf8(process, nullptr, nullptr, stdoutText, nullptr, &error))
+                if (failure)
                 {
-                    std::cerr << "systemctl --user: " << (error ? error->message : "failed") << std::endl;
-                    return false;
+                    *failure = error ? error->message : "systemctl failed";
                 }
-                return g_subprocess_get_successful(process);
-            }
-            if (!g_subprocess_wait_check(process, nullptr, &error))
-            {
                 std::cerr << "systemctl --user: " << (error ? error->message : "failed") << std::endl;
                 return false;
             }
-            return true;
+            if (g_subprocess_get_successful(process))
+            {
+                return true;
+            }
+            const char* detail = stderrText != nullptr && stderrText[0] != '\0' ? g_strstrip(stderrText) : "systemctl failed";
+            if (failure)
+            {
+                *failure = detail;
+            }
+            std::cerr << "systemctl --user: " << detail << std::endl;
+            return false;
         }
 
         bool HeadlessUnitLoaded()
         {
             g_autofree char* state = nullptr;
-            if (!RunSystemctl({"show", "-p", "LoadState", "--value", HeadlessUnit}, &state) || state == nullptr)
+            if (!RunSystemctl({"show", "-p", "LoadState", "--value", HeadlessUnit}, &state, nullptr) || state == nullptr)
             {
                 return false;
             }
             return g_strcmp0(g_strstrip(state), "loaded") == 0;
+        }
+
+        // The headless program installed with the desktop: beside this binary, else on PATH.
+        std::string HeadlessBinary()
+        {
+            const std::string exe = ExecutablePath();
+            const size_t slash = exe.rfind('/');
+            if (slash != std::string::npos)
+            {
+                const std::string beside = exe.substr(0, slash) + "/gibson-headless";
+                if (g_file_test(beside.c_str(), G_FILE_TEST_IS_EXECUTABLE))
+                {
+                    return beside;
+                }
+            }
+            g_autofree char* found = g_find_program_in_path("gibson-headless");
+            if (found != nullptr)
+            {
+                return found;
+            }
+            return {};
+        }
+
+        // Same unit as data/systemd/gibson-headless.service.in. The desktop writes it
+        // when Run Headless Only is chosen and make install-headless was never run.
+        std::string HeadlessUnitText(const std::string& binary)
+        {
+            std::string quoted;
+            quoted.reserve(binary.size() + 2);
+            quoted += '"';
+            for (const char c : binary)
+            {
+                if (c == '\\' || c == '"')
+                {
+                    quoted += '\\';
+                }
+                quoted += c;
+            }
+            quoted += '"';
+            return "# Gibson without a screen. The desktop wrote this from Run Headless Only.\n"
+                   "# Its log: journalctl --user -u gibson-headless -f\n"
+                   "[Unit]\n"
+                   "Description=Gibson without a screen: found and paired by the other Gibsons, runs what gibson.conf allows them\n"
+                   "\n"
+                   "[Service]\n"
+                   "Type=exec\n"
+                   "ExecStart=" +
+                quoted +
+                "\n"
+                "# 75: the desktop Gibson shares here now; try again until it quits.\n"
+                "Restart=on-failure\n"
+                "RestartSec=10\n"
+                "# 64 and 78: wrong arguments, or sharing=false in gibson.conf: restarting will not help.\n"
+                "RestartPreventExitStatus=64 78\n"
+                "# Only Gibson stops: detached jobs and an update being installed outlive it,\n"
+                "# as they outlive the desktop Gibson (the update is what restarts it).\n"
+                "KillMode=process\n"
+                "TimeoutStopSec=15\n"
+                "\n"
+                "[Install]\n"
+                "WantedBy=default.target\n";
+        }
+
+        // True when this user can create a file in `folder` (making the folder when it is missing).
+        bool DirectoryWritable(const char* folder)
+        {
+            if (g_mkdir_with_parents(folder, 0755) != 0)
+            {
+                return false;
+            }
+            g_autofree char* probe = g_build_filename(folder, ".gibson-write-probe", nullptr);
+            if (!g_file_set_contents(probe, "", 0, nullptr))
+            {
+                return false;
+            }
+            g_unlink(probe);
+            return true;
+        }
+
+        // Where a user unit can be written. ~/.config/systemd/user is the usual place, and
+        // systemd also reads ~/.local/share/systemd/user. The config one is sometimes not
+        // writable (here it is owned by root).
+        std::string UnitFolder()
+        {
+            g_autofree char* config = g_build_filename(g_get_user_config_dir(), "systemd", "user", nullptr);
+            if (DirectoryWritable(config))
+            {
+                return config;
+            }
+            g_autofree char* data = g_build_filename(g_get_user_data_dir(), "systemd", "user", nullptr);
+            if (DirectoryWritable(data))
+            {
+                return data;
+            }
+            return {};
+        }
+
+        bool InstallHeadlessUnit(std::string* failure)
+        {
+            const std::string binary = HeadlessBinary();
+            if (binary.empty())
+            {
+                if (failure)
+                {
+                    *failure = "gibson-headless was not found beside this Gibson.";
+                }
+                std::cerr << "gibson-headless was not found beside this Gibson" << std::endl;
+                return false;
+            }
+            const std::string folder = UnitFolder();
+            if (folder.empty())
+            {
+                if (failure)
+                {
+                    *failure = "There is no writable folder for a systemd user service.";
+                }
+                std::cerr << "no writable systemd user unit folder" << std::endl;
+                return false;
+            }
+            g_autofree char* path = g_build_filename(folder.c_str(), HeadlessUnit, nullptr);
+            const std::string text = HeadlessUnitText(binary);
+            g_autoptr(GError) error = nullptr;
+            if (!g_file_set_contents(path, text.c_str(), static_cast<gssize>(text.size()), &error))
+            {
+                if (failure)
+                {
+                    *failure = error ? error->message : "cannot write the user service";
+                }
+                std::cerr << "cannot write " << path << (error ? std::string(": ") + error->message : std::string()) << std::endl;
+                return false;
+            }
+            // systemctl enable symlinks into ~/.config/systemd/user, which may not be
+            // writable. The wants directory beside the unit is enough for it to start at login.
+            g_autofree char* wants = g_build_filename(folder.c_str(), "default.target.wants", nullptr);
+            g_autofree char* link = g_build_filename(wants, HeadlessUnit, nullptr);
+            if (g_mkdir_with_parents(wants, 0755) != 0)
+            {
+                if (failure)
+                {
+                    *failure = std::string("cannot create ") + wants;
+                }
+                std::cerr << "cannot create " << wants << std::endl;
+                return false;
+            }
+            g_autoptr(GFile) linkFile = g_file_new_for_path(link);
+            g_file_delete(linkFile, nullptr, nullptr);
+            g_autoptr(GError) linkError = nullptr;
+            if (!g_file_make_symbolic_link(linkFile, path, nullptr, &linkError))
+            {
+                if (failure)
+                {
+                    *failure = linkError ? linkError->message : std::string("cannot enable ") + link;
+                }
+                std::cerr << "cannot enable " << link << (linkError ? std::string(": ") + linkError->message : std::string()) << std::endl;
+                return false;
+            }
+            if (!RunSystemctl({"daemon-reload"}, nullptr, failure))
+            {
+                return false;
+            }
+            std::cerr << "enabled " << HeadlessUnit << " from " << binary << " in " << folder << std::endl;
+            return true;
         }
     }
 
@@ -282,18 +459,48 @@ namespace Gibson
         });
     }
 
-    bool HeadlessUserService(bool start)
+    bool SetDesktopExtensionEnabled(bool enabled)
+    {
+#ifdef _WIN32
+        (void)enabled;
+        return false;
+#else
+        constexpr const char* ExtensionUuid = "gibson@yuripourre.github.com";
+        g_autoptr(GDBusConnection) bus = g_bus_get_sync(G_BUS_TYPE_SESSION, nullptr, nullptr);
+        if (bus == nullptr)
+        {
+            return false;
+        }
+        g_autoptr(GError) error = nullptr;
+        g_autoptr(GVariant) reply = g_dbus_connection_call_sync(bus, "org.gnome.Shell", "/org/gnome/Shell", "org.gnome.Shell.Extensions",
+            enabled ? "EnableExtension" : "DisableExtension", g_variant_new("(s)", ExtensionUuid), G_VARIANT_TYPE("(b)"),
+            G_DBUS_CALL_FLAGS_NO_AUTO_START, -1, nullptr, &error);
+        if (reply == nullptr)
+        {
+            std::cerr << "cannot " << (enabled ? "enable" : "disable") << " the Gibson extension: " << (error ? error->message : "no reply") << std::endl;
+            return false;
+        }
+        gboolean ok = FALSE;
+        g_variant_get(reply, "(b)", &ok);
+        return ok;
+#endif
+    }
+
+    bool HeadlessUserService(bool start, std::string* failure)
     {
 #ifdef _WIN32
         (void)start;
+        if (failure)
+        {
+            *failure = "Headless Gibson is not available on Windows.";
+        }
         return false;
 #else
-        if (start && !HeadlessUnitLoaded())
+        if (start && !HeadlessUnitLoaded() && !InstallHeadlessUnit(failure))
         {
-            std::cerr << HeadlessUnit << " is not installed (run make install-headless once)" << std::endl;
             return false;
         }
-        const bool ran = RunSystemctl({start ? "start" : "stop", HeadlessUnit}, nullptr);
+        const bool ran = RunSystemctl({start ? "start" : "stop", HeadlessUnit}, nullptr, failure);
         if (!ran && start)
         {
             // The desktop still holds the share lock, so the service exits and retries.
