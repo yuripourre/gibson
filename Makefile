@@ -44,7 +44,7 @@ AGENT_LOG   = $(HOME)/Library/Logs/gibson-headless.log
 # The launchd domain: the login session's, or the user's own over SSH with nobody logged in.
 AGENT_DOMAIN = $$(launchctl print gui/$$(id -u) >/dev/null 2>&1 && echo gui/$$(id -u) || echo user/$$(id -u))
 
-.PHONY: all deps-check configure build test test-asan dev install install-files install-headless reload remote-update vps-install macos-cross uninstall clean
+.PHONY: all deps-check configure build test test-asan dev install install-files install-headless reload remote-update vps-install macos-cross rpi-cross uninstall clean
 
 all: build
 
@@ -271,6 +271,13 @@ vps-install:
 #   make macos-cross [ARCH=arm64|x86_64] [OSXCROSS=~/osxcross/target]
 macos-cross:
 	@ARCH='$(or $(ARCH),arm64)' scripts/macos-cross.sh
+
+# Builds Gibson for a 64-bit Raspberry Pi and packs dist/gibson-rpi-arm64.tar.gz,
+# linked against Debian 13 (current Raspberry Pi OS). Gibson's window needs
+# GTK 4.10 or newer. On the Pi, unpack it and run install.sh. See scripts/rpi-cross.sh.
+#   make rpi-cross [SUITE=trixie]
+rpi-cross:
+	@scripts/rpi-cross.sh
 
 uninstall:
 	@os=`uname -s`; \

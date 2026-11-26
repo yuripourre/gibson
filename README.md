@@ -317,6 +317,7 @@ make dev ARGS=--root=$HOME/Downloads  # another folder
 make install                          # binaries (gibson, gibson-headless, gibson-attach, gibson-gen) + GNOME extension (Windows: gibson-desktop)
 make install-headless                 # a computer with no screen: the binaries + the gibson-headless user service (below; a launchd agent on macOS)
 make macos-cross                      # on Linux: the headless programs for a Mac, packed with their libraries (see A Mac)
+make rpi-cross                        # on Linux: Gibson for a 64-bit Raspberry Pi (see A Raspberry Pi)
 make reload                           # install, and restart the desktop (or gibson-headless) on the new build
 ```
 
@@ -446,6 +447,26 @@ per APFS container), the network rates and its interfaces (Wi-Fi, wired ports
 on a network, VPN tunnels carrying an address). Not there yet: listening ports,
 temperature, GPUs, the devices and Wi-Fi networks around it. Remote commands
 run in the user's shell with no systemd scope around them.
+
+### A Raspberry Pi
+
+A 64-bit Raspberry Pi runs a build made on a faster computer. `make rpi-cross`
+cross-compiles Gibson and packs `dist/gibson-rpi-arm64.tar.gz`, linked against
+Debian 13's libraries, which the current 64-bit Raspberry Pi OS ships. The
+window needs GTK 4.10 or newer, so this build is for that release. On the Pi:
+
+```sh
+tar -xzf gibson-rpi-arm64.tar.gz && gibson-rpi-arm64/install.sh
+gibson --windowed
+```
+
+`install.sh` installs GTK 4 and the other libraries from the Pi's own packages
+and copies the programs into `~/.local`. Raspberry Pi OS opens Gibson in a
+window. A Pi that runs GNOME also gets the shell extension, and can enable it
+the usual way after one login. For a Pi with no screen, `install.sh --headless`
+starts `gibson-headless` as a user service, the same as `make install-headless`.
+On a Pi that struggles to draw the window, Low Power Mode is in the floor's
+menu (see On a weak computer).
 
 ### Rented computers (VPS)
 

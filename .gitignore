@@ -4,6 +4,7 @@
 /build-asan/
 /build-deploy/
 /build-macos*/
+/build-rpi*/
 /dist/
 __pycache__/
 /data/models/
