@@ -166,6 +166,10 @@ class GenDispatchTest(unittest.TestCase):
         self.assertIn("to-stderr", done.stderr)
         self.assertEqual(done.stdout, "")
 
+    def test_run_lists_files_in_subfolders(self):
+        _, result, _ = self.run_job({"run": {"script": "mkdir -p out/fits/a && echo 1 > out/fits/a/fit.json && echo 2 > out/top.txt && ln -s /etc out/etc"}})
+        self.assertEqual([f["name"] for f in result["files"]], ["fits/a/fit.json", "top.txt"])
+
     def test_run_keeps_a_result_the_job_wrote(self):
         _, result, _ = self.run_job({"run": {"script": 'echo \'{"mine": true}\' > out/result.json'}})
         self.assertEqual(result, {"mine": True})

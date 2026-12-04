@@ -11,12 +11,13 @@ The built-in `run` worker runs the code the job carries, in the job folder:
     {"worker": "run", "run": {"script": "nvidia-smi > out/gpus.txt"}, "env": {"SEED": "3"}, "state": "lifter"}
 
 - `argv` is run as is; `script` through bash (`bash -lc`, so PATH, conda and nvm are set up as in a terminal).
-- It starts in the job folder: `inputs/` holds the files sent with the job, and whatever goes into `out/` is sent back.
+- It starts in the job folder: `inputs/` holds the files sent with the job, and whatever goes into `out/` is sent back
+  (subfolders too, in the same folders).
 - Environment: GIBSON_JOB (the folder), GIBSON_INPUTS, GIBSON_OUT, the spec's `env` (strings), and GIBSON_STATE when
   the spec names a `state`: ~/.cache/gibson/state/<state>, kept between jobs (Gibson removes the job folder when the
   job ends), so a long job can checkpoint there and a job sent again picks up where it stopped.
 - Its stdout and stderr both stream back to the caller. Its exit code is the job's. If it writes no
-  out/result.json, one is written listing out/'s files.
+  out/result.json, one is written listing out/'s files (with their subfolders).
 - Only while remote commands are on here (Allow Remote Commands, `remote-commands=true`): the code a job carries is
   a remote command, so `generate=true` alone does not let paired computers run it. Gibson says which in
   GIBSON_REMOTE_COMMANDS (1 or 0) each time it runs this script; without it (an older Gibson, or by hand), `run`
@@ -346,8 +347,20 @@ def run_builtin(spec: dict, folder: Path) -> int:
     return code
 
 
+def output_files(out: Path, depth: int = 0):
+    """The files in out/ and its subfolders, as Gibson sends them back ("plots/fit.png"); links are left out."""
+    for path in out.iterdir():
+        if path.is_symlink() or path.name.startswith("."):
+            continue
+        if path.is_dir():
+            if depth + 1 < 8:  # Gibson's MaxGenOutputDepth
+                yield from output_files(path, depth + 1)
+        elif path.is_file() and not (depth == 0 and path.name == "result.json"):
+            yield path.relative_to(path.parents[depth]).as_posix()
+
+
 def write_result(out: Path, code: int, error: str | None) -> None:
-    files = sorted(p.name for p in out.iterdir() if p.is_file() and p.name != "result.json")
+    files = sorted(output_files(out))
     result = {"version": 1, "worker": RUN, "exitCode": code, "files": [{"name": n, "role": "file"} for n in files]}
     if error:
         result["error"] = error

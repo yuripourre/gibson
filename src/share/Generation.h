@@ -11,6 +11,11 @@
 //   to us     LOG <line-hex>, then FILE <name-hex> <size> + raw bytes (each file in out/),
 //             and DONE <exit-code>; or FAIL <why-hex> instead
 //
+// An input's name is a plain file name; an output's may be a path under out/
+// ("plots/fit.png", ValidGenOutputName), so files a job puts in subfolders come
+// back in the same folders. An older Gibson takes plain names only, and gives up
+// on a job whose out/ has subfolders.
+//
 // Text is hex because a frame's fields have no newlines.
 //
 // A computer may run several jobs at once (gen-jobs, [gen-resources]; see
@@ -120,6 +125,12 @@ namespace Gibson
     // A name in a job folder: one plain file name (see ValidFileName: no slash,
     // not empty, no leading dot or control characters, at most 255 bytes).
     bool ValidGenName(std::string_view name);
+    // How deep in out/ a file a job made may be: "a/b/c.txt" is three.
+    constexpr int MaxGenOutputDepth = 8;
+    constexpr size_t MaxGenOutputNameBytes = 1024;
+    // A file's place in out/: ValidGenName names joined by "/", at most
+    // MaxGenOutputDepth of them and MaxGenOutputNameBytes in all.
+    bool ValidGenOutputName(std::string_view name);
 
     Fields EncodeGenRequest(const GenRequest& request);
     // Nullopt (and why, as the caller is told) for a request that cannot be taken.
@@ -188,8 +199,9 @@ namespace Gibson
         uint64_t size{};
     };
 
-    // The plain files directly in `folder` with valid names, sorted by name;
-    // links, folders and anything else are left out. False (and `error`) when
+    // The plain files in `folder` and its subfolders (to MaxGenOutputDepth), named
+    // by their path under it ("plots/fit.png") and sorted by it; links (to files or
+    // folders), invalid names and anything else are left out. False (and `error`) when
     // they add up to more than MaxGenOutputBytes or MaxGenFiles.
     bool ListGenOutputs(const std::string& folder, std::vector<GenOutput>& outputs, std::string& error);
 

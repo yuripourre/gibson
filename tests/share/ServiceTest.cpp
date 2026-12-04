@@ -1188,7 +1188,8 @@ namespace Gibson
         // it goes on stderr. A spec with "fail" exits 3; with "wait" it keeps
         // touching <home>/alive until stopped; with "hold":"<name>" it adds the
         // name to <home>/order, writes the slots Gibson gave it to
-        // <home>/slots-<name> and waits for <home>/release-<name> first.
+        // <home>/slots-<name> and waits for <home>/release-<name> first; with
+        // "nested" it also writes out/fits/run1/fit.json.
         constexpr const char* FakeWorker = R"(#!/bin/sh
 case "$1" in
 caps) printf '{"worker":"fake","kinds":["image"]}\n'; exit 0 ;;
@@ -1212,6 +1213,9 @@ if grep -q '"wait"' "$job/spec.json"; then
 fi
 cat "$job/inputs/key.png" > "$job/out/copy.png" 2>/dev/null
 printf '{"version":1,"files":[{"name":"copy.png","role":"main"}]}' > "$job/out/result.json"
+if grep -q '"nested"' "$job/spec.json"; then
+  mkdir -p "$job/out/fits/run1" && printf 'fit' > "$job/out/fits/run1/fit.json"
+fi
 echo "done" >&2
 if grep -q '"fail"' "$job/spec.json"; then exit 3; fi
 exit 0
@@ -1340,6 +1344,22 @@ exit 0
         // No input came, so only result.json (and an empty copy) were written.
         EXPECT_EQ(result.outcome.files, (std::vector<std::string>{"copy.png", "result.json"}));
         EXPECT_TRUE(g_file_test((pair.a.home / "out/result.json").c_str(), G_FILE_TEST_IS_REGULAR));
+    }
+
+    TEST(Service, FilesAJobPutsInSubfoldersComeBackInTheSameFolders)
+    {
+        PairedPair pair(Generator());
+        ASSERT_TRUE(pair.Pair());
+        // A file of the user's where a job's file goes is kept; the job's takes a name of its own.
+        pair.a.home.MakeFolder("out");
+        pair.a.home.MakeFolder("out/fits");
+        pair.a.home.MakeFolder("out/fits/run1");
+        pair.a.home.MakeFile("out/fits/run1/fit.json", "mine");
+        const JobResult result = RunJob(pair, "{\"nested\":true}");
+        ASSERT_TRUE(result.outcome.done) << result.outcome.error;
+        EXPECT_EQ(result.outcome.files, (std::vector<std::string>{"copy.png", "fits/run1/fit (2).json", "result.json"}));
+        EXPECT_EQ(Contents(pair.a.home / "out/fits/run1/fit.json"), "mine");
+        EXPECT_EQ(Contents(pair.a.home / "out/fits/run1/fit (2).json"), "fit");
     }
 
     TEST(Service, JobsAreRefusedWhileGeneratingIsOffOrNoWorkerIsSetUp)

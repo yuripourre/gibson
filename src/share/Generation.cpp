@@ -149,6 +149,15 @@ namespace Gibson
         return ValidFileName(name);
     }
 
+    bool ValidGenOutputName(std::string_view name)
+    {
+        if (name.empty() || name.size() > MaxGenOutputNameBytes || !ValidRelativePath(name))
+        {
+            return false;
+        }
+        return std::count(name.begin(), name.end(), '/') < MaxGenOutputDepth;
+    }
+
     namespace
     {
         Fields EncodeRequestAs(const char* verb, const GenRequest& request)
@@ -300,7 +309,8 @@ namespace Gibson
         {
             const std::optional<std::string> name = HexDecode(fields[1]);
             const std::optional<uint64_t> size = WholeNumber(fields[2]);
-            if (!name || !ValidGenName(*name) || !size || *size > MaxGenOutputBytes)
+            // Inputs check for a plain name themselves (ReceiveGenInputs).
+            if (!name || !ValidGenOutputName(*name) || !size || *size > MaxGenOutputBytes)
             {
                 return std::nullopt;
             }
@@ -411,35 +421,86 @@ namespace Gibson
         }
     }
 
+    namespace
+    {
+        // Adds the files under `folder` (`prefix` is its place in out/, "" or ending in "/").
+        bool ListOutputsIn(const std::string& folder, const std::string& prefix, int depth, std::vector<GenOutput>& outputs,
+            uint64_t& total, std::string& error)
+        {
+            g_autoptr(GDir) dir = g_dir_open(folder.c_str(), 0, nullptr);
+            if (dir == nullptr)
+            {
+                return true;
+            }
+            while (const char* entry = g_dir_read_name(dir))
+            {
+                struct stat info{};
+                const std::string path = folder + "/" + entry;
+                const std::string name = prefix + entry;
+                // lstat: a link is left out, never followed (to a file or a folder).
+                if (!ValidGenName(entry) || !ValidGenOutputName(name) || lstat(path.c_str(), &info) != 0)
+                {
+                    continue;
+                }
+                if (S_ISDIR(info.st_mode))
+                {
+                    if (depth + 1 < MaxGenOutputDepth && !ListOutputsIn(path, name + "/", depth + 1, outputs, total, error))
+                    {
+                        return false;
+                    }
+                    continue;
+                }
+                if (!S_ISREG(info.st_mode))
+                {
+                    continue;
+                }
+                total += static_cast<uint64_t>(info.st_size);
+                outputs.push_back({name, static_cast<uint64_t>(info.st_size)});
+                if (outputs.size() > static_cast<size_t>(MaxGenFiles))
+                {
+                    error = "The job made too many files.";
+                    return false;
+                }
+                if (total > MaxGenOutputBytes)
+                {
+                    error = "The job's files are too big.";
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        // Makes the folders of output `name` under `outFolder` ("a/b/c.txt": a, a/b) and
+        // gives the last one. Each must be a real folder: never a link, never a file.
+        bool MakeOutputFolders(const std::string& outFolder, const std::string& name, std::string& folder)
+        {
+            folder = outFolder;
+            size_t start = 0;
+            for (size_t slash = name.find('/'); slash != std::string::npos; slash = name.find('/', start))
+            {
+                folder += "/" + name.substr(start, slash - start);
+                start = slash + 1;
+                if (g_mkdir(folder.c_str(), 0700) != 0 && errno != EEXIST)
+                {
+                    return false;
+                }
+                GStatBuf info{};
+                if (g_lstat(folder.c_str(), &info) != 0 || !S_ISDIR(info.st_mode))
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+    }
+
     bool ListGenOutputs(const std::string& folder, std::vector<GenOutput>& outputs, std::string& error)
     {
         outputs.clear();
-        g_autoptr(GDir) dir = g_dir_open(folder.c_str(), 0, nullptr);
-        if (dir == nullptr)
-        {
-            return true;
-        }
         uint64_t total = 0;
-        while (const char* name = g_dir_read_name(dir))
+        if (!ListOutputsIn(folder, "", 0, outputs, total, error))
         {
-            struct stat info{};
-            const std::string path = folder + "/" + name;
-            if (!ValidGenName(name) || lstat(path.c_str(), &info) != 0 || !S_ISREG(info.st_mode))
-            {
-                continue;
-            }
-            total += static_cast<uint64_t>(info.st_size);
-            outputs.push_back({name, static_cast<uint64_t>(info.st_size)});
-            if (outputs.size() > static_cast<size_t>(MaxGenFiles))
-            {
-                error = "The job made too many files.";
-                return false;
-            }
-            if (total > MaxGenOutputBytes)
-            {
-                error = "The job's files are too big.";
-                return false;
-            }
+            return false;
         }
         std::sort(outputs.begin(), outputs.end(), [](const GenOutput& a, const GenOutput& b) { return a.name < b.name; });
         return true;
@@ -469,7 +530,7 @@ namespace Gibson
                 why = Cancelled;
                 return false;
             }
-            if (!frame || frame->kind != GenFrame::Kind::File)
+            if (!frame || frame->kind != GenFrame::Kind::File || !ValidGenName(frame->text))
             {
                 why = "bad request";
                 return false;
@@ -789,20 +850,30 @@ namespace Gibson
                     outcome.error = "The job's files are too big.";
                     return;
                 }
-                const std::string partial = outFolder + "/" + frame->text + PartialSuffix;
+                // A file from a subfolder of out/ lands in the same subfolder here.
+                const size_t slash = frame->text.rfind('/');
+                const std::string subfolder = slash == std::string::npos ? "" : frame->text.substr(0, slash + 1);
+                const std::string base = frame->text.substr(subfolder.size());
+                std::string folder;
+                if (!MakeOutputFolders(outFolder, frame->text, folder))
+                {
+                    outcome.error = "Cannot make the folder " + outFolder + "/" + subfolder + ".";
+                    return;
+                }
+                const std::string partial = folder + "/" + base + PartialSuffix;
                 unlink(partial.c_str());
                 if (!ReceiveGenFile(m_channel, partial, frame->size, outcome.error))
                 {
                     return;
                 }
                 std::string name;
-                if (!KeepGenOutput(partial, outFolder, frame->text, m_channel.PeerFingerprint(), name))
+                if (!KeepGenOutput(partial, folder, base, m_channel.PeerFingerprint(), name))
                 {
                     unlink(partial.c_str());
                     outcome.error = "Cannot write " + outFolder + "/" + frame->text + ".";
                     return;
                 }
-                outcome.files.push_back(name);
+                outcome.files.push_back(subfolder + name);
                 break;
             }
             case GenFrame::Kind::Done:

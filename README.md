@@ -610,7 +610,8 @@ gibson-gen run --peer studio --spec spec.json --input key.png --out out/ [--labe
 ```
 
 `--peer` is a computer's name (or just its user, `yuri` for "Yuri on fedora") or the start of its fingerprint. `run` prints the
-worker's log lines on stderr, writes the files it made into `--out`, and exits
+worker's log lines on stderr, writes the files it made into `--out` (those in
+subfolders of its `out/` into the same subfolders), and exits
 with the worker's exit code, or 70 when the job could not run (not paired,
 offline, refused, cancelled, connection lost); Ctrl+C cancels the job there.
 
@@ -883,7 +884,8 @@ else needs setting up: each one appears as a smaller station pad in front of the
   gets a folder of its own under `~/.cache/gibson/gen/` (removed when it ends,
   however it ends), runs `<gen-command> run <folder>` in your login shell for
   at most `gen-timeout` seconds, one job at a time unless you let it run more
-  (`gen-jobs`, below), and the files it writes come back. A notification says what is being made, and for whom. Like
+  (`gen-jobs`, below), and the files it writes into `out/` (subfolders
+  included) come back. A notification says what is being made, and for whom. Like
   `remote-commands`, this runs a program as you on their behalf: turn it on
   only on a machine whose paired computers you trust.
   **Detached jobs** (`gibson-gen start`, `gibson-run --detach`) are kept in
@@ -925,7 +927,8 @@ else needs setting up: each one appears as a smaller station pad in front of the
 
   - The files sent with `--input` are in `inputs/`.
   - Whatever the job writes to `out/` (`$GIBSON_OUT`) comes back, along with
-    `out/result.json`.
+    `out/result.json`; files in subfolders of `out/` come back in the same
+    subfolders (up to 8 deep; links are left out).
   - `--state NAME` gives the job `$GIBSON_STATE`, a folder there
     (`~/.cache/gibson/state/NAME`) that is kept between jobs, for checkpoints
     and data.

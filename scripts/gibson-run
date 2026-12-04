@@ -29,8 +29,8 @@ Options:
                       stops following; the job goes on)
   --fetch ID          fetch a detached job's files into --out (it must have ended); it is removed there
 
-The job's stderr streams here; files it writes into out/ ($GIBSON_OUT) come back, with out/result.json. Exit code: the
-job's, or gibson-gen's (70: could not run, 64: bad arguments). Ctrl+C cancels it there (but not a detached one: use
+The job's stderr streams here; files it writes into out/ ($GIBSON_OUT), subfolders included, come back, with
+out/result.json. Exit code: the job's, or gibson-gen's (70: could not run, 64: bad arguments). Ctrl+C cancels it there (but not a detached one: use
 `gibson-gen cancel`). `gibson-gen jobs --peer NAME` lists detached jobs. Only paired computers with generation on
 (`make install` there) accept jobs. GIBSON_GEN names another gibson-gen.
 """

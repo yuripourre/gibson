@@ -201,7 +201,11 @@ namespace Gibson
     {
         EXPECT_FALSE(ParseGenFrame({}));
         EXPECT_FALSE(ParseGenFrame({"FILE", HexEncode("../escape"), "1"}));
-        EXPECT_FALSE(ParseGenFrame({"FILE", HexEncode("a/b"), "1"}));
+        EXPECT_FALSE(ParseGenFrame({"FILE", HexEncode("a/../b"), "1"}));
+        EXPECT_FALSE(ParseGenFrame({"FILE", HexEncode("/etc/passwd"), "1"}));
+        EXPECT_FALSE(ParseGenFrame({"FILE", HexEncode("a//b"), "1"}));
+        EXPECT_FALSE(ParseGenFrame({"FILE", HexEncode("a/"), "1"}));
+        EXPECT_FALSE(ParseGenFrame({"FILE", HexEncode("a/.hidden"), "1"}));
         EXPECT_FALSE(ParseGenFrame({"FILE", HexEncode(""), "1"}));
         EXPECT_FALSE(ParseGenFrame({"FILE", HexEncode("ok.png"), "-1"}));
         EXPECT_FALSE(ParseGenFrame({"FILE", HexEncode("ok.png"), std::to_string(MaxGenOutputBytes + 1)}));
@@ -249,6 +253,24 @@ namespace Gibson
         EXPECT_EQ(lines[1].size(), 10u);
     }
 
+    TEST(Generation, AnOutputMayBeAPathUnderOut)
+    {
+        GenFrame file;
+        file.kind = GenFrame::Kind::File;
+        file.text = "fits/run1/fit.json";
+        file.size = 3;
+        const std::optional<GenFrame> back = ParseGenFrame(EncodeGenFrame(file));
+        ASSERT_TRUE(back);
+        EXPECT_EQ(back->text, "fits/run1/fit.json");
+        EXPECT_TRUE(ValidGenOutputName("a/b/c/d/e/f/g/h"));
+        EXPECT_FALSE(ValidGenOutputName("a/b/c/d/e/f/g/h/i"));
+        const std::string part(200, 'x');
+        EXPECT_TRUE(ValidGenOutputName(part + "/" + part));
+        EXPECT_FALSE(ValidGenOutputName(part + "/" + part + "/" + part + "/" + part + "/" + part + "/" + part));
+        // An input is still one plain name.
+        EXPECT_FALSE(ValidGenName("fits/fit.json"));
+    }
+
     TEST(Generation, OnlyPlainFilesWithGoodNamesGoBack)
     {
         TestSupport::TempDir out;
@@ -257,14 +279,19 @@ namespace Gibson
         out.MakeFile(".partial", "x");
         out.MakeFolder("nested");
         out.MakeFile("nested/deep.png", "x");
+        out.MakeFolder(".cache");
+        out.MakeFile(".cache/skip", "x");
         ASSERT_EQ(symlink("/etc/passwd", (out / "passwd").c_str()), 0);
+        // A link to a folder is not followed.
+        ASSERT_EQ(symlink("/etc", (out / "etc").c_str()), 0);
         std::vector<GenOutput> outputs;
         std::string error;
         ASSERT_TRUE(ListGenOutputs(out.Path(), outputs, error)) << error;
-        ASSERT_EQ(outputs.size(), 2u);
+        ASSERT_EQ(outputs.size(), 3u);
         EXPECT_EQ(outputs[0].name, "clip.mp4");
         EXPECT_EQ(outputs[0].size, 5u);
-        EXPECT_EQ(outputs[1].name, "result.json");
+        EXPECT_EQ(outputs[1].name, "nested/deep.png");
+        EXPECT_EQ(outputs[2].name, "result.json");
 
         // A folder that is not there has nothing in it.
         EXPECT_TRUE(ListGenOutputs(out / "missing", outputs, error));
