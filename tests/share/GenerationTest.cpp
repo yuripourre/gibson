@@ -7,6 +7,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <sys/xattr.h>
 #include <unistd.h>
 
@@ -493,6 +494,57 @@ namespace Gibson
         PeerGenJob idle;
         idle.gpuSlots = 2;
         EXPECT_EQ(ParseGenJob(EncodeGenJob(idle))->gpuSlots, 2);
+    }
+
+    TEST(GenWorkers, WaitingJobsAndTheirIdsFollowTheGpuFields)
+    {
+        PeerGenJob first;
+        first.running = true;
+        first.label = "handles";
+        first.id = "abcdef1234";
+        first.limit = 2;
+        PeerGenJob beside;
+        beside.running = true;
+        beside.label = "hair";
+        beside.gpu = true;
+        PeerQueuedJob gpu;
+        gpu.label = "train";
+        gpu.id = "bbbbbbbb";
+        gpu.gpu = true;
+        PeerQueuedJob update;
+        update.label = "Updating Gibson";
+        update.id = "cccccccc";
+        update.core = true;
+        PeerQueuedJob bake;
+        bake.label = "bake";
+        bake.id = "dddddddd";
+        first.line = {gpu, update, bake};
+        first.queued = 3;
+        const Fields frame = EncodeGenJob(first, {beside});
+        const auto queue = std::find(frame.begin(), frame.end(), "Q");
+        ASSERT_NE(queue, frame.end());
+        std::vector<PeerGenJob> others;
+        const auto back = ParseGenJob(frame, &others);
+        ASSERT_TRUE(back);
+        EXPECT_EQ(back->id, "abcdef1234");
+        ASSERT_EQ(others.size(), 1u);
+        EXPECT_TRUE(others[0].id.empty());
+        ASSERT_EQ(back->line.size(), 3u);
+        EXPECT_EQ(back->line[0].label, "train");
+        EXPECT_TRUE(back->line[0].gpu);
+        EXPECT_FALSE(back->line[0].core);
+        EXPECT_EQ(back->line[1].id, "cccccccc");
+        EXPECT_TRUE(back->line[1].core);
+        EXPECT_FALSE(back->line[1].gpu);
+        EXPECT_EQ(back->line[2].label, "bake");
+        EXPECT_FALSE(back->line[2].gpu);
+        EXPECT_FALSE(back->line[2].core);
+        // A frame with no Q still has no line.
+        Fields older(frame.begin(), queue);
+        const auto plain = ParseGenJob(older, &others);
+        ASSERT_TRUE(plain);
+        EXPECT_TRUE(plain->line.empty());
+        EXPECT_TRUE(plain->id.empty());
     }
 
     TEST(GenWorkers, TheWorkerLineNamesTheWorkerAndIsNotKeptAsALogLine)

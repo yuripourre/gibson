@@ -1,0 +1,10 @@
+{
+  "id": "exposure-elasticsearch",
+  "title": "Elasticsearch or OpenSearch open with no login",
+  "severity": "high",
+  "references": ["https://www.elastic.co/docs/deploy-manage/security"],
+  "advice": "Turn on security and bind the database to localhost unless other machines must reach it. An open cluster answers anyone on the network.",
+  "match": { "port": 9200 },
+  "read": { "from": "http", "port": 9200, "path": "/" },
+  "when": { "contains": "cluster_name" }
+}

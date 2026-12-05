@@ -23,6 +23,8 @@ namespace Gibson
     namespace
     {
         constexpr const char* Unreachable = "That computer cannot be reached.";
+        // The same words as stopping a job from its figure.
+        constexpr const char* StoppedHere = "Stopped by that computer's user.";
     }
 
     void ShareService::Pair(const std::string& fingerprint, std::function<void(const PairProgress&)> progress)
@@ -371,6 +373,7 @@ namespace Gibson
             done(false, Unreachable);
             return;
         }
+        paths = ShowWithSidecars(paths);
         if (paths.empty())
         {
             done(false, ShowNothing);
@@ -409,6 +412,44 @@ namespace Gibson
         });
     }
 
+    void ShareService::CancelJob(const std::string& fingerprint, const std::string& id, std::function<void(bool, const std::string&)> done)
+    {
+        if (!ValidGenJobId(id))
+        {
+            done(false, "That job cannot be cancelled.");
+            return;
+        }
+        if (fingerprint == m_identity.Fingerprint())
+        {
+            m_pool.Spawn([this, id, done = std::move(done)] {
+                std::string error;
+                const bool ok = m_jobs.Cancel(id, StoppedHere, error).has_value();
+                const std::string why = error;
+                m_pool.Post([done, ok, why] { done(ok, why); });
+            });
+            return;
+        }
+        std::string address;
+        uint16_t port = 0;
+        if (!m_running || !m_table.Paired(fingerprint) || !m_table.Where(fingerprint, address, port))
+        {
+            done(false, Unreachable);
+            return;
+        }
+        m_pool.Spawn([this, fingerprint, id, address, port, done = std::move(done)] {
+            auto finish = [this, done](bool ok, const std::string& error) { m_pool.Post([done, ok, error] { done(ok, error); }); };
+            std::string error;
+            TrackedChannel channel = m_client.Connect(address, port, fingerprint, error);
+            if (!channel)
+            {
+                finish(false, "Could not connect.");
+                return;
+            }
+            const bool ok = CancelGenJob(*channel, id, error).has_value();
+            finish(ok, error);
+        });
+    }
+
     void ShareService::StopShow(const std::string& fingerprint, std::function<void(bool, const std::string&)> done)
     {
         std::string address;
@@ -426,6 +467,29 @@ namespace Gibson
             if (!channel || !BulkClient::Exchange(*channel, {"SHOWSTOP"}, reply))
             {
                 finish(false, channel ? BulkClient::ReasonOf(reply, ShowStopNone) : "Could not connect.");
+                return;
+            }
+            finish(true, "");
+        });
+    }
+
+    void ShareService::ControlShow(const std::string& fingerprint, const std::string& command, std::function<void(bool, const std::string&)> done)
+    {
+        std::string address;
+        uint16_t port = 0;
+        if (!m_running || !m_table.Paired(fingerprint) || !m_table.Where(fingerprint, address, port))
+        {
+            done(false, Unreachable);
+            return;
+        }
+        m_pool.Spawn([this, fingerprint, command, address, port, done = std::move(done)] {
+            auto finish = [this, done](bool ok, const std::string& error) { m_pool.Post([done, ok, error] { done(ok, error); }); };
+            std::string error;
+            TrackedChannel channel = m_client.Connect(address, port, fingerprint, error);
+            Fields reply;
+            if (!channel || !BulkClient::Exchange(*channel, {"SHOWCTL", command}, reply))
+            {
+                finish(false, channel ? BulkClient::ReasonOf(reply, ShowCannotControl) : "Could not connect.");
                 return;
             }
             finish(true, "");

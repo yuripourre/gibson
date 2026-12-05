@@ -2,7 +2,7 @@
 
 // Opening a picture or a video fullscreen on this computer, for a paired one
 // that dropped it on the screen. The player is whatever is installed (mpv,
-// then ffplay, then cvlc). Nothing here is shown unless remote commands are
+// then VLC, then ffplay). Nothing here is shown unless remote commands are
 // on and this process has a display.
 
 #include <glib.h>
@@ -27,12 +27,17 @@ namespace Gibson
     constexpr const char* ShowStopNone = "Nothing of yours is showing.";
     constexpr const char* ShowNothing = "Nothing to show.";
     constexpr const char* ShowTooMany = "Too many files.";
+    constexpr const char* ShowCannotControl = "That player cannot be controlled.";
+    // How far Forward and Back jump, in seconds.
+    constexpr int ShowSeekSeconds = 10;
 
     // This process can put a window on a screen (a desktop session). Headless has none.
     bool HasShowDisplay();
 
     // image/* or video/*, as a mime type.
     bool IsShowMime(std::string_view mime);
+    // A subtitle file that belongs beside a video: .srt, .vtt, .ass, .ssa.
+    bool IsShowSubtitle(std::string_view name);
 
     enum class ShowPlayerKind
     {
@@ -42,13 +47,23 @@ namespace Gibson
         Vlc,
     };
 
-    // The first of mpv, ffplay and cvlc that is on PATH.
+    // The first of mpv, cvlc and ffplay that is on PATH. VLC comes before ffplay:
+    // it plays the whole drop, shows the time bar, and takes pause, skip and subtitle commands.
     ShowPlayerKind FindShowPlayer();
 
     // The argv that opens `files` fullscreen, or empty when there is no player or no files.
-    // Photos stay up (`--image-display-duration=inf`) when every file is an image.
-    // ffplay shows the first file; it takes one.
-    std::vector<std::string> ShowArgv(ShowPlayerKind kind, const std::vector<std::string>& files, bool imagesOnly);
+    // Photos stay up until the next one is asked for.
+    // A video shows its progress and its subtitles. `ipc`, when set, is the player's control socket
+    // (mpv's JSON socket, or VLC's remote-control socket). ffplay shows the first file; it takes one.
+    std::vector<std::string> ShowArgv(ShowPlayerKind kind, const std::vector<std::string>& files, bool imagesOnly, const std::string& ipc = {});
+
+    // One command for the player's socket, or none when `command` is not one of ours.
+    // pause, next, previous, forward, back, subtitles, or seek:<seconds> (from the start).
+    std::optional<std::string> ShowControlLine(std::string_view command);
+    std::optional<std::string> ShowVlcControlLine(std::string_view command);
+
+    // `paths` plus a subtitle that sits beside a video and was not already included (movie.mp4 and movie.srt).
+    std::vector<std::string> ShowWithSidecars(const std::vector<std::string>& paths);
 
     // Why a SHOW <count> is refused before any bytes move, or none.
     std::optional<std::string> ShowRequestError(uint64_t count, bool hasDisplay, ShowPlayerKind player);
@@ -86,6 +101,10 @@ namespace Gibson
         // (or it has already ended).
         std::string Stop(const std::string& fingerprint);
 
+        // pause, next, previous, forward, back, or subtitles, for the showing `fingerprint` started.
+        // ShowStopNone when it is not theirs. ShowCannotControl when this player has no control socket.
+        std::string Control(const std::string& fingerprint, const std::string& command);
+
     private:
         // The player is still up. A dead one is forgotten. The caller holds m_mutex.
         bool Running();
@@ -96,5 +115,8 @@ namespace Gibson
         GPid m_pid{};
         std::string m_starter;
         std::string m_folder;
+        // The player's control socket. Empty when the player has none.
+        std::string m_ipc;
+        ShowPlayerKind m_kind = ShowPlayerKind::None;
     };
 }

@@ -1,0 +1,10 @@
+{
+  "id": "exposure-memcached",
+  "title": "Memcached open on the network",
+  "severity": "high",
+  "references": ["https://github.com/memcached/memcached/wiki/SASLHowto"],
+  "advice": "Memcached has no login of its own. Bind it to localhost so the rest of the network cannot read or fill the cache.",
+  "match": { "port": 11211 },
+  "read": { "from": "port-open", "port": 11211 },
+  "when": { "present": true }
+}

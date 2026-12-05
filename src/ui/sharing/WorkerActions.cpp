@@ -35,6 +35,23 @@ namespace Gibson
         }
     }
 
+    void WorkerActions::Cancel(const std::string& uri)
+    {
+        const auto ref = ParseJobUri(uri);
+        ShareService* service = m_host.Service();
+        if (!ref || !service)
+        {
+            return;
+        }
+        service->CancelJob(ref->fingerprint, ref->id, [this, alive = m_host.Alive()](bool ok, const std::string& error) {
+            if (alive.expired() || ok)
+            {
+                return;
+            }
+            m_notifier.Note("Could not cancel the job", error.empty() ? "It is not waiting or running." : error, {}, nullptr);
+        });
+    }
+
     void WorkerActions::InTerminal(const std::string& id, const std::string& name, const std::string& command)
     {
         g_autoptr(GdkAppLaunchContext) context = gdk_display_get_app_launch_context(gdk_display_get_default());
@@ -48,6 +65,7 @@ namespace Gibson
     void WorkerActions::Register(ActionRegistry& actions)
     {
         actions.Add("worker-stop", [this](const std::string& uri) { Stop(uri); });
+        actions.Add("job-cancel", [this](const std::string& uri) { Cancel(uri); });
         // The fingerprint is hex and the worker name plain (ParseWorkerUri), so both go into the line as they are.
         actions.Add("worker-log", [this](const std::string& uri) {
             if (const auto ref = ParseWorkerUri(uri); ref && !m_host.IsSelf(ref->fingerprint))

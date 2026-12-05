@@ -6,8 +6,8 @@
 // boots. The helmet and the boots are tinted per service. The lamp on the
 // helmet's front carries the status. A disabled service, or one that is not
 // running, is gray all over but for the lamp; one that is not running is only
-// its helmet, lying on the floor, as an idle worker is only its hat. Meshes
-// are made once in code, the way the worker figures are.
+// its helmet, lying on the floor, as an idle worker is only its hat. The
+// meshes are files named by data/icons/services/figure.ini, read once.
 
 #include "LandParts.h"
 #include "ModelMesh.h"
@@ -34,7 +34,7 @@ namespace Gibson
     // A disabled service, or one that is not running, is this gray all over.
     inline constexpr Vec3 ServiceGray{0.62f, 0.62f, 0.62f};
 
-    // Built on first use. Stands on y=0, facing +z, about one unit tall.
+    // Read on first use from the figure file. Stands on y=0, facing +z, about one unit tall.
     const ServiceFigureMeshes& ServiceFigure();
 
     // A color from the service's name: the same name is always the same color.

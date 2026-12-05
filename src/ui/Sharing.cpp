@@ -4,17 +4,21 @@
 #include "LiveMarks.h"
 #include "Navigator.h"
 #include "Config.h"
+#include "ShowPlayer.h"
 #include "Window.h"
 #include "sharing/ShareFiles.h"
 #include "sharing/ShareNotifier.h"
+#include "sharing/ShowPreview.h"
 #include "SelfStats.h"
 #include "ShareUri.h"
 #include "Show.h"
 #include "WorldEntries.h"
 
 #include <glib.h>
+#include <glib/gstdio.h>
 
 #include <iostream>
+#include <memory>
 
 namespace Gibson
 {
@@ -34,6 +38,8 @@ namespace Gibson
 
     Sharing::~Sharing()
     {
+        CloseShowPlayer();
+        m_previewGate->open = false;
         m_app.world.SetChanged({});
         m_app.fs.lister.SetRemote({});
         m_runs.CloseAll();
@@ -184,6 +190,13 @@ namespace Gibson
         m_hostActions.Register(actions);
         actions.Add("toggle-remote-commands", [this](const std::string&) { ToggleRemoteCommands(); });
         actions.Add("show-stop", [this](const std::string& uri) { StopShow(uri); });
+        actions.Add("show-open", [this](const std::string& uri) { PickShow(uri); });
+        const std::pair<const char*, const char*> controls[] = {{"show-pause", "pause"}, {"show-next", "next"}, {"show-previous", "previous"},
+            {"show-forward", "forward"}, {"show-back", "back"}, {"show-subtitles", "subtitles"}};
+        for (const auto& [action, command] : controls)
+        {
+            actions.Add(action, [this, command = std::string(command)](const std::string& uri) { ControlShow(uri, command); });
+        }
     }
 
     void Sharing::ShowFiles(const std::string& fingerprint, const std::vector<std::string>& items)
@@ -194,12 +207,173 @@ namespace Gibson
             return;
         }
         const std::vector<std::string> paths = FilePaths(items);
-        service->Show(fingerprint, paths, [this, alive = m_host.Alive()](bool ok, const std::string& error) {
-            if (!ok && alive.lock())
+        OfferPreview(fingerprint, paths);
+        RememberClip(fingerprint, paths);
+        const int epoch = ++m_showEpoch[fingerprint];
+        service->Show(fingerprint, paths, [this, alive = m_host.Alive(), fingerprint, epoch](bool ok, const std::string& error) {
+            if (!alive.lock() || m_showEpoch[fingerprint] != epoch)
             {
-                m_notifier.Note("Could not show", error, {}, nullptr);
+                return;
             }
+            if (!ok)
+            {
+                m_showing.erase(fingerprint);
+                m_notifier.Note("Could not show", error, {}, nullptr);
+                ClearPreview(fingerprint);
+                ForgetClip(fingerprint);
+                return;
+            }
+            m_showing.insert(fingerprint);
         });
+    }
+
+    void Sharing::PickShow(const std::string& uri)
+    {
+        const auto fingerprint = ParseShowUri(uri);
+        if (!fingerprint || m_app.window == nullptr)
+        {
+            return;
+        }
+        struct Pending
+        {
+            Sharing* self;
+            std::string fingerprint;
+            std::weak_ptr<int> alive;
+        };
+        GtkFileDialog* dialog = gtk_file_dialog_new();
+        gtk_file_dialog_set_title(dialog, "Show on the Screen");
+        gtk_file_dialog_set_accept_label(dialog, "_Show");
+        GtkFileFilter* media = gtk_file_filter_new();
+        gtk_file_filter_set_name(media, "Images and videos");
+        const char* mediaMimes[] = {"image/png", "image/jpeg", "image/gif", "image/webp", "image/bmp", "image/tiff", "image/svg+xml", "image/avif",
+            "image/heif", "video/mp4", "video/webm", "video/x-matroska", "video/quicktime", "video/ogg", "video/x-msvideo", "video/mpeg", nullptr};
+        gtk_file_filter_add_mime_types(media, mediaMimes);
+        const char* suffixes[] = {"heic", "mkv", "mov", "webm", "mp4", "png", "jpg", "jpeg", "gif", "webp"};
+        for (const char* suffix : suffixes)
+        {
+            gtk_file_filter_add_suffix(media, suffix);
+        }
+        GtkFileFilter* all = gtk_file_filter_new();
+        gtk_file_filter_set_name(all, "All files");
+        gtk_file_filter_add_pattern(all, "*");
+        GListStore* filters = g_list_store_new(GTK_TYPE_FILE_FILTER);
+        g_list_store_append(filters, media);
+        g_list_store_append(filters, all);
+        gtk_file_dialog_set_filters(dialog, G_LIST_MODEL(filters));
+        gtk_file_dialog_set_default_filter(dialog, media);
+        g_object_unref(media);
+        g_object_unref(all);
+        g_object_unref(filters);
+        auto* pending = new Pending{this, *fingerprint, m_host.Alive()};
+        gtk_file_dialog_open_multiple(dialog, m_app.window->Gtk(), nullptr, [](GObject* source, GAsyncResult* result, gpointer data) {
+            std::unique_ptr<Pending> pending{static_cast<Pending*>(data)};
+            g_autoptr(GListModel) files = gtk_file_dialog_open_multiple_finish(GTK_FILE_DIALOG(source), result, nullptr);
+            if (files == nullptr || !pending->alive.lock())
+            {
+                return;
+            }
+            std::vector<std::string> items;
+            const guint count = g_list_model_get_n_items(files);
+            for (guint i = 0; i < count; ++i)
+            {
+                g_autoptr(GFile) file = G_FILE(g_list_model_get_item(files, i));
+                g_autofree char* item = g_file_get_uri(file);
+                if (item != nullptr)
+                {
+                    items.emplace_back(item);
+                }
+            }
+            if (!items.empty())
+            {
+                pending->self->ShowFiles(pending->fingerprint, items);
+            }
+        }, pending);
+        g_object_unref(dialog);
+    }
+
+    void Sharing::OfferPreview(const std::string& fingerprint, const std::vector<std::string>& paths)
+    {
+        const int epoch = ++m_previewEpoch[fingerprint];
+        const std::string source = ShowPreviewSource(paths);
+        if (source.empty())
+        {
+            m_app.landscape.SetShowPreview(fingerprint, {});
+            return;
+        }
+        if (ShowPreviewIsImage(source))
+        {
+            m_app.landscape.SetShowPreview(fingerprint, source);
+            return;
+        }
+        m_app.landscape.SetShowPreview(fingerprint, {});
+        GrabPreviewFrame(fingerprint, source, epoch);
+    }
+
+    void Sharing::GrabPreviewFrame(const std::string& fingerprint, const std::string& media, int epoch)
+    {
+        g_autofree char* ffmpeg = g_find_program_in_path("ffmpeg");
+        if (ffmpeg == nullptr)
+        {
+            return;
+        }
+        constexpr int PreviewFolderMode = 0700;
+        const std::string jpeg = ShowPreviewPath(fingerprint + "." + std::to_string(epoch));
+        g_autofree char* directory = g_path_get_dirname(jpeg.c_str());
+        if (g_mkdir_with_parents(directory, PreviewFolderMode) != 0)
+        {
+            return;
+        }
+        const std::vector<std::string> argv = ShowFrameArgv(media, jpeg);
+        std::vector<char*> args;
+        args.reserve(argv.size() + 1);
+        for (const std::string& arg : argv)
+        {
+            args.push_back(const_cast<char*>(arg.c_str()));
+        }
+        args.push_back(nullptr);
+        GPid pid = 0;
+        const GSpawnFlags flags = static_cast<GSpawnFlags>(G_SPAWN_SEARCH_PATH | G_SPAWN_DO_NOT_REAP_CHILD | G_SPAWN_STDOUT_TO_DEV_NULL | G_SPAWN_STDERR_TO_DEV_NULL);
+        if (!g_spawn_async(nullptr, args.data(), nullptr, flags, nullptr, nullptr, &pid, nullptr) || pid == 0)
+        {
+            return;
+        }
+        struct Job
+        {
+            std::shared_ptr<PreviewGate> gate;
+            Sharing* self{};
+            std::string fingerprint;
+            std::string jpeg;
+            int epoch{};
+        };
+        auto* job = new Job{m_previewGate, this, fingerprint, jpeg, epoch};
+        g_child_watch_add(pid, [](GPid child, gint, gpointer data) {
+            auto* done = static_cast<Job*>(data);
+            g_spawn_close_pid(child);
+            if (done->gate->open)
+            {
+                done->self->FinishPreview(done->fingerprint, done->epoch, done->jpeg);
+            }
+            delete done;
+        }, job);
+    }
+
+    void Sharing::FinishPreview(const std::string& fingerprint, int epoch, const std::string& jpeg)
+    {
+        const auto current = m_previewEpoch.find(fingerprint);
+        if (current == m_previewEpoch.end() || current->second != epoch)
+        {
+            return;
+        }
+        if (g_file_test(jpeg.c_str(), G_FILE_TEST_IS_REGULAR) != 0)
+        {
+            m_app.landscape.SetShowPreview(fingerprint, jpeg);
+        }
+    }
+
+    void Sharing::ClearPreview(const std::string& fingerprint)
+    {
+        ++m_previewEpoch[fingerprint];
+        m_app.landscape.SetShowPreview(fingerprint, {});
     }
 
     void Sharing::StopShow(const std::string& uri)
@@ -210,10 +384,78 @@ namespace Gibson
         {
             return;
         }
-        service->StopShow(*fingerprint, [this, alive = m_host.Alive()](bool ok, const std::string& error) {
+        const int epoch = ++m_showEpoch[*fingerprint];
+        m_showing.erase(*fingerprint);
+        service->StopShow(*fingerprint, [this, alive = m_host.Alive(), fingerprint = *fingerprint, epoch](bool ok, const std::string& error) {
+            if (!alive.lock() || m_showEpoch[fingerprint] != epoch)
+            {
+                return;
+            }
+            if (!ok)
+            {
+                m_showing.insert(fingerprint);
+                m_notifier.Note("Could not stop showing", error, {}, nullptr);
+                return;
+            }
+            ClearPreview(fingerprint);
+            ForgetClip(fingerprint);
+        });
+    }
+
+    void Sharing::OpenPlayer(const std::string& uri, double x, double y)
+    {
+        const auto fingerprint = ParseShowUri(uri);
+        if (!fingerprint || m_app.window == nullptr)
+        {
+            return;
+        }
+        ShowClip clip;
+        clip.uri = uri;
+        const std::string name = m_directory.NameOf(*fingerprint);
+        clip.title = name.empty() ? "Screen" : name;
+        const auto found = m_clips.find(*fingerprint);
+        if (found != m_clips.end())
+        {
+            clip.files = found->second;
+        }
+        OpenShowPlayer(
+            m_app.window->Overlay(), x, y, clip, [this, uri](const std::string& command) { ControlShow(uri, command); }, [this, uri] { PickShow(uri); }, [this] {
+                if (m_app.window != nullptr)
+                {
+                    gtk_widget_grab_focus(m_app.window->Area());
+                }
+            });
+    }
+
+    void Sharing::RememberClip(const std::string& fingerprint, const std::vector<std::string>& paths)
+    {
+        m_clips[fingerprint] = ShowPreviewMedia(paths);
+        ShowClip clip;
+        clip.uri = std::string(ShowScheme) + fingerprint;
+        const std::string name = m_directory.NameOf(fingerprint);
+        clip.title = name.empty() ? "Screen" : name;
+        clip.files = m_clips[fingerprint];
+        RefreshShowPlayer(clip);
+    }
+
+    void Sharing::ForgetClip(const std::string& fingerprint)
+    {
+        m_clips.erase(fingerprint);
+        CloseShowPlayerFor(std::string(ShowScheme) + fingerprint);
+    }
+
+    void Sharing::ControlShow(const std::string& uri, const std::string& command)
+    {
+        ShareService* service = m_host.Service();
+        const auto fingerprint = ParseShowUri(uri);
+        if (service == nullptr || !fingerprint)
+        {
+            return;
+        }
+        service->ControlShow(*fingerprint, command, [this, alive = m_host.Alive()](bool ok, const std::string& error) {
             if (!ok && alive.lock())
             {
-                m_notifier.Note("Could not stop showing", error, {}, nullptr);
+                m_notifier.Note("Could not control the showing", error, {}, nullptr);
             }
         });
     }

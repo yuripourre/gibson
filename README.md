@@ -25,7 +25,7 @@ Around the world, the machine itself is laid out as a landscape:
 | River | download (near lane) and upload (far lane), wider and faster with traffic, in a channel that never changes size, muddied amber as TCP retransmits; still below 32 kB/s. The rates (↓ and ↑) stand just past the far lane's water, following it as it widens |
 | Links | a lamp post per network interface on the near bank: lit while up, blue for a VPN, dark when down |
 | Devices | the other devices on your local network, a small block each in a row on the near bank left of the lamp posts, the router first and taller with two antennas; lit when seen in the last 5 minutes. Hover for the name, address, MAC and maker. Off until Show Network Devices on the floor's menu (`scan-devices`; see Your network) |
-| Wi-Fi | the Wi-Fi networks in range, a mast each right at the near bank's water edge, in order of their names (hidden ones last), taller for a stronger signal, named above its lamp: green for the one you are on, orange for an open one. Your Wi-Fi card's lamp post moves from the bank to just behind your pad, and a trace runs from it to that mast (back down the middle, between the islands), and from each device seen through the same Wi-Fi. Hover for the signal, band and channel, security and how many access points. Off until Show Wi-Fi Networks on the floor's menu (`scan-wifi`; see Your network) |
+| Wi-Fi | the Wi-Fi networks in range, a mast each right at the near bank's water edge, in order of their names (hidden ones last), taller for a stronger signal, named above its lamp: green for the one you are on, orange for an open one; a stone antenna on the lamp for the band (one tall bar at 2.4 GHz, two at 5, three short at 6) and a bead on the pole for the channel at a fixed height for that channel number (blue at 2.4 GHz, gold at 5 and 6; the pole is at least tall enough for every channel in the band). Your Wi-Fi card's lamp post moves from the bank to just behind your pad, and a trace runs from it to that mast (back down the middle, between the islands), and from each device seen through the same Wi-Fi. Hover for the signal, band and channel, security and how many access points. Off until Show Wi-Fi Networks on the floor's menu (`scan-wifi`; see Your network) |
 | Computers | every other Gibson on the network as a smaller copy of the same station on a pad in front of the river: CPU pyramid, memory block and up to three disk blocks, a lamp post per network interface along its right side (green up, blue VPN, dark down, an antenna on a Wi-Fi card; not in low power mode), with a door at the front edge for pairing, browsing and sending (see [Other computers](#other-computers)), joined to this pad by a right-angled bus |
 | Figures | the system's services as small robots, and the generation workers in hard hats (see Worker figures). While figures roam (Let Figures Roam on the floor's menu, `figures-roam`, on by default) they wander their ground and pads, idle workers standing too; hold Ctrl and they all run home |
 | Stocks | an island past the far bank of the river: S&P 500 and MSFT, candles for 1, 3 or 7 days, green when a candle closed up and hot when it closed down; right-click the island for the range, how often it refreshes, and Refresh now. Off until Show Stocks on the floor's menu (`stocks` in `gibson.conf`) |
@@ -236,7 +236,15 @@ A service is one file, no code: `data/services/<name>.ini`
     label=Ollama
     ports=11434
     binaries=/usr/bin/ollama, ~/.local/bin/ollama
-    icon=icons/ollama.svg
+    icon=services/ollama.svg
+    model=icons/services/ollama.glb
+
+`icon` and `model` are files under the data folders, so another file replaces
+them. A unit that is not a service of its own still wears a picture on its
+robot when `data/icons/<name>.ini` names it (`units` for that exact name,
+`prefix` when the name continues with `-` or `_`). The robot itself is
+`data/icons/services/figure.ini`. A file in `~/.config/gibson/icons/` replaces
+a shipped one with the same id.
 
 A service may also list `cmdline` patterns (`*comfy*`). The port still means it
 is installed, and it means it is running only when the program, its folder or
@@ -779,9 +787,9 @@ computer: none of it is sent to paired computers.
   all with what to do. It is non-destructive — the same connect-and-read as
   Check This Device, never a login or a password — so it shows what is open,
   not whether a device is truly safe. The checks are data, not code: each is a
-  JSON file in `data/checks/` (your own in `~/.config/gibson/checks/`), keyed on
+  JSON file in `data/audit/` (your own in `~/.config/gibson/audit/`), keyed on
   the CVE id with a CPE 2.3 name and an NVD-style version range, so the set grows
-  by dropping a file in — see `data/checks/README.md`. A check can only read
+  by dropping a file in — see `data/audit/README.md`. A check can only read
   facts the standard way (a port, a banner, a version the device gives up without
   a login); it can never send a payload. From a terminal, `gibson-audit` does the
   same (`gibson-audit list` shows the loaded checks, `gibson-audit` runs them,
@@ -1022,8 +1030,9 @@ else needs setting up: each one appears as a smaller station pad in front of the
     picks it up again after a restart.
 
   **Worker figures.** A computer's jobs stand as little workers in hard
-  hats with a plus on the front: on a paired computer's island (toward the
-  front left), and in front of your own pad for this computer's. There is
+  hats with a plus on the front (`data/icons/worker.ini`): on a paired
+  computer's island (toward the front left), and in front of your own pad
+  for this computer's. There is
   one figure per running job, then one per free job slot (`gen-jobs` less
   the jobs running; one for a computer that sets no limit, or runs an older
   Gibson), so you can see both how busy it is and how much room is left. At
@@ -1076,8 +1085,10 @@ else needs setting up: each one appears as a smaller station pad in front of the
   `workers` counts as one worker named after its program. Older Gibsons send
   no list, so they show no figures; nor does a computer with `generate=false`,
   but for the red worker of an update it is installing.
-- **Right-click a door** for Pair and Open, Forget This Computer or Never Allow
-  This Computer.
+- **Right-click a door** for Pair and Open, Scan for Vulnerabilities, Forget This
+  Computer or Never Allow This Computer. Scan for Vulnerabilities tries the same
+  ports and exposure checks as Check This Device, against the address that
+  computer was heard at, and reports what is open. It never logs in.
 
 How it behaves: every Gibson sends one small UDP broadcast of about 100 bytes
 when it starts (three, in the first three seconds, so others see it at once),

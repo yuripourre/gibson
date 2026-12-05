@@ -89,6 +89,36 @@ namespace Gibson
         return ref;
     }
 
+    bool IsJobUri(const std::string& uri)
+    {
+        return g_str_has_prefix(uri.c_str(), JobScheme);
+    }
+
+    std::optional<JobRef> ParseJobUri(const std::string& uri)
+    {
+        if (!IsJobUri(uri))
+        {
+            return std::nullopt;
+        }
+        const std::string rest = uri.substr(std::strlen(JobScheme));
+        const size_t slash = rest.find(Slash);
+        if (slash == std::string::npos)
+        {
+            return std::nullopt;
+        }
+        JobRef ref{rest.substr(0, slash), rest.substr(slash + 1)};
+        if (!ValidFingerprint(ref.fingerprint) || !ValidGenJobId(ref.id))
+        {
+            return std::nullopt;
+        }
+        return ref;
+    }
+
+    std::string MakeJobUri(const std::string& fingerprint, const std::string& id)
+    {
+        return std::string(JobScheme) + fingerprint + Slash + id;
+    }
+
     std::string MakeRunUri(const std::string& fingerprint, const std::string& id)
     {
         return RunScheme + fingerprint + Slash + id;

@@ -87,13 +87,23 @@ namespace Gibson
         {
             return false;
         }
+        bool playable = false;
         for (const std::string& path : paths)
         {
-            if (g_file_test(path.c_str(), G_FILE_TEST_IS_REGULAR) == 0 || !IsShowMime(GuessMime(path)))
+            if (g_file_test(path.c_str(), G_FILE_TEST_IS_REGULAR) == 0)
             {
                 return false;
             }
+            if (IsShowSubtitle(path))
+            {
+                continue;
+            }
+            if (!IsShowMime(GuessMime(path)))
+            {
+                return false;
+            }
+            playable = true;
         }
-        return true;
+        return playable;
     }
 }

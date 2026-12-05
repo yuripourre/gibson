@@ -58,6 +58,17 @@ namespace Gibson
         EXPECT_EQ(check->affected[0].vendor, "asus");
         EXPECT_EQ(check->affected[0].versionEndExcluding, "3.0.0.4.386_51948");
         EXPECT_EQ(check->read.from, "device-field");
+        // No severity and no score is medium. A score of 9 or more is critical.
+        // An explicit word wins over the score.
+        const auto bare = ParseSecurityCheck(R"J({"id": "exposure-x", "read": {"from": "port-open", "port": 1}})J");
+        ASSERT_TRUE(bare);
+        EXPECT_EQ(bare->severity, "medium");
+        const auto critical = ParseSecurityCheck(R"J({"id": "exposure-y", "cvss": {"score": 9.8}, "read": {"from": "manual"}})J");
+        ASSERT_TRUE(critical);
+        EXPECT_EQ(critical->severity, "critical");
+        const auto named = ParseSecurityCheck(R"J({"id": "exposure-z", "severity": "low", "cvss": {"score": 9.8}, "read": {"from": "manual"}})J");
+        ASSERT_TRUE(named);
+        EXPECT_EQ(named->severity, "low");
         // No id at all is rejected; an unknown read is rejected.
         EXPECT_FALSE(ParseSecurityCheck(R"J({"title": "x"})J"));
         EXPECT_FALSE(ParseSecurityCheck(R"J({"cve": "x", "read": {"from": "exec-payload"}})J"));
@@ -113,5 +124,41 @@ namespace Gibson
         ASSERT_EQ(hits.size(), 1u);
         EXPECT_EQ(hits[0].status, CheckStatus::Unverified);
         EXPECT_EQ(hits[0].check.manual, "Check the router UI.");
+    }
+
+    TEST(SecurityChecks, ConfirmsAnOpenDockerApiAndFileSharingOnAnAppliance)
+    {
+        const auto docker = ParseSecurityCheck(R"J({
+            "id": "exposure-docker", "title": "Docker engine API open with no login", "severity": "critical",
+            "match": {"port": 2375},
+            "read": {"from": "http", "port": 2375, "path": "/version"},
+            "when": {"contains": "ApiVersion"}
+        })J");
+        const auto smb = ParseSecurityCheck(R"J({
+            "id": "exposure-smb-appliance", "title": "File sharing open on a TV, speaker, or phone", "severity": "high",
+            "match": {"kind": ["tv", "speaker", "phone"], "port": 445},
+            "read": {"from": "port-open", "port": 445},
+            "when": {"present": true}
+        })J");
+        ASSERT_TRUE(docker);
+        ASSERT_TRUE(smb);
+        CheckProbes probes;
+        probes.portOpen = [](uint16_t) { return true; };
+        probes.http = [](uint16_t, const std::string&) -> std::optional<std::string> { return "HTTP/1.1 200 OK\r\n\r\n{\"ApiVersion\":\"1.41\"}"; };
+        const NetworkDevice computer = Dev("Dell", "optiplex");
+        auto hits = RunChecks({*docker}, computer, {2375}, probes);
+        ASSERT_EQ(hits.size(), 1u);
+        EXPECT_EQ(hits[0].status, CheckStatus::Vulnerable);
+        EXPECT_EQ(hits[0].check.severity, "critical");
+        // A refusal is not the open API.
+        probes.http = [](uint16_t, const std::string&) -> std::optional<std::string> { return "HTTP/1.1 401 Unauthorized\r\n\r\n"; };
+        EXPECT_TRUE(RunChecks({*docker}, computer, {2375}, probes).empty());
+        // SMB on a TV is the check; the same port on a computer is not.
+        NetworkDevice tv = Dev("Sony", "KD-50X85J");
+        tv.name = "BRAVIA";
+        hits = RunChecks({*smb}, tv, {445}, probes);
+        ASSERT_EQ(hits.size(), 1u);
+        EXPECT_EQ(hits[0].status, CheckStatus::Vulnerable);
+        EXPECT_TRUE(RunChecks({*smb}, computer, {445}, probes).empty());
     }
 }

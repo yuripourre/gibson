@@ -7,6 +7,7 @@
 #include "Keymap.h"
 #include "Navigator.h"
 #include "Selection.h"
+#include "ShowPlayer.h"
 #include "Walking.h"
 #include "WindowPreviews.h"
 #include "WorldActions.h"
@@ -62,6 +63,11 @@ namespace Gibson
                 if (ContextMenuOpen())
                 {
                     CloseContextMenu();
+                    break;
+                }
+                if (ShowPlayerOpen())
+                {
+                    CloseShowPlayer();
                     break;
                 }
                 if (m_app.camera.Walking())

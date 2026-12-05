@@ -6,7 +6,7 @@ latitudes and longitudes (the web's globe, as on DNS's icon) and a few
 bright name servers, tilted on its axis in a silver half ring over a round
 stand.
 
-usage: scripts/make-dns-model data/icons/dns.glb
+usage: scripts/make-dns-model data/icons/services/dns.glb
 """
 import math
 import sys

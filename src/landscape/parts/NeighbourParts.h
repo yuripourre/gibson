@@ -3,10 +3,15 @@
 // What is around this computer on its network, both off until asked, on the
 // river's near bank:
 //   devices   a small block per device on the local network, in a row left of
-//             the network lamp posts, the router first
+//             the network lamp posts, the router first; one whose name matches
+//             a rule in data/devices stands as that model (an iPhone as itself,
+//             any other phone as the Nokia)
 //   wifi      a mast per Wi-Fi network in range at the water's edge, in order of
 //             their names, taller for a stronger signal, the one this computer is on
-//             lit green
+//             lit green; a stone antenna on the lamp for the band (one tall bar at
+//             2.4 GHz, two at 5, three short at 6) and a bead on the pole for the
+//             channel at a fixed height for that channel number (blue at 2.4 GHz,
+//             gold at 5 and 6; pole at least the full ladder)
 //   card      this computer's Wi-Fi card's lamp post, moved from the bank to just
 //             behind its pad
 //   bus       a trace from each device seen on that Wi-Fi, and from that card, to

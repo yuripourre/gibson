@@ -285,7 +285,7 @@ namespace Gibson
         Redraw(m_app);
     }
 
-    DeviceAssessment NetworkDevicesFeed::Assess(const NetworkDevice& device, const std::function<bool()>& stopping)
+    DeviceAssessment NetworkDevicesFeed::Assess(const NetworkDevice& device, const std::function<bool()>& stopping, bool asComputer)
     {
         const uint32_t ip = ParseIpv4(device.address);
         const std::vector<uint16_t> open = OpenTcpPorts(ip, CheckedPorts(), CheckTimeoutMs, stopping);
@@ -294,12 +294,12 @@ namespace Gibson
             return {};
         }
         const std::vector<Exposure> exposures = CheckExposure(ip, open, ExposureTimeoutMs, stopping);
-        DeviceAssessment assessment = AssessDevice(KindOfDevice(device), open, exposures);
+        DeviceAssessment assessment = AssessDevice(asComputer ? DeviceKind::Computer : KindOfDevice(device), open, exposures);
         if (stopping())
         {
             return assessment;
         }
-        // The data-driven checks (data/checks/*.json): loaded once, read-only probes.
+        // The data-driven checks (data/audit/*.json): loaded once, read-only probes.
         if (!m_checksLoaded)
         {
             m_checks = LoadChecks(CheckFolders());
@@ -317,7 +317,8 @@ namespace Gibson
             PortFinding finding;
             finding.port = result.check.read.port;
             finding.verdict = vulnerable ? PortVerdict::RedFlag : PortVerdict::WorthALook;
-            finding.service = result.check.cve + (result.check.title.empty() ? "" : " — " + result.check.title);
+            const std::string severity = result.check.severity.empty() ? "medium" : result.check.severity;
+            finding.service = result.check.cve + " [" + severity + "]" + (result.check.title.empty() ? "" : " — " + result.check.title);
             finding.why = vulnerable ? result.check.advice : ("version not readable from outside — " + result.check.manual);
             if (!result.check.references.empty())
             {
@@ -371,6 +372,36 @@ namespace Gibson
             deliver([this, results] {
                 m_check.Stop();
                 ShowAlert(m_app.window ? m_app.window->Gtk() : nullptr, AuditTitle(results), AuditReport(results), {"Close"}, nullptr, [](int) {});
+            });
+        });
+    }
+
+    void NetworkDevicesFeed::ScanPeer(const std::string& name, const std::string& address)
+    {
+        if (address.empty())
+        {
+            return;
+        }
+        if (m_check.Running())
+        {
+            ShowAlert(m_app.window ? m_app.window->Gtk() : nullptr, "A scan is already running",
+                "Wait for it to finish, then scan this computer.", {"Close"}, nullptr, [](int) {});
+            return;
+        }
+        NetworkDevice device;
+        device.address = address;
+        device.name = name;
+        m_check.Start([this, device](const FeedThread::Wait&, const FeedThread::Stopping& stopping, const FeedThread::Deliver& deliver) {
+            const DeviceAssessment assessment = Assess(device, stopping, true);
+            if (stopping())
+            {
+                return;
+            }
+            deliver([this, device, assessment] {
+                m_check.Stop();
+                const std::string who = device.name.empty() ? device.address : device.name;
+                const std::string title = (assessment.red ? "Red flags on " : "No red flags on ") + who;
+                ShowAlert(m_app.window ? m_app.window->Gtk() : nullptr, title, DeviceReport(device, assessment), {"Close"}, nullptr, [](int) {});
             });
         });
     }

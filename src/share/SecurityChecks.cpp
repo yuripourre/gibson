@@ -471,7 +471,7 @@ namespace Gibson
         std::vector<std::string> system;
         for (const char* const* dir = g_get_system_data_dirs(); *dir != nullptr; ++dir)
         {
-            g_autofree char* path = g_build_filename(*dir, "gibson", "checks", nullptr);
+            g_autofree char* path = g_build_filename(*dir, "gibson", "audit", nullptr);
             system.emplace_back(path);
         }
         std::vector<std::string> folders(system.rbegin(), system.rend());
@@ -479,7 +479,7 @@ namespace Gibson
         if (!exe.empty())
         {
             g_autofree char* binDir = g_path_get_dirname(exe.c_str());
-            for (const char* relative : {"../../data/checks", "../data/checks", "../share/gibson/checks"})
+            for (const char* relative : {"../../data/audit", "../data/audit", "../share/gibson/audit"})
             {
                 g_autofree char* joined = g_build_filename(binDir, relative, nullptr);
                 g_autofree char* path = g_canonicalize_filename(joined, nullptr);
@@ -489,9 +489,9 @@ namespace Gibson
                 }
             }
         }
-        g_autofree char* user = g_build_filename(g_get_user_data_dir(), "gibson", "checks", nullptr);
+        g_autofree char* user = g_build_filename(g_get_user_data_dir(), "gibson", "audit", nullptr);
         folders.emplace_back(user);
-        g_autofree char* config = g_build_filename(g_get_user_config_dir(), "gibson", "checks", nullptr);
+        g_autofree char* config = g_build_filename(g_get_user_config_dir(), "gibson", "audit", nullptr);
         folders.emplace_back(config);
         return folders;
     }

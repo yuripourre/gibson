@@ -12,10 +12,13 @@
 #include "parts/SymlinksPart.h"
 #include "parts/PeerSlots.h"
 #include "parts/NeighbourParts.h"
+#include "DeviceIcons.h"
+#include "DeviceInventory.h"
 #include "parts/StocksPart.h"
 #include "parts/WallPart.h"
 #include "parts/WebPart.h"
 #include "Station.h"
+#include "VecMath.h"
 
 #include <gtest/gtest.h>
 
@@ -430,12 +433,13 @@ namespace Gibson
         // Each answers to its own right-click menu.
         EXPECT_EQ(out.boxes[1].pick.uri, std::string(DeviceUriScheme) + "192.168.50.94");
         EXPECT_NE(out.boxes[1].pick.detail.find("Right-click to check it"), std::string::npos);
-        // A red flag from Check This Device paints it the alarm's color and says why.
+        // A red flag from Check This Device paints a plain device the alarm's color and says why.
+        // The phone wears a model, so the flag is checked on the Pi, which stays a block.
         std::vector<NetworkDevice> flagged = devices;
-        flagged[1].warning = "Open: ADB (Android debugging) (5555)";
+        flagged[2].warning = "Open: ADB (Android debugging) (5555)";
         EXPECT_TRUE(part.SetDevices(flagged));
         const LandGeometry red = f.Build(part);
-        EXPECT_NE(red.boxes[1].pick.detail.find("Red flag: Open: ADB"), std::string::npos);
+        EXPECT_NE(red.boxes[2].pick.detail.find("Red flag: Open: ADB"), std::string::npos);
         const Vec3 alert = SignalsFor(f.context.dark).alert;
         EXPECT_TRUE(std::any_of(red.blocks.begin(), red.blocks.end(), [&](const BlockInstance& b) {
             return std::fabs(b.color[0] - alert.x) < 1e-4f && std::fabs(b.color[1] - alert.y) < 1e-4f;
@@ -448,6 +452,72 @@ namespace Gibson
         const LandGeometry fewer = f.Build(part);
         ASSERT_EQ(fewer.boxes.size(), 2u);
         EXPECT_FLOAT_EQ((fewer.boxes[0].min.x + fewer.boxes[0].max.x) / 2, pixel.x);
+    }
+
+    TEST(NeighbourParts, AGoogleNestStandsAsTheNestMini)
+    {
+        Fixture f;
+        f.context.wallUs = 1000LL * 1000000;
+        NeighboursPart part;
+        // The model it announces, not its hostname: "Kitchen" says nothing by itself.
+        NetworkDevice nest{"192.168.50.9", "cc:f4:11:9a:09:a1", "Kitchen", "Google, Inc.", "wlan0", false, 1000};
+        nest.model = "Google Nest Mini";
+        NetworkDevice cast{"192.168.50.10", "54:60:09:aa:bb:cc", "Chromecast", "Google, Inc.", "wlan0", false, 1000};
+        cast.model = "Chromecast";
+        EXPECT_TRUE(part.SetDevices({nest, cast}));
+        const LandGeometry out = f.Build(part);
+        ASSERT_EQ(out.models.size(), 1u);
+        ASSERT_EQ(out.models[0].instances.size(), 1u);
+        const Vec3 at = NetworkDevicePlace(f.context.district, 0);
+        EXPECT_FLOAT_EQ(out.models[0].instances[0].position[0], at.x);
+        EXPECT_FLOAT_EQ(out.models[0].instances[0].position[2], at.z);
+        EXPECT_FLOAT_EQ(out.models[0].instances[0].tint[0], 1.0f);
+        EXPECT_EQ(out.boxes[0].pick.title, "Kitchen");
+        EXPECT_NE(out.boxes[0].pick.detail.find("Google Nest Mini"), std::string::npos);
+        // The Nest is the model; the Chromecast stays a block.
+        EXPECT_TRUE(std::none_of(out.blocks.begin(), out.blocks.end(), [&](const BlockInstance& block) { return std::fabs(block.position[0] - at.x) < 0.01f; }));
+        const Vec3 other = NetworkDevicePlace(f.context.district, 1);
+        EXPECT_TRUE(std::any_of(out.blocks.begin(), out.blocks.end(), [&](const BlockInstance& block) { return std::fabs(block.position[0] - other.x) < 0.01f; }));
+        // The name in Google Home counts too, and a red flag tints the model.
+        nest.model.clear();
+        nest.label = "Nest";
+        nest.warning = "Open: ADB (Android debugging) (5555)";
+        EXPECT_TRUE(part.SetDevices({nest}));
+        const LandGeometry red = f.Build(part);
+        ASSERT_EQ(red.models.size(), 1u);
+        const Vec3 alert = SignalsFor(f.context.dark).alert;
+        EXPECT_NEAR(red.models[0].instances[0].tint[0], alert.x, 1e-4f);
+        EXPECT_NEAR(red.models[0].instances[0].tint[1], alert.y, 1e-4f);
+        EXPECT_NEAR(red.models[0].instances[0].tint[2], alert.z, 1e-4f);
+        EXPECT_TRUE(red.blocks.empty());
+    }
+
+    TEST(NeighbourParts, AnIphoneStandsAsItselfAndAnotherPhoneAsTheNokia)
+    {
+        Fixture f;
+        f.context.wallUs = 1000LL * 1000000;
+        const std::vector<DeviceIconRule> rules = LoadDeviceIcons(InventoryFolders());
+        NetworkDevice iphone{"192.168.50.20", "aa:bb:cc:dd:ee:01", "Yuris-iPhone", "Apple, Inc.", "wlan0", false, 1000};
+        NetworkDevice pixel{"192.168.50.21", "aa:bb:cc:dd:ee:02", "Pixel-7-Pro", "private address", "wlan0", false, 1000};
+        const DeviceIconRule* iphoneRule = IconForDevice(rules, iphone);
+        const DeviceIconRule* pixelRule = IconForDevice(rules, pixel);
+        ASSERT_NE(iphoneRule, nullptr);
+        ASSERT_NE(pixelRule, nullptr);
+        EXPECT_NE(iphoneRule->model.find("iphone.glb"), std::string::npos);
+        EXPECT_NE(pixelRule->model.find("nokia.glb"), std::string::npos);
+        NeighboursPart part;
+        EXPECT_TRUE(part.SetDevices({iphone, pixel}));
+        const LandGeometry out = f.Build(part);
+        ASSERT_EQ(out.models.size(), 2u);
+        EXPECT_NE(out.models[0].mesh, out.models[1].mesh);
+        // The iPhone's screen faces its own -Z; the rule turns it toward the viewer.
+        ASSERT_FALSE(out.models[0].instances.empty());
+        ASSERT_FALSE(out.models[1].instances.empty());
+        EXPECT_NEAR(out.models[0].instances[0].yaw, Pi, 1e-4f);
+        EXPECT_FLOAT_EQ(out.models[1].instances[0].yaw, 0);
+        EXPECT_TRUE(out.blocks.empty());
+        EXPECT_EQ(out.boxes[0].pick.title, "Yuris-iPhone");
+        EXPECT_EQ(out.boxes[1].pick.title, "Pixel-7-Pro");
     }
 
     TEST(NeighbourParts, WifiMastsStandAtTheWatersEdgeInOrderOfTheirNames)
@@ -484,9 +554,18 @@ namespace Gibson
             EXPECT_LT(z, RiverNearEdge(f.context.district) + 0.15f);
         }
         EXPECT_LT(NeighbourBusZ(f.context.district), LinkPostZ(f.context.district) - 0.3f);
-        // Height is still the signal: Home (97%) the tallest, the hidden (20%) the shortest.
-        EXPECT_GT(out.boxes[2].max.y, out.boxes[0].max.y);
-        EXPECT_GT(out.boxes[0].max.y, out.boxes[3].max.y);
+        // Height is still the signal on the pole, not the pick box: Home (97%) the tallest,
+        // the hidden (20%) the shortest, even though its 5 GHz antenna is shorter than 2.4.
+        auto poleAt = [&](float x) {
+            return std::find_if(out.blocks.begin(), out.blocks.end(), [&](const BlockInstance& b) {
+                return std::fabs(b.position[0] - x) < 0.01f && std::fabs(b.position[1]) < 0.01f && std::fabs(b.scale[0] - 0.06f) < 0.01f;
+            });
+        };
+        const float atticPole = poleAt(WifiMastPlace(f.context.district, 0, 4).x)->scale[1];
+        const float homePole = poleAt(WifiMastPlace(f.context.district, 2, 4).x)->scale[1];
+        const float hiddenPole = poleAt(WifiMastPlace(f.context.district, 3, 4).x)->scale[1];
+        EXPECT_GT(homePole, atticPole);
+        EXPECT_GT(atticPole, hiddenPole);
         EXPECT_NE(out.boxes[2].pick.detail.find("This computer is on it (wlan0)"), std::string::npos);
         EXPECT_NE(out.boxes[1].pick.detail.find("Not protected"), std::string::npos);
         EXPECT_EQ(out.boxes[3].pick.detail.rfind("Signal 20% · 5 GHz, channel 36 · WPA3", 0), 0u) << out.boxes[3].pick.detail;
@@ -501,6 +580,160 @@ namespace Gibson
             return std::fabs(flow.segment[0] - home.x) < 0.01f && std::fabs(flow.segment[2] - home.x) < 0.01f &&
                    std::fabs(std::min(flow.segment[1], flow.segment[3]) - home.z) < 0.05f;
         }));
+    }
+
+    TEST(NeighbourParts, WifiMastsShowTheBandAsAnAntennaAndTheChannelAsABead)
+    {
+        Fixture f;
+        NeighboursPart part;
+        // Same signal so only frequency and channel change the shape; weak24 shares a24low's channel.
+        WifiScan scan;
+        scan.networks = {{"a24low", 50, 2412, "WPA2", false, "", 1}, {"a24high", 50, 2462, "WPA2", false, "", 1},
+            {"a5low", 50, 5180, "WPA2", false, "", 1}, {"a5high", 50, 5825, "WPA2", false, "", 1},
+            {"a6low", 50, 5955, "WPA2", false, "", 1}, {"a6high", 50, 7115, "WPA2", false, "", 1},
+            {"unknown", 50, 0, "WPA2", true, "wlan0", 1}, {"open24", 50, 2412, "Open", false, "", 1},
+            {"weak24", 10, 2412, "WPA2", false, "", 1}};
+        EXPECT_TRUE(part.SetWifi(scan));
+        const LandGeometry out = f.Build(part);
+        const Vec3 gold = MarkerColor(f.context.dark);
+        const Vec3 blue = Hex(f.context.dark ? 0x4aa8ff : 0x2a6fd4);
+        const Vec3 stone = SignalsFor(f.context.dark).stone;
+        const Vec3 ok = SignalsFor(f.context.dark).ok;
+        const Vec3 hot = SignalsFor(f.context.dark).hot;
+        constexpr float AntennaWidth = 0.03f;
+        constexpr float Bead = 0.08f;
+        constexpr float BeadFloor = 0.04f;
+        constexpr float ChannelSpan = 1.0f;
+        constexpr float ChannelPoleMin = BeadFloor + ChannelSpan + Bead;
+        constexpr float Lamp = 0.16f;
+        constexpr float Pole = 0.06f;
+        constexpr float Step24 = ChannelSpan / 13.0f;
+        constexpr float Step5 = ChannelSpan / 154.0f;
+        constexpr float Step6 = ChannelSpan / 232.0f;
+        auto atName = [&](const std::string& name) {
+            const auto box = std::find_if(out.boxes.begin(), out.boxes.end(), [&](const LandBox& b) { return b.pick.title == name; });
+            EXPECT_NE(box, out.boxes.end()) << name;
+            return Vec3{(box->min.x + box->max.x) / 2, 0, (box->min.z + box->max.z) / 2};
+        };
+        auto nearX = [](float x, float ax) { return std::fabs(x - ax) < 0.08f; };
+        auto antennas = [&](const Vec3& at) {
+            std::vector<const BlockInstance*> bars;
+            for (const BlockInstance& b : out.blocks)
+            {
+                if (nearX(b.position[0], at.x) && std::fabs(b.scale[0] - AntennaWidth) < 0.01f && std::fabs(b.scale[2] - AntennaWidth) < 0.01f)
+                {
+                    bars.push_back(&b);
+                }
+            }
+            return bars;
+        };
+        auto bead = [&](const Vec3& at) -> const BlockInstance* {
+            for (const BlockInstance& b : out.blocks)
+            {
+                if (nearX(b.position[0], at.x) && std::fabs(b.scale[0] - Bead) < 0.01f && std::fabs(b.scale[1] - Bead) < 0.01f &&
+                    std::fabs(b.scale[2] - Bead) < 0.01f)
+                {
+                    return &b;
+                }
+            }
+            return nullptr;
+        };
+        auto lamp = [&](const Vec3& at) -> const BlockInstance* {
+            for (const BlockInstance& b : out.blocks)
+            {
+                if (nearX(b.position[0], at.x) && std::fabs(b.scale[0] - Lamp) < 0.01f && b.emissive > 0)
+                {
+                    return &b;
+                }
+            }
+            return nullptr;
+        };
+        auto pole = [&](const Vec3& at) -> const BlockInstance* {
+            for (const BlockInstance& b : out.blocks)
+            {
+                if (nearX(b.position[0], at.x) && std::fabs(b.position[1]) < 0.01f && std::fabs(b.scale[0] - Pole) < 0.01f)
+                {
+                    return &b;
+                }
+            }
+            return nullptr;
+        };
+        auto nearColor = [](const BlockInstance* b, Vec3 color) {
+            return std::fabs(b->color[0] - color.x) < 0.01f && std::fabs(b->color[1] - color.y) < 0.01f && std::fabs(b->color[2] - color.z) < 0.01f;
+        };
+
+        const Vec3 low24 = atName("a24low");
+        const Vec3 high24 = atName("a24high");
+        const auto bars24 = antennas(low24);
+        ASSERT_EQ(bars24.size(), 1u);
+        EXPECT_NEAR(bars24[0]->scale[1], 0.42f, 0.01f);
+        EXPECT_NEAR(bars24[0]->color[0], stone.x, 0.01f);
+        ASSERT_NE(bead(low24), nullptr);
+        ASSERT_NE(bead(high24), nullptr);
+        EXPECT_TRUE(nearColor(bead(low24), blue));
+        EXPECT_TRUE(nearColor(bead(high24), blue));
+        // Channel 1 and 11 on 2.4: ten steps of span/13.
+        EXPECT_NEAR(bead(high24)->position[1] - bead(low24)->position[1], 10.0f * Step24, 0.01f);
+        EXPECT_EQ(antennas(high24).size(), 1u);
+
+        const Vec3 low5 = atName("a5low");
+        const Vec3 high5 = atName("a5high");
+        ASSERT_EQ(antennas(low5).size(), 2u);
+        EXPECT_NEAR(antennas(low5)[0]->scale[1], 0.28f, 0.01f);
+        ASSERT_NE(bead(low5), nullptr);
+        ASSERT_NE(bead(high5), nullptr);
+        EXPECT_TRUE(nearColor(bead(low5), gold));
+        EXPECT_TRUE(nearColor(bead(high5), gold));
+        // Channel 36 and 165 on 5: 129 steps of span/154.
+        EXPECT_NEAR(bead(high5)->position[1] - bead(low5)->position[1], 129.0f * Step5, 0.01f);
+
+        const Vec3 low6 = atName("a6low");
+        const Vec3 high6 = atName("a6high");
+        ASSERT_EQ(antennas(low6).size(), 3u);
+        EXPECT_NEAR(antennas(low6)[0]->scale[1], 0.18f, 0.01f);
+        ASSERT_NE(bead(low6), nullptr);
+        ASSERT_NE(bead(high6), nullptr);
+        EXPECT_TRUE(nearColor(bead(low6), gold));
+        EXPECT_TRUE(nearColor(bead(high6), gold));
+        // Channel 1 and 233 on 6: the full ladder; a 2.4 step is 232/13 times a 6 GHz step.
+        EXPECT_NEAR(bead(high6)->position[1] - bead(low6)->position[1], ChannelSpan, 0.01f);
+        EXPECT_NEAR(Step24 / Step6, 232.0f / 13.0f, 0.01f);
+        EXPECT_NEAR(bead(high6)->position[1], BeadFloor + ChannelSpan, 0.01f);
+        // Every pole is at least the full ladder, so the high bead sits on it.
+        for (const char* name : {"a24low", "a24high", "a5low", "a5high", "a6low", "a6high", "unknown", "open24", "weak24"})
+        {
+            EXPECT_GE(pole(atName(name))->scale[1], ChannelPoleMin - 0.01f) << name;
+        }
+
+        const Vec3 unknown = atName("unknown");
+        EXPECT_TRUE(antennas(unknown).empty());
+        EXPECT_EQ(bead(unknown), nullptr);
+        ASSERT_NE(lamp(unknown), nullptr);
+        EXPECT_NEAR(lamp(unknown)->color[0], ok.x, 0.01f);
+        EXPECT_NEAR(lamp(unknown)->color[1], ok.y, 0.01f);
+        EXPECT_NEAR(lamp(unknown)->color[2], ok.z, 0.01f);
+
+        const Vec3 open = atName("open24");
+        ASSERT_NE(lamp(open), nullptr);
+        EXPECT_NEAR(lamp(open)->color[0], hot.x, 0.01f);
+        EXPECT_NEAR(lamp(open)->color[1], hot.y, 0.01f);
+        EXPECT_NEAR(lamp(open)->color[2], hot.z, 0.01f);
+
+        // Same channel, different signal: the bead stays put while the pole grows.
+        const Vec3 weak24 = atName("weak24");
+        ASSERT_NE(bead(weak24), nullptr);
+        EXPECT_NEAR(bead(weak24)->position[1], bead(low24)->position[1], 0.01f);
+        EXPECT_LT(pole(weak24)->scale[1], pole(low24)->scale[1]);
+
+        // Signal height is the same on every equal-strength pole in this scan.
+        const float signal = pole(low24)->scale[1];
+        for (const char* name : {"a24high", "a5low", "a5high", "a6low", "a6high", "unknown", "open24"})
+        {
+            EXPECT_NEAR(pole(atName(name))->scale[1], signal, 0.01f) << name;
+        }
+        // The pick box lifts with a tall 2.4 GHz antenna above a short 6 GHz one.
+        EXPECT_GT(out.boxes[std::find_if(out.boxes.begin(), out.boxes.end(), [](const LandBox& b) { return b.pick.title == "a24low"; }) - out.boxes.begin()].max.y,
+            out.boxes[std::find_if(out.boxes.begin(), out.boxes.end(), [](const LandBox& b) { return b.pick.title == "a6low"; }) - out.boxes.begin()].max.y);
     }
 
     TEST(NeighbourParts, TheDevicesOnOurWifiAndThisPadAreWiredToItsMast)

@@ -51,6 +51,7 @@ namespace Gibson
         EXPECT_NE(protocol.bulk.Find({"EXEC", "a", "b", "c", "80", "24"}), nullptr);
         EXPECT_NE(protocol.bulk.Find({"SHOW", "1"}), nullptr);
         EXPECT_NE(protocol.bulk.Find({"SHOWSTOP"}), nullptr);
+        EXPECT_NE(protocol.bulk.Find({"SHOWCTL", "pause"}), nullptr);
         EXPECT_NE(protocol.bulk.Find({"UPDATE", "10"}), nullptr);
         EXPECT_NE(protocol.bulk.Find({"GENCAPS"}), nullptr);
         EXPECT_NE(protocol.bulk.Find({"GENSTATUS"}), nullptr);

@@ -54,6 +54,10 @@ namespace Gibson
         // Telnet and proxies are red on anything.
         EXPECT_TRUE(AssessPorts(DeviceKind::Computer, {23}).red);
         EXPECT_TRUE(AssessPorts(DeviceKind::Router, {1080}).red);
+        // Databases and engine APIs are tried, and stay "worth a look" until an
+        // audit check confirms them. SMB on a computer is expected.
+        EXPECT_EQ(AssessPorts(DeviceKind::Computer, {6379}).findings[0].verdict, PortVerdict::WorthALook);
+        EXPECT_EQ(AssessPorts(DeviceKind::Computer, {445}).findings[0].verdict, PortVerdict::Expected);
         // A port with no known meaning is worth a look, not red.
         const DeviceAssessment odd = AssessPorts(DeviceKind::Tv, {12345});
         EXPECT_FALSE(odd.red);
@@ -74,7 +78,7 @@ namespace Gibson
         EXPECT_NE(quiet.find("does not mean it is clean"), std::string::npos);
         EXPECT_EQ(quiet.find("factory settings"), std::string::npos);
         // ADB, telnet and the Cast ports are among those tried.
-        for (const uint16_t port : {5555, 23, 8008, 22})
+        for (const uint16_t port : {5555, 23, 8008, 22, 1883, 2375, 6379, 9200, 11211, 27017})
         {
             EXPECT_NE(std::find(CheckedPorts().begin(), CheckedPorts().end(), port), CheckedPorts().end()) << port;
         }

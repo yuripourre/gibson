@@ -107,6 +107,23 @@ namespace Gibson
     // The worker name of the update a computer is installing (shown as a blue figure at work).
     inline constexpr const char* UpdateWorkerName = "update";
 
+    // A job waiting its turn, for the bricks beside a worker.
+    struct PeerQueuedJob
+    {
+        std::string label;
+        // Its detached-job id, so it can be taken off the line; empty when it cannot.
+        std::string id;
+        // It needs a GPU slot.
+        bool gpu{};
+        // Gibson's own job (the update, usually).
+        bool core{};
+
+        bool operator==(const PeerQueuedJob&) const = default;
+    };
+
+    // How many waiting jobs a computer tells about, oldest first.
+    inline constexpr size_t MaxQueuedJobsTold = 24;
+
     // A generation job running on a computer (its GENJOB frames), for its door
     // and hover card.
     struct PeerGenJob
@@ -137,6 +154,10 @@ namespace Gibson
         // How many GPU jobs that computer runs at once ([gen-resources] gpu); 0:
         // none set, or an older Gibson. Like `limit`, kept on its first job.
         int gpuSlots{};
+        // A detached job's id; empty for an attached one, or when it was not said.
+        std::string id;
+        // Jobs waiting, oldest first. Empty when only `queued` was said (an older Gibson).
+        std::vector<PeerQueuedJob> line;
         bool operator==(const PeerGenJob&) const = default;
     };
 
@@ -251,6 +272,8 @@ namespace Gibson
     constexpr const char* RunScheme = "gibson-run://";
     // How a computer's worker figure is known: gibson-worker://<fingerprint>/<worker>.
     constexpr const char* WorkerScheme = "gibson-worker://";
+    // A detached job, so it can be stopped or taken off the line: gibson-job://<fingerprint>/<id>.
+    constexpr const char* JobScheme = "gibson-job://";
     // The screen on a computer that will show a picture or a video: gibson-show://<fingerprint>.
     constexpr const char* ShowScheme = "gibson-show://";
 }

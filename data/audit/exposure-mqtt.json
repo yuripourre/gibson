@@ -1,0 +1,10 @@
+{
+  "id": "exposure-mqtt",
+  "title": "MQTT broker open on the network",
+  "severity": "medium",
+  "references": ["https://mosquitto.org/man/mosquitto-conf-5.html"],
+  "advice": "Require a username and password on the broker, and do not leave it open to the whole LAN. This check can see that the port is open; it does not try to log in.",
+  "match": { "port": 1883 },
+  "read": { "from": "port-open", "port": 1883 },
+  "when": { "present": true }
+}

@@ -1,0 +1,10 @@
+{
+  "id": "exposure-mongodb",
+  "title": "MongoDB open on the network",
+  "severity": "high",
+  "references": ["https://www.mongodb.com/docs/manual/administration/security-checklist/"],
+  "advice": "Turn on authorization and bind MongoDB to localhost unless other machines must reach it. This check can see that the port is open; it does not try to log in.",
+  "match": { "port": 27017 },
+  "read": { "from": "port-open", "port": 27017 },
+  "when": { "present": true }
+}

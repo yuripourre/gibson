@@ -51,8 +51,10 @@ namespace Gibson
     //   devices   a block per device on the local network on the near bank, left of the
     //             lamp posts, the router first; off until asked
     //   wifi      a mast per Wi-Fi network in range at the near bank's water edge, as tall
-    //             as its signal, the one this computer is on in the middle, lit green, with
-    //             a bus to it from this pad and the devices on it; off until asked
+    //             as its signal, the one this computer is on lit green, with a stone antenna
+    //             for the band and a bead for the channel (fixed height per channel, blue at
+    //             2.4 GHz, gold at 5 and 6), and a bus to it from this pad and the devices on
+    //             it; off until asked
     //
     // Each part is a LandPart under parts/ (SkyPart, CpuPart, MemoryPart,
     // CircuitsPart, AppsPart, ...), drawing with the builders beside this
@@ -81,6 +83,8 @@ namespace Gibson
         void SetDrop(const std::string& fingerprint, bool accepted, const std::string& hint);
         // A picture or a video is being dragged over a computer's screen.
         void SetShowDrop(const std::string& fingerprint, bool accepted, const std::string& hint);
+        // A still of what that screen is showing. Empty `path` clears it.
+        void SetShowPreview(const std::string& fingerprint, const std::string& path);
         void SetSnapshot(const SystemSnapshot& snapshot, float now);
         void SetCommands(std::vector<CommandMark> marks, const CommandRunner& runner, float now);
         void SetLinks(std::vector<LinkMark> links);

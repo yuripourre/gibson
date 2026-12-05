@@ -29,6 +29,8 @@ namespace Gibson
         bool SetDrop(const std::string& fingerprint, bool accepted, const std::string& hint);
         // The same, for the screen that shows a picture or a video.
         bool SetShowDrop(const std::string& fingerprint, bool accepted, const std::string& hint);
+        // A still of what that screen is showing (`path` empty: the panel is dark again).
+        bool SetShowPreview(const std::string& fingerprint, const std::string& path);
         void Update(const SystemSnapshot&, LandContext& context) override;
         void Build(LandContext& context, LandGeometry& out) const override;
         bool NeedsSnapshot() const override { return false; }
@@ -71,5 +73,7 @@ namespace Gibson
         std::string m_showFingerprint;
         bool m_showAccepted{};
         std::string m_showHint;
+        // A still painted on that computer's screen, by fingerprint.
+        std::map<std::string, std::string> m_showPreviews;
     };
 }

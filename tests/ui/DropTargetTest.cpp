@@ -106,7 +106,10 @@ namespace Gibson
         dir.MakeFile("clip.mp4", "x");
         dir.MakeFile("notes.txt", "x");
         dir.MakeFolder("album");
+        dir.MakeFile("clip.srt", "1");
         EXPECT_TRUE(ShowableDrop({PathUri(dir / "photo.png"), PathUri(dir / "clip.mp4")}));
+        EXPECT_TRUE(ShowableDrop({PathUri(dir / "clip.mp4"), PathUri(dir / "clip.srt")}));
+        EXPECT_FALSE(ShowableDrop({PathUri(dir / "clip.srt")}));
         EXPECT_FALSE(ShowableDrop({PathUri(dir / "photo.png"), PathUri(dir / "notes.txt")}));
         EXPECT_FALSE(ShowableDrop({PathUri(dir / "album")}));
         EXPECT_FALSE(ShowableDrop({"https://example.com/a.png"}));

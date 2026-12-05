@@ -13,6 +13,11 @@
 // A computer that lists no workers has no figures.
 // Each answers to hover with what it does and to right-click with its menu
 // (gibson-worker://<fingerprint>/<worker>/<figure>).
+// Jobs waiting stand as one pile of thin bricks on the left of the pad, and it
+// stays there while the figures walk. A brick is purple when the job needs a
+// GPU, orange when it is Gibson's own (the update, usually), yellow otherwise.
+// Hovering the pile lists each waiting title and the jobs running now.
+// Right-click stops a job or takes one out of the line.
 
 #include "FigureWalk.h"
 #include "LandParts.h"
@@ -27,6 +32,13 @@ namespace Gibson
 {
     // Figures shown on one pad; past that a "+N" label says how many more.
     inline constexpr size_t MaxWorkerFigures = 4;
+    // Bricks in the pile; the hover lists any past these.
+    inline constexpr size_t MaxQueueBricks = 8;
+    // How tall one brick is.
+    inline constexpr float QueueBrickHeight = 0.04f;
+
+    // Purple when the job needs a GPU, orange when it is Gibson's own, yellow otherwise.
+    Vec3 QueueBrickColor(bool gpu, bool core);
 
     // Where the row stands: its first figure at (x, z), each next one `step`
     // along +x, each figure `height` tall, standing on `baseY`.
@@ -64,6 +76,30 @@ namespace Gibson
     int FreeJobSlots(const PeerView& peer);
     // Whether any figure of `peer` moves.
     bool AnyWorkerBusy(const PeerView& peer);
+
+    // One title in a pile's hover: a job running now, or one waiting.
+    struct QueueBrick
+    {
+        std::string label;
+        // A detached job's id; empty when it cannot be cancelled from here.
+        std::string id;
+        bool gpu{};
+        bool core{};
+        bool running{};
+    };
+
+    // The one pile on a pad. `jobs` lists what is running first, then what is
+    // waiting (the bricks, oldest first). `extra` is waiting jobs with no title
+    // yet. `uri` is a figure's, so a right-click on the pile opens that menu.
+    struct WorkerQueue
+    {
+        std::string uri;
+        std::vector<QueueBrick> jobs;
+        int extra{};
+    };
+
+    // The pad's queue, when anything is waiting. One pile, or none.
+    std::vector<WorkerQueue> WorkerQueues(const PeerView& peer);
 
     // `figure` tells a computer's figures apart: a job's key on this computer,
     // "job1", "job2"... on others, "free1"... for free slots.

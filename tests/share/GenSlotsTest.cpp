@@ -425,4 +425,12 @@ namespace Gibson
         EXPECT_NE(refused->record.outcome.find("no jobs that need gpu"), std::string::npos) << refused->record.outcome;
         again.Stop();
     }
+
+    TEST(GenSlots, SpecWorkerIsTheNameAtTheTop)
+    {
+        EXPECT_EQ(GenSpecWorker(R"({"worker":"update","needs":"gpu","run":{"argv":["true"]}})"), "update");
+        EXPECT_EQ(GenSpecWorker(R"({"needs":"cpu"})"), "");
+        EXPECT_EQ(GenSpecWorker(R"({"worker":["update"]})"), "");
+        EXPECT_EQ(GenSpecWorker("not json"), "");
+    }
 }

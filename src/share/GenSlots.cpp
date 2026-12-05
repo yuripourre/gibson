@@ -1,5 +1,6 @@
 #include "GenSlots.h"
 
+#include "Generation.h"
 #include "LocalApi.h"
 
 #include <glib.h>
@@ -366,6 +367,19 @@ namespace Gibson
             return bad();
         }
         return needs;
+    }
+
+    std::string GenSpecWorker(std::string_view spec)
+    {
+        SpecScanner scanner(spec);
+        bool found = false;
+        bool list = false;
+        std::vector<std::string> values;
+        if (!scanner.Find("worker", found, values, list) || !found || list || values.size() != 1 || !ValidGenWorkerName(values[0]))
+        {
+            return {};
+        }
+        return values[0];
     }
 
     std::optional<int> GenLimits::LimitOf(const std::string& resource) const

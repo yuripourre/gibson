@@ -103,6 +103,14 @@ namespace Gibson
         }
     }
 
+    void Landscape::SetShowPreview(const std::string& fingerprint, const std::string& path)
+    {
+        if (m_peersPart->SetShowPreview(fingerprint, path))
+        {
+            m_dirty = true;
+        }
+    }
+
     void Landscape::Prepare(float now)
     {
         m_context.now = now;

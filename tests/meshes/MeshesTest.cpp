@@ -84,6 +84,83 @@ endsolid test
         }
     }
 
+    TEST(Meshes, GltfSplitsAFaceSoTheMiddleOfThePictureSurvives)
+    {
+        // One triangle whose corners sit on the red ends of an 8-wide picture
+        // and whose middle crosses the blue. Corner sampling alone would stay
+        // red; the face has to be split for a blue vertex to appear.
+        const std::string text = R"({
+  "asset": {"version": "2.0"},
+  "buffers": [{"byteLength": 60, "uri": "data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAzcxMPQAAAD8zM3M/AAAAP83MTD0AAAA/"}],
+  "bufferViews": [{"buffer": 0, "byteOffset": 0, "byteLength": 36}, {"buffer": 0, "byteOffset": 36, "byteLength": 24}],
+  "accessors": [
+    {"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "min": [0, 0, 0], "max": [1, 1, 0]},
+    {"bufferView": 1, "componentType": 5126, "count": 3, "type": "VEC2"}],
+  "images": [{"uri": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAABCAIAAABsYngUAAAAGklEQVR4nCXFsQEAAAjDIPL/0XWQhQbyw4QDLhoDAblFzgkAAAAASUVORK5CYII="}],
+  "samplers": [{"wrapS": 33071, "wrapT": 33071}],
+  "textures": [{"source": 0, "sampler": 0}],
+  "materials": [{"pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}}],
+  "meshes": [{"primitives": [{"attributes": {"POSITION": 0, "TEXCOORD_0": 1}, "material": 0}]}],
+  "nodes": [{"mesh": 0}],
+  "scenes": [{"nodes": [0]}],
+  "scene": 0
+})";
+        const std::vector<uint8_t> data(text.begin(), text.end());
+        const auto mesh = ParseGltf(data, "test.gltf", {});
+        ASSERT_TRUE(mesh);
+        EXPECT_GT(mesh->vertices.size(), 3u);
+        EXPECT_LE(mesh->indices.size() / 3, static_cast<size_t>(MaxModelTriangles));
+        bool red = false;
+        bool blue = false;
+        for (const ModelVertex& v : mesh->vertices)
+        {
+            red = red || (v.color[0] > 0.6f && v.color[2] < 0.3f);
+            blue = blue || (v.color[2] > 0.6f && v.color[0] < 0.3f);
+        }
+        EXPECT_TRUE(red);
+        EXPECT_TRUE(blue);
+    }
+
+    TEST(Meshes, GltfNormalMapDarkensATiltedFace)
+    {
+        // Two triangles on a white picture. The first's normal is flat, so the
+        // albedo stays; the second tilts away from the bake light and darkens.
+        const std::string text = R"({
+  "asset": {"version": "2.0"},
+  "buffers": [{"byteLength": 120, "uri": "data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAQAAAAAAAAAAAAABAQAAAAAAAAAAAAAAAQAAAgD8AAAAAAACAPgAAAD8AAIA+AAAAPwAAgD4AAAA/AABAPwAAAD8AAEA/AAAAPwAAQD8AAAA/"}],
+  "bufferViews": [{"buffer": 0, "byteOffset": 0, "byteLength": 72}, {"buffer": 0, "byteOffset": 72, "byteLength": 48}],
+  "accessors": [
+    {"bufferView": 0, "componentType": 5126, "count": 6, "type": "VEC3", "min": [0, 0, 0], "max": [3, 1, 0]},
+    {"bufferView": 1, "componentType": 5126, "count": 6, "type": "VEC2"}],
+  "images": [
+    {"uri": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAAD0lEQVR4nGP8//8/AwMDAA7/Av+4xZ6ZAAAAAElFTkSuQmCC"},
+    {"uri": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAAD0lEQVR4nGNsaPhfz9AIAAuIAwFiErlRAAAAAElFTkSuQmCC"}],
+  "samplers": [{"wrapS": 33071, "wrapT": 33071}],
+  "textures": [{"source": 0, "sampler": 0}, {"source": 1, "sampler": 0}],
+  "materials": [{"pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}, "normalTexture": {"index": 1}}],
+  "meshes": [{"primitives": [{"attributes": {"POSITION": 0, "TEXCOORD_0": 1}, "material": 0}]}],
+  "nodes": [{"mesh": 0}],
+  "scenes": [{"nodes": [0]}],
+  "scene": 0
+})";
+        const std::vector<uint8_t> data(text.begin(), text.end());
+        const auto mesh = ParseGltf(data, "test.gltf", {});
+        ASSERT_TRUE(mesh);
+        ASSERT_EQ(mesh->vertices.size(), 6u);
+        for (size_t i = 0; i < 6; ++i)
+        {
+            const float* color = mesh->vertices[i].color;
+            if (i < 3)
+            {
+                EXPECT_GT(color[0], 0.85f) << i;
+            }
+            else
+            {
+                EXPECT_LT(color[0], 0.7f) << i;
+            }
+        }
+    }
+
     TEST(Meshes, CacheRoundTrip)
     {
         ModelMesh mesh;

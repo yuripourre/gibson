@@ -89,6 +89,19 @@ namespace Gibson
         EXPECT_FALSE(ParseWorkerUri("gibson-worker://" + Print + "/run/Free1"));
     }
 
+    TEST(JobUri, NamesOneDetachedJob)
+    {
+        const std::string uri = MakeJobUri(Print, "abcdef12");
+        EXPECT_TRUE(IsJobUri(uri));
+        const auto ref = ParseJobUri(uri);
+        ASSERT_TRUE(ref);
+        EXPECT_EQ(ref->fingerprint, Print);
+        EXPECT_EQ(ref->id, "abcdef12");
+        EXPECT_FALSE(ParseJobUri(MakeJobUri(Print, "short")));
+        EXPECT_FALSE(ParseJobUri(MakeJobUri(Print, "Has-Upper")));
+        EXPECT_FALSE(IsJobUri("gibson-worker://" + Print + "/run"));
+    }
+
     TEST(ShowUri, NamesOneComputersScreen)
     {
         const std::string uri = MakeShowUri(Print);

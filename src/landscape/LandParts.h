@@ -64,6 +64,10 @@ namespace Gibson
         bool flat{};
         Vec3 axisU{1, 0, 0};
         Vec3 axisV{0, 1, 0};
+        // When both are set, the picture fits inside this rectangle. Otherwise
+        // `size` is the longer side.
+        float fitWidth{};
+        float fitHeight{};
     };
 
     // Where a window's live picture stands: its bottom edge centered at

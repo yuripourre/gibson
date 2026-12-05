@@ -402,7 +402,7 @@ namespace Gibson
             return;
         }
         Scan();
-        TellQueue(Queued());
+        TellQueue();
         m_thread = std::thread([this] { Run(); });
     }
 
@@ -573,9 +573,8 @@ namespace Gibson
             }
             if (CanStart() && StartWhatFits() > 0)
             {
-                const int queued = CountQueued();
                 lock.unlock();
-                TellQueue(queued);
+                TellQueue();
                 lock.lock();
                 continue;
             }
@@ -825,12 +824,30 @@ namespace Gibson
         }
     }
 
-    void GenJobs::TellQueue(int queued) const
+    void GenJobs::TellQueue() const
     {
-        if (m_settings.queueChanged)
+        if (!m_settings.queueChanged)
         {
-            m_settings.queueChanged(queued);
+            return;
         }
+        std::vector<GenQueuedJob> line;
+        {
+            std::lock_guard lock(m_mutex);
+            std::vector<const GenJobRecord*> waiting;
+            for (const auto& [id, entry] : m_jobs)
+            {
+                if (entry.record.phase == GenJobPhase::Queued)
+                {
+                    waiting.push_back(&entry.record);
+                }
+            }
+            std::sort(waiting.begin(), waiting.end(), [](const GenJobRecord* a, const GenJobRecord* b) { return a->seq < b->seq; });
+            for (const GenJobRecord* job : waiting)
+            {
+                line.push_back({job->id, job->label, job->worker, job->needs});
+            }
+        }
+        m_settings.queueChanged(std::move(line));
     }
 
     std::optional<std::string> GenJobs::BeginAttached(const std::vector<std::string>& needs, GenSlotMap& slots)
@@ -920,6 +937,7 @@ namespace Gibson
         entry.record.seq = m_nextSeq++;
         entry.record.sentAt = Now();
         entry.record.needs = needs;
+        entry.record.worker = GenSpecWorker(request.spec);
         Save(entry.record);
         m_jobs[id] = std::move(entry);
         error.clear();
@@ -943,7 +961,6 @@ namespace Gibson
     int GenJobs::Enqueue(const std::string& id)
     {
         int position = 0;
-        int queued = 0;
         {
             std::lock_guard lock(m_mutex);
             const auto found = m_jobs.find(id);
@@ -964,10 +981,9 @@ namespace Gibson
                 Save(entry.record);
                 position = PositionOf(id);
             }
-            queued = CountQueued();
         }
         m_changed.notify_all();
-        TellQueue(queued);
+        TellQueue();
         return position;
     }
 
@@ -1056,10 +1072,9 @@ namespace Gibson
             entry.record.outcome = reason;
             entry.record.endedAt = Now();
             Save(entry.record);
-            const int queued = CountQueued();
             lock.unlock();
             m_changed.notify_all();
-            TellQueue(queued);
+            TellQueue();
             return GenJobPhase::Cancelled;
         }
         // Running: the runner's thread signals it (it knows when TERM went out and KILL is due).

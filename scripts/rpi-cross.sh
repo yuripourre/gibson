@@ -487,8 +487,8 @@ if [[ $suite != "$DEFAULT_SUITE" ]]; then
 fi
 stage=$source_dir/dist/$name
 rm -rf "$stage"
-mkdir -p "$stage/bin" "$stage/extension" "$stage/share/gibson/icons" "$stage/share/gibson/services" \
-    "$stage/share/gibson/checks" "$stage/share/gibson/devices" "$stage/share/gibson/update" \
+mkdir -p "$stage/bin" "$stage/extension" "$stage/share/gibson/icons/devices" "$stage/share/gibson/icons/services" "$stage/share/gibson/services" \
+    "$stage/share/gibson/audit" "$stage/share/gibson/devices" "$stage/share/gibson/update" \
     "$stage/share/gibson/systemd"
 
 declare -A so_pkg=()
@@ -531,10 +531,12 @@ done
 install -m 755 "$source_dir/scripts/setup-generate" "$stage/share/gibson/setup-generate"
 install -m 755 "$source_dir/scripts/vps-install.sh" "$stage/share/gibson/vps-install.sh"
 install -m 755 "$source_dir/scripts/ssh-askpass" "$stage/share/gibson/ssh-askpass"
-install -m 644 "$source_dir"/data/icons/*.svg "$source_dir"/data/icons/*.glb "$stage/share/gibson/icons/"
-install -m 644 "$source_dir"/data/services/*.ini "$stage/share/gibson/services/"
-install -m 644 "$source_dir"/data/checks/*.json "$source_dir/data/checks/README.md" "$stage/share/gibson/checks/"
-install -m 644 "$source_dir"/data/devices/*.json "$source_dir/data/devices/README.md" "$stage/share/gibson/devices/"
+install -m 644 "$source_dir"/data/icons/*.ini "$source_dir"/data/icons/*.glb "$stage/share/gibson/icons/"
+install -m 644 "$source_dir"/data/icons/devices/*.glb "$stage/share/gibson/icons/devices/"
+install -m 644 "$source_dir"/data/icons/services/*.ini "$source_dir"/data/icons/services/*.glb "$stage/share/gibson/icons/services/"
+install -m 644 "$source_dir"/data/services/*.ini "$source_dir"/data/services/*.svg "$stage/share/gibson/services/"
+install -m 644 "$source_dir"/data/audit/*.json "$source_dir/data/audit/README.md" "$stage/share/gibson/audit/"
+install -m 644 "$source_dir"/data/devices/*.json "$source_dir"/data/devices/*.ini "$source_dir/data/devices/README.md" "$stage/share/gibson/devices/"
 install -m 755 "$source_dir/data/update/apply-update.sh" "$stage/share/gibson/update/apply-update.sh"
 install -m 644 "$source_dir/data/systemd/gibson-headless.service.in" "$stage/share/gibson/systemd/gibson-headless.service.in"
 install -m 644 "$source_dir/extension/metadata.json" "$source_dir/extension/extension.js" "$stage/extension/"

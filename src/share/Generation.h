@@ -35,6 +35,9 @@
 //   control   GENJOB <running 0|1> <label-hex> <permille, -1: none> <message-hex> <elapsed-seconds> [<worker-hex>] [<queued>]
 //             [<jobs-limit> <more> then <label-hex> <permille> <message-hex> <elapsed-seconds> <worker-hex> for each]
 //             [<gpu: a 0 or 1 for each job, the first's first> <gpu-slots>]
+//             [Q <running-ids, comma-separated, "-" when none> <waiting>
+//              then <label-hex> <id or "-"> <kind> for each waiting job]
+//             kind is y, g (needs a GPU), c (Gibson's own, usually the update) or cg.
 //
 // The first job is the one that has run longest; the jobs it runs beside it
 // follow as <more> groups of five, with how many it runs at once. An older
@@ -622,6 +625,16 @@ namespace Gibson
         std::vector<std::string> needs{};
     };
 
+    // One detached job waiting its turn, for the bricks beside a worker.
+    struct GenQueuedJob
+    {
+        std::string id;
+        std::string label;
+        // The worker its spec names, when it names one; empty until then.
+        std::string worker;
+        std::vector<std::string> needs;
+    };
+
     // What runs jobs on this computer, and what to tell the user about them.
     struct GenSettings
     {
@@ -642,8 +655,8 @@ namespace Gibson
         std::function<void(const GenJobRef& job, const GenProgress& progress)> progressed{};
         // The worker that has the job said its name (a worker thread).
         std::function<void(const GenJobRef& job, const std::string& worker)> workerNamed{};
-        // How many detached jobs wait their turn, each time it changes (any thread).
-        std::function<void(int queued)> queueChanged{};
+        // The detached jobs waiting their turn, oldest first, each time that line changes (any thread).
+        std::function<void(std::vector<GenQueuedJob> line)> queueChanged{};
         // The running jobs (attached and detached), for GENSTATUS.
         std::shared_ptr<GenBoard> board{std::make_shared<GenBoard>()};
         // Whether remote commands are on here (`remote-commands`, live). The worker

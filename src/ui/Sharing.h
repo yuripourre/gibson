@@ -16,6 +16,9 @@
 #include "sharing/WorkerActions.h"
 
 #include <functional>
+#include <map>
+#include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -79,8 +82,16 @@ namespace Gibson
         void SendTo(const std::string& uri, const std::vector<std::string>& items) { m_remote.SendTo(uri, items); }
         // Images and videos (file:// uris) opened fullscreen on that computer's screen.
         void ShowFiles(const std::string& fingerprint, const std::vector<std::string>& items);
-        // show-stop: ends the showing this computer started on that screen.
+        // This computer has a picture or a video playing on that screen.
+        bool Showing(const std::string& fingerprint) const { return m_showing.count(fingerprint) != 0; }
+        // Double-click on the screen: the player on this computer, for what it is showing.
+        void OpenPlayer(const std::string& uri, double x, double y);
+        // show-open: a file dialog, then those files on that screen.
+        void PickShow(const std::string& uri);
+        // show-stop: ends the showing this computer started on that screen. The menu calls it Close.
         void StopShow(const std::string& uri);
+        // show-pause, show-next, show-previous, show-forward, show-back, show-subtitles.
+        void ControlShow(const std::string& uri, const std::string& command);
 
         // Commands on other computers: where one can run now, and running it there.
         std::vector<RemoteRuns::Target> RunTargets() const { return m_runs.Targets(); }
@@ -106,6 +117,27 @@ namespace Gibson
         void OnPeers(std::vector<PeerView> peers);
         // Hands the service the commands marked as shared.
         void PushSharedCommands();
+        // Paints a still of the drop on that computer's screen.
+        void OfferPreview(const std::string& fingerprint, const std::vector<std::string>& paths);
+        void GrabPreviewFrame(const std::string& fingerprint, const std::string& media, int epoch);
+        void FinishPreview(const std::string& fingerprint, int epoch, const std::string& jpeg);
+        void ClearPreview(const std::string& fingerprint);
+        // The files this computer last sent to that screen, for the player here.
+        void RememberClip(const std::string& fingerprint, const std::vector<std::string>& paths);
+        void ForgetClip(const std::string& fingerprint);
+
+        // A frame grab that finishes after this object is gone does not touch it.
+        struct PreviewGate
+        {
+            bool open{true};
+        };
+        std::shared_ptr<PreviewGate> m_previewGate = std::make_shared<PreviewGate>();
+        std::map<std::string, int> m_previewEpoch;
+        // Bumps when a show is sent or stopped, so a late reply cannot revive a closed one.
+        std::map<std::string, int> m_showEpoch;
+        std::set<std::string> m_showing;
+        // Images and videos last sent to that screen, by fingerprint.
+        std::map<std::string, std::vector<std::string>> m_clips;
 
         AppContext& m_app;
         // In this order: each uses the ones above it, and they go in reverse.

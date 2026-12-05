@@ -57,6 +57,21 @@ namespace Gibson
         return true;
     }
 
+    bool PeersPart::SetShowPreview(const std::string& fingerprint, const std::string& path)
+    {
+        if (path.empty())
+        {
+            return m_showPreviews.erase(fingerprint) > 0;
+        }
+        const auto existing = m_showPreviews.find(fingerprint);
+        if (existing != m_showPreviews.end() && existing->second == path)
+        {
+            return false;
+        }
+        m_showPreviews[fingerprint] = path;
+        return true;
+    }
+
     namespace
     {
         // A row of worker figures toward the front left of an island, clear of
@@ -241,9 +256,10 @@ namespace Gibson
                 showDrag.welcome = m_showAccepted;
                 showDrag.hint = m_showHint;
             }
+            const auto preview = m_showPreviews.find(peer.fingerprint);
             BuildIsland(peer, island.x, island.z, lit, target, detail, signals, context.dark, context.services, out,
                 {lit ? context.Placer() : FigurePlacer{}, context.now, islandPad}, chosen != context.peerCpuModels.end() ? chosen->second : nullptr,
-                !context.lowPower, showDrag);
+                !context.lowPower, showDrag, preview != m_showPreviews.end() ? preview->second : std::string());
             const float padTop = IslandScale().padHeight;
             BuildWorkers(peer, {island.x + IslandWorkerX, island.z + IslandWorkerZ, IslandWorkerStep, IslandWorkerHeight, padTop, islandPad}, lit,
                 context.now, now, context.dark, out, raised, context.Placer(), context.walkers && context.walkers->Roaming());

@@ -56,6 +56,8 @@ namespace Gibson
     // strings. Empty when it has none (or the spec is not a JSON object: that is
     // the worker's business); nullopt and why when "needs" is there but bad.
     std::optional<std::vector<std::string>> GenSpecNeeds(std::string_view spec, std::string& error);
+    // spec.json's top-level "worker", when it is a worker name; empty otherwise.
+    std::string GenSpecWorker(std::string_view spec);
 
     // What runs here at once.
     struct GenLimits

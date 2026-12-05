@@ -33,7 +33,8 @@ namespace Gibson
 
     // `links` off (low power mode) leaves its network interfaces out.
     // `dragging` lights the screen while a picture is held over it.
+    // `preview`, when set, is a still of what that screen is showing, painted on its panel.
     void BuildIsland(const PeerView& peer, float x, float z, bool lit, const std::string& target, const std::string& detail, const Signals& signals,
         bool dark, const ServiceCatalog* services, LandGeometry& out, const ModelRoam& roam = {}, const std::shared_ptr<const ModelMesh>& prismModel = nullptr,
-        bool links = true, const ShowDrag& dragging = {});
+        bool links = true, const ShowDrag& dragging = {}, const std::string& preview = {});
 }

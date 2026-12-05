@@ -60,10 +60,13 @@ namespace Gibson
     };
     // A paired computer in reach can also be given a model for its CPU prism
     // (peer-cpu-model-set; it must allow remote commands), or have it taken off.
+    // Any other computer offers a vulnerability scan of the address it was heard
+    // at (peer-scan): the same read-only port and exposure checks as a device.
     Menu DoorMenu(const DoorContext& context);
 
-    // The screen on a computer that shows pictures: stop the one this computer started.
-    Menu ShowMenu();
+    // The screen on a computer that shows pictures: open a file, and drive the player.
+    // Close is there only while this computer is showing something on it.
+    Menu ShowMenu(bool showing);
 
     // This computer's CPU prism: a model to stand on it, or back to a plain one.
     Menu CpuMenu(bool hasModel);
@@ -85,9 +88,21 @@ namespace Gibson
         // gen-dispatch's built-in worker, which runs code (and so can update Gibson there).
         bool runsCode{};
     };
-    // Empty when it offers nothing (another computer out of reach, our own idle worker).
-    // Another computer's also opens a terminal there (peer-terminal, on the figure's uri).
-    Menu WorkerMenu(const WorkerContext& context);
+    // A job the pile lists, so the menu can stop it or take it off the line.
+    struct JobMenu
+    {
+        std::string label;
+        // gibson-job:// uri; empty when it cannot be cancelled from here.
+        std::string uri;
+        bool running{};
+    };
+
+    // Empty when it offers nothing (another computer out of reach, our own idle worker
+    // with nothing waiting). Another computer's also opens a terminal there
+    // (peer-terminal, on the figure's uri). Waiting jobs are taken off the line
+    // (job-cancel, on `jobs`' uri); a running job on another computer is stopped
+    // the same way when its id is known.
+    Menu WorkerMenu(const WorkerContext& context, const std::vector<JobMenu>& jobs = {});
 
     // "Run on <computer>" for a command, one item per computer (run-on-0, run-on-1...).
     MenuSection RunOnSection(const std::vector<std::string>& computers);

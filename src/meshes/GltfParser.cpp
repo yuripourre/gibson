@@ -2,12 +2,15 @@
 
 #include <gdk-pixbuf/gdk-pixbuf.h>
 
+#include "MeshLimits.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <map>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #define CGLTF_IMPLEMENTATION
@@ -233,14 +236,22 @@ namespace Gibson
             }
         };
 
-        // The base colour texture, baked into the vertices: each vertex takes the
-        // average of the texture over the corners of its triangles, sampled a
-        // little inside each triangle so that an island's padding past its edge
-        // does not bleed in. Multiplies `colors` (RGB per vertex, from `first`).
-        void BakeTexture(const Texture& texture, const cgltf_texture_view& view, cgltf_accessor* uvAcc, const std::vector<uint32_t>& indices,
-            size_t firstIndex, uint32_t first, std::vector<ModelVertex>& vertices)
+        // A textured face is split until its edges cover no more of the picture
+        // than this, so a keypad or a screen survives being baked into vertices.
+        constexpr float TextureUvEdge = 0.04f;
+        // Longer than a picture is wide: a seam that jumps across it, not a face.
+        // A midpoint there would sample the middle of the picture.
+        constexpr float LongestTextureEdge = 1.2f;
+        constexpr int TextureRefinePasses = 16;
+        // Tangent-space light for a normal map. A flat texel, straight out of the
+        // surface, is (0, 0, 1) and keeps the albedo; the weave of a cloth darkens.
+        constexpr float NormalLightX = -0.45f;
+        constexpr float NormalLightY = 0.35f;
+        constexpr float NormalLightZ = 1.0f;
+        constexpr float NormalShadeFloor = 0.45f;
+
+        std::vector<float> TextureUv(const cgltf_texture_view& view, cgltf_accessor* uvAcc, size_t count)
         {
-            const size_t count = vertices.size() - first;
             std::vector<float> uv(count * 2);
             for (size_t i = 0; i < count; ++i)
             {
@@ -260,6 +271,154 @@ namespace Gibson
                 uv[i * 2] = t[0];
                 uv[i * 2 + 1] = t[1];
             }
+            return uv;
+        }
+
+        float UvEdge(const std::vector<float>& uv, uint32_t base, uint32_t a, uint32_t b)
+        {
+            if (a < base || b < base)
+            {
+                return 0;
+            }
+            const size_t ia = static_cast<size_t>(a - base) * 2;
+            const size_t ib = static_cast<size_t>(b - base) * 2;
+            if (ia + 1 >= uv.size() || ib + 1 >= uv.size())
+            {
+                return 0;
+            }
+            return std::hypot(uv[ia] - uv[ib], uv[ia + 1] - uv[ib + 1]);
+        }
+
+        // The picture only exists at the vertices, so a triangle that covers a
+        // keypad in one face comes out one flat colour. Halve any edge that
+        // spans more of the picture than TextureUvEdge, until the mesh is at
+        // MaxModelTriangles: past that, simplification would collapse the new
+        // vertices and throw the colour away.
+        void RefineTexture(std::vector<ModelVertex>& vertices, std::vector<uint32_t>& indices, std::vector<float>& uv, size_t firstIndex, uint32_t base)
+        {
+            // This primitive was appended whole, so a mesh already at the cap can
+            // sit a few triangles over. Drop those rather than let simplification
+            // merge the new vertices and throw their colours away.
+            if (indices.size() / 3 > MaxModelTriangles)
+            {
+                indices.resize(static_cast<size_t>(MaxModelTriangles) * 3);
+                return;
+            }
+            for (int pass = 0; pass < TextureRefinePasses; ++pass)
+            {
+                const uint32_t before = static_cast<uint32_t>(indices.size() / 3);
+                if (before >= MaxModelTriangles || firstIndex > indices.size())
+                {
+                    return;
+                }
+                std::unordered_map<uint64_t, uint32_t> midpoints;
+                std::vector<uint32_t> next;
+                next.reserve(indices.size() - firstIndex);
+                uint32_t added = 0;
+                bool split = false;
+                auto midpoint = [&](uint32_t a, uint32_t b) {
+                    const uint32_t lo = std::min(a, b);
+                    const uint32_t hi = std::max(a, b);
+                    const uint64_t key = (static_cast<uint64_t>(lo) << 32) | hi;
+                    const auto found = midpoints.find(key);
+                    if (found != midpoints.end())
+                    {
+                        return found->second;
+                    }
+                    const ModelVertex& va = vertices[a];
+                    const ModelVertex& vb = vertices[b];
+                    ModelVertex v{};
+                    for (int i = 0; i < 3; ++i)
+                    {
+                        v.position[i] = (va.position[i] + vb.position[i]) * 0.5f;
+                        v.normal[i] = va.normal[i] + vb.normal[i];
+                        v.color[i] = (va.color[i] + vb.color[i]) * 0.5f;
+                    }
+                    const float length = std::sqrt(v.normal[0] * v.normal[0] + v.normal[1] * v.normal[1] + v.normal[2] * v.normal[2]);
+                    if (length > 1e-8f)
+                    {
+                        v.normal[0] /= length;
+                        v.normal[1] /= length;
+                        v.normal[2] /= length;
+                    }
+                    else
+                    {
+                        std::copy(va.normal, va.normal + 3, v.normal);
+                    }
+                    const uint32_t index = static_cast<uint32_t>(vertices.size());
+                    vertices.push_back(v);
+                    const size_t ia = static_cast<size_t>(a - base) * 2;
+                    const size_t ib = static_cast<size_t>(b - base) * 2;
+                    uv.push_back((uv[ia] + uv[ib]) * 0.5f);
+                    uv.push_back((uv[ia + 1] + uv[ib + 1]) * 0.5f);
+                    midpoints.emplace(key, index);
+                    return index;
+                };
+                for (size_t t = firstIndex; t + 2 < indices.size(); t += 3)
+                {
+                    const uint32_t corner[3] = {indices[t], indices[t + 1], indices[t + 2]};
+                    int which = -1;
+                    float longest = TextureUvEdge;
+                    for (int edge = 0; edge < 3; ++edge)
+                    {
+                        const float len = UvEdge(uv, base, corner[edge], corner[(edge + 1) % 3]);
+                        if (len > longest && len <= LongestTextureEdge)
+                        {
+                            which = edge;
+                            longest = len;
+                        }
+                    }
+                    if (which >= 0 && before + added + 1 <= MaxModelTriangles)
+                    {
+                        const uint32_t a = corner[which];
+                        const uint32_t b = corner[(which + 1) % 3];
+                        const uint32_t c = corner[(which + 2) % 3];
+                        const uint32_t mid = midpoint(a, b);
+                        next.insert(next.end(), {a, mid, c, mid, b, c});
+                        ++added;
+                        split = true;
+                    }
+                    else
+                    {
+                        next.insert(next.end(), corner, corner + 3);
+                    }
+                }
+                if (!split)
+                {
+                    return;
+                }
+                indices.erase(indices.begin() + static_cast<std::ptrdiff_t>(firstIndex), indices.end());
+                indices.insert(indices.end(), next.begin(), next.end());
+            }
+        }
+
+        // A flat normal keeps the albedo. Tilt, as a cloth's weave, only darkens.
+        float NormalShade(const float rgb[3])
+        {
+            float n[3] = {rgb[0] * 2.0f - 1.0f, rgb[1] * 2.0f - 1.0f, rgb[2] * 2.0f - 1.0f};
+            const float nLength = std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+            if (nLength < 1e-3f)
+            {
+                return 1.0f;
+            }
+            n[0] /= nLength;
+            n[1] /= nLength;
+            n[2] /= nLength;
+            const float lightLength = std::sqrt(NormalLightX * NormalLightX + NormalLightY * NormalLightY + NormalLightZ * NormalLightZ);
+            const float ndotl = (n[0] * NormalLightX + n[1] * NormalLightY + n[2] * NormalLightZ) / lightLength;
+            const float flat = NormalLightZ / lightLength;
+            return std::clamp(ndotl / flat, NormalShadeFloor, 1.0f);
+        }
+
+        // The base colour texture, baked into the vertices: each vertex takes the
+        // average of the texture over the corners of its triangles, sampled a
+        // little inside each triangle so that an island's padding past its edge
+        // does not bleed in. `normal`, when the material has one, darkens by its
+        // tilt so a weave reads as cloth. Multiplies the vertex colour from `first`.
+        void BakeTexture(const Texture& texture, const Texture* normal, const std::vector<float>& uv, const std::vector<uint32_t>& indices, size_t firstIndex,
+            uint32_t first, std::vector<ModelVertex>& vertices)
+        {
+            const size_t count = uv.size() / 2;
             std::vector<float> sum(count * 3, 0.0f);
             std::vector<uint32_t> samples(count, 0);
             // Toward the corner, but inside the triangle.
@@ -268,6 +427,10 @@ namespace Gibson
             for (size_t t = firstIndex; t + 2 < indices.size(); t += 3)
             {
                 const uint32_t corner[3] = {indices[t] - first, indices[t + 1] - first, indices[t + 2] - first};
+                if (corner[0] >= count || corner[1] >= count || corner[2] >= count)
+                {
+                    continue;
+                }
                 for (int k = 0; k < 3; ++k)
                 {
                     const uint32_t a = corner[k];
@@ -277,6 +440,15 @@ namespace Gibson
                     const float v = Near * uv[a * 2 + 1] + Far * (uv[b * 2 + 1] + uv[c * 2 + 1]);
                     float rgb[3];
                     Sample(texture, u, v, rgb);
+                    if (normal != nullptr)
+                    {
+                        float tilt[3];
+                        Sample(*normal, u, v, tilt);
+                        const float shade = NormalShade(tilt);
+                        rgb[0] *= shade;
+                        rgb[1] *= shade;
+                        rgb[2] *= shade;
+                    }
                     sum[a * 3] += rgb[0];
                     sum[a * 3 + 1] += rgb[1];
                     sum[a * 3 + 2] += rgb[2];
@@ -441,7 +613,21 @@ namespace Gibson
                     const std::optional<Texture> texture = pictures.Of(view.texture);
                     if (texture && uvAcc != nullptr && uvAcc->count >= vCount)
                     {
-                        BakeTexture(*texture, view, uvAcc, out.indices, firstIndex, base, out.vertices);
+                        std::vector<float> uv = TextureUv(view, uvAcc, static_cast<size_t>(vCount));
+                        RefineTexture(out.vertices, out.indices, uv, firstIndex, base);
+                        const cgltf_texture_view& normalView = prim.material->normal_texture;
+                        std::optional<Texture> normal;
+                        const Texture* normalTex = nullptr;
+                        // Same coordinates as the colour, or the tilt would land on the wrong part.
+                        if (normalView.texture != nullptr && normalView.texcoord == set && !normalView.has_transform)
+                        {
+                            normal = pictures.Of(normalView.texture);
+                            if (normal)
+                            {
+                                normalTex = &*normal;
+                            }
+                        }
+                        BakeTexture(*texture, normalTex, uv, out.indices, firstIndex, base, out.vertices);
                     }
                 }
             }

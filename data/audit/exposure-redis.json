@@ -1,0 +1,10 @@
+{
+  "id": "exposure-redis",
+  "title": "Redis open on the network",
+  "severity": "high",
+  "references": ["https://redis.io/docs/latest/operate/oss_and_stack/management/security/"],
+  "advice": "Bind Redis to localhost, or set a password and keep it off the LAN. This check can see that the port is open; it does not try to log in.",
+  "match": { "port": 6379 },
+  "read": { "from": "port-open", "port": 6379 },
+  "when": { "present": true }
+}

@@ -18,6 +18,8 @@ namespace Gibson
         };
 
         OpenMenu* g_menu{};
+        // Set by the item's click, before its action runs, when the item names a uri of its own.
+        std::string g_actionUri;
 
         bool MenuDark(GtkWidget* overlay)
         {
@@ -90,6 +92,13 @@ namespace Gibson
     bool ContextMenuOpen()
     {
         return g_menu != nullptr;
+    }
+
+    std::string TakeMenuActionUri()
+    {
+        std::string uri = std::move(g_actionUri);
+        g_actionUri.clear();
+        return uri;
     }
 
     void CloseContextMenu()
@@ -165,6 +174,10 @@ namespace Gibson
                 {
                     gtk_label_set_xalign(GTK_LABEL(label), 0);
                 }
+                // Before the action: an item that names a job acts on that job, not on the pile.
+                auto* chosen = new std::string(item.uri);
+                g_signal_connect_data(button, "clicked", G_CALLBACK(+[](GtkButton*, gpointer data) { g_actionUri = *static_cast<std::string*>(data); }), chosen,
+                    [](gpointer data, GClosure*) { delete static_cast<std::string*>(data); }, static_cast<GConnectFlags>(0));
                 gtk_actionable_set_action_name(GTK_ACTIONABLE(button), ("scene." + item.action).c_str());
                 g_signal_connect_after(button, "clicked", G_CALLBACK(+[](GtkButton*, gpointer) { CloseContextMenu(); }), nullptr);
                 gtk_box_append(GTK_BOX(menu), button);

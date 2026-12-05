@@ -130,7 +130,7 @@ dev: build
 # stopped). gibson-desktop.ini tells gibson-desktop, which starts at login
 # without MSYS2's PATH, where Gibson's DLLs and MSYS2's bash are.
 install-files: $(if $(PREBUILT),,build)
-	install -d $(BIN_DIR) $(PREFIX)/share/gibson/icons $(PREFIX)/share/gibson/services $(PREFIX)/share/gibson/checks $(PREFIX)/share/gibson/devices $(PREFIX)/share/gibson/update
+	install -d $(BIN_DIR) $(PREFIX)/share/gibson/icons $(PREFIX)/share/gibson/icons/devices $(PREFIX)/share/gibson/icons/services $(PREFIX)/share/gibson/services $(PREFIX)/share/gibson/audit $(PREFIX)/share/gibson/devices $(PREFIX)/share/gibson/update
 	@os=`uname -s`; \
 	if echo "$$os" | grep -Eq 'MINGW|MSYS|CYGWIN'; then \
 		for f in gibson gibson-attach gibson-gen gibson-desktop; do \
@@ -167,10 +167,12 @@ install-files: $(if $(PREBUILT),,build)
 	else \
 		install -d $(EXT_DIR) && install -m 644 extension/metadata.json extension/extension.js $(EXT_DIR)/; \
 	fi
-	install -m 644 data/icons/*.svg data/icons/*.glb $(PREFIX)/share/gibson/icons/
-	install -m 644 data/services/*.ini $(PREFIX)/share/gibson/services/
-	install -m 644 data/checks/*.json data/checks/README.md $(PREFIX)/share/gibson/checks/
-	install -m 644 data/devices/*.json data/devices/README.md $(PREFIX)/share/gibson/devices/
+	install -m 644 data/icons/*.ini data/icons/*.glb $(PREFIX)/share/gibson/icons/
+	install -m 644 data/icons/devices/*.glb $(PREFIX)/share/gibson/icons/devices/
+	install -m 644 data/icons/services/*.ini data/icons/services/*.glb $(PREFIX)/share/gibson/icons/services/
+	install -m 644 data/services/*.ini data/services/*.svg $(PREFIX)/share/gibson/services/
+	install -m 644 data/audit/*.json data/audit/README.md $(PREFIX)/share/gibson/audit/
+	install -m 644 data/devices/*.json data/devices/*.ini data/devices/README.md $(PREFIX)/share/gibson/devices/
 	install -m 755 data/update/apply-update.sh $(PREFIX)/share/gibson/update/apply-update.sh
 	@# Where the source is, for Update Gibson There; as C:/... on Windows, where Gibson is not an MSYS program.
 	@os=`uname -s`; \

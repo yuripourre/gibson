@@ -269,8 +269,13 @@ namespace Gibson
                 continue;
             }
             const float aspect = tile->second.aspect;
-            const float w = aspect >= 1 ? icon.size : icon.size * aspect;
-            const float h = aspect >= 1 ? icon.size / aspect : icon.size;
+            float w = aspect >= 1 ? icon.size : icon.size * aspect;
+            float h = aspect >= 1 ? icon.size / aspect : icon.size;
+            if (icon.fitWidth > 0 && icon.fitHeight > 0 && aspect > 0)
+            {
+                h = std::min(icon.fitHeight, icon.fitWidth / aspect);
+                w = h * aspect;
+            }
             const Vec3 u = icon.flat ? icon.axisU * (w / 2) : Vec3{w / 2, 0, 0};
             const Vec3 v = icon.flat ? icon.axisV * (h / 2) : Vec3{0, h / 2, 0};
             // A flat picture ignores the camera; the shader tells them apart by `billboard`.

@@ -117,7 +117,7 @@ namespace Gibson
         bool Launch(const std::string& id);
         void Supervise(const std::string& id);
         void Finish(const std::string& id, const GenJobEnd& end);
-        void TellQueue(int queued) const;
+        void TellQueue() const;
 
         // With m_mutex held.
         void Save(const GenJobRecord& record) const;

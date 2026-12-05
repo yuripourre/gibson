@@ -15,6 +15,55 @@ namespace Gibson
         constexpr int WindowedHeight = 800;
         constexpr guint BackButton = 8;
 
+        // A uri list, one item a line. '#' lines are comments. A lone address is one item.
+        std::vector<std::string> DropLines(const std::string& text)
+        {
+            std::vector<std::string> items;
+            g_auto(GStrv) lines = g_strsplit(text.c_str(), "\n", -1);
+            for (char** line = lines; line && *line; ++line)
+            {
+                for (char* p = *line; *p != '\0'; ++p)
+                {
+                    if (*p == '\r')
+                    {
+                        *p = '\0';
+                    }
+                }
+                g_strstrip(*line);
+                if ((*line)[0] == '\0' || (*line)[0] == '#')
+                {
+                    continue;
+                }
+                items.emplace_back(*line);
+            }
+            return items;
+        }
+
+        std::vector<std::string> ItemsOf(const GValue* value)
+        {
+            std::vector<std::string> items;
+            if (value == nullptr)
+            {
+                return items;
+            }
+            if (G_VALUE_HOLDS(value, G_TYPE_STRING))
+            {
+                return DropLines(g_value_get_string(value));
+            }
+            if (G_VALUE_HOLDS(value, GDK_TYPE_FILE_LIST))
+            {
+                for (GSList* link = static_cast<GSList*>(g_value_get_boxed(value)); link != nullptr; link = link->next)
+                {
+                    g_autofree char* uri = g_file_get_uri(G_FILE(link->data));
+                    if (uri != nullptr)
+                    {
+                        items.emplace_back(uri);
+                    }
+                }
+            }
+            return items;
+        }
+
         constexpr const char* Css = R"(
 .gibson-card {
   border-radius: 12px;
@@ -41,6 +90,32 @@ namespace Gibson
   min-height: 1px;
   margin: 4px 6px;
 }
+.gibson-player { padding: 8px; }
+.gibson-player .screen {
+  background: rgba(0, 0, 0, 0.55);
+  border-radius: 8px;
+}
+.gibson-player button {
+  background: none;
+  box-shadow: none;
+  border: none;
+  padding: 4px 8px;
+  border-radius: 6px;
+  color: inherit;
+}
+.gibson-player button:hover,
+.gibson-player button:focus { background: alpha(currentColor, 0.12); }
+.gibson-player .picker {
+  background: none;
+  box-shadow: none;
+  border: none;
+  border-radius: 8px;
+  color: inherit;
+}
+.gibson-player .picker:hover { background: alpha(currentColor, 0.08); }
+.gibson-player .time { font-variant-numeric: tabular-nums; }
+.gibson-player .handle { cursor: grab; }
+.gibson-player .handle:active { cursor: grabbing; }
 )";
 
         Window* Self(gpointer data)
@@ -277,46 +352,17 @@ namespace Gibson
         }), this);
 
         // Files from a file manager, or links and text from a browser.
+        // A string (the uri list) comes first. The portal's file list fails to
+        // convert when a drop lands on this window, and a drag of files carries both.
         GtkDropTarget* drop = gtk_drop_target_new(G_TYPE_INVALID, static_cast<GdkDragAction>(GDK_ACTION_COPY | GDK_ACTION_LINK));
-        GType types[] = {GDK_TYPE_FILE_LIST, G_TYPE_STRING};
+        GType types[] = {G_TYPE_STRING, GDK_TYPE_FILE_LIST};
         gtk_drop_target_set_gtypes(drop, types, G_N_ELEMENTS(types));
         g_signal_connect(drop, "drop", G_CALLBACK(+[](GtkDropTarget*, const GValue* value, double x, double y, gpointer data) -> gboolean {
-            std::vector<std::string> items;
-            if (G_VALUE_HOLDS(value, GDK_TYPE_FILE_LIST))
-            {
-                for (GSList* l = static_cast<GSList*>(g_value_get_boxed(value)); l; l = l->next)
-                {
-                    g_autofree char* uri = g_file_get_uri(G_FILE(l->data));
-                    items.emplace_back(uri);
-                }
-            }
-            else if (G_VALUE_HOLDS(value, G_TYPE_STRING))
-            {
-                // text/uri-list style: one item per line, '#' lines are comments.
-                g_auto(GStrv) lines = g_strsplit(g_value_get_string(value), "\n", -1);
-                for (char** line = lines; *line; ++line)
-                {
-                    g_strstrip(*line);
-                    if ((*line)[0] != '\0' && (*line)[0] != '#')
-                    {
-                        items.emplace_back(*line);
-                    }
-                }
-            }
+            const std::vector<std::string> items = ItemsOf(value);
             return !items.empty() && Self(data)->m_callbacks.drop(x, y, items);
         }), this);
-        // While dragging: the door or room under the pointer says whether it
-        // takes the drop (a refusal shows the "no drop" cursor).
         auto over = +[](GtkDropTarget* target, double x, double y, gpointer data) -> GdkDragAction {
-            std::vector<std::string> items;
-            if (const GValue* value = gtk_drop_target_get_value(target); value && G_VALUE_HOLDS(value, GDK_TYPE_FILE_LIST))
-            {
-                for (GSList* l = static_cast<GSList*>(g_value_get_boxed(value)); l; l = l->next)
-                {
-                    g_autofree char* uri = g_file_get_uri(G_FILE(l->data));
-                    items.emplace_back(uri);
-                }
-            }
+            const std::vector<std::string> items = ItemsOf(gtk_drop_target_get_value(target));
             const auto& callback = Self(data)->m_callbacks.dragOver;
             const bool takes = !callback || callback(x, y, items);
             return takes ? static_cast<GdkDragAction>(GDK_ACTION_COPY) : static_cast<GdkDragAction>(0);

@@ -77,7 +77,8 @@ namespace Gibson
         // What makes watchers hear at once rather than at the next tick: a job starting, ending or changing hands.
         bool Shape(const PeerGenJob& a, const PeerGenJob& b)
         {
-            return a.running == b.running && a.label == b.label && a.worker == b.worker && a.queued == b.queued && a.limit == b.limit;
+            return a.running == b.running && a.label == b.label && a.worker == b.worker && a.queued == b.queued && a.limit == b.limit && a.id == b.id &&
+                   a.line == b.line;
         }
     }
 

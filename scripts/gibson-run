@@ -7,6 +7,7 @@
     gibson-run --peer Hunyuan --detach -c 'python3 inputs/train.py' --input train.py --state lifter --needs gpu
     gibson-run --peer Hunyuan --attach k3x9a0b2c4d1 --out results/
     gibson-run --peer auto --needs gpu -c 'python3 inputs/train.py' --input train.py
+    gibson-run --peer chubby --wait --needs gpu -c 'python3 inputs/train.py' --input train.py --out results/
 
 Options:
   --peer NAME         the computer (name or the start of its fingerprint; `gibson-gen peers` lists them), or auto:
@@ -25,11 +26,14 @@ Options:
   --detach            send it as a detached job and return at once, printing its id: it runs there even when this
                       computer goes away or that computer's Gibson restarts, waits its turn behind other jobs, and
                       its files stay there until fetched
+  --wait              wait in line when that computer is busy, instead of being refused: the job goes as a detached
+                      one, then its log is followed until it ends and its files come back into --out, as without
+                      --wait (Ctrl+C only stops following; the job goes on, `--attach ID` picks it up again)
   --attach ID         follow a detached job's log until it ends, then fetch its files into --out (Ctrl+C only
                       stops following; the job goes on)
   --fetch ID          fetch a detached job's files into --out (it must have ended); it is removed there
 
-The job's stderr streams here; files it writes into out/ ($GIBSON_OUT), subfolders included, come back, with
+Without --detach or --wait, a busy computer refuses the job at once ("Busy with another job.", exit 70). The job's stderr streams here; files it writes into out/ ($GIBSON_OUT), subfolders included, come back, with
 out/result.json. Exit code: the job's, or gibson-gen's (70: could not run, 64: bad arguments). Ctrl+C cancels it there (but not a detached one: use
 `gibson-gen cancel`). `gibson-gen jobs --peer NAME` lists detached jobs. Only paired computers with generation on
 (`make install` there) accept jobs. GIBSON_GEN names another gibson-gen.
@@ -91,7 +95,7 @@ def main(argv: list[str]) -> int:
     needs: list[str] = []
     env: dict[str, str] = {}
     command: list[str] | None = None
-    detach = False
+    detach = wait = False
     attach_id = fetch_id = None
     i = 0
     while i < len(argv):
@@ -102,8 +106,9 @@ def main(argv: list[str]) -> int:
         if arg in ("-h", "--help"):
             print(__doc__.strip())
             return 0
-        if arg == "--detach":
-            detach = True
+        if arg in ("--detach", "--wait"):
+            detach = detach or arg == "--detach"
+            wait = wait or arg == "--wait"
             i += 1
             continue
         if i + 1 >= len(argv):
@@ -147,12 +152,14 @@ def main(argv: list[str]) -> int:
         return fail("--peer is required (gibson-gen peers lists them)")
     existing = attach_id or fetch_id
     if existing:
-        if attach_id and fetch_id or detach or command is not None or script is not None or inputs or env or state or label or needs:
+        if attach_id and fetch_id or detach or wait or command is not None or script is not None or inputs or env or state or label or needs:
             return fail("--attach and --fetch take a job's id, --peer and --out only")
         if not re.match(r"^[0-9a-z]{8,32}$", existing):
             return fail(f"{existing} is not a job id (gibson-gen jobs --peer {peer} lists them)")
         out_dir = Path(out or Path("gibson-out") / existing)
         return attach(peer, existing, out_dir) if attach_id else fetch(peer, existing, out_dir)
+    if detach and wait:
+        return fail("--detach returns at once and --wait follows the job to its end: one of them")
     if detach and out:
         return fail("--out goes with --attach or --fetch later, not with --detach")
     if (command is None or not command) == (script is None):
@@ -172,7 +179,7 @@ def main(argv: list[str]) -> int:
     with tempfile.TemporaryDirectory(prefix="gibson-run-") as tmp:
         spec_path = Path(tmp) / "spec.json"
         spec_path.write_text(json.dumps(spec, indent=2))
-        if detach:
+        if detach or wait:
             args = [gen_command(), "start", "--peer", peer, "--spec", str(spec_path), "--label", label]
             for path in inputs:
                 args += ["--input", path]
@@ -188,6 +195,10 @@ def main(argv: list[str]) -> int:
             job = done.stdout.strip()
             if done.returncode != 0 or not job:
                 return done.returncode or 70
+            if wait:
+                # It waits its turn there; follow it to its end and bring its files back, as an attached run does.
+                print(f"gibson-run: job {job} on {peer}; waiting for it (Ctrl+C stops waiting; `gibson-run --peer {peer} --attach {job}` picks it up again)", file=sys.stderr)
+                return attach(peer, job, out_dir)
             print(job)
             print(f"gibson-run: follow it and get its files with `gibson-run --peer {peer} --attach {job}`,", file=sys.stderr)
             print(f"            or only the files once it ended with `gibson-run --peer {peer} --fetch {job}`.", file=sys.stderr)

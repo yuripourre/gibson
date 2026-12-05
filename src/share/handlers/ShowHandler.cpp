@@ -117,7 +117,7 @@ namespace Gibson
             {
                 problem = ShowBadName;
             }
-            else if (!IsShowMime(mime))
+            else if (!IsShowMime(mime) && !IsShowSubtitle(name))
             {
                 problem = ShowNotMedia;
             }
@@ -159,13 +159,21 @@ namespace Gibson
             if (out != nullptr && problem.empty())
             {
                 paths.emplace_back(path);
-                names.push_back(name);
-                imagesOnly = imagesOnly && mime.starts_with("image/");
+                if (!IsShowSubtitle(name))
+                {
+                    names.push_back(name);
+                    imagesOnly = imagesOnly && mime.starts_with("image/");
+                }
             }
         }
         if (!error.empty())
         {
             channel.WriteFrame({"ERR", error});
+            return BulkNext::Continue;
+        }
+        if (names.empty())
+        {
+            channel.WriteFrame({"ERR", ShowNothing});
             return BulkNext::Continue;
         }
         const std::string played = stage->Play(session.peer, paths, imagesOnly, SummaryOf(names));
@@ -187,6 +195,24 @@ namespace Gibson
             return BulkNext::Continue;
         }
         const std::string result = stage->Stop(session.peer);
+        if (!result.empty())
+        {
+            channel.WriteFrame({"ERR", result});
+            return BulkNext::Continue;
+        }
+        return channel.WriteFrame({"OK"}) ? BulkNext::Continue : BulkNext::End;
+    }
+
+    BulkNext ShowControlHandler::Handle(BulkSession& session, const Fields& request)
+    {
+        Channel& channel = session.channel;
+        ShowStage* stage = session.services.show;
+        if (stage == nullptr)
+        {
+            channel.WriteFrame({"ERR", ShowStopNone});
+            return BulkNext::Continue;
+        }
+        const std::string result = stage->Control(session.peer, request[1]);
         if (!result.empty())
         {
             channel.WriteFrame({"ERR", result});

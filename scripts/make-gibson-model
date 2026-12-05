@@ -6,7 +6,7 @@ between a dark cuff (ridged, with two vents) and a short barrel glowing
 cyan inside, a row of yellow charge cells down its front, leaning to the
 right as if raised.
 
-usage: scripts/make-gibson-model data/icons/gibson.glb
+usage: scripts/make-gibson-model data/icons/services/gibson.glb
 """
 import math
 import sys

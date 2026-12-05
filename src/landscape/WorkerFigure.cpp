@@ -1,5 +1,7 @@
 #include "WorkerFigure.h"
 
+#include "FigureBuild.h"
+#include "FigureFiles.h"
 #include "Peer.h"
 
 #include <glib.h>
@@ -198,12 +200,56 @@ namespace Gibson
         {
             return a * (1 - t) + b * t;
         }
+
+        struct WorkerAssets
+        {
+            WorkerFigureMeshes meshes;
+            float brim{BrimY};
+            float brimThickness{BrimThickness};
+            float dome{DomeRadius.y};
+            float height{FigureSize.y};
+        };
+
+        float Number(const FigureSpec& spec, const char* key, float fallback)
+        {
+            const auto found = spec.numbers.find(key);
+            return found == spec.numbers.end() ? fallback : found->second;
+        }
+
+        WorkerAssets LoadAssets()
+        {
+            WorkerAssets assets;
+            const FigureSpec spec = LoadFigureSpec("worker.ini");
+            assets.brim = Number(spec, "brim", BrimY);
+            assets.brimThickness = Number(spec, "brim-thickness", BrimThickness);
+            assets.dome = Number(spec, "dome", DomeRadius.y);
+            assets.height = Number(spec, "height", FigureSize.y);
+            const auto file = [&](const char* key) {
+                const auto found = spec.files.find(key);
+                return found == spec.files.end() ? std::string() : found->second;
+            };
+            assets.meshes.body = LoadFigureMesh(file("body"));
+            assets.meshes.boots = LoadFigureMesh(file("boots"));
+            assets.meshes.hat = LoadFigureMesh(file("hat"));
+            assets.meshes.mark = LoadFigureMesh(file("mark"));
+            return assets;
+        }
+
+        const WorkerAssets& Assets()
+        {
+            static const WorkerAssets assets = LoadAssets();
+            return assets;
+        }
+    }
+
+    WorkerFigureMeshes MakeWorkerFigureMeshes()
+    {
+        return Build();
     }
 
     const WorkerFigureMeshes& WorkerFigure()
     {
-        static const WorkerFigureMeshes meshes = Build();
-        return meshes;
+        return Assets().meshes;
     }
 
     WorkerColors WorkerColorsOf(const std::string& worker, bool gpu)
@@ -235,8 +281,9 @@ namespace Gibson
     float WorkerFigureTop(WorkerPose pose)
     {
         // The dome's top, from the floor; a hat alone rests on its brim.
-        constexpr float DomeTop = BrimY + DomeRadius.y;
-        return (pose == WorkerPose::Busy ? DomeTop : DomeTop - (BrimY - BrimThickness)) / FigureSize.y;
+        const WorkerAssets& assets = Assets();
+        const float domeTop = assets.brim + assets.dome;
+        return (pose == WorkerPose::Busy ? domeTop : domeTop - (assets.brim - assets.brimThickness)) / assets.height;
     }
 
     void AddWorkerFigure(LandGeometry& out, float x, float y, float z, float height, const WorkerColors& colors, WorkerPose pose, float now,
@@ -246,7 +293,8 @@ namespace Gibson
         constexpr float NotReadyGrey = 0.7f;
         // Below this the body is hidden in the hat and under the floor: not drawn.
         constexpr float Hidden = 0.001f;
-        const WorkerFigureMeshes& meshes = WorkerFigure();
+        const WorkerAssets& assets = Assets();
+        const WorkerFigureMeshes& meshes = assets.meshes;
         Vec3 hat = colors.hat;
         Vec3 body{1, 1, 1};
         Vec3 mark = colors.cross;
@@ -273,15 +321,27 @@ namespace Gibson
             break;
         }
         // Lying, the hat rests on its brim; the body below it sinks into the hat and the floor.
-        const float sink = height * (BrimY - BrimThickness) * (1 - raised);
+        const float sink = height * (assets.brim - assets.brimThickness) * (1 - raised);
         const float at = y - sink + lift;
         if (raised > Hidden)
         {
-            AddModelInstance(out, meshes.body, Instance(x, at, z, height, body, 0, yaw));
-            AddModelInstance(out, meshes.boots, Instance(x, at, z, height, hat, 0, yaw));
+            if (meshes.body)
+            {
+                AddModelInstance(out, meshes.body, Instance(x, at, z, height, body, 0, yaw));
+            }
+            if (meshes.boots)
+            {
+                AddModelInstance(out, meshes.boots, Instance(x, at, z, height, hat, 0, yaw));
+            }
         }
-        AddModelInstance(out, meshes.hat, Instance(x, at, z, height, hat, 0, yaw));
-        AddModelInstance(out, meshes.mark, Instance(x, at, z, height, mark, 0, yaw));
+        if (meshes.hat)
+        {
+            AddModelInstance(out, meshes.hat, Instance(x, at, z, height, hat, 0, yaw));
+        }
+        if (meshes.mark)
+        {
+            AddModelInstance(out, meshes.mark, Instance(x, at, z, height, mark, 0, yaw));
+        }
         const float standing = std::clamp(raised, 0.0f, 1.0f);
         const float half = height * (0.45f - 0.05f * standing);
         out.shadows.push_back({{x, z}, {half, half}, half, 0.35f + 0.15f * standing, 0.2f + 0.05f * standing, y});

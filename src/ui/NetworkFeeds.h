@@ -35,13 +35,19 @@ namespace Gibson
         // report, and keeps any red flag on it until it is checked again.
         // `uri` is the device's gibson-device:// uri.
         void Check(const std::string& uri);
+        // The same check, of a paired computer heard at `address`. A Gibson peer is
+        // a computer, so open ports are judged that way. The report is a dialog;
+        // peers are not on the device bank, so nothing is marked there.
+        void ScanPeer(const std::string& name, const std::string& address);
         // Audits every device on the bank (not this computer, not paired Gibsons)
         // for exposure, shows each red flag as it goes, and ends with a report.
         void AuditAll();
 
     private:
         // The non-destructive assessment of one device (ports + exposure probes).
-        DeviceAssessment Assess(const NetworkDevice& device, const std::function<bool()>& stopping);
+        // `asComputer` judges the ports as a computer's (a Gibson peer) rather than
+        // guessing from the name.
+        DeviceAssessment Assess(const NetworkDevice& device, const std::function<bool()>& stopping, bool asComputer = false);
         // Keeps or clears a device's red flag by what the assessment found.
         void Keep(const NetworkDevice& device, const DeviceAssessment& assessment);
         // The devices as found, with the other Gibsons left out and the red flags on.
@@ -54,7 +60,7 @@ namespace Gibson
         std::vector<NetworkDevice> m_devices;
         // Red flags by MAC (else address), from Check This Device.
         std::map<std::string, std::string> m_warnings;
-        // The data-driven CVE/exposure checks (data/checks/*.json), loaded once.
+        // The data-driven CVE/exposure checks (data/audit/*.json), loaded once.
         std::vector<SecurityCheck> m_checks;
         bool m_checksLoaded{};
         std::vector<InventoryEntry> m_inventory;

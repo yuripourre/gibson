@@ -5,8 +5,8 @@ Exposure** (and per-device **Check This Device**) runs against the devices on
 your network. They are data, not code: add, edit or remove a file and restart
 Gibson — nothing is compiled.
 
-Your own checks go in `~/.config/gibson/checks/` (or
-`~/.local/share/gibson/checks/`); a file there with the same `cve`/`id` as a
+Your own checks go in `~/.config/gibson/audit/` (or
+`~/.local/share/gibson/audit/`); a file there with the same `cve`/`id` as a
 shipped one replaces it.
 
 ## Shape
@@ -34,6 +34,10 @@ part is a small, strictly non-destructive `read`.
 }
 ```
 
+- **`severity`**: `critical`, `high`, `medium`, or `low`. Set it on the check, or
+  as `cvss.severity`. A CVSS score with no word is read as critical from 9.0,
+  high from 7.0, medium from 4.0, and low below that. A check with neither is
+  **medium**.
 - **`affected`** (CVE checks): the device must match one entry's CPE vendor and
   product (matched loosely against what the device reports), and, once a version
   is read, fall in the range. No range means the product is affected at any

@@ -46,6 +46,16 @@ namespace Gibson
     bool IsWorkerUri(const std::string& uri);
     std::optional<WorkerRef> ParseWorkerUri(const std::string& uri);
 
+    // A detached job: gibson-job://<fingerprint>/<id>.
+    struct JobRef
+    {
+        std::string fingerprint;
+        std::string id;
+    };
+    bool IsJobUri(const std::string& uri);
+    std::optional<JobRef> ParseJobUri(const std::string& uri);
+    std::string MakeJobUri(const std::string& fingerprint, const std::string& id);
+
     // The screen on a computer that shows pictures: gibson-show://<fingerprint>.
     bool IsShowUri(const std::string& uri);
     std::optional<std::string> ParseShowUri(const std::string& uri);

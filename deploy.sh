@@ -77,7 +77,7 @@ build_linux() {
 
     say "linux: packaging"
     rm -rf "$out"
-    mkdir -p "$out/bin" "$out/share/gibson/icons" "$out/share/gibson/services" "$out/share/gibson/update" "$out/extension"
+    mkdir -p "$out/bin" "$out/share/gibson/icons/devices" "$out/share/gibson/icons/services" "$out/share/gibson/services" "$out/share/gibson/update" "$out/extension"
     for program in gibson gibson-attach gibson-gen; do
         install -m 755 "$build/$program" "$out/bin/$program"
         strip "$out/bin/$program"
@@ -85,8 +85,10 @@ build_linux() {
     for script in gen-dispatch gibson-run gibson-update; do
         install -m 755 "scripts/$script" "$out/bin/$script"
     done
-    install -m 644 data/icons/*.svg data/icons/*.glb "$out/share/gibson/icons/"
-    install -m 644 data/services/*.ini "$out/share/gibson/services/"
+    install -m 644 data/icons/*.ini data/icons/*.glb "$out/share/gibson/icons/"
+    install -m 644 data/icons/devices/*.glb "$out/share/gibson/icons/devices/"
+    install -m 644 data/icons/services/*.ini data/icons/services/*.glb "$out/share/gibson/icons/services/"
+    install -m 644 data/services/*.ini data/services/*.svg "$out/share/gibson/services/"
     install -m 755 data/update/apply-update.sh "$out/share/gibson/update/apply-update.sh"
     install -m 644 extension/metadata.json extension/extension.js "$out/extension/"
 
@@ -176,7 +178,7 @@ build_windows() {
 
     say "windows: packaging"
     rm -rf "$out"
-    mkdir -p "$out/bin" "$out/lib" "$out/share/glib-2.0/schemas" "$out/share/gibson/icons" "$out/share/gibson/services" "$out/share/gibson/update"
+    mkdir -p "$out/bin" "$out/lib" "$out/share/glib-2.0/schemas" "$out/share/gibson/icons/devices" "$out/share/gibson/icons/services" "$out/share/gibson/services" "$out/share/gibson/update"
     for program in gibson gibson-attach gibson-gen gibson-desktop; do
         install -m 755 "$build/$program.exe" "$out/bin/$program.exe"
         "$strip_tool" "$out/bin/$program.exe"
@@ -221,8 +223,10 @@ build_windows() {
         done < <("$objdump" -p "$file" | awk '/DLL Name:/ { print $3 }')
     done
 
-    install -m 644 data/icons/*.svg data/icons/*.glb "$out/share/gibson/icons/"
-    install -m 644 data/services/*.ini "$out/share/gibson/services/"
+    install -m 644 data/icons/*.ini data/icons/*.glb "$out/share/gibson/icons/"
+    install -m 644 data/icons/devices/*.glb "$out/share/gibson/icons/devices/"
+    install -m 644 data/icons/services/*.ini data/icons/services/*.glb "$out/share/gibson/icons/services/"
+    install -m 644 data/services/*.ini data/services/*.svg "$out/share/gibson/services/"
     install -m 644 data/update/apply-update.sh "$out/share/gibson/update/apply-update.sh"
 
     cat >"$out/.itch.toml" <<'EOF'

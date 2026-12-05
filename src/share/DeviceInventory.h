@@ -5,7 +5,9 @@
 // vendor, model or kind. Gibson lays these over what it discovers, so a device
 // that does not announce its model still gets one — which is what lets the
 // version-based security checks match it. Your files live in
-// ~/.config/gibson/devices/ (or ~/.local/share/gibson/devices/).
+// ~/.config/gibson/devices/ (or ~/.local/share/gibson/devices/). The icon a
+// kind of device stands as is a separate ini file in the same folders
+// (DeviceIcons).
 
 #include "Neighbours.h"
 

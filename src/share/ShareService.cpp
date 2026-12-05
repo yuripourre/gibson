@@ -53,7 +53,7 @@ namespace Gibson
               [this](const GenJobRef& job, const std::string& outcome) { OnGenEnded(job, outcome); },
               [this](const GenJobRef& job, const GenProgress& progress) { OnGenProgress(job, progress); },
               [this](const GenJobRef& job, const std::string& worker) { OnGenWorker(job, worker); },
-              [this](int queued) { OnGenQueue(queued); }, std::make_shared<GenBoard>(), &m_exec.enabled}
+              [this](std::vector<GenQueuedJob> line) { OnGenQueue(std::move(line)); }, std::make_shared<GenBoard>(), &m_exec.enabled}
         , m_jobs{m_gen, m_settings.genJobsFolder}
         , m_client{m_identity, m_channels}
         , m_book{m_settings.peersFile}
@@ -242,6 +242,7 @@ namespace Gibson
             self.gen.queued = m_localQueued;
             self.gen.limit = m_settings.genLimits.jobs;
             self.gen.gpuSlots = m_settings.genLimits.LimitOf("gpu").value_or(0);
+            self.gen.line = m_localQueue;
         }
         views.push_back(std::move(self));
         for (PeerView& view : m_table.Views())
@@ -717,15 +718,31 @@ namespace Gibson
         });
     }
 
-    // How many detached jobs wait here changed (any thread).
-    void ShareService::OnGenQueue(int queued)
+    // The detached jobs waiting here changed (any thread).
+    void ShareService::OnGenQueue(std::vector<GenQueuedJob> line)
     {
-        m_pool.Post([this, queued] {
-            if (m_localQueued != queued)
+        m_pool.Post([this, line = std::move(line)] {
+            const int queued = static_cast<int>(std::min(line.size(), static_cast<size_t>(MaxGenJobsKept)));
+            std::vector<PeerQueuedJob> jobs;
+            const size_t count = std::min(line.size(), MaxQueuedJobsTold);
+            jobs.reserve(count);
+            for (size_t i = 0; i < count; ++i)
             {
-                m_localQueued = queued;
-                LocalGenChanged(true);
+                const GenQueuedJob& job = line[i];
+                PeerQueuedJob brick;
+                brick.label = job.label;
+                brick.id = ValidGenJobId(job.id) ? job.id : std::string();
+                brick.gpu = std::find(job.needs.begin(), job.needs.end(), "gpu") != job.needs.end();
+                brick.core = job.worker == UpdateWorkerName;
+                jobs.push_back(std::move(brick));
             }
+            if (m_localQueued == queued && m_localQueue == jobs)
+            {
+                return;
+            }
+            m_localQueued = queued;
+            m_localQueue = std::move(jobs);
+            LocalGenChanged(true);
         });
     }
 
@@ -743,6 +760,7 @@ namespace Gibson
             PeerGenJob job = local->job;
             job.elapsed = std::max(0.0, Now() - local->startedAt);
             job.key = key;
+            job.id = ValidGenJobId(key) ? key : std::string();
             if (withLines)
             {
                 const std::shared_ptr<GenJobState> state = m_gen.board->Find(key);
@@ -758,6 +776,7 @@ namespace Gibson
             jobs.front().queued = m_localQueued;
             jobs.front().limit = m_settings.genLimits.jobs;
             jobs.front().gpuSlots = m_settings.genLimits.LimitOf("gpu").value_or(0);
+            jobs.front().line = m_localQueue;
         }
         return jobs;
     }
@@ -769,6 +788,7 @@ namespace Gibson
         first.queued = m_localQueued;
         first.limit = m_settings.genLimits.jobs;
         first.gpuSlots = m_settings.genLimits.LimitOf("gpu").value_or(0);
+        first.line = m_localQueue;
         if (!jobs.empty())
         {
             first = jobs.front();

@@ -27,4 +27,7 @@ namespace Gibson
     void ShowContextMenu(GtkWidget* overlay, double x, double y, const Menu& menu);
     void CloseContextMenu();
     bool ContextMenuOpen();
+    // The uri the menu item just chosen acts on, when that item names one.
+    // Empty when it acts on whatever was right-clicked. Cleared by the call.
+    std::string TakeMenuActionUri();
 }

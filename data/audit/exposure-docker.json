@@ -1,0 +1,10 @@
+{
+  "id": "exposure-docker",
+  "title": "Docker engine API open with no login",
+  "severity": "critical",
+  "references": ["https://docs.docker.com/engine/security/"],
+  "advice": "Stop publishing the Docker API on the network. Do not listen on 2375. If another machine must reach the engine, use SSH or a TLS listener that requires a client certificate.",
+  "match": { "port": 2375 },
+  "read": { "from": "http", "port": 2375, "path": "/version" },
+  "when": { "contains": "ApiVersion" }
+}

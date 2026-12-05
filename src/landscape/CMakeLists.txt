@@ -47,8 +47,14 @@ gibson_package(landscape
         parts/SymlinksPart.cpp
         parts/WallPart.cpp
         parts/WorkersBuilder.cpp
+        FigureFiles.cpp
     DEPENDS
         gibson_meshes
         gibson_render
+        gibson_share
         gibson_system
         gibson_util)
+
+add_executable(gibson-export-figures ExportFigures.cpp)
+target_link_libraries(gibson-export-figures PRIVATE gibson_landscape)
+set_target_properties(gibson-export-figures PROPERTIES EXCLUDE_FROM_ALL TRUE)

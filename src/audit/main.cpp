@@ -1,7 +1,7 @@
 // gibson-audit: the network exposure audit from a terminal, the same checks the
 // desktop runs. It reads the neighbour table (the devices this computer has
 // talked to), lays your inventory over them, reads each device's facts
-// non-destructively, and runs the data-driven checks in data/checks. It never
+// non-destructively, and runs the data-driven checks in data/audit. It never
 // logs in, sends a password, or an exploit.
 //
 //   gibson-audit              audit every device on the local network
@@ -154,7 +154,8 @@ namespace
             }
             for (const CheckResult& r : results)
             {
-                std::printf("        %-10s %s%s\n", StatusWord(r.status), r.check.cve.c_str(),
+                const std::string severity = r.check.severity.empty() ? "medium" : r.check.severity;
+                std::printf("        %-11s [%-8s] %s%s\n", StatusWord(r.status), severity.c_str(), r.check.cve.c_str(),
                     r.status == CheckStatus::Unverified && !r.check.manual.empty() ? ("  (" + r.check.manual + ")").c_str() : "");
             }
         }

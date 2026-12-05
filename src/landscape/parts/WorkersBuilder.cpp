@@ -110,6 +110,163 @@ namespace Gibson
         return std::any_of(jobs.begin(), jobs.end(), [](const PeerGenJob* job) { return job->worker == UpdateWorkerName; });
     }
 
+    Vec3 QueueBrickColor(bool gpu, bool core)
+    {
+        constexpr Vec3 Core = Hex(0xf07a2a);
+        constexpr Vec3 Gpu = Hex(0xa86bff);
+        constexpr Vec3 Task = Hex(0xffd84a);
+        if (core)
+        {
+            return Core;
+        }
+        return gpu ? Gpu : Task;
+    }
+
+    namespace
+    {
+        QueueBrick BrickOf(const PeerGenJob& job, bool gpu, bool core)
+        {
+            QueueBrick brick;
+            brick.label = job.label;
+            brick.id = job.id;
+            brick.gpu = gpu;
+            brick.core = core;
+            brick.running = true;
+            return brick;
+        }
+
+        bool HasBricks(const WorkerQueue& pile)
+        {
+            if (pile.extra > 0)
+            {
+                return true;
+            }
+            return std::any_of(pile.jobs.begin(), pile.jobs.end(), [](const QueueBrick& job) { return !job.running; });
+        }
+    }
+
+    std::vector<WorkerQueue> WorkerQueues(const PeerView& peer)
+    {
+        const std::vector<PadFigure> figures = PadFigures(peer);
+        const size_t shown = std::min(figures.size(), MaxWorkerFigures);
+        if (shown == 0 || (peer.gen.line.empty() && peer.gen.queued <= 0))
+        {
+            return {};
+        }
+        WorkerQueue pile;
+        pile.uri = figures.front().uri;
+        for (size_t i = 0; i < shown; ++i)
+        {
+            const PadFigure& figure = figures[i];
+            if (figure.job == nullptr)
+            {
+                continue;
+            }
+            if (pile.jobs.empty())
+            {
+                pile.uri = figure.uri;
+            }
+            pile.jobs.push_back(BrickOf(*figure.job, figure.gpu, figure.worker == UpdateWorkerName));
+        }
+        if (peer.gen.line.empty())
+        {
+            pile.extra = peer.gen.queued;
+            return {std::move(pile)};
+        }
+        for (const PeerQueuedJob& job : peer.gen.line)
+        {
+            QueueBrick brick;
+            brick.label = job.label;
+            brick.id = job.id;
+            brick.gpu = job.gpu;
+            brick.core = job.core;
+            pile.jobs.push_back(std::move(brick));
+        }
+        pile.extra = std::max(0, peer.gen.queued - static_cast<int>(peer.gen.line.size()));
+        return HasBricks(pile) ? std::vector<WorkerQueue>{std::move(pile)} : std::vector<WorkerQueue>{};
+    }
+
+    namespace
+    {
+        constexpr float BrickWidth = 0.28f;
+        constexpr float BrickDepth = 0.16f;
+        constexpr float BrickGap = 0.012f;
+        constexpr float BrickGlow = 0.22f;
+        // The pile stands just left of where figures walk, still on the pad's deck.
+        constexpr float QueueWalkGap = 0.06f;
+        constexpr float QueueLeftOfRoam = BrickWidth / 2 + QueueWalkGap;
+
+        std::string JobTitle(const QueueBrick& job)
+        {
+            if (!job.label.empty())
+            {
+                return job.label;
+            }
+            return job.id.empty() ? std::string("A job") : job.id;
+        }
+
+        // Every job by its title: the ones running, then the ones waiting, oldest first.
+        std::string QueueText(const WorkerQueue& pile)
+        {
+            std::string text;
+            for (const QueueBrick& job : pile.jobs)
+            {
+                std::string title = JobTitle(job);
+                if (job.running)
+                {
+                    title += " · running";
+                }
+                text += (text.empty() ? std::string() : "\n") + title;
+            }
+            return text + "\nRight-click for more";
+        }
+
+        void DrawQueue(const WorkerQueue& pile, float x, float baseY, float z, bool lit, const Signals& signals, LandGeometry& out)
+        {
+            std::vector<Vec3> colors;
+            for (const QueueBrick& job : pile.jobs)
+            {
+                if (!job.running)
+                {
+                    colors.push_back(QueueBrickColor(job.gpu, job.core));
+                }
+            }
+            if (colors.empty() && pile.extra > 0)
+            {
+                colors.assign(static_cast<size_t>(std::min(pile.extra, static_cast<int>(MaxQueueBricks))), QueueBrickColor(false, false));
+            }
+            if (colors.size() > MaxQueueBricks)
+            {
+                colors.resize(MaxQueueBricks);
+            }
+            if (colors.empty())
+            {
+                return;
+            }
+            const float step = QueueBrickHeight + BrickGap;
+            const Vec3 away = signals.stone;
+            for (size_t i = 0; i < colors.size(); ++i)
+            {
+                const float y = baseY + QueueBrickHeight / 2 + static_cast<float>(i) * step;
+                out.blocks.push_back(Lit(Block(x, y, z, BrickWidth, QueueBrickHeight, BrickDepth, lit ? colors[i] : away), lit ? BrickGlow : 0));
+            }
+            const float top = baseY + static_cast<float>(colors.size()) * step;
+            out.boxes.push_back({{x - BrickWidth / 2, baseY, z - BrickDepth / 2}, {x + BrickWidth / 2, top, z + BrickDepth / 2},
+                {"Queue", QueueText(pile), {x, top, z}, 0, pile.uri}});
+        }
+
+        // One pile, on the left of the pad. Figures walk; this place does not.
+        void DrawQueues(const std::vector<WorkerQueue>& queues, const WorkerRow& row, bool lit, const Signals& signals, LandGeometry& out)
+        {
+            if (queues.empty())
+            {
+                return;
+            }
+            const float x = row.bounds.set ? row.bounds.minX - QueueLeftOfRoam : row.x;
+            DrawQueue(queues.front(), x, row.baseY, row.z, lit, signals, out);
+        }
+    }
+
     std::string MakeWorkerUri(const std::string& fingerprint, const std::string& worker, const std::string& figure)
     {
         return WorkerScheme + fingerprint + "/" + worker + (figure.empty() ? std::string() : "/" + figure);
@@ -121,6 +278,7 @@ namespace Gibson
         const Palette& palette = PaletteFor(dark);
         const Signals& signals = SignalsFor(dark);
         const std::vector<PadFigure> figures = PadFigures(peer);
+        const std::vector<WorkerQueue> queues = WorkerQueues(peer);
         const size_t shown = std::min(figures.size(), MaxWorkerFigures);
         const float h = row.height;
         for (size_t i = 0; i < shown; ++i)
@@ -187,6 +345,7 @@ namespace Gibson
             out.boxes.push_back({{x - h * PickHalf, baseY, z - h * PickHalf}, {x + h * PickHalf, top, z + h * PickHalf},
                 {title, WorkerDetail(peer, worker, job, wallNow), {x, top, z}, 0, figure.uri}});
         }
+        DrawQueues(queues, row, lit, signals, out);
         if (figures.size() > shown)
         {
             const float x = row.x + static_cast<float>(shown) * row.step;

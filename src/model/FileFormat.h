@@ -16,6 +16,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace Gibson
@@ -99,11 +100,21 @@ namespace Gibson
     };
 
     // A context menu entry: its label (with a mnemonic) and the window action
-    // it activates ("open" for "scene.open").
+    // it activates ("open" for "scene.open"). `uri`, when set, is what the
+    // action runs on instead of whatever was right-clicked.
     struct MenuItem
     {
         std::string label;
         std::string action;
+        std::string uri;
+
+        MenuItem() = default;
+        MenuItem(std::string label, std::string action, std::string uri = {})
+            : label(std::move(label))
+            , action(std::move(action))
+            , uri(std::move(uri))
+        {
+        }
     };
     using MenuSection = std::vector<MenuItem>;
     using Menu = std::vector<MenuSection>;

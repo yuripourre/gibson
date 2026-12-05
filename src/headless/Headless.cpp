@@ -1,6 +1,7 @@
 #include "Headless.h"
 
 #include "DataPaths.h"
+#include "Show.h"
 #include "HeadlessCli.h"
 #include "HostFiles.h"
 #include "Names.h"
@@ -137,6 +138,8 @@ namespace Gibson
             m_service.reset();
             return HeadlessUnavailable;
         }
+        // A logged-in session gives this process a display. Then the island grows a screen.
+        m_service->SetHasDisplay(HasShowDisplay());
         const std::string socket = ControlSocketPath();
         if (!m_control.Start(socket, [this](const ControlRequest& request) { return Answer(request); }))
         {

@@ -1,6 +1,7 @@
 #include "App.h"
 
 #include "BuiltinFormats.h"
+#include "ContextMenu.h"
 #include "actions/ActionGroup.h"
 #include "FileActions.h"
 #include "FrameLoop.h"
@@ -12,6 +13,7 @@
 #include "ShellBridge.h"
 #include "Stocks.h"
 #include "NetworkFeeds.h"
+#include "ShareUri.h"
 #include "StocksFeed.h"
 #include "Walking.h"
 #include "WebTerminals.h"
@@ -32,6 +34,23 @@ namespace Gibson
     {
         // The confirm button of the headless-only alert; the first button cancels.
         constexpr int HeadlessConfirmButton = 1;
+
+        // Where a peer was last heard, else a local interface it told (not a VPN).
+        std::string PeerScanAddress(const PeerView& peer)
+        {
+            if (!peer.address.empty())
+            {
+                return peer.address;
+            }
+            for (const PeerLink& link : peer.links)
+            {
+                if (link.kind != 'v' && !link.address.empty())
+                {
+                    return link.address;
+                }
+            }
+            return {};
+        }
     }
 
     AppContext::AppContext(Options options)
@@ -201,6 +220,23 @@ namespace Gibson
         });
         m_actions.Add("check-device", [this](const std::string&) { m_devices->Check(m_app.menuUri); });
         m_actions.Add("audit-network", [this](const std::string&) { m_devices->AuditAll(); });
+        m_actions.Add("peer-scan", [this](const std::string& uri) {
+            const auto ref = ParseShareUri(uri);
+            const PeerView* peer = ref && m_sharing ? m_sharing->Directory().Find(ref->fingerprint) : nullptr;
+            if (!peer || peer->self)
+            {
+                return;
+            }
+            const std::string address = PeerScanAddress(*peer);
+            if (address.empty())
+            {
+                const std::string who = peer->name.empty() ? std::string("this computer") : peer->name;
+                ShowAlert(m_app.window ? m_app.window->Gtk() : nullptr, "Cannot scan " + who,
+                    "Gibson has not heard an address for this computer yet.", {"Close"}, nullptr, [](int) {});
+                return;
+            }
+            m_devices->ScanPeer(peer->name, address);
+        });
         m_wifi = std::make_unique<WifiFeed>(m_app);
         m_actions.Add("toggle-wifi", [this](const std::string&) {
             const bool on = !m_app.config.scanWifi;
@@ -229,7 +265,13 @@ namespace Gibson
         m_actions.Add(StockPaceFiveSecondsAction, [this](const std::string&) { m_stocks->SetPace(StockPace::FiveSeconds); });
         m_actions.Add(StockRefreshAction, [this](const std::string&) { m_stocks->Refresh(); });
         m_web->Register(m_actions);
-        InstallActions(GTK_WIDGET(m_app.window->Gtk()), m_actions, [this]() { return m_app.menuUri; });
+        InstallActions(GTK_WIDGET(m_app.window->Gtk()), m_actions, [this]() {
+            if (std::string chosen = TakeMenuActionUri(); !chosen.empty())
+            {
+                return chosen;
+            }
+            return m_app.menuUri;
+        });
 
         m_app.commands.SetChanged([this](const std::string&) {
             m_marks->UpdateMarks();

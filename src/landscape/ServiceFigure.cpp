@@ -1,6 +1,7 @@
 #include "ServiceFigure.h"
 
-#include "DataPaths.h"
+#include "FigureBuild.h"
+#include "FigureFiles.h"
 
 #include <glib.h>
 
@@ -371,12 +372,57 @@ namespace Gibson
         {
             return {{x, y, z}, scale, {tint.x, tint.y, tint.z}, glow, yaw};
         }
+
+        struct ServiceAssets
+        {
+            ServiceFigureMeshes meshes;
+            float sink{Rim};
+            float top{FigureTop};
+        };
+
+        float Number(const FigureSpec& spec, const char* key, float fallback)
+        {
+            const auto found = spec.numbers.find(key);
+            return found == spec.numbers.end() ? fallback : found->second;
+        }
+
+        ServiceAssets LoadAssets()
+        {
+            ServiceAssets assets;
+            const FigureSpec spec = LoadFigureSpec("services/figure.ini");
+            assets.sink = Number(spec, "sink", Rim);
+            assets.top = Number(spec, "top", FigureTop);
+            const auto file = [&](const char* key) {
+                const auto found = spec.files.find(key);
+                return found == spec.files.end() ? std::string() : found->second;
+            };
+            if (const std::shared_ptr<const ModelMesh> body = LoadFigureMesh(file("body")))
+            {
+                assets.meshes.bodyGray = Desaturated(*body);
+                assets.meshes.body = body;
+            }
+            assets.meshes.helmet = LoadFigureMesh(file("helmet"));
+            assets.meshes.helmetTrim = LoadFigureMesh(file("trim"));
+            assets.meshes.boots = LoadFigureMesh(file("boots"));
+            assets.meshes.lamp = LoadFigureMesh(file("lamp"));
+            return assets;
+        }
+
+        const ServiceAssets& Assets()
+        {
+            static const ServiceAssets assets = LoadAssets();
+            return assets;
+        }
+    }
+
+    ServiceFigureMeshes MakeServiceFigureMeshes()
+    {
+        return Build();
     }
 
     const ServiceFigureMeshes& ServiceFigure()
     {
-        static const ServiceFigureMeshes meshes = Build();
-        return meshes;
+        return Assets().meshes;
     }
 
     Vec3 ServiceBodyColor(const std::string& name)
@@ -386,32 +432,10 @@ namespace Gibson
 
     std::string ServiceHatIcon(const std::string& name)
     {
-        // An exact unit name, then a picture under data/icons.
-        static const std::array<std::pair<const char*, const char*>, 11> Known{{
-            {"keyd", "icons/keyboard.svg"},
-            {"thermald", "icons/fire.svg"},
-            {"bluetooth", "icons/bluetooth.svg"},
-            {"bluetoothd", "icons/bluetooth.svg"},
-            {"joycond", "icons/gamepad.svg"},
-            {"abrt-xorg", "icons/xorg.svg"},
-            {"ollama", "icons/ollama.svg"},
-            {"crond", "icons/cron.svg"},
-            {"dbus", "icons/dbus.svg"},
-            {"flatpak", "icons/flatpak.svg"},
-            {"docker", "icons/docker.svg"},
-        }};
-        // A name that continues with '-' or '_' wears that picture: nvidia-*, intel_*, dbus-* (dbus-broker),
-        // flatpak-*, keyd-*, systemd-*... At the start, or after a dot, as in D-Bus names
-        // (org.freedesktop.intel_lpmd).
-        static const std::array<std::pair<const char*, const char*>, 6> Prefixed{{
-            {"nvidia", "icons/nvidia.svg"},
-            {"intel", "icons/intel.svg"},
-            {"dbus", "icons/dbus.svg"},
-            {"flatpak", "icons/flatpak.svg"},
-            {"keyd", "icons/keyboard.svg"},
-            {"systemd", "icons/systemd.svg"},
-        }};
-        // Looked up on disk once per name: the figures are rebuilt every frame.
+        // Exact unit names first, then a name that continues with '-' or '_' (nvidia-*, intel_*, dbus-broker,
+        // flatpak-*, keyd-*, systemd-*). The stem may start the name, or follow a dot (org.freedesktop.intel_lpmd).
+        // Which picture that is comes from data/icons/*.ini.
+        static const std::vector<HatRule> rules = LoadHatRules();
         static std::map<std::string, std::string> found;
         std::string key = name;
         if (key.size() > 8 && key.compare(key.size() - 8, 8, ".service") == 0)
@@ -423,28 +447,31 @@ namespace Gibson
             return cached->second;
         }
         std::string file;
-        for (const auto& [service, icon] : Known)
+        for (const HatRule& rule : rules)
         {
-            if (key == service)
+            if (std::find(rule.units.begin(), rule.units.end(), key) != rule.units.end())
             {
-                file = ShareDataFile(icon);
+                file = rule.icon;
                 break;
             }
         }
         if (file.empty())
         {
-            for (const auto& [stem, icon] : Prefixed)
+            for (const HatRule& rule : rules)
             {
-                const size_t length = std::char_traits<char>::length(stem);
-                // Each place the name, or one of its dot-separated parts, begins.
+                if (rule.prefix.empty())
+                {
+                    continue;
+                }
+                const size_t length = rule.prefix.size();
                 bool prefixed = false;
                 for (size_t at = 0; at != std::string::npos && !prefixed; at = key.find('.', at), at = at == std::string::npos ? at : at + 1)
                 {
-                    prefixed = key.size() > at + length && key.compare(at, length, stem) == 0 && (key[at + length] == '-' || key[at + length] == '_');
+                    prefixed = key.size() > at + length && key.compare(at, length, rule.prefix) == 0 && (key[at + length] == '-' || key[at + length] == '_');
                 }
                 if (prefixed)
                 {
-                    file = ShareDataFile(icon);
+                    file = rule.icon;
                     break;
                 }
             }
@@ -455,31 +482,47 @@ namespace Gibson
 
     float ServiceHelmetSink()
     {
-        return Rim;
+        return Assets().sink;
     }
 
     void AddServiceFigure(LandGeometry& out, float x, float y, float z, float height, Vec3 color, Vec3 status, bool gray, bool resting, bool dark,
         const std::string& name, const std::string& detail, float yaw)
     {
-        const ServiceFigureMeshes& meshes = ServiceFigure();
+        const ServiceAssets& assets = Assets();
+        const ServiceFigureMeshes& meshes = assets.meshes;
         const Vec3 shell = gray ? ServiceGray : color;
         const Vec3 plain = gray ? ServiceGray : Vec3{1, 1, 1};
         // Resting, the helmet lies on its rim: everything sinks by the rim's height, and the rest is not drawn.
-        const float at = resting ? y - height * Rim : y;
+        const float at = resting ? y - height * assets.sink : y;
         if (!resting)
         {
-            AddModelInstance(out, gray ? meshes.bodyGray : meshes.body, Instance(x, at, z, height, plain, 0, yaw));
-            AddModelInstance(out, meshes.boots, Instance(x, at, z, height, shell, 0, yaw));
+            if (const auto& body = gray ? meshes.bodyGray : meshes.body)
+            {
+                AddModelInstance(out, body, Instance(x, at, z, height, plain, 0, yaw));
+            }
+            if (meshes.boots)
+            {
+                AddModelInstance(out, meshes.boots, Instance(x, at, z, height, shell, 0, yaw));
+            }
         }
-        AddModelInstance(out, meshes.helmet, Instance(x, at, z, height, shell, 0, yaw));
-        AddModelInstance(out, meshes.helmetTrim, Instance(x, at, z, height, plain, 0, yaw));
+        if (meshes.helmet)
+        {
+            AddModelInstance(out, meshes.helmet, Instance(x, at, z, height, shell, 0, yaw));
+        }
+        if (meshes.helmetTrim)
+        {
+            AddModelInstance(out, meshes.helmetTrim, Instance(x, at, z, height, plain, 0, yaw));
+        }
         // Never gray, and never glowing: a model's glow fades its color toward white.
-        AddModelInstance(out, meshes.lamp, Instance(x, at, z, height, status, 0, yaw));
+        if (meshes.lamp)
+        {
+            AddModelInstance(out, meshes.lamp, Instance(x, at, z, height, status, 0, yaw));
+        }
         const float half = height * PickHalf;
         out.shadows.push_back({{x, z}, {half, half}, half, 0.35f, 0.2f, y});
         const Vec3 label = gray ? TextColorsFor(dark).muted : PaletteFor(dark).subtext;
         out.labels.push_back({ShortLabel(name), x, z + height * 0.28f + LabelGap, height * LabelHeight, label, 1});
-        const float top = at + height * FigureTop;
+        const float top = at + height * assets.top;
         if (const std::string icon = ServiceHatIcon(name); !icon.empty())
         {
             // Lying on the crown, its top edge toward the back, turned with the figure.

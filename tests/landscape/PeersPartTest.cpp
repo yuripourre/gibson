@@ -759,7 +759,7 @@ namespace Gibson
     {
         for (const char* name : {"dns.glb", "printer.glb", "gibson.glb"})
         {
-            const std::shared_ptr<const ModelMesh> model = ServiceModel(std::string(GIBSON_DATA_DIR "/icons/") + name);
+            const std::shared_ptr<const ModelMesh> model = ServiceModel(std::string(GIBSON_DATA_DIR "/icons/services/") + name);
             ASSERT_TRUE(model) << name;
             EXPECT_TRUE(model->colored) << name;
             EXPECT_LE(model->indices.size() / 3, MaxModelTriangles) << name;
@@ -914,7 +914,7 @@ namespace Gibson
 
     TEST(CpuPrism, ThisComputersModelStandsOnTheApexInsideTheCpuBox)
     {
-        const std::shared_ptr<const ModelMesh> model = ServiceModel(GIBSON_DATA_DIR "/icons/claude.glb");
+        const std::shared_ptr<const ModelMesh> model = ServiceModel(GIBSON_DATA_DIR "/icons/services/claude.glb");
         ASSERT_TRUE(model);
         SystemSnapshot snapshot;
         snapshot.cores = {0.2f};
@@ -942,7 +942,7 @@ namespace Gibson
 
     TEST(CpuPrism, AnIslandWearsTheModelItsComputerChose)
     {
-        const std::shared_ptr<const ModelMesh> model = ServiceModel(GIBSON_DATA_DIR "/icons/claude.glb");
+        const std::shared_ptr<const ModelMesh> model = ServiceModel(GIBSON_DATA_DIR "/icons/services/claude.glb");
         ASSERT_TRUE(model);
         PeerView peer;
         peer.fingerprint = "b";
@@ -1079,7 +1079,7 @@ namespace Gibson
 
     TEST(LocalPorts, TheShippedLlamaLoadsWhole)
     {
-        const std::shared_ptr<const ModelMesh> llama = ServiceModel(GIBSON_DATA_DIR "/icons/ollama.glb");
+        const std::shared_ptr<const ModelMesh> llama = ServiceModel(GIBSON_DATA_DIR "/icons/services/ollama.glb");
         ASSERT_TRUE(llama);
         EXPECT_TRUE(llama->colored);
         // Within the import limit, which would simplify it otherwise.
@@ -1103,7 +1103,18 @@ namespace Gibson
         EXPECT_EQ(box->pick.title, "Bob");
         EXPECT_GT(box->min.x, 0);
         EXPECT_FLOAT_EQ(box->min.y, IslandScale().padHeight);
-        EXPECT_NE(box->pick.detail.find("Right-click to stop showing"), std::string::npos);
+        EXPECT_NE(box->pick.detail.find("Double-click to watch it here"), std::string::npos);
+        EXPECT_NE(box->pick.detail.find("Right-click to open a file, or for the controls"), std::string::npos);
+        EXPECT_TRUE(shown.icons.empty());
+
+        LandGeometry pictured;
+        BuildIsland(peer, 0, 0, true, "gibson://b", "", SignalsFor(true), true, nullptr, pictured, {}, nullptr, true, {}, "/tmp/poster.png");
+        const auto still = std::find_if(pictured.icons.begin(), pictured.icons.end(), [](const LandIcon& icon) { return icon.file == "/tmp/poster.png"; });
+        ASSERT_NE(still, pictured.icons.end());
+        EXPECT_TRUE(still->flat);
+        EXPECT_GT(still->fitWidth, 0);
+        EXPECT_GT(still->fitHeight, 0);
+        EXPECT_GT(still->z, box->max.z);
 
         LandGeometry dark;
         BuildIsland(peer, 0, 0, false, "", "", SignalsFor(true), true, nullptr, dark);

@@ -401,6 +401,131 @@ namespace Gibson
         EXPECT_EQ(BoxFor(Build({peer}), "gibson-worker://b/run/free1")->pick.detail.rfind("Ready for a job · 2 waiting for what they need", 0), 0u);
     }
 
+    TEST(Workers, WaitingJobsStandAsOnePileOnTheLeft)
+    {
+        PeerView peer = Peer("b", "Hunyuan", PeerState::Online);
+        peer.workers = {{"run", true, "", ""}};
+        peer.gen.running = true;
+        peer.gen.label = "handles";
+        peer.gen.worker = "run";
+        peer.gen.limit = 3;
+        peer.gen.gpuSlots = 1;
+        peer.gen.id = "aaaaaaa1";
+        PeerGenJob updating;
+        updating.running = true;
+        updating.label = "Updating Gibson (from studio)";
+        updating.worker = UpdateWorkerName;
+        updating.id = "eeeeeee1";
+        peer.otherGen = {updating};
+        PeerQueuedJob train;
+        train.label = "train";
+        train.id = "bbbbbbb1";
+        train.gpu = true;
+        PeerQueuedJob bake;
+        bake.label = "bake";
+        bake.id = "ccccccc1";
+        PeerQueuedJob update;
+        update.label = "Updating Gibson";
+        update.id = "ddddddd1";
+        update.core = true;
+        peer.gen.line = {train, bake, update};
+        peer.gen.queued = 3;
+        const std::vector<WorkerQueue> piles = WorkerQueues(peer);
+        ASSERT_EQ(piles.size(), 1u);
+        const WorkerQueue& pile = piles.front();
+        EXPECT_EQ(pile.uri, "gibson-worker://b/run/job1");
+        ASSERT_EQ(pile.jobs.size(), 5u);
+        EXPECT_TRUE(pile.jobs[0].running);
+        EXPECT_EQ(pile.jobs[0].label, "handles");
+        EXPECT_TRUE(pile.jobs[1].running);
+        EXPECT_EQ(pile.jobs[1].label, "Updating Gibson (from studio)");
+        EXPECT_TRUE(pile.jobs[2].gpu);
+        EXPECT_EQ(pile.jobs[2].label, "train");
+        EXPECT_EQ(pile.jobs[3].label, "bake");
+        EXPECT_TRUE(pile.jobs[4].core);
+        EXPECT_EQ(pile.jobs[4].label, "Updating Gibson");
+        const LandGeometry out = Build({peer});
+        const auto same = [](const float* color, Vec3 want) { return color[0] == want.x && color[1] == want.y && color[2] == want.z; };
+        int purple = 0;
+        int yellow = 0;
+        int orange = 0;
+        float brickX = 0;
+        for (const BlockInstance& block : out.blocks)
+        {
+            if (block.scale[1] != QueueBrickHeight)
+            {
+                continue;
+            }
+            brickX = block.position[0];
+            purple += same(block.color, QueueBrickColor(true, false)) ? 1 : 0;
+            yellow += same(block.color, QueueBrickColor(false, false)) ? 1 : 0;
+            orange += same(block.color, QueueBrickColor(false, true)) ? 1 : 0;
+        }
+        EXPECT_EQ(purple, 1);
+        EXPECT_EQ(yellow, 1);
+        EXPECT_EQ(orange, 1);
+        int queues = 0;
+        const LandBox* queue = nullptr;
+        for (const LandBox& box : out.boxes)
+        {
+            if (box.pick.title != "Queue")
+            {
+                continue;
+            }
+            ++queues;
+            queue = &box;
+        }
+        EXPECT_EQ(queues, 1);
+        ASSERT_TRUE(queue);
+        EXPECT_EQ(queue->pick.uri, "gibson-worker://b/run/job1");
+        EXPECT_NE(queue->pick.detail.find("handles · running"), std::string::npos) << queue->pick.detail;
+        EXPECT_NE(queue->pick.detail.find("Updating Gibson (from studio) · running"), std::string::npos) << queue->pick.detail;
+        EXPECT_NE(queue->pick.detail.find("train"), std::string::npos) << queue->pick.detail;
+        EXPECT_NE(queue->pick.detail.find("bake"), std::string::npos) << queue->pick.detail;
+        EXPECT_NE(queue->pick.detail.find("Updating Gibson\n"), std::string::npos) << queue->pick.detail;
+        EXPECT_EQ(queue->pick.detail.find("job waiting"), std::string::npos) << queue->pick.detail;
+        // On the left of the island, left of the workers, and it does not follow them.
+        const Vec3 island = IslandCenter(Context().district, 0, PeerSlots::MaxDoors);
+        const float padLeft = island.x - IslandScale().padWidth / 2;
+        EXPECT_GT(brickX, padLeft);
+        EXPECT_LT(brickX, island.x);
+        const LandBox* worker = BoxFor(out, "gibson-worker://b/run/job1");
+        ASSERT_TRUE(worker);
+        EXPECT_LT(queue->max.x, worker->min.x);
+        EXPECT_FLOAT_EQ(queue->min.y, IslandScale().padHeight);
+        WorkerRow row;
+        row.x = 0;
+        row.z = 0.3f;
+        row.step = 0.7f;
+        row.height = 0.55f;
+        row.baseY = IslandScale().padHeight;
+        row.bounds = {-1.0f, 2.0f, -1.0f, 2.0f, true};
+        const FigurePlacer away = [](const std::string&, float homeX, float homeY, float homeZ, bool, const FigureBounds&) {
+            return FigurePose{homeX + 1.5f, homeY + 0.2f, homeZ - 0.8f, 1.0f, true};
+        };
+        LandGeometry walked;
+        BuildWorkers(peer, row, true, 0, 0, true, walked, {}, away, true);
+        const auto walkedQueue = std::find_if(walked.boxes.begin(), walked.boxes.end(), [](const LandBox& box) { return box.pick.title == "Queue"; });
+        ASSERT_NE(walkedQueue, walked.boxes.end());
+        EXPECT_LT((walkedQueue->min.x + walkedQueue->max.x) / 2, row.bounds.minX);
+        EXPECT_FLOAT_EQ((walkedQueue->min.z + walkedQueue->max.z) / 2, row.z);
+        EXPECT_FLOAT_EQ(walkedQueue->min.y, row.baseY);
+        // Only a count, from a computer that did not send titles: yellow bricks, and the running title.
+        peer.gen.line.clear();
+        peer.gen.queued = 2;
+        const LandGeometry counted = Build({peer});
+        int plain = 0;
+        for (const BlockInstance& block : counted.blocks)
+        {
+            plain += block.scale[1] == QueueBrickHeight && same(block.color, QueueBrickColor(false, false)) ? 1 : 0;
+        }
+        EXPECT_EQ(plain, 2);
+        const auto countedQueue = std::find_if(counted.boxes.begin(), counted.boxes.end(), [](const LandBox& box) { return box.pick.title == "Queue"; });
+        ASSERT_NE(countedQueue, counted.boxes.end());
+        EXPECT_NE(countedQueue->pick.detail.find("handles · running"), std::string::npos);
+        EXPECT_EQ(countedQueue->pick.detail.find("job waiting"), std::string::npos);
+    }
+
     TEST(Workers, AComputerAwayShowsItsWorkersGrey)
     {
         PeerView peer = Peer("b", "Hunyuan", PeerState::Asleep);

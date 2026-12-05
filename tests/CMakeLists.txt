@@ -98,6 +98,7 @@ set(GIBSON_SHARE_TESTS
     share/DeviceInfoTest.cpp
     share/ExposureCheckTest.cpp
     share/SecurityChecksTest.cpp
+    share/DeviceIconsTest.cpp
     share/DeviceInventoryTest.cpp
     share/PeerTableTest.cpp
     share/PlatformTest.cpp
@@ -171,6 +172,7 @@ if(NOT GIBSON_HEADLESS)
         ui/ObjectKindUiTest.cpp
         ui/ScreenMathTest.cpp
         ui/ShareUriTest.cpp
+        ui/ShowPreviewTest.cpp
         ui/ShellBridgeTest.cpp
         ui/SelectionTest.cpp
         USES gibson_formats)

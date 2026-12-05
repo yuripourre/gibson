@@ -37,6 +37,7 @@ gibson_package(ui
         sharing/RemoteRuns.cpp
         sharing/RemoteSessions.cpp
         sharing/ShareFiles.cpp
+        sharing/ShowPreview.cpp
         sharing/ShareHost.cpp
         sharing/PrismModels.cpp
         sharing/ShareNotifier.cpp
@@ -79,6 +80,7 @@ gibson_package(ui
         Selection.cpp
         ShareUri.cpp
         Sharing.cpp
+        ShowPlayer.cpp
         ShellBridge.cpp
         StocksFeed.cpp
         FeedThread.cpp

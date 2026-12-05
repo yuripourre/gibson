@@ -31,22 +31,22 @@ namespace Gibson
     TEST(DoorMenu, OffersWhatTheDoorAllows)
     {
         EXPECT_EQ(Actions(DoorMenu({true, true, true})), (std::vector<std::string>{"peer-open"}));
-        EXPECT_EQ(Actions(DoorMenu({false, false, true})), (std::vector<std::string>{"peer-pair", "peer-block"}));
+        EXPECT_EQ(Actions(DoorMenu({false, false, true})), (std::vector<std::string>{"peer-pair", "peer-scan", "peer-block"}));
         EXPECT_EQ(Actions(DoorMenu({false, true, true})),
-            (std::vector<std::string>{"peer-open", "peer-terminal", "peer-update", "peer-cpu-model-set", "peer-forget"}));
-        EXPECT_EQ(Actions(DoorMenu({false, true, false})), (std::vector<std::string>{"peer-forget"}));
+            (std::vector<std::string>{"peer-open", "peer-terminal", "peer-update", "peer-cpu-model-set", "peer-scan", "peer-forget"}));
+        EXPECT_EQ(Actions(DoorMenu({false, true, false})), (std::vector<std::string>{"peer-scan", "peer-forget"}));
         // A computer that serves browser terminals offers to open them.
         EXPECT_EQ(Actions(DoorMenu({false, true, true, true})),
-            (std::vector<std::string>{"peer-open", "peer-terminal", "peer-web", "peer-update", "peer-cpu-model-set", "peer-forget"}));
+            (std::vector<std::string>{"peer-open", "peer-terminal", "peer-web", "peer-update", "peer-cpu-model-set", "peer-scan", "peer-forget"}));
         // One wearing a model on its prism can have it taken off.
         EXPECT_EQ(Actions(DoorMenu({false, true, true, false, true})),
-            (std::vector<std::string>{"peer-open", "peer-terminal", "peer-update", "peer-cpu-model-set", "peer-cpu-model-clear", "peer-forget"}));
+            (std::vector<std::string>{"peer-open", "peer-terminal", "peer-update", "peer-cpu-model-set", "peer-cpu-model-clear", "peer-scan", "peer-forget"}));
     }
 
     TEST(DoorMenu, AComputerAddedByAddressIsRemovedRatherThanForgotten)
     {
-        EXPECT_EQ(Actions(DoorMenu({false, false, true, false, false, true})), (std::vector<std::string>{"peer-pair", "peer-remove-host"}));
-        EXPECT_EQ(Actions(DoorMenu({false, true, false, false, false, true})), (std::vector<std::string>{"peer-remove-host"}));
+        EXPECT_EQ(Actions(DoorMenu({false, false, true, false, false, true})), (std::vector<std::string>{"peer-pair", "peer-scan", "peer-remove-host"}));
+        EXPECT_EQ(Actions(DoorMenu({false, true, false, false, false, true})), (std::vector<std::string>{"peer-scan", "peer-remove-host"}));
     }
 
     TEST(FloorMenu, ComputersAreAddedOnlyWithSharing)
@@ -74,6 +74,14 @@ namespace Gibson
         EXPECT_EQ(Actions(WorkerMenu({false, true, false, false})), (std::vector<std::string>{"worker-log", "peer-terminal"}));
         EXPECT_EQ(Actions(WorkerMenu({false, true, true, true})), (std::vector<std::string>{"worker-log", "worker-update", "peer-terminal"}));
         EXPECT_TRUE(WorkerMenu({false, false, false, true}).empty());
+        // Waiting jobs come off the line; a running one on another computer can be stopped.
+        const std::vector<JobMenu> jobs{{"bake", "gibson-job://aa/bbbbbbbb", false}, {"train", "gibson-job://aa/cccccccc", true}};
+        EXPECT_EQ(Actions(WorkerMenu({true, true, true, false}, jobs)), (std::vector<std::string>{"worker-stop", "job-cancel"}));
+        const Menu remote = WorkerMenu({false, true, true, true}, jobs);
+        EXPECT_EQ(Actions(remote), (std::vector<std::string>{"job-cancel", "worker-log", "worker-update", "peer-terminal", "job-cancel"}));
+        EXPECT_EQ(remote.front().front().uri, "gibson-job://aa/cccccccc");
+        EXPECT_EQ(remote.back().front().label, "_Remove bake");
+        EXPECT_EQ(remote.back().front().uri, "gibson-job://aa/bbbbbbbb");
     }
 
     TEST(RemoteMenus, NothingIsChangedOnTheOtherComputer)
@@ -395,8 +403,12 @@ namespace Gibson
         EXPECT_EQ(Actions(RemoteCommandMenu()), (std::vector<std::string>{"open"}));
     }
 
-    TEST(ShowMenu, StopsTheShowing)
+    TEST(ShowMenu, ClosesOnlyWhileSomethingIsShowing)
     {
-        EXPECT_EQ(Actions(ShowMenu()), (std::vector<std::string>{"show-stop"}));
+        const std::vector<std::string> controls = {"show-open", "show-pause", "show-next", "show-subtitles"};
+        EXPECT_EQ(Actions(ShowMenu(false)), controls);
+        std::vector<std::string> showing = controls;
+        showing.push_back("show-stop");
+        EXPECT_EQ(Actions(ShowMenu(true)), showing);
     }
 }

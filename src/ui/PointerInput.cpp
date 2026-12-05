@@ -17,6 +17,7 @@
 #include "parts/WorkersBuilder.h"
 #include "WorkerFigure.h"
 #include "ShellBridge.h"
+#include "ShowPlayer.h"
 #include "WindowPreviews.h"
 #include "WorldActions.h"
 #include "WorldEntries.h"
@@ -53,9 +54,10 @@ namespace Gibson
     void PointerInput::OnClick(double x, double y)
     {
         // A click outside the menu only dismisses it, as a popup's autohide would.
-        const bool menu = ContextMenuOpen();
+        const bool dismiss = ContextMenuOpen() || ShowPlayerOpen();
         CloseContextMenu();
-        if (menu || m_app.navigator->Busy() || m_drag.JustMoved())
+        CloseShowPlayer();
+        if (dismiss || m_app.navigator->Busy() || m_drag.JustMoved())
         {
             return;
         }
@@ -120,7 +122,7 @@ namespace Gibson
                 }
                 else if (IsShowUri(pick->uri))
                 {
-                    // The screen shows what was dropped; a click does not open it.
+                    m_app.sharing->OpenPlayer(pick->uri, x, y);
                 }
                 else if (const auto worker = ParseWorkerUri(pick->uri))
                 {
@@ -139,6 +141,7 @@ namespace Gibson
 
     void PointerInput::OnContextMenu(double x, double y)
     {
+        CloseShowPlayer();
         if (m_app.navigator->Busy())
         {
             return;
@@ -169,7 +172,8 @@ namespace Gibson
         else if (land && m_app.sharing && IsShowUri(land->uri))
         {
             m_app.menuUri = land->uri;
-            menu = ShowMenu();
+            const auto shown = ParseShowUri(land->uri);
+            menu = ShowMenu(shown && m_app.sharing->Showing(*shown));
         }
         else if (land && m_app.sharing && IsWorkerUri(land->uri))
         {
@@ -182,12 +186,39 @@ namespace Gibson
                 return;
             }
             // A figure has one job (its menu is that job's) or is a free slot.
+            // The pad has one pile. Right-clicking it lists every waiting job, and
+            // every running job that can be stopped from here. Another figure still
+            // stops the job it is running.
             const std::optional<PadFigure> figure = FindPadFigure(*peer, land->uri);
             if (!figure)
             {
                 return;
             }
-            menu = WorkerMenu({peer->self, Reachable(*peer), figure->job != nullptr, figure->worker == DefaultWorkerName});
+            std::vector<JobMenu> jobs;
+            const std::vector<WorkerQueue> queues = WorkerQueues(*peer);
+            if (!queues.empty())
+            {
+                const WorkerQueue& pile = queues.front();
+                const bool onPile = pile.uri == land->uri;
+                for (const QueueBrick& brick : pile.jobs)
+                {
+                    if (brick.id.empty() || (brick.running && peer->self))
+                    {
+                        continue;
+                    }
+                    const bool thisFigure = figure->job != nullptr && figure->job->id == brick.id;
+                    if (!onPile && !(brick.running && thisFigure))
+                    {
+                        continue;
+                    }
+                    JobMenu item;
+                    item.label = brick.label.empty() ? brick.id : brick.label;
+                    item.uri = MakeJobUri(peer->fingerprint, brick.id);
+                    item.running = brick.running;
+                    jobs.push_back(std::move(item));
+                }
+            }
+            menu = WorkerMenu({peer->self, Reachable(*peer), figure->job != nullptr, figure->worker == DefaultWorkerName}, jobs);
             if (menu.empty())
             {
                 return;
@@ -277,6 +308,7 @@ namespace Gibson
     void PointerInput::OnDragBegin(int button, double x, double y)
     {
         CloseContextMenu();
+        CloseShowPlayer();
         // A drag that starts on an object moves it; one on the floor orbits.
         m_drag.Begin(button, x, y);
     }

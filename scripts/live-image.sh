@@ -164,7 +164,7 @@ stage_payload() {
         "$payload/usr/lib/systemd/user/default.target.wants" \
         "$payload/usr/share/gibson/icons" \
         "$payload/usr/share/gibson/services" \
-        "$payload/usr/share/gibson/checks" \
+        "$payload/usr/share/gibson/audit" \
         "$payload/usr/share/gibson/devices" \
         "$payload/usr/share/gibson/update" \
         "$payload/usr/share/gibson/live" \
@@ -191,7 +191,7 @@ stage_payload() {
     install -m 755 "$ROOT/scripts/ssh-askpass" "$payload/usr/share/gibson/ssh-askpass"
     cp -a "$ROOT/data/icons/." "$payload/usr/share/gibson/icons/"
     cp -a "$ROOT/data/services/." "$payload/usr/share/gibson/services/"
-    cp -a "$ROOT/data/checks/." "$payload/usr/share/gibson/checks/"
+    cp -a "$ROOT/data/audit/." "$payload/usr/share/gibson/audit/"
     cp -a "$ROOT/data/devices/." "$payload/usr/share/gibson/devices/"
     install -m 755 "$ROOT/data/update/apply-update.sh" "$payload/usr/share/gibson/update/apply-update.sh"
     install -m 644 "$ROOT/data/live/gibson.conf" "$payload/usr/share/gibson/live/gibson.conf"

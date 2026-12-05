@@ -3,9 +3,9 @@
 // A generation worker as a small figure on a computer's pad: at work, a round
 // dark body with a pale face plate and two big eyes, stubby boots, and a hard
 // hat with a brim, a stripe and a plus on its front; otherwise only its hat,
-// lying on the floor. Meshes made once in code: the body (drawn as it is),
-// the hat and the boots (tinted by the worker's color) and the plus (tinted
-// by its cross color).
+// lying on the floor. The meshes are files named by data/icons/worker.ini,
+// read once: the body (drawn as it is), the hat and the boots (tinted by the
+// worker's color) and the plus (tinted by its cross color).
 
 #include "LandParts.h"
 #include "ModelMesh.h"
@@ -23,7 +23,7 @@ namespace Gibson
         std::shared_ptr<const ModelMesh> mark;
     };
 
-    // Built on first use; about one unit tall, standing on y=0, facing +z.
+    // Read on first use from the figure file; about one unit tall, standing on y=0, facing +z.
     const WorkerFigureMeshes& WorkerFigure();
 
     // gen-dispatch's built-in worker: the one any job may land on.

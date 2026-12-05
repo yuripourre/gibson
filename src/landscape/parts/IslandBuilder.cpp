@@ -50,6 +50,8 @@ namespace Gibson
         constexpr float ScreenBezel = 0.06f;
         constexpr float ScreenDepth = 0.08f;
         constexpr float ScreenPanelDepth = 0.02f;
+        // The panel stands proud of the bezel. Flush with it, the rounded fronts occupy the same depth.
+        constexpr float ScreenPanelGap = 0.01f;
         constexpr float ScreenSide = 1.85f;
         constexpr float ScreenRimInset = 0.12f;
         constexpr float ScreenLabelGap = 0.28f;
@@ -61,29 +63,48 @@ namespace Gibson
         constexpr float ScreenWelcomeLight = 0.8f;
         // A drag that will not be taken still lights the panel, dimmer than one that will.
         constexpr float ScreenDragLight = 0.25f;
+        // The still sits just in front of the panel, so the two faces do not share a depth.
+        constexpr float ScreenPreviewGap = 0.02f;
 
         void BuildShowScreen(const PeerView& peer, float x, float z, const StationScale& scale, const Signals& signals, bool dark, const ShowDrag& dragging,
-            LandGeometry& out)
+            const std::string& preview, LandGeometry& out)
         {
             const float front = z + scale.padDepth / 2;
             const float sx = x + ScreenSide;
             const float sz = front - ScreenDepth / 2 - ScreenRimInset;
             const float base = scale.padHeight;
-            const float centerY = base + ScreenHeight / 2;
             const bool welcome = dragging.over && dragging.welcome;
             const Vec3 panelColor = welcome ? Lighten(signals.ok, ScreenWelcomeGlow)
                 : dragging.over ? signals.stone
                                 : Vec3{ScreenPanelRed, ScreenPanelGreen, ScreenPanelBlue};
-            out.blocks.push_back(Block(sx, centerY, sz, ScreenWidth, ScreenHeight, ScreenDepth, signals.stone));
-            const float panelZ = sz + (ScreenDepth - ScreenPanelDepth) / 2;
-            BlockInstance panel = Block(sx, centerY, panelZ, ScreenWidth - 2 * ScreenBezel, ScreenHeight - 2 * ScreenBezel, ScreenPanelDepth, panelColor);
+            out.blocks.push_back(Block(sx, base, sz, ScreenWidth, ScreenHeight, ScreenDepth, signals.stone));
+            const float face = sz + ScreenDepth / 2;
+            const float panelZ = face + ScreenPanelGap + ScreenPanelDepth / 2;
+            const float panelHeight = ScreenHeight - 2 * ScreenBezel;
+            BlockInstance panel = Block(sx, base + ScreenBezel, panelZ, ScreenWidth - 2 * ScreenBezel, panelHeight, ScreenPanelDepth, panelColor);
             const float glow = welcome ? ScreenWelcomeLight : dragging.over ? ScreenDragLight : 0;
             out.blocks.push_back(Lit(panel, glow));
+            if (!preview.empty())
+            {
+                const float panelWidth = ScreenWidth - 2 * ScreenBezel;
+                LandIcon still;
+                still.appId = std::string("show:") + peer.fingerprint;
+                still.x = sx;
+                still.y = base + ScreenBezel + panelHeight / 2;
+                still.z = panelZ + ScreenPanelDepth / 2 + ScreenPreviewGap;
+                still.file = preview;
+                still.flat = true;
+                still.axisU = {1, 0, 0};
+                still.axisV = {0, 1, 0};
+                still.fitWidth = panelWidth;
+                still.fitHeight = panelHeight;
+                out.icons.push_back(std::move(still));
+            }
             const std::string words = dragging.over && !dragging.hint.empty() ? dragging.hint : std::string("Show");
             const Vec3 text = welcome ? TextColorsFor(dark).ok : PaletteFor(dark).subtext;
             out.labels.push_back({words, sx, front + ScreenLabelGap, ScreenLabelHeight, text, 1});
             const std::string detail = dragging.over && !dragging.hint.empty() ? dragging.hint
-                                                                                : std::string("Drop an image or a video to show it here\nRight-click to stop showing");
+                                                                                : std::string("Drop an image or a video to show it here\nDouble-click to watch it here\nRight-click to open a file, or for the controls");
             const float top = base + ScreenHeight;
             out.boxes.push_back({{sx - ScreenWidth / 2, base, sz - ScreenDepth / 2}, {sx + ScreenWidth / 2, top, panelZ + ScreenPanelDepth / 2},
                 {peer.name, detail, {sx, top, sz}, 0, std::string(ShowScheme) + peer.fingerprint}});
@@ -116,7 +137,7 @@ namespace Gibson
 
     void BuildIsland(const PeerView& peer, float x, float z, bool lit, const std::string& target, const std::string& detail, const Signals& signals,
         bool dark, const ServiceCatalog* services, LandGeometry& out, const ModelRoam& roam, const std::shared_ptr<const ModelMesh>& prismModel,
-        bool links, const ShowDrag& dragging)
+        bool links, const ShowDrag& dragging, const std::string& preview)
     {
         const bool known = lit && peer.stats.known;
         const StationScale scale = IslandScale();
@@ -267,7 +288,7 @@ namespace Gibson
         }
         if (lit && peer.show)
         {
-            BuildShowScreen(peer, x, z, scale, signals, dark, dragging, out);
+            BuildShowScreen(peer, x, z, scale, signals, dark, dragging, preview, out);
         }
         // Last, to keep the pieces' order: the deck the rim shows around.
         BuildPadDeck(x, z, scale.padWidth, scale.padDepth, scale, signals, out);

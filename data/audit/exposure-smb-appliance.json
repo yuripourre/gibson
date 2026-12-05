@@ -1,0 +1,9 @@
+{
+  "id": "exposure-smb-appliance",
+  "title": "File sharing open on a TV, speaker, or phone",
+  "severity": "high",
+  "advice": "A TV, speaker, or phone should not offer Windows file sharing. Turn it off. If you did not turn it on, update the device and change your Wi-Fi password.",
+  "match": { "kind": ["tv", "speaker", "phone"], "port": 445 },
+  "read": { "from": "port-open", "port": 445 },
+  "when": { "present": true }
+}

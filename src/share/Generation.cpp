@@ -1510,6 +1510,53 @@ namespace Gibson
             const std::optional<std::string> worker = HexDecode(field);
             return worker && ValidGenWorkerName(*worker) ? *worker : std::string();
         }
+
+        std::string JobIdField(const std::string& id)
+        {
+            return ValidGenJobId(id) ? id : std::string("-");
+        }
+
+        std::string QueueKind(const PeerQueuedJob& job)
+        {
+            std::string kind;
+            if (job.core)
+            {
+                kind += 'c';
+            }
+            if (job.gpu)
+            {
+                kind += 'g';
+            }
+            return kind.empty() ? std::string("y") : kind;
+        }
+
+        bool QueueKindOf(const std::string& kind, bool& core, bool& gpu)
+        {
+            if (kind != "y" && kind != "g" && kind != "c" && kind != "cg")
+            {
+                return false;
+            }
+            core = kind.find('c') != std::string::npos;
+            gpu = kind.find('g') != std::string::npos;
+            return true;
+        }
+
+        std::vector<std::string> SplitCommas(const std::string& text)
+        {
+            std::vector<std::string> parts;
+            size_t start = 0;
+            while (start <= text.size())
+            {
+                const size_t comma = text.find(',', start);
+                parts.push_back(text.substr(start, comma == std::string::npos ? std::string::npos : comma - start));
+                if (comma == std::string::npos)
+                {
+                    break;
+                }
+                start = comma + 1;
+            }
+            return parts;
+        }
     }
 
     Fields EncodeGenJob(const PeerGenJob& job, const std::vector<PeerGenJob>& others)
@@ -1539,6 +1586,32 @@ namespace Gibson
         }
         frame.push_back(gpu);
         frame.push_back(std::to_string(std::clamp(job.gpuSlots, 0, MaxGenJobsAtOnce)));
+        // After everything an older Gibson reads. Q marks the waiting jobs and the
+        // running jobs' ids, so a later field that is not Q is left alone.
+        bool anyId = ValidGenJobId(job.id);
+        for (size_t i = 0; i < more && !anyId; ++i)
+        {
+            anyId = ValidGenJobId(others[i].id);
+        }
+        if (anyId || !job.line.empty())
+        {
+            frame.push_back("Q");
+            std::string ids = JobIdField(job.id);
+            for (size_t i = 0; i < more; ++i)
+            {
+                ids += "," + JobIdField(others[i].id);
+            }
+            frame.push_back(ids);
+            const size_t count = std::min(job.line.size(), MaxQueuedJobsTold);
+            frame.push_back(std::to_string(count));
+            for (size_t i = 0; i < count; ++i)
+            {
+                const PeerQueuedJob& waiting = job.line[i];
+                frame.push_back(HexEncode(waiting.label.substr(0, MaxGenLabelBytes)));
+                frame.push_back(JobIdField(waiting.id));
+                frame.push_back(QueueKind(waiting));
+            }
+        }
         return frame;
     }
 
@@ -1617,6 +1690,48 @@ namespace Gibson
             if (WholeField(frame[tail + 1], slots) && slots >= 0)
             {
                 job.gpuSlots = std::min(slots, MaxGenJobsAtOnce);
+            }
+        }
+        // Waiting jobs, and which running job is which, when this Gibson said so.
+        if (counted && frame.size() > tail + 2 && frame[tail + 2] == "Q" && frame.size() >= tail + 5)
+        {
+            const std::vector<std::string> ids = SplitCommas(frame[tail + 3]);
+            if (ids.size() == 1 + beside.size())
+            {
+                auto take = [](const std::string& token) { return token == "-" || !ValidGenJobId(token) ? std::string() : token; };
+                job.id = take(ids[0]);
+                for (size_t i = 0; i < beside.size(); ++i)
+                {
+                    beside[i].id = take(ids[i + 1]);
+                }
+            }
+            size_t count = 0;
+            if (WholeField(frame[tail + 4], count) && count <= MaxQueuedJobsTold && frame.size() >= tail + 5 + count * 3)
+            {
+                std::vector<PeerQueuedJob> line;
+                bool ok = true;
+                for (size_t i = 0; i < count && ok; ++i)
+                {
+                    const size_t at = tail + 5 + i * 3;
+                    const std::optional<std::string> label = HexDecode(frame[at]);
+                    bool core = false;
+                    bool gpu = false;
+                    if (!label || !QueueKindOf(frame[at + 2], core, gpu))
+                    {
+                        ok = false;
+                        break;
+                    }
+                    PeerQueuedJob waiting;
+                    waiting.label = SanitizeText(*label, MaxGenLabelBytes);
+                    waiting.id = frame[at + 1] == "-" || !ValidGenJobId(frame[at + 1]) ? std::string() : frame[at + 1];
+                    waiting.core = core;
+                    waiting.gpu = gpu;
+                    line.push_back(std::move(waiting));
+                }
+                if (ok)
+                {
+                    job.line = std::move(line);
+                }
             }
         }
         if (others)

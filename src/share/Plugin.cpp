@@ -53,6 +53,7 @@ namespace Gibson
                 const VerbGate remote{[](const BulkServices& services) { return services.exec.enabled.load(); }, "Remote commands are off on that computer."};
                 host.AddVerb(std::make_unique<ShowHandler>(), remote);
                 host.AddVerb(std::make_unique<ShowStopHandler>(), remote);
+                host.AddVerb(std::make_unique<ShowControlHandler>(), remote);
                 // Listing what is shared stays open to every paired computer.
                 host.AddVerb(std::make_unique<CommandsHandler>());
             }

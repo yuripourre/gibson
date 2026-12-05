@@ -3,6 +3,8 @@
 #include "FormatNames.h"
 #include "Stocks.h"
 
+#include <string>
+
 namespace Gibson
 {
     Menu DeviceMenu()
@@ -81,13 +83,11 @@ namespace Gibson
         {
             return {{{"_Open Shared Folder", "peer-open"}}};
         }
+        const MenuItem scan{"Scan for _Vulnerabilities", "peer-scan"};
         if (!context.paired)
         {
-            if (context.added)
-            {
-                return {{{"_Pair and Open…", "peer-pair"}}, {{"_Remove Computer", "peer-remove-host"}}};
-            }
-            return {{{"_Pair and Open…", "peer-pair"}}, {{"_Never Allow This Computer", "peer-block"}}};
+            const MenuItem dismiss = context.added ? MenuItem{"_Remove Computer", "peer-remove-host"} : MenuItem{"_Never Allow This Computer", "peer-block"};
+            return {{{"_Pair and Open…", "peer-pair"}}, {scan}, {dismiss}};
         }
         Menu menu;
         if (context.reachable)
@@ -105,13 +105,19 @@ namespace Gibson
             }
             menu.push_back(std::move(prism));
         }
+        menu.push_back({scan});
         menu.push_back({context.added ? MenuItem{"_Remove Computer", "peer-remove-host"} : MenuItem{"_Forget This Computer", "peer-forget"}});
         return menu;
     }
 
-    Menu ShowMenu()
+    Menu ShowMenu(bool showing)
     {
-        return {{{"_Stop Showing", "show-stop"}}};
+        Menu menu{{{"Open _File…", "show-open"}}, {{"_Pause", "show-pause"}, {"_Next", "show-next"}, {"_Subtitles", "show-subtitles"}}};
+        if (showing)
+        {
+            menu.push_back({{"_Close", "show-stop"}});
+        }
+        return menu;
     }
 
     Menu CpuMenu(bool hasModel)
@@ -145,7 +151,71 @@ namespace Gibson
         return section;
     }
 
-    Menu WorkerMenu(const WorkerContext& context)
+    namespace
+    {
+        // A mnemonic label: "_" in a job's title is not a shortcut.
+        std::string Mnemonic(const std::string& text)
+        {
+            std::string out;
+            constexpr size_t Cap = 48;
+            for (const char c : text)
+            {
+                if (out.size() >= Cap)
+                {
+                    out += "…";
+                    break;
+                }
+                if (c == '_')
+                {
+                    out += '_';
+                }
+                out += c;
+            }
+            return out;
+        }
+
+        void AddJobs(Menu& menu, const std::vector<JobMenu>& jobs, bool stopRunning)
+        {
+            MenuSection stops;
+            MenuSection waiting;
+            int running = 0;
+            for (const JobMenu& job : jobs)
+            {
+                running += job.running && !job.uri.empty() ? 1 : 0;
+            }
+            for (const JobMenu& job : jobs)
+            {
+                if (job.uri.empty())
+                {
+                    continue;
+                }
+                if (job.running)
+                {
+                    if (!stopRunning)
+                    {
+                        continue;
+                    }
+                    const std::string label = running > 1 && !job.label.empty() ? "_Stop " + Mnemonic(job.label) : "_Stop the Job";
+                    stops.push_back({label, "job-cancel", job.uri});
+                }
+                else
+                {
+                    const std::string name = job.label.empty() ? std::string("that job") : Mnemonic(job.label);
+                    waiting.push_back({"_Remove " + name, "job-cancel", job.uri});
+                }
+            }
+            if (!stops.empty())
+            {
+                menu.insert(menu.begin(), std::move(stops));
+            }
+            if (!waiting.empty())
+            {
+                menu.push_back(std::move(waiting));
+            }
+        }
+    }
+
+    Menu WorkerMenu(const WorkerContext& context, const std::vector<JobMenu>& jobs)
     {
         if (context.self)
         {
@@ -154,6 +224,7 @@ namespace Gibson
             {
                 menu.push_back({{"_Stop the Job", "worker-stop"}});
             }
+            AddJobs(menu, jobs, false);
             return menu;
         }
         if (!context.reachable)
@@ -166,6 +237,7 @@ namespace Gibson
             menu.push_back({{"_Update Gibson Through This Worker", "worker-update"}});
         }
         menu.push_back({{"Open _Terminal There", "peer-terminal"}});
+        AddJobs(menu, jobs, true);
         return menu;
     }
 

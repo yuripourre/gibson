@@ -208,6 +208,9 @@ namespace Gibson
         bool StopLocalJob(const std::string& worker = {});
         // Stops one of them, by its key (PeerGenJob::key); false when it does not run.
         bool StopLocalJobByKey(const std::string& key);
+        // Takes a detached job off the line, or stops it if it is running. `fingerprint`
+        // is this computer or a paired one. `done` runs on the main thread.
+        void CancelJob(const std::string& fingerprint, const std::string& id, std::function<void(bool ok, const std::string& error)> done);
 
         // Starts a command on a paired computer. `done` runs on the main thread
         // with the open stream, or null and why not.
@@ -219,6 +222,8 @@ namespace Gibson
         void Show(const std::string& fingerprint, std::vector<std::string> paths, std::function<void(bool ok, const std::string& error)> done);
         // Stops the showing this computer started there. `done` runs on the main thread.
         void StopShow(const std::string& fingerprint, std::function<void(bool ok, const std::string& error)> done);
+        // pause, next, previous, forward, back, or subtitles, for the showing this computer started there.
+        void ControlShow(const std::string& fingerprint, const std::string& command, std::function<void(bool ok, const std::string& error)> done);
 
         // The verbs this computer understands. Add handlers before Start().
         ShareProtocol& Protocol() { return m_protocol; }
@@ -245,7 +250,7 @@ namespace Gibson
         void OnGenEnded(const GenJobRef& job, const std::string& outcome);
         void OnGenProgress(const GenJobRef& job, const GenProgress& progress);
         void OnGenWorker(const GenJobRef& job, const std::string& worker);
-        void OnGenQueue(int queued);
+        void OnGenQueue(std::vector<GenQueuedJob> line);
         // This computer's job changed: tell watchers, and redraw our own figures
         // (at once for a start, an end or a new worker; otherwise at most every GenRedrawSeconds).
         void LocalGenChanged(bool now);
@@ -347,8 +352,9 @@ namespace Gibson
         std::map<std::string, LocalGenJob> m_localGen;
         // The jobs running here as one view: the one that has run longest, and the others.
         std::vector<PeerGenJob> LocalGenJobs(bool withLines) const;
-        // Detached jobs waiting here.
+        // Detached jobs waiting here, and the ones the bricks name (oldest first, at most MaxQueuedJobsTold).
         int m_localQueued{};
+        std::vector<PeerQueuedJob> m_localQueue;
         double m_localGenDrawn{};
         // This computer's workers, and when they were asked for.
         std::vector<PeerWorker> m_localWorkers;

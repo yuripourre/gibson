@@ -5,7 +5,7 @@ Y up, facing +z, standing on y=0. The wool is round puffs (spheres sunk into
 a core), darker where they meet, the way creases hold shadow. Colors are per
 vertex. Kept under Gibson's model triangle limit (8000) so it is not simplified.
 
-usage: scripts/make-llama-model data/icons/ollama.glb
+usage: scripts/make-llama-model data/icons/services/ollama.glb
 """
 import json
 import math

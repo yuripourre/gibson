@@ -5,7 +5,7 @@ Y up, facing +z, standing on y=0: a rounded body with a dark lid, sheets
 standing in the feed at the back, and a printed page coming out on the tray
 in front, beside a small screen, buttons and a green power light.
 
-usage: scripts/make-printer-model data/icons/printer.glb
+usage: scripts/make-printer-model data/icons/services/printer.glb
 """
 import sys
 
