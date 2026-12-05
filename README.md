@@ -236,15 +236,15 @@ A service is one file, no code: `data/services/<name>.ini`
     label=Ollama
     ports=11434
     binaries=/usr/bin/ollama, ~/.local/bin/ollama
-    icon=services/ollama.svg
+    icon=icons/ollama.svg
     model=icons/services/ollama.glb
 
 `icon` and `model` are files under the data folders, so another file replaces
 them. A unit that is not a service of its own still wears a picture on its
-robot when `data/icons/<name>.ini` names it (`units` for that exact name,
+robot when `data/services/<name>.ini` names it (`units` for that exact name,
 `prefix` when the name continues with `-` or `_`). The robot itself is
-`data/icons/services/figure.ini`. A file in `~/.config/gibson/icons/` replaces
-a shipped one with the same id.
+`data/icons/services/figure/figure.ini`. A file in `~/.config/gibson/icons/` replaces
+that figure.
 
 A service may also list `cmdline` patterns (`*comfy*`). The port still means it
 is installed, and it means it is running only when the program, its folder or
@@ -1030,7 +1030,7 @@ else needs setting up: each one appears as a smaller station pad in front of the
     picks it up again after a restart.
 
   **Worker figures.** A computer's jobs stand as little workers in hard
-  hats with a plus on the front (`data/icons/worker.ini`): on a paired
+  hats with a plus on the front (`data/icons/workers/figure/figure.ini`): on a paired
   computer's island (toward the front left), and in front of your own pad
   for this computer's. There is
   one figure per running job, then one per free job slot (`gen-jobs` less

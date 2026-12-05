@@ -1,8 +1,8 @@
 // Writes the service robot and the worker out of the meshes they used to be
 // built from, as vertex-colored glTF. Run from the source tree:
 //   build/gibson-export-figures data
-// Gibson reads the files back through data/icons/worker.ini and
-// data/icons/services/figure.ini, and does not build the meshes itself.
+// Gibson reads the files back through data/icons/workers/figure/figure.ini and
+// data/icons/services/figure/figure.ini, and does not build the meshes itself.
 
 #include "FigureBuild.h"
 #include "GltfParser.h"
@@ -165,12 +165,12 @@ int main(int argc, char** argv)
     const std::string root = argc > 1 ? argv[1] : "data";
     const Gibson::ServiceFigureMeshes service = Gibson::MakeServiceFigureMeshes();
     const Gibson::WorkerFigureMeshes worker = Gibson::MakeWorkerFigureMeshes();
-    const std::string serviceDir = root + "/icons/services/";
-    const std::string iconDir = root + "/icons/";
+    const std::string serviceDir = root + "/icons/services/figure/";
+    const std::string workerDir = root + "/icons/workers/figure/";
     const bool ok = WritePart(serviceDir + "figure-body.glb", service.body, "body") && WritePart(serviceDir + "figure-helmet.glb", service.helmet, "helmet") &&
                     WritePart(serviceDir + "figure-trim.glb", service.helmetTrim, "trim") && WritePart(serviceDir + "figure-boots.glb", service.boots, "boots") &&
-                    WritePart(serviceDir + "figure-lamp.glb", service.lamp, "lamp") && WritePart(iconDir + "worker-body.glb", worker.body, "body") &&
-                    WritePart(iconDir + "worker-boots.glb", worker.boots, "boots") && WritePart(iconDir + "worker-hat.glb", worker.hat, "hat") &&
-                    WritePart(iconDir + "worker-mark.glb", worker.mark, "mark");
+                    WritePart(serviceDir + "figure-lamp.glb", service.lamp, "lamp") && WritePart(workerDir + "figure-body.glb", worker.body, "body") &&
+                    WritePart(workerDir + "figure-boots.glb", worker.boots, "boots") && WritePart(workerDir + "figure-hat.glb", worker.hat, "hat") &&
+                    WritePart(workerDir + "figure-mark.glb", worker.mark, "mark");
     return ok ? 0 : 1;
 }

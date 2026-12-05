@@ -7,7 +7,7 @@
 // helmet's front carries the status. A disabled service, or one that is not
 // running, is gray all over but for the lamp; one that is not running is only
 // its helmet, lying on the floor, as an idle worker is only its hat. The
-// meshes are files named by data/icons/services/figure.ini, read once.
+// meshes are files named by data/icons/services/figure/figure.ini, read once.
 
 #include "LandParts.h"
 #include "ModelMesh.h"

@@ -389,7 +389,7 @@ namespace Gibson
         ServiceAssets LoadAssets()
         {
             ServiceAssets assets;
-            const FigureSpec spec = LoadFigureSpec("services/figure.ini");
+            const FigureSpec spec = LoadFigureSpec("services/figure/figure.ini");
             assets.sink = Number(spec, "sink", Rim);
             assets.top = Number(spec, "top", FigureTop);
             const auto file = [&](const char* key) {
@@ -434,7 +434,7 @@ namespace Gibson
     {
         // Exact unit names first, then a name that continues with '-' or '_' (nvidia-*, intel_*, dbus-broker,
         // flatpak-*, keyd-*, systemd-*). The stem may start the name, or follow a dot (org.freedesktop.intel_lpmd).
-        // Which picture that is comes from data/icons/*.ini.
+        // Which picture that is comes from data/services/*.ini.
         static const std::vector<HatRule> rules = LoadHatRules();
         static std::map<std::string, std::string> found;
         std::string key = name;

@@ -99,7 +99,7 @@ done
 if [ -z "$installer" ]; then
     # Not installed there yet: the one in the archive.
     installer=$d/apply-update-$GU_ID.sh
-    tar -xzf "$archive" -O ./data/update/apply-update.sh > "$installer"
+    tar -xzf "$archive" -O ./scripts/apply-update.sh > "$installer"
 fi
 start=0
 if [ -f "$log" ]; then start=$(wc -l < "$log"); fi

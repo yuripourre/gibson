@@ -6,7 +6,7 @@ picture go away. Numbers are rounded so a thumbnail (a few hundred pixels)
 still lands on the same pixel. What is already smaller is left as it is.
 
 usage: scripts/shrink-svgs.py [file.svg ...]
-       with no files, every SVG in data/services/
+       with no files, every SVG in data/icons/
 """
 import math
 import re
@@ -440,7 +440,7 @@ def main(argv):
     if argv:
         paths = [Path(item) for item in argv]
     else:
-        paths = sorted((Path(__file__).resolve().parents[1] / "data" / "services").glob("*.svg"))
+        paths = sorted((Path(__file__).resolve().parents[1] / "data" / "icons").glob("*.svg"))
     if not paths:
         print("no svg files", file=sys.stderr)
         return 1

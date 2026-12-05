@@ -3,6 +3,7 @@
 #include "DataPaths.h"
 #include "ExePath.h"
 #include "GltfParser.h"
+#include "ServiceCatalog.h"
 
 #include <glib.h>
 
@@ -185,7 +186,7 @@ namespace Gibson
     std::vector<HatRule> LoadHatRules()
     {
         std::vector<HatRule> rules;
-        for (const std::string& folder : IconFolders())
+        for (const std::string& folder : ServiceFolders())
         {
             g_autoptr(GDir) dir = g_dir_open(folder.c_str(), 0, nullptr);
             if (dir == nullptr)

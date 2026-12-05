@@ -3,7 +3,7 @@
 // A generation worker as a small figure on a computer's pad: at work, a round
 // dark body with a pale face plate and two big eyes, stubby boots, and a hard
 // hat with a brim, a stripe and a plus on its front; otherwise only its hat,
-// lying on the floor. The meshes are files named by data/icons/worker.ini,
+// lying on the floor. The meshes are files named by data/icons/workers/figure/figure.ini,
 // read once: the body (drawn as it is), the hat and the boots (tinted by the
 // worker's color) and the plus (tinted by its cross color).
 

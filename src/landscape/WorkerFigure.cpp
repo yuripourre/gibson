@@ -219,7 +219,7 @@ namespace Gibson
         WorkerAssets LoadAssets()
         {
             WorkerAssets assets;
-            const FigureSpec spec = LoadFigureSpec("worker.ini");
+            const FigureSpec spec = LoadFigureSpec("workers/figure/figure.ini");
             assets.brim = Number(spec, "brim", BrimY);
             assets.brimThickness = Number(spec, "brim-thickness", BrimThickness);
             assets.dome = Number(spec, "dome", DomeRadius.y);
