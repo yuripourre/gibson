@@ -70,6 +70,11 @@ namespace Gibson
                     CloseShowPlayer();
                     break;
                 }
+                if (m_app.window && m_app.window->IsFullscreen())
+                {
+                    m_app.window->LeaveFullscreen();
+                    break;
+                }
                 if (m_app.camera.Walking())
                 {
                     ToggleWalk(m_app);
@@ -102,6 +107,12 @@ namespace Gibson
                 break;
             case KeyCommand::ToggleWindowPreviews:
                 m_app.previews->Toggle();
+                break;
+            case KeyCommand::Fullscreen:
+                if (m_app.window)
+                {
+                    m_app.window->EnterFullscreen();
+                }
                 break;
         }
         return true;

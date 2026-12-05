@@ -27,6 +27,8 @@ namespace Gibson
         CopyPath,
         GoTo,
         ToggleWindowPreviews,
+        // A windowed Gibson fills the screen. Esc leaves it.
+        Fullscreen,
     };
 
     // Keys that glide the camera while held (lowercase keyvals).

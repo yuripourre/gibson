@@ -65,6 +65,11 @@ namespace Gibson
         void HideCard();
         void SetDark(bool dark);
 
+        // A windowed Gibson fills the screen. The desktop ignores both.
+        void EnterFullscreen();
+        void LeaveFullscreen();
+        bool IsFullscreen() const { return m_fullscreen; }
+
 #ifdef _WIN32
         // Being the Windows desktop (no GNOME extension does it); null when windowed.
         WinDesktop* Desktop() const { return m_desktop.get(); }
@@ -78,6 +83,9 @@ namespace Gibson
         GtkWidget* m_cardTitle{};
         GtkWidget* m_cardDetail{};
         Callbacks m_callbacks;
+        bool m_windowed{false};
+        // Asked for, and what the compositor has applied.
+        bool m_fullscreen{false};
         int m_pixelWidth{}, m_pixelHeight{};
         double m_dragX{}, m_dragY{};
         int m_dragButton{};

@@ -38,6 +38,9 @@ namespace Gibson
         EXPECT_EQ(CommandForKey(GDK_KEY_Back, None), KeyCommand::Up);
         EXPECT_EQ(CommandForKey(GDK_KEY_Return, None), KeyCommand::Activate);
         EXPECT_EQ(CommandForKey(GDK_KEY_KP_Enter, None), KeyCommand::Activate);
+        EXPECT_EQ(CommandForKey(GDK_KEY_Return, GDK_ALT_MASK), KeyCommand::Fullscreen);
+        EXPECT_EQ(CommandForKey(GDK_KEY_KP_Enter, GDK_ALT_MASK), KeyCommand::Fullscreen);
+        EXPECT_EQ(CommandForKey(GDK_KEY_Return, static_cast<GdkModifierType>(GDK_ALT_MASK | GDK_SHIFT_MASK)), KeyCommand::Activate);
         EXPECT_EQ(CommandForKey(GDK_KEY_Delete, None), KeyCommand::Delete);
         EXPECT_EQ(CommandForKey(GDK_KEY_F2, None), KeyCommand::Edit);
         EXPECT_EQ(CommandForKey(GDK_KEY_F5, None), KeyCommand::Refresh);

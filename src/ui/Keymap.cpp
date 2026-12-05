@@ -33,6 +33,8 @@ namespace Gibson
             Ctrl,
             // Ctrl and Shift.
             CtrlShift,
+            // Alt alone.
+            Alt,
         };
 
         struct KeyBinding
@@ -48,6 +50,9 @@ namespace Gibson
             {GDK_KEY_Tab, Chord::Any, KeyCommand::ToggleWalk},
             {GDK_KEY_BackSpace, Chord::Any, KeyCommand::Up},
             {GDK_KEY_Back, Chord::Any, KeyCommand::Up},
+            // Above plain Enter: Any matches every modifier, and the first line wins.
+            {GDK_KEY_Return, Chord::Alt, KeyCommand::Fullscreen},
+            {GDK_KEY_KP_Enter, Chord::Alt, KeyCommand::Fullscreen},
             {GDK_KEY_Return, Chord::Any, KeyCommand::Activate},
             {GDK_KEY_KP_Enter, Chord::Any, KeyCommand::Activate},
             {GDK_KEY_Delete, Chord::Any, KeyCommand::Delete},
@@ -64,7 +69,7 @@ namespace Gibson
             {GDK_KEY_v, Chord::CtrlShift, KeyCommand::ToggleWindowPreviews},
         };
 
-        bool Matches(Chord chord, bool ctrl, bool shift)
+        bool Matches(Chord chord, bool ctrl, bool shift, bool alt)
         {
             switch (chord)
             {
@@ -74,6 +79,8 @@ namespace Gibson
                     return ctrl && !shift;
                 case Chord::CtrlShift:
                     return ctrl && shift;
+                case Chord::Alt:
+                    return alt && !ctrl && !shift;
             }
             return false;
         }
@@ -83,14 +90,15 @@ namespace Gibson
     {
         const bool ctrl = state & GDK_CONTROL_MASK;
         const bool shift = state & GDK_SHIFT_MASK;
+        const bool alt = state & GDK_ALT_MASK;
         const guint lower = gdk_keyval_to_lower(keyval);
-        if (!ctrl && !(state & GDK_ALT_MASK) && IsMovementKey(lower))
+        if (!ctrl && !alt && IsMovementKey(lower))
         {
             return KeyCommand::Move;
         }
         for (const KeyBinding& binding : Bindings)
         {
-            if (binding.key == lower && Matches(binding.chord, ctrl, shift))
+            if (binding.key == lower && Matches(binding.chord, ctrl, shift, alt))
             {
                 return binding.command;
             }

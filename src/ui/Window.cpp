@@ -126,6 +126,7 @@ namespace Gibson
 
     Window::Window(GtkApplication* app, bool windowed, Callbacks callbacks)
         : m_callbacks{std::move(callbacks)}
+        , m_windowed{windowed}
     {
         m_window = gtk_application_window_new(app);
         GtkWindow* window = GTK_WINDOW(m_window);
@@ -174,6 +175,13 @@ namespace Gibson
                 }), nullptr);
             }), nullptr);
 #endif
+        }
+        else
+        {
+            // The compositor can leave full screen on its own; keep Esc in step with that.
+            g_signal_connect(m_window, "notify::fullscreened", G_CALLBACK(+[](GObject* object, GParamSpec*, gpointer data) {
+                Self(data)->m_fullscreen = gtk_window_is_fullscreen(GTK_WINDOW(object));
+            }), this);
         }
 
         GtkCssProvider* css = gtk_css_provider_new();
@@ -403,6 +411,26 @@ namespace Gibson
     Window::~Window()
     {
         gtk_window_destroy(GTK_WINDOW(m_window));
+    }
+
+    void Window::EnterFullscreen()
+    {
+        if (!m_windowed)
+        {
+            return;
+        }
+        gtk_window_fullscreen(GTK_WINDOW(m_window));
+        m_fullscreen = true;
+    }
+
+    void Window::LeaveFullscreen()
+    {
+        if (!m_windowed)
+        {
+            return;
+        }
+        gtk_window_unfullscreen(GTK_WINDOW(m_window));
+        m_fullscreen = false;
     }
 
     void Window::ShowCard(const std::string& title, const std::string& detail, double x, double y)

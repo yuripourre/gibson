@@ -740,6 +740,7 @@ world never touches the file.
 | Backspace / mouse back, the ↑ gateway | up one folder, past the pinned one through its real parents up to `/`, then back to the world |
 | Ctrl+L | go to any folder by path (`~/x`, `/etc`, or a uri); Tab completes folder names, a file opens its folder with it selected |
 | Enter, Delete, F2, F5 | open, remove (trash, in rooms), edit (rename, in rooms), refresh |
+| Alt+Enter | fill the screen, when Gibson is in a window; Esc returns to that window |
 | Ctrl+C, arrows, Esc | copy path, move selection, deselect |
 | Ctrl+Shift+V | show or hide the windows' live pictures |
 
