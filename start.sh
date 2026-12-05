@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Opens Gibson in its own window. The desktop extension and gibson-headless
-# share one lock, and only the process that holds it draws the other computers.
-# They step aside for this window and come back when it closes.
+# Opens Gibson in its own window. The desktop (the GNOME extension, or
+# gibson-desktop on Windows) and gibson-headless share one lock, and only the
+# process that holds it draws the other computers. They step aside for this
+# window and come back when it closes.
 
 set -euo pipefail
 
@@ -17,9 +18,16 @@ readonly STOP_WAIT_SECONDS=0.2
 
 cd "$ROOT"
 
+windows=0
+case $(uname -s) in
+    MINGW* | MSYS* | CYGWIN*) windows=1 ;;
+esac
+
 stood_aside=0
 disabled_extension=0
 headless_was_active=0
+# The gibson-desktop.exe that was the desktop, started again when this window closes.
+windows_desktop=
 
 shell_call() {
     gdbus call --session --dest "$SHELL_DEST" --object-path "$SHELL_PATH" \
@@ -100,6 +108,23 @@ stop_built_window() {
     fi
 }
 
+# The running supervisor, as a Unix path. Empty when Gibson is not the desktop.
+windows_desktop_path() {
+    command -v powershell.exe >/dev/null 2>&1 || return 0
+    local raw unix
+    raw=$(powershell.exe -NoProfile -Command "Get-Process gibson-desktop -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Path" | tr -d '\r')
+    [[ -z $raw ]] && return 0
+    unix=$(cygpath -u "$raw" 2>/dev/null || true)
+    [[ -n $unix && -x $unix ]] || return 0
+    printf '%s\n' "$unix"
+}
+
+# A previous windowed gibson.exe still holds the share lock. The desktop one has no --windowed.
+stop_windowed_windows() {
+    command -v powershell.exe >/dev/null 2>&1 || return 0
+    powershell.exe -NoProfile -Command "\$gone = @(Get-CimInstance Win32_Process -Filter \"Name = 'gibson.exe'\" | Where-Object { \$_.CommandLine -like '*--windowed*' }); if (\$gone.Count -gt 0) { \$gone | ForEach-Object { Stop-Process -Id \$_.ProcessId -Force -ErrorAction SilentlyContinue }; \$gone | ForEach-Object { Wait-Process -Id \$_.ProcessId -ErrorAction SilentlyContinue } }" || true
+}
+
 restore() {
     local status=$?
     trap - EXIT
@@ -115,6 +140,9 @@ restore() {
     if [[ $headless_was_active -eq 1 ]]; then
         systemctl --user start "$HEADLESS_UNIT" || true
     fi
+    if [[ -n $windows_desktop ]]; then
+        "$windows_desktop" --start || true
+    fi
     exit "$status"
 }
 
@@ -122,30 +150,43 @@ make build
 
 trap restore EXIT
 
-if shell_call SetHeadlessOnly true >/dev/null 2>&1; then
-    stood_aside=1
+if [[ $windows -eq 1 ]]; then
+    windows_desktop=$(windows_desktop_path || true)
+    if [[ -n $windows_desktop ]]; then
+        if "$windows_desktop" --stop; then
+            printf 'The other Gibson on this computer is stepping aside so this window can see the other computers.\n'
+        else
+            printf 'gibson-desktop did not stop, so this window may not see the other computers.\n' >&2
+            windows_desktop=
+        fi
+    fi
+    stop_windowed_windows
 else
-    reply=$(extension_call DisableExtension 2>/dev/null || true)
-    if [[ $reply == *true* ]]; then
-        disabled_extension=1
+    if shell_call SetHeadlessOnly true >/dev/null 2>&1; then
+        stood_aside=1
+    else
+        reply=$(extension_call DisableExtension 2>/dev/null || true)
+        if [[ $reply == *true* ]]; then
+            disabled_extension=1
+        fi
     fi
-fi
 
-if command -v systemctl >/dev/null 2>&1 && systemctl --user is-active --quiet "$HEADLESS_UNIT" 2>/dev/null; then
-    headless_was_active=1
-    systemctl --user stop "$HEADLESS_UNIT"
-fi
-
-stop_exact "$DESKTOP_BIN"
-if path_bin=$(command -v gibson 2>/dev/null); then
-    if [[ $path_bin != "$DESKTOP_BIN" ]]; then
-        stop_exact "$path_bin"
+    if command -v systemctl >/dev/null 2>&1 && systemctl --user is-active --quiet "$HEADLESS_UNIT" 2>/dev/null; then
+        headless_was_active=1
+        systemctl --user stop "$HEADLESS_UNIT"
     fi
-fi
-stop_built_window
 
-if [[ $stood_aside -eq 1 || $disabled_extension -eq 1 || $headless_was_active -eq 1 ]]; then
-    printf 'The other Gibson on this computer is stepping aside so this window can see the other computers.\n'
+    stop_exact "$DESKTOP_BIN"
+    if path_bin=$(command -v gibson 2>/dev/null); then
+        if [[ $path_bin != "$DESKTOP_BIN" ]]; then
+            stop_exact "$path_bin"
+        fi
+    fi
+    stop_built_window
+
+    if [[ $stood_aside -eq 1 || $disabled_extension -eq 1 || $headless_was_active -eq 1 ]]; then
+        printf 'The other Gibson on this computer is stepping aside so this window can see the other computers.\n'
+    fi
 fi
 
 set +e

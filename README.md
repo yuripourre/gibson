@@ -311,6 +311,9 @@ not; elevated windows have none. Notifications are balloons from the
 notification area; ones with buttons are answered in Gibson's window. `make
 reload` restarts it on a new build, `make uninstall` stops it and removes it
 from login. `make dev` (`gibson --windowed`) still runs it in a normal window.
+`./start.sh` opens that window, and while it is open the desktop steps aside
+(the extension here, gibson-desktop on Windows) so this window is the one the
+other computers see. Alt+Enter fills it; Esc returns to the window.
 There is no Task View counterpart of the overview's live clone.
 
 Allow UDP `47615` and inbound TCP in Windows Defender Firewall, or other Gibsons show this one as firewalled. A `run.script` job runs in PowerShell here and in bash on Linux. `make remote-update` is still the Linux deploy script, and `make test-asan` stays on Linux.
