@@ -402,7 +402,11 @@ log in to it with ssh, as the user that runs it, and `gibson-attach --stdio`
 Gibson (`$XDG_RUNTIME_DIR/gibson/share.sock`, which only this user can open).
 Whoever ssh lets in is trusted, so give the other computers' keys a place in
 `~/.ssh/authorized_keys` there, and make sure the computer that dials knows its
-host key (`ssh user@host` once). From a computer with a screen, double-click
+host key (`ssh user@host` once). **The trust model, plainly:** the login is the
+only proof. The id each Gibson sends only tells computers apart (it is a random
+value, not a secret): anyone who can log in as that user can claim any id and
+is paired, and could run commands there as that user anyway. Guard the keys in
+`authorized_keys`, not the ids. From a computer with a screen, double-click
 its door; the first time that logs in, and the door turns paired. From the
 headless one:
 

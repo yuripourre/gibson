@@ -45,8 +45,13 @@ namespace Gibson
             m_listener = -1;
             UnlinkLocal(m_path);
         }
-        // Let connections that are mid-way finish before what they use goes away.
+        // End the connections that are mid-way (a read on a shut socket returns at once), then wait for
+        // their threads: they use this Listener, the identity and the handler, which must outlive them.
         std::unique_lock lock(m_mutex);
+        for (const int fd : m_open)
+        {
+            ShutdownLocal(fd);
+        }
         m_idle.wait_for(lock, std::chrono::milliseconds(StopWaitMs), [this] { return m_total == 0; });
     }
 
@@ -71,7 +76,14 @@ namespace Gibson
             }
             {
                 std::lock_guard lock(m_mutex);
+                // Past the cap the connection is refused here, before it costs a thread.
+                if (m_total >= MaxConnections)
+                {
+                    CloseLocal(fd);
+                    continue;
+                }
                 ++m_total;
+                m_open.insert(fd);
             }
             std::thread([this, fd] { Handle(fd); }).detach();
         }
@@ -86,9 +98,21 @@ namespace Gibson
             address = channel->PeerAddress();
             if (Enter(address))
             {
-                m_handler(*channel, address);
+                try
+                {
+                    m_handler(*channel, address);
+                }
+                catch (...)
+                {
+                    // One connection's failure must not take the process down.
+                }
                 Leave(address);
             }
+        }
+        {
+            // Out of the set before the channel closes the descriptor, so Stop never shuts a reused one.
+            std::lock_guard lock(m_mutex);
+            m_open.erase(fd);
         }
         channel.reset();
         std::lock_guard lock(m_mutex);
@@ -96,11 +120,11 @@ namespace Gibson
         m_idle.notify_all();
     }
 
-    // Counts a connection against its address's share; the total was counted as it was accepted.
+    // Counts a connection against its address's share; the total was counted (and capped) as it was accepted.
     bool Listener::Enter(const std::string& address)
     {
         std::lock_guard lock(m_mutex);
-        if (m_total > MaxConnections || m_perAddress[address] >= MaxConnectionsPerAddress)
+        if (m_perAddress[address] >= MaxConnectionsPerAddress)
         {
             return false;
         }

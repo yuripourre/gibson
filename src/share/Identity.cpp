@@ -1,5 +1,7 @@
 #include "Identity.h"
 
+#include "PrivateFile.h"
+
 #include "Wire.h"
 
 #include <glib.h>
@@ -64,18 +66,6 @@ namespace Gibson
             }
             return Sha256Hex(std::string_view(reinterpret_cast<const char*>(der), length));
         }
-
-        std::string RandomId()
-        {
-            std::string id;
-            for (int i = 0; i < IdBytes; ++i)
-            {
-                char hex[3];
-                std::snprintf(hex, sizeof(hex), "%02x", static_cast<unsigned>(g_random_int_range(0, 256)));
-                id += hex;
-            }
-            return id;
-        }
     }
 
     bool Identity::Load(const std::string& folder)
@@ -86,7 +76,10 @@ namespace Gibson
 
     bool Identity::LoadOrCreate(const std::string& folder)
     {
-        g_mkdir_with_parents(folder.c_str(), FolderMode);
+        if (g_mkdir_with_parents(folder.c_str(), FolderMode) != 0)
+        {
+            return false;
+        }
         const std::string path = folder + "/" + IdFile;
         m_fingerprint = ReadId(path);
         if (!m_fingerprint.empty())
@@ -96,14 +89,17 @@ namespace Gibson
         std::string id = IdOfOldCertificate(folder + "/" + OldCertificate);
         if (id.empty())
         {
-            id = RandomId();
+            // The id tells computers apart and a link is kept or dropped by it: unguessable, from the system.
+            id = SecureRandomHex(IdBytes);
+            if (id.empty())
+            {
+                return false;
+            }
         }
-        const std::string text = id + "\n";
-        if (!g_file_set_contents(path.c_str(), text.c_str(), static_cast<gssize>(text.size()), nullptr))
+        if (!WritePrivateFile(path, id + "\n"))
         {
             return false;
         }
-        g_chmod(path.c_str(), FileMode);
         m_fingerprint = id;
         return true;
     }

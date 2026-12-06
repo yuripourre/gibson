@@ -72,8 +72,8 @@ namespace Gibson
         listener.Stop();
         close(fd);
         EXPECT_EQ(handled, 0);
-        // Stop() waits for connections that are mid-way, but only so long.
-        EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(12));
+        // Stop() shuts the connections that are mid-way, so it does not wait for their deadlines.
+        EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(2));
     }
 
     TEST(Listener, StopTwiceAndDestroyingAStoppedListenerAreFine)

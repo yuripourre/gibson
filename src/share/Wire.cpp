@@ -481,4 +481,15 @@ namespace Gibson
         }
         return fields;
     }
+
+    bool ValidDialAddress(std::string_view text)
+    {
+        if (text.empty() || text.size() > 253 || text.front() == '-')
+        {
+            return false;
+        }
+        return std::all_of(text.begin(), text.end(), [](char c) {
+            return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '.' || c == ':' || c == '-' || c == '_';
+        });
+    }
 }

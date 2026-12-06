@@ -27,6 +27,7 @@ gibson_package(share
         GuardedPeerBook.cpp
         HostProbe.cpp
         Identity.cpp
+        PrivateFile.cpp
         WebCertificate.cpp
         LinkManager.cpp
         LinkRegistry.cpp

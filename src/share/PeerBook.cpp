@@ -1,5 +1,7 @@
 #include "PeerBook.h"
 
+#include "PrivateFile.h"
+
 #include "Names.h"
 #include "Text.h"
 
@@ -47,7 +49,8 @@ namespace Gibson
                 }
                 if (g_autofree char* address = g_key_file_get_string(file, group.c_str(), "address", nullptr))
                 {
-                    peer.address = address;
+                    // What ssh will be handed: a damaged or planted entry cannot smuggle an option in.
+                    peer.address = ValidDialAddress(address) ? address : std::string();
                 }
                 if (g_autofree char* user = g_key_file_get_string(file, group.c_str(), "user", nullptr))
                 {
@@ -109,14 +112,7 @@ namespace Gibson
     {
         g_autofree char* folder = g_path_get_dirname(m_path.c_str());
         g_mkdir_with_parents(folder, FolderMode);
-        const std::string data = Serialize();
-        const std::string temporary = m_path + ".tmp";
-        if (!g_file_set_contents(temporary.c_str(), data.c_str(), static_cast<gssize>(data.size()), nullptr))
-        {
-            return false;
-        }
-        g_chmod(temporary.c_str(), FileMode);
-        return g_rename(temporary.c_str(), m_path.c_str()) == 0;
+        return WritePrivateFile(m_path, Serialize());
     }
 
     bool PeerBook::IsPaired(const std::string& fingerprint) const

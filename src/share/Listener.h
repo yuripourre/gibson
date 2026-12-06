@@ -14,6 +14,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <string>
 #include <thread>
 
@@ -54,7 +55,9 @@ namespace Gibson
         std::thread m_thread;
         std::mutex m_mutex;
         std::condition_variable m_idle;
-        static constexpr int StopWaitMs = 1500;
+        // Connections are shut first, so this is only for a handler that does not come back.
+        static constexpr int StopWaitMs = 15000;
+        std::set<int> m_open;
         std::map<std::string, int> m_perAddress;
         int m_total{};
     };

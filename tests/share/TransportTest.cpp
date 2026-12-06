@@ -6,6 +6,9 @@
 #include <glib.h>
 #include <gtest/gtest.h>
 
+#include <chrono>
+#include <sys/stat.h>
+
 #include <sys/socket.h>
 #include <sys/wait.h>
 #include <sys/un.h>
@@ -104,6 +107,20 @@ namespace Gibson
         EXPECT_NE(std::find(argv.begin(), argv.end(), "-T"), argv.end());
     }
 
+    TEST(Transport, TheConnectionCarriesTheBridgeAndNothingTheUsersSshConfigAdds)
+    {
+        EnvScope none("GIBSON_SSH", nullptr);
+        const std::vector<std::string> argv = SshArguments({"10.0.0.2", 22, "me"});
+        for (const char* wanted : {"-a", "-x", "ClearAllForwardings=yes", "ForwardAgent=no", "PermitLocalCommand=no", "ControlMaster=no", "BatchMode=yes"})
+        {
+            EXPECT_NE(std::find(argv.begin(), argv.end(), wanted), argv.end()) << wanted;
+        }
+        // Options end before the address, so nothing in it can be read as one.
+        const auto dashes = std::find(argv.begin(), argv.end(), "--");
+        ASSERT_NE(dashes, argv.end());
+        EXPECT_EQ(*(dashes + 1), "10.0.0.2");
+    }
+
     TEST(Transport, TheRemoteCommandFindsTheBridgeInTheUsersBinFolder)
     {
         const std::string command = RemoteBridgeCommand();
@@ -126,6 +143,23 @@ namespace Gibson
         std::string error;
         EXPECT_EQ(SshTransport::Start({"127.0.0.1", 22, ""}, error), nullptr);
         EXPECT_NE(error.find("cannot run"), std::string::npos);
+    }
+
+    TEST(Transport, AnSshThatIgnoresTermIsKilledNotWaitedFor)
+    {
+        TestSupport::TempDir folder;
+        const std::string program = folder / "stubborn-ssh";
+        g_file_set_contents(program.c_str(), "#!/bin/sh\ntrap '' TERM\nwhile true; do sleep 1; done\n", -1, nullptr);
+        chmod(program.c_str(), 0700);
+        EnvScope stubborn("GIBSON_SSH", program.c_str());
+        std::string error;
+        auto ssh = SshTransport::Start({"127.0.0.1", 22, ""}, error);
+        ASSERT_NE(ssh, nullptr) << error;
+        // Let the shell set its trap before the signal comes.
+        g_usleep(300 * 1000);
+        const auto start = std::chrono::steady_clock::now();
+        ssh->Shutdown();
+        EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(6));
     }
 
     TEST(StdioBridge, TellsGibsonWhereTheLoginCameFromThenRelaysBothWays)

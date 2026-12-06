@@ -108,6 +108,9 @@ namespace Gibson
     std::string ShortFingerprint(std::string_view fingerprint);
     // Whether `name` is a plain account name: what ssh may log in as, and nothing it could read as an option.
     bool ValidSshAccount(std::string_view name);
+    // Whether `text` can be handed to ssh as the place to dial: an IP address or a host name, plain
+    // characters only, not longer than a name can be, and nothing that starts like an option.
+    bool ValidDialAddress(std::string_view text);
     // Lowercase hex SHA-256 of `bytes`.
     std::string Sha256Hex(std::string_view bytes);
 }

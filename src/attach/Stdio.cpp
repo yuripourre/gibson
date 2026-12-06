@@ -3,6 +3,7 @@
 #include <fcntl.h>
 #include <poll.h>
 #include <sys/socket.h>
+#include <sys/time.h>
 #include <sys/stat.h>
 #include <sys/un.h>
 #include <unistd.h>
@@ -19,6 +20,7 @@ namespace Gibson
     {
         constexpr size_t ReadBytes = 64 * 1024;
         constexpr int FailureStatus = 1;
+        constexpr int SendSeconds = 120;
         constexpr const char* ViaVerb = "VIA";
 
         // Where Gibson listens: next to its api.sock, in the runtime folder it uses.
@@ -47,7 +49,12 @@ namespace Gibson
                 else
                 {
                     const char* home = std::getenv("HOME");
-                    runtime = std::string(home != nullptr ? home : "") + "/.cache";
+                    if (home == nullptr || *home == '\0')
+                    {
+                        // No place to look: a path built from nothing would be /.cache, which is not this user's.
+                        return {};
+                    }
+                    runtime = std::string(home) + "/.cache";
                 }
             }
             return runtime + "/gibson/share.sock";
@@ -100,6 +107,11 @@ namespace Gibson
     int RunStdioBridge(const char* socketPath)
     {
         const std::string path = socketPath != nullptr ? std::string(socketPath) : DefaultSocketPath();
+        if (path.empty())
+        {
+            std::fprintf(stderr, "gibson-attach: cannot tell where Gibson listens (no XDG_RUNTIME_DIR or HOME)\n");
+            return FailureStatus;
+        }
         sockaddr_un address{};
         address.sun_family = AF_UNIX;
         if (path.size() >= sizeof(address.sun_path))
@@ -114,6 +126,9 @@ namespace Gibson
             std::fprintf(stderr, "gibson-attach: Gibson is not running for this user (no %s)\n", path.c_str());
             return FailureStatus;
         }
+        // A Gibson that stops reading must not hold this process, and the login behind it, forever.
+        const timeval sendLimit{SendSeconds, 0};
+        setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &sendLimit, sizeof(sendLimit));
         const std::string via = ViaFrame(Origin());
         if (!WriteAll(fd, via.data(), via.size()))
         {
@@ -132,7 +147,7 @@ namespace Gibson
                 }
                 return FailureStatus;
             }
-            if (waits[1].revents & (POLLIN | POLLHUP))
+            if (waits[1].revents & (POLLIN | POLLHUP | POLLERR | POLLNVAL))
             {
                 const ssize_t got = read(STDIN_FILENO, buffer, sizeof(buffer));
                 if (got <= 0)
@@ -146,7 +161,7 @@ namespace Gibson
                     return FailureStatus;
                 }
             }
-            if (waits[0].revents & (POLLIN | POLLHUP))
+            if (waits[0].revents & (POLLIN | POLLHUP | POLLERR | POLLNVAL))
             {
                 const ssize_t got = read(fd, buffer, sizeof(buffer));
                 if (got <= 0)

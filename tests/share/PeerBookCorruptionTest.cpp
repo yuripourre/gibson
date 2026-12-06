@@ -9,6 +9,7 @@
 #include <gtest/gtest.h>
 
 #include <glib/gstdio.h>
+#include <unistd.h>
 
 namespace Gibson
 {
@@ -64,6 +65,23 @@ namespace Gibson
         EXPECT_FALSE(book.IsPaired("short"));
     }
 
+    TEST(PeerBookCorruption, AnAddressThatCouldBeAnOptionOrIsNotPlainIsDropped)
+    {
+        for (const char* bad : {"-oProxyCommand=x", "a b", "host;rm", "host`id`", "$(id)", "a\\tb"})
+        {
+            const PeerBook book = Loaded("[peer " + Id + "]\naddress=" + bad + "\n");
+            ASSERT_EQ(book.Paired().size(), 1u) << bad;
+            EXPECT_TRUE(book.Paired()[0].address.empty()) << bad;
+        }
+        for (const char* good : {"10.0.0.2", "fe80::1", "desk.local", "my-host_1"})
+        {
+            const PeerBook book = Loaded("[peer " + Id + "]\naddress=" + good + "\n");
+            ASSERT_EQ(book.Paired().size(), 1u);
+            EXPECT_EQ(book.Paired()[0].address, good);
+        }
+        EXPECT_FALSE(ValidDialAddress(std::string(300, 'a')));
+    }
+
     TEST(PeerBookCorruption, NegativeAndZeroPortsMeanTheDefault)
     {
         for (const char* port : {"-1", "0", "70000", "abc"})
@@ -95,6 +113,59 @@ namespace Gibson
         EXPECT_TRUE(again.IsBlocked(std::string(FingerprintChars, 'd')));
         GStatBuf info;
         ASSERT_EQ(g_stat((dir / "peers.ini").c_str(), &info), 0);
+        EXPECT_EQ(info.st_mode & 0777, 0600u);
+    }
+}
+
+#include "Identity.h"
+#include "PrivateFile.h"
+
+namespace Gibson
+{
+    TEST(PrivateFile, IsPrivateAndReplacesAtomically)
+    {
+        TestSupport::TempDir dir;
+        const std::string path = dir / "secret";
+        ASSERT_TRUE(WritePrivateFile(path, "one"));
+        ASSERT_TRUE(WritePrivateFile(path, "two"));
+        GStatBuf info;
+        ASSERT_EQ(g_stat(path.c_str(), &info), 0);
+        EXPECT_EQ(info.st_mode & 0777, 0600u);
+        gchar* text = nullptr;
+        ASSERT_TRUE(g_file_get_contents(path.c_str(), &text, nullptr, nullptr));
+        EXPECT_STREQ(text, "two");
+        g_free(text);
+        EXPECT_NE(g_file_test((path + ".tmp").c_str(), G_FILE_TEST_EXISTS), TRUE);
+    }
+
+    TEST(PrivateFile, ALeftoverTemporaryIsReplacedNotFollowed)
+    {
+        TestSupport::TempDir dir;
+        const std::string path = dir / "secret";
+        ASSERT_EQ(symlink("/etc/hostname", (path + ".tmp").c_str()), 0);
+        ASSERT_TRUE(WritePrivateFile(path, "mine"));
+        gchar* text = nullptr;
+        ASSERT_TRUE(g_file_get_contents("/etc/hostname", &text, nullptr, nullptr));
+        EXPECT_STRNE(text, "mine");
+        g_free(text);
+    }
+
+    TEST(PrivateFile, SecureRandomIsHexOfTheLengthAskedAndDiffers)
+    {
+        const std::string a = SecureRandomHex(32);
+        const std::string b = SecureRandomHex(32);
+        EXPECT_EQ(a.size(), 64u);
+        EXPECT_NE(a, b);
+        EXPECT_TRUE(ValidFingerprint(a));
+    }
+
+    TEST(Identity, TheIdFileIsPrivate)
+    {
+        TestSupport::TempDir dir;
+        Identity identity;
+        ASSERT_TRUE(identity.LoadOrCreate(dir / "identity"));
+        GStatBuf info;
+        ASSERT_EQ(g_stat((dir / "identity/id").c_str(), &info), 0);
         EXPECT_EQ(info.st_mode & 0777, 0600u);
     }
 }
