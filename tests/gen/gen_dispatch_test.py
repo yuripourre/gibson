@@ -245,11 +245,22 @@ class GpuProbeTest(unittest.TestCase):
                 (device / "mem_info_vram_total").write_text(str(32 << 30))
                 (device / "mem_info_vram_used").write_text(str(1 << 30))
                 (device / "product_name").write_text("Radeon PRO W7900\n")
+                (device / "mem_info_vram_vendor").write_text("samsung\n")
+            # The processor's graphics: no memory vendor.
+            igpu = drm / "card2" / "device"
+            igpu.mkdir(parents=True)
+            (igpu / "vendor").write_text("0x1002\n")
+            (igpu / "mem_info_vram_total").write_text(str(2 << 30))
+            (igpu / "mem_info_vram_used").write_text("1000")
+            (igpu / "product_name").write_text("Radeon Graphics\n")
             (drm / "card1-DP-1").mkdir()
             amd = [g for g in dispatch.gpus(drm) if g["vendor"] == "amd"]
         self.assertEqual(
             amd,
-            [{"name": "Radeon PRO W7900", "vendor": "amd", "backend": "rocm", "memoryMiB": 32768, "usedMiB": 1024}],
+            [
+                {"name": "Radeon PRO W7900", "vendor": "amd", "backend": "rocm", "memoryMiB": 32768, "usedMiB": 1024, "integrated": False},
+                {"name": "Radeon Graphics", "vendor": "amd", "backend": "rocm", "memoryMiB": 2048, "usedMiB": 0, "integrated": True},
+            ],
         )
 
 
@@ -274,13 +285,13 @@ class GpuSlotTest(unittest.TestCase):
         self.assertEqual(self.pinned("gpu:1/2", [{"vendor": "amd"}, {"vendor": "amd"}]), {"HIP_VISIBLE_DEVICES": "1"})
 
     def test_an_integrated_gpu_beside_a_real_one_is_no_device_to_give(self):
-        # Hunyuan: a 32 GB Radeon AI PRO and the processor's 2 GB graphics. Two GPU jobs share the card, unpinned.
-        card_and_igpu = [{"vendor": "amd", "memoryMiB": 30576}, {"vendor": "amd", "memoryMiB": 2048}]
+        # Hunyuan: a 32 GB Radeon AI PRO and the processor's graphics (no memory vendor in sysfs). Two GPU jobs share the card, unpinned.
+        card_and_igpu = [{"vendor": "amd", "memoryMiB": 30576}, {"vendor": "amd", "memoryMiB": 2048, "integrated": True}]
         self.assertEqual(self.pinned("gpu:0/2", card_and_igpu), {})
         self.assertEqual(self.pinned("gpu:1/2", card_and_igpu), {})
         # Two cards of one size still get one each; a computer with only a small GPU keeps it.
         self.assertEqual(self.pinned("gpu:1/2", [{"vendor": "amd", "memoryMiB": 16000}, {"vendor": "amd", "memoryMiB": 16000}]), {"HIP_VISIBLE_DEVICES": "1"})
-        self.assertEqual(self.pinned("gpu:1/2", [{"vendor": "amd", "memoryMiB": 2048}]), {})
+        self.assertEqual(self.pinned("gpu:1/2", [{"vendor": "amd", "memoryMiB": 2048, "integrated": True}]), {})
 
     def test_left_alone_unless_there_is_a_choice_to_make(self):
         two = [{"vendor": "nvidia"}, {"vendor": "nvidia"}]

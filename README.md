@@ -1038,7 +1038,7 @@ else needs setting up: each one appears as a smaller station pad in front of the
   `GIBSON_SLOTS=cpu:0/2,gpu:1/2` (slot/limit) in its environment;
   `gen-dispatch`'s `run` worker gives a job in gpu slot N the Nth GPU
   (`CUDA_VISIBLE_DEVICES`, `HIP_VISIBLE_DEVICES`) when `gpu` is above 1 and
-  the computer has several, unless the job chose one itself. Two jobs that
+  the computer has several (a processor's integrated graphics, under a quarter of the biggest card's memory, is not counted: with one real GPU, two GPU jobs share it), unless the job chose one itself. Two jobs that
   name the same `--state` may now run at once.
   `caps` and `status --json` show the limits and what a job sent now could
   take under `"slots"`; `jobs` says what each job needs. A job that was

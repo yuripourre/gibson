@@ -181,7 +181,9 @@ def gpus(drm: Path = Path("/sys/class/drm")) -> list[dict]:
                 name = listed.split(": ", 1)[1].strip() if ": " in listed else name
             except (OSError, subprocess.TimeoutExpired):
                 pass
-        rows.append({"name": name, "vendor": "amd", "backend": "rocm", "memoryMiB": total, "usedMiB": used})
+        # Only a card with memory of its own says who made the chips; the processor's graphics does not.
+        integrated = not (device / "mem_info_vram_vendor").exists()
+        rows.append({"name": name, "vendor": "amd", "backend": "rocm", "memoryMiB": total, "usedMiB": used, "integrated": integrated})
     if os.name == "nt" and not rows:
         try:
             done = subprocess.run(
@@ -263,6 +265,15 @@ def gpu_slot(slots: str) -> tuple[int, int] | None:
     return None
 
 
+def compute_gpus(found: list[dict], vendor: str) -> list[dict]:
+    """The GPUs of a vendor a job can be given. A processor's integrated graphics (an AMD one has no memory vendor in
+    sysfs, as Gibson's probe reads it) is not one: a framework cannot use its carve-out, and a computer with one real GPU
+    and an iGPU has one GPU, which two GPU jobs share. Alone, it is the GPU."""
+    ours = [gpu for gpu in found if gpu.get("vendor") == vendor]
+    real = [gpu for gpu in ours if not gpu.get("integrated")]
+    return real or ours
+
+
 def pin_gpu(env: dict[str, str], found: list[dict] | None = None) -> None:
     """With gpu set above 1 and several GPUs of a kind here, the job in gpu slot N sees GPU N only (round when there are
     fewer GPUs than slots), unless the job or the environment has chosen already."""
@@ -271,7 +282,7 @@ def pin_gpu(env: dict[str, str], found: list[dict] | None = None) -> None:
         return
     found = gpus(drm_root()) if found is None else found
     for vendor, variable in (("nvidia", "CUDA_VISIBLE_DEVICES"), ("amd", "HIP_VISIBLE_DEVICES")):
-        count = sum(1 for gpu in found if gpu.get("vendor") == vendor)
+        count = len(compute_gpus(found, vendor))
         if count >= 2:
             env[variable] = str(slot[0] % count)
             return
