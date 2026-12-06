@@ -1,5 +1,6 @@
 #include "LinkManager.h"
 
+#include <iostream>
 #include <thread>
 
 namespace Gibson
@@ -15,6 +16,10 @@ namespace Gibson
                 Run(*channel, true);
                 return;
             }
+            // Say why, once per try (the table backs off between tries): "blocked by a firewall" on a door
+            // is all anyone sees otherwise, and it can be ssh (a key, a host key), not a firewall.
+            std::cerr << "cannot reach " << address << ":" << port << " over ssh: "
+                      << (channel ? std::string("it did not answer as Gibson") : (error.empty() ? std::string("no answer") : error)) << std::endl;
             m_services.pool.Post(failed);
         });
     }

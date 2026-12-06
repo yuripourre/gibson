@@ -176,7 +176,8 @@ esac
 if [[ $headless == 1 ]]; then
     echo "gibson-headless runs now as a user service:"
     echo "  journalctl --user -u $UNIT_NAME -f"
-    echo "  gibson-headless status | pending | accept <code>"
+    echo "  gibson-headless status | pair <computer>"
+    echo "Other computers reach it by logging in with ssh as this user (sshd running, their keys in ~/.ssh/authorized_keys)."
     if command -v loginctl >/dev/null && [[ $(loginctl show-user "$USER" -p Linger --value 2>/dev/null) != yes ]]; then
         if ! sudo -n loginctl enable-linger "$USER" 2>/dev/null; then
             echo "To keep it running with nobody logged in, and start it at boot:"

@@ -246,7 +246,11 @@ namespace Gibson
         gtk_file_filter_set_name(media, "Images and videos");
         const char* mediaMimes[] = {"image/png", "image/jpeg", "image/gif", "image/webp", "image/bmp", "image/tiff", "image/svg+xml", "image/avif",
             "image/heif", "video/mp4", "video/webm", "video/x-matroska", "video/quicktime", "video/ogg", "video/x-msvideo", "video/mpeg", nullptr};
-        gtk_file_filter_add_mime_types(media, mediaMimes);
+        // One at a time: gtk_file_filter_add_mime_types is newer than the GTK 4 some computers have.
+        for (const char* const* mime = mediaMimes; *mime != nullptr; ++mime)
+        {
+            gtk_file_filter_add_mime_type(media, *mime);
+        }
         const char* suffixes[] = {"heic", "mkv", "mov", "webm", "mp4", "png", "jpg", "jpeg", "gif", "webp"};
         for (const char* suffix : suffixes)
         {

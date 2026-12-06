@@ -29,6 +29,9 @@ namespace Gibson
         EXPECT_TRUE(has("--exclude=./build-*"));
         EXPECT_TRUE(has("--exclude=./.git"));
         EXPECT_TRUE(has("--exclude=./.cache"));
+        // The live ISO and a job's outputs are not source, and are gigabytes.
+        EXPECT_TRUE(has("--exclude=./dist"));
+        EXPECT_TRUE(has("--exclude=./gibson-out"));
         EXPECT_TRUE(has("/src/gibson"));
         EXPECT_TRUE(has("/tmp/out.tar.gz"));
     }

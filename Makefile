@@ -60,7 +60,7 @@ AGENT_LOG   = $(HOME)/Library/Logs/gibson-headless.log
 # The launchd domain: the login session's, or the user's own over SSH with nobody logged in.
 AGENT_DOMAIN = $$(launchctl print gui/$$(id -u) >/dev/null 2>&1 && echo gui/$$(id -u) || echo user/$$(id -u))
 
-.PHONY: all deps-check configure build test test-slow test-asan dev install install-files install-headless --headless reload remote-update vps-install macos-cross rpi-cross live uninstall clean
+.PHONY: all deps-check configure build test test-slow test-asan dev install install-files install-headless --headless reload remote-update update-all vps-install macos-cross rpi-cross live uninstall clean
 
 all: build
 
@@ -207,11 +207,13 @@ ifeq ($(UNAME_S),Darwin)
 	launchctl bootstrap $(AGENT_DOMAIN) $(AGENT_FILE)
 	@echo
 	@echo "Installed. gibson-headless runs now as a launchd agent ($(AGENT_LABEL)):"
-	@echo "  tail -f $(AGENT_LOG)     its log (pairing codes show up here)"
-	@echo "  gibson-headless status | pending | accept <code>"
+	@echo "  tail -f $(AGENT_LOG)     its log"
+	@echo "  gibson-headless status | pair <computer>"
+	@echo "Other computers reach it by logging in with ssh: turn on Remote Login (System Settings,"
+	@echo "General, Sharing) and put their keys in ~/.ssh/authorized_keys."
 	@echo "It starts at every login; for a Mac nobody logs in to, turn on automatic login."
 	@echo "If other computers do not see this one, allow gibson-headless in System Settings,"
-	@echo "Privacy & Security, Local Network, and allow incoming connections in the firewall."
+	@echo "Privacy & Security, Local Network."
 else
 	install -d $(UNIT_DIR)
 	sed 's|@BIN_DIR@|$(BIN_DIR)|g' data/systemd/$(UNIT_NAME).in > $(UNIT_DIR)/$(UNIT_NAME)
@@ -221,8 +223,10 @@ else
 	systemctl --user restart $(UNIT_NAME)
 	@echo
 	@echo "Installed. gibson-headless runs now as a user service:"
-	@echo "  journalctl --user -u gibson-headless -f     its log (pairing codes show up here)"
-	@echo "  gibson-headless status | pending | accept <code>"
+	@echo "  journalctl --user -u gibson-headless -f     its log"
+	@echo "  gibson-headless status | pair <computer>"
+	@echo "Other computers reach it by logging in with ssh as this user (sshd running, their keys in"
+	@echo "~/.ssh/authorized_keys); Gibson has no port of its own."
 	@if [ "`loginctl show-user $$USER -p Linger --value 2>/dev/null`" != yes ]; then \
 		echo "To keep it running with nobody logged in (and start it at boot):"; \
 		echo "  sudo loginctl enable-linger $$USER"; \
@@ -301,6 +305,14 @@ reload: install-files
 #   make remote-update REMOTE=user@host [REMOTE_DIR=~/git/gibson] [DRY=1]
 remote-update:
 	@REMOTE='$(REMOTE)' REMOTE_DIR='$(REMOTE_DIR)' DRY='$(DRY)' scripts/remote-update.sh
+
+# Updates this computer and every other one in one go: the ones in ~/.config/gibson/fleet, in
+# `hosts=` and the paired ones Gibson knows. Each is looked at first (a desktop, a headless PC
+# and a rented server need no different handling), builds happen in parallel, and it asks before
+# restarting anything. See scripts/update-all.sh for the options.
+#   make update-all [ARGS="--build-only"]   (ARGS="--check" only looks, "--dry-run" lists what would be sent)
+update-all:
+	@scripts/update-all.sh $(ARGS)
 
 # Sets up a rented computer (a VPS) over SSH as a Gibson worker: packages, a
 # user, the firewall, this source, a headless build and its service. Gibson's

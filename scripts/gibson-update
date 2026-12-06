@@ -174,9 +174,9 @@ def find_source(script: Path = Path(__file__).resolve()) -> Path | None:
 
 
 def pack(source: Path, archive: Path) -> str | None:
-    """The tree without build*/, .git/ and .cache/ (as the door's update): None, or why it cannot be sent."""
+    """The tree without build*/, dist/, gibson-out/, .git/ and .cache/ (as the door's update): None, or why it cannot be sent."""
     command = ["tar", "-czf", str(archive), "-C", str(source), "--exclude=./build", "--exclude=./build-*", "--exclude=./.git",
-               "--exclude=./.cache", "."]
+               "--exclude=./.cache", "--exclude=./dist", "--exclude=./gibson-out", "."]
     done = subprocess.run(command, capture_output=True, text=True)
     if done.returncode != 0:
         return f"could not pack {source}: {done.stderr.strip()}"

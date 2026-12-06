@@ -141,8 +141,10 @@ launchctl enable "$(domain)/$LABEL" 2>/dev/null || true
 
 echo
 echo "Installed. gibson-headless runs now as a launchd agent ($LABEL):"
-echo "  tail -f $log     its log (pairing codes show up here)"
-echo "  gibson-headless status | pending | accept <code>"
+echo "  tail -f $log     its log"
+echo "  gibson-headless status | pair <computer>"
+echo "Other computers reach it by logging in with ssh: turn on Remote Login (System Settings,"
+echo "General, Sharing) and put their keys in ~/.ssh/authorized_keys."
 case :$PATH: in
     *:"$bin_dir":*) ;;
     *) echo "Add $bin_dir to your PATH to type those (it is not on it now)." ;;

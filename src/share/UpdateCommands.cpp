@@ -57,7 +57,8 @@ namespace Gibson
 
     std::vector<std::string> ArchiveCommand(const std::string& sourceFolder, const std::string& archive)
     {
-        return {"tar", "-czf", archive, "-C", sourceFolder, "--exclude=./build", "--exclude=./build-*", "--exclude=./.git", "--exclude=./.cache", "."};
+        return {"tar", "-czf", archive, "-C", sourceFolder, "--exclude=./build", "--exclude=./build-*", "--exclude=./.git", "--exclude=./.cache", "--exclude=./dist",
+            "--exclude=./gibson-out", "."};
     }
 
     std::vector<std::string> ApplyCommand(const std::string& script, const std::string& archive, const std::string& sourceFolder,

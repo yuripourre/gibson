@@ -709,6 +709,25 @@ The source goes to `~/git/gibson` there (`REMOTE_DIR=` changes it), the
 previous binary is kept as `~/.local/bin/gibson.prev`, and a changed extension
 is reported (it needs one logout there).
 
+All of them at once, this computer included:
+
+```sh
+make update-all ARGS="--check"        # only look: how each computer would be updated, nothing changed
+make update-all ARGS="--build-only"   # send and build everywhere, install and restart nothing (jobs are left alone)
+make update-all                       # tests here, then update every computer; asks before restarting anything
+```
+
+The computers are the ones named after `ARGS=`, in `~/.config/gibson/fleet` (one `[user@]host[:sshport]` per line, `#`
+for comments), in `hosts=` of `gibson.conf`, and every computer Gibson here is paired with. Each is looked at over ssh
+first, so a desktop, a headless PC at home and a rented server need no different handling: where the source and the build
+tools are, it runs the `remote-update` above; on a Linux computer with neither, and root or password-less sudo, it
+sets it up (`vps-install.sh`); otherwise it says what is missing. Several are updated at once (`--jobs N`), the unit tests
+run here first and nothing is sent if they fail, and at the end it waits for each updated computer to show online here.
+Logs are in `~/.local/share/gibson/update-all/`. Gibson restarting stops the jobs attached to it (detached jobs keep
+running), which is why it asks, and why `--build-only` exists: build now, finish with a plain `make update-all` when the
+jobs are done. Updating needs ssh keys only (it never asks for a password), and for the computers to see each other
+afterwards each must be able to ssh to the others.
+
 Or through a paired computer's `run` worker (see Run code there), with no SSH:
 
 ```sh
