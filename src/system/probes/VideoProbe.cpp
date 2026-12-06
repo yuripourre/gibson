@@ -41,9 +41,10 @@ namespace Gibson
 
         // `device` is the card's resolved sysfs device folder.
         VideoMemory ReadCard(const HostFiles& files, NvidiaMemory& nvidia, std::map<std::string, FdinfoVram>& fdinfos, const std::string& device,
-            const std::string& model)
+            const std::string& model, bool& integrated)
         {
             VideoMemory card;
+            integrated = false;
             const std::string driverLink = files.Link(device + "/driver");
             const std::string driver = driverLink.empty() ? std::string{} : Basename(files.Resolve(driverLink));
             const std::string pdev = Basename(device);
@@ -58,6 +59,9 @@ namespace Gibson
                 }
                 card.total = static_cast<double>(total);
                 card.used = static_cast<double>(std::min(ParseVramBytes(files.Read(usedPath)), total));
+                // amdgpu names the maker of a card's memory chips (mem_info_vram_vendor) only where there are
+                // some; a processor's integrated graphics has a carve-out of system RAM, and no such file.
+                integrated = driver == "amdgpu" && !files.Exists(device + "/mem_info_vram_vendor");
                 card.name = !model.empty() ? model : driver.empty() ? "GPU" : driver;
                 return card;
             }
@@ -130,6 +134,7 @@ namespace Gibson
     {
         sample.gpus.clear();
         std::set<std::string> seen;
+        std::vector<VideoMemory> processorGraphics;
         for (const std::string& name : m_files.List(DrmClass))
         {
             if (!IsDrmCard(name))
@@ -141,11 +146,18 @@ namespace Gibson
             {
                 continue;
             }
-            VideoMemory card = ReadCard(m_files, *m_nvidia, m_fdinfo, device, ModelOf(device, Basename(device)));
+            bool integrated = false;
+            VideoMemory card = ReadCard(m_files, *m_nvidia, m_fdinfo, device, ModelOf(device, Basename(device)), integrated);
             if (card.total > 0)
             {
-                sample.gpus.push_back(std::move(card));
+                (integrated ? processorGraphics : sample.gpus).push_back(std::move(card));
             }
+        }
+        // The processor's own graphics is not counted beside a card of its own; alone, it is the
+        // computer's graphics (a Strix Halo with no other GPU) and stays.
+        if (sample.gpus.empty())
+        {
+            sample.gpus = std::move(processorGraphics);
         }
         // Cards with VRAM, the biggest first (a dedicated card before an integrated
         // one's carve-out), then shared memory.

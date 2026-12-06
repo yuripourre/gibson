@@ -145,7 +145,7 @@ namespace Gibson
         EXPECT_DOUBLE_EQ(sample.gpus[0].used, 40);
     }
 
-    TEST(VideoProbe, ReadsEveryCardTheBiggestFirstNamedFromPciIds)
+    TEST(VideoProbe, ReadsTheCardNamedFromPciIdsAndLeavesOutTheProcessorsIntegratedGraphics)
     {
         // Hunyuan: a Radeon AI PRO R9700 and the Ryzen's integrated GPU, the small one listed first.
         FakeFiles files;
@@ -163,14 +163,30 @@ namespace Gibson
             files.Add(device + "/vendor", "0x1002\n");
             files.Add(device + "/device", std::string(id) + "\n");
             files.AddLink(device + "/driver", "amdgpu");
+            // Only a card with memory of its own says who made it.
+            if (std::string(total) != "2147483648")
+            {
+                files.Add(device + "/mem_info_vram_vendor", "samsung\n");
+            }
         }
         files.Add("/usr/share/hwdata/pci.ids",
             "# comment\n10de  NVIDIA Corporation\n\t13c0  GM204 [GeForce GTX 980]\n"
             "1002  Advanced Micro Devices, Inc. [AMD/ATI]\n\t13c0  Granite Ridge [Radeon 610M]\n\t7551  Navi 48 [Radeon AI PRO R9700]\n");
         const SystemSample sample = ReadWith(VideoProbe{files});
-        ASSERT_EQ(sample.gpus.size(), 2u);
+        // The Ryzen's integrated graphics has no memory vendor: it is not counted beside a card of its own.
+        ASSERT_EQ(sample.gpus.size(), 1u);
         EXPECT_EQ(sample.gpus[0], (VideoMemory{"Radeon AI PRO R9700", 59912192, 32061259776}));
-        EXPECT_EQ(sample.gpus[1], (VideoMemory{"Radeon 610M", 310947840, 2147483648}));
+    }
+
+    TEST(VideoProbe, AnIntegratedGpuAloneIsTheComputersGraphics)
+    {
+        FakeFiles files;
+        files.AddLink("/sys/class/drm/card0/device", "/sys/devices/pci/0000:10:00.0");
+        files.Add("/sys/devices/pci/0000:10:00.0", "");
+        files.Add("/sys/devices/pci/0000:10:00.0/mem_info_vram_total", "2147483648\n");
+        files.Add("/sys/devices/pci/0000:10:00.0/mem_info_vram_used", "1000\n");
+        files.AddLink("/sys/devices/pci/0000:10:00.0/driver", "amdgpu");
+        EXPECT_EQ(ReadWith(VideoProbe{files}).gpus.size(), 1u);
     }
 
     TEST(VideoProbe, AnIntelIntegratedGpuIsSharedMemoryAfterTheCardWithVram)
