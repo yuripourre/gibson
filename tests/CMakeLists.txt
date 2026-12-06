@@ -141,7 +141,8 @@ if(NOT WIN32)
     endif()
     target_compile_definitions(gibson_share_tests PRIVATE
         GIBSON_TEST_ATTACH="$<TARGET_FILE:gibson-attach>"
-        GIBSON_TEST_SSH="${CMAKE_CURRENT_SOURCE_DIR}/support/fake-ssh.sh")
+        GIBSON_TEST_SSH="${CMAKE_CURRENT_SOURCE_DIR}/support/fake-ssh.sh"
+        GIBSON_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 endif()
 gibson_tests(gen
     gen/GenCliTest.cpp)

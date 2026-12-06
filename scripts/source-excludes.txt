@@ -1,0 +1,9 @@
+# Folders at the top of the source tree that are not source: build output, history, caches, big outputs.
+# One name per line; "*" matches. Read by remote-update.sh (rsync); the tar commands in
+# src/share/UpdateCommands.cpp and scripts/gibson-update carry the same list, and a test keeps them equal.
+build
+build-*
+.git
+.cache
+dist
+gibson-out

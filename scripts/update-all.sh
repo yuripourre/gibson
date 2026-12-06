@@ -177,7 +177,8 @@ elif systemctl --user is-active --quiet gibson-headless.service 2>/dev/null; the
 elif command -v launchctl >/dev/null 2>&1 && launchctl list 2>/dev/null | grep -q gibson-headless; then echo "running=headless"
 else echo "running=none"; fi
 if [ "$(id -u)" = 0 ]; then echo "root=yes"; elif sudo -n true 2>/dev/null; then echo "root=sudo"; else echo "root=no"; fi
-echo "attached_jobs=$(pgrep -fc "gibson-gen attach" 2>/dev/null || echo 0)"
+# [g]: so the probe itself does not match its own pattern
+echo "attached_jobs=$(pgrep -fc "[g]ibson-gen attach" 2>/dev/null || echo 0)"
 '
 
 # probe <user> <host> <port> -> sets P_* variables; returns 1 (and P_error) when ssh does not get in.

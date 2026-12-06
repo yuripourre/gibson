@@ -8,9 +8,9 @@ namespace Gibson
 {
     namespace
     {
-        const std::string Me(FingerprintChars, '5');
-        const std::string Low(FingerprintChars, '1');
-        const std::string High(FingerprintChars, '9');
+        const std::string Me(PeerIdChars, '5');
+        const std::string Low(PeerIdChars, '1');
+        const std::string High(PeerIdChars, '9');
         constexpr uint32_t Address = 0xC0A80164;
 
         Beacon BeaconFrom(const std::string& fingerprint, const std::string& name = "ana")
@@ -224,7 +224,7 @@ namespace Gibson
     {
         PeerTable table = PairedTable();
         table.OnBeacon(BeaconFrom(Low, "zed"), Address, 0);
-        table.OnBeacon(BeaconFrom(std::string(FingerprintChars, '2'), "zed"), Address + 1, 0);
+        table.OnBeacon(BeaconFrom(std::string(PeerIdChars, '2'), "zed"), Address + 1, 0);
         const auto views = table.Views();
         ASSERT_EQ(views.size(), 3u);
         EXPECT_EQ(views[0].fingerprint, High);

@@ -39,7 +39,7 @@ namespace Gibson
             {
                 KnownPeer peer;
                 peer.fingerprint = group.substr(prefix.size());
-                if (!ValidFingerprint(peer.fingerprint))
+                if (!ValidPeerId(peer.fingerprint))
                 {
                     continue;
                 }
@@ -67,7 +67,7 @@ namespace Gibson
                 g_auto(GStrv) keys = g_key_file_get_keys(file, BlockedGroup, &count, nullptr);
                 for (gsize k = 0; k < count; ++k)
                 {
-                    if (ValidFingerprint(keys[k]))
+                    if (ValidPeerId(keys[k]))
                     {
                         m_blocked.insert(keys[k]);
                     }

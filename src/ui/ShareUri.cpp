@@ -46,7 +46,7 @@ namespace Gibson
             return std::nullopt;
         }
         RunRef ref{rest.substr(0, slash), rest.substr(slash + 1)};
-        if (!ValidFingerprint(ref.fingerprint) || !ValidCommandId(ref.id))
+        if (!ValidPeerId(ref.fingerprint) || !ValidCommandId(ref.id))
         {
             return std::nullopt;
         }
@@ -82,7 +82,7 @@ namespace Gibson
                 return std::nullopt;
             }
         }
-        if (!ValidFingerprint(ref.fingerprint) || !ValidGenWorkerName(ref.worker))
+        if (!ValidPeerId(ref.fingerprint) || !ValidGenWorkerName(ref.worker))
         {
             return std::nullopt;
         }
@@ -107,7 +107,7 @@ namespace Gibson
             return std::nullopt;
         }
         JobRef ref{rest.substr(0, slash), rest.substr(slash + 1)};
-        if (!ValidFingerprint(ref.fingerprint) || !ValidGenJobId(ref.id))
+        if (!ValidPeerId(ref.fingerprint) || !ValidGenJobId(ref.id))
         {
             return std::nullopt;
         }
@@ -156,7 +156,7 @@ namespace Gibson
         const size_t slash = rest.find(Slash);
         ShareRef ref;
         ref.fingerprint = rest.substr(0, slash);
-        if (!ValidFingerprint(ref.fingerprint))
+        if (!ValidPeerId(ref.fingerprint))
         {
             return std::nullopt;
         }
@@ -208,7 +208,7 @@ namespace Gibson
             return std::nullopt;
         }
         const std::string fingerprint = uri.substr(std::strlen(ShowScheme));
-        if (!ValidFingerprint(fingerprint))
+        if (!ValidPeerId(fingerprint))
         {
             return std::nullopt;
         }

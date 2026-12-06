@@ -15,7 +15,7 @@ namespace Gibson
 
     void PeerTable::Remember(const KnownPeer& known, double now)
     {
-        if (known.fingerprint == m_self || !ValidFingerprint(known.fingerprint))
+        if (known.fingerprint == m_self || !ValidPeerId(known.fingerprint))
         {
             return;
         }
@@ -387,7 +387,7 @@ namespace Gibson
         {
             if (uses[view.name] > 1)
             {
-                view.name += " " + ShortFingerprint(view.fingerprint);
+                view.name += " " + ShortPeerId(view.fingerprint);
             }
         }
         return views;

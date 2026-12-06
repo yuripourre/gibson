@@ -30,7 +30,7 @@ namespace Gibson
     // a megabyte of newlines would otherwise make a million strings (some 50 MB) of
     // one frame from anyone, paired or not.
     constexpr size_t MaxFrameFields = 16384;
-    constexpr size_t FingerprintChars = 64;
+    constexpr size_t PeerIdChars = 64;
 
     struct Beacon
     {
@@ -103,9 +103,9 @@ namespace Gibson
     // Whether `key` is a mesh's key: 64 lowercase hex digits.
     bool ValidMeshKey(std::string_view key);
 
-    bool ValidFingerprint(std::string_view fingerprint);
+    bool ValidPeerId(std::string_view fingerprint);
     // First chars of a fingerprint, for names that clash.
-    std::string ShortFingerprint(std::string_view fingerprint);
+    std::string ShortPeerId(std::string_view fingerprint);
     // Whether `name` is a plain account name: what ssh may log in as, and nothing it could read as an option.
     bool ValidSshAccount(std::string_view name);
     // Whether `text` can be handed to ssh as the place to dial: an IP address or a host name, plain

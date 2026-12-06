@@ -39,13 +39,13 @@ namespace Gibson
         }
     }
 
-    bool ValidFingerprint(std::string_view fingerprint)
+    bool ValidPeerId(std::string_view fingerprint)
     {
-        return fingerprint.size() == FingerprintChars &&
+        return fingerprint.size() == PeerIdChars &&
                std::all_of(fingerprint.begin(), fingerprint.end(), [](char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); });
     }
 
-    std::string ShortFingerprint(std::string_view fingerprint)
+    std::string ShortPeerId(std::string_view fingerprint)
     {
         return std::string(fingerprint.substr(0, ShortFingerprintChars));
     }
@@ -417,7 +417,7 @@ namespace Gibson
             return std::nullopt;
         }
         const Fields fields = ParseFields(data);
-        if (fields.size() != 6 || fields[0] != std::string(BeaconMagic) + std::to_string(ProtocolVersion) || !ValidFingerprint(fields[1]) ||
+        if (fields.size() != 6 || fields[0] != std::string(BeaconMagic) + std::to_string(ProtocolVersion) || !ValidPeerId(fields[1]) ||
             fields[3].size() != 3)
         {
             return std::nullopt;

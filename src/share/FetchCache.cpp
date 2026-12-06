@@ -78,7 +78,7 @@ namespace Gibson
         }
         char token[32];
         std::snprintf(token, sizeof(token), "%08x%08x", g_random_int(), g_random_int());
-        const std::string folder = m_folder + "/" + ShortFingerprint(fingerprint) + "-" + token;
+        const std::string folder = m_folder + "/" + ShortPeerId(fingerprint) + "-" + token;
         g_mkdir_with_parents(folder.c_str(), FolderMode);
         const std::string path = folder + "/" + name;
         const int fd = open(path.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, FileMode);

@@ -335,7 +335,7 @@ namespace Gibson
         const std::string* address = text("address");
         const auto online = object->find("online");
         const auto port = object->find("port");
-        if (!name || !fingerprint || !ValidFingerprint(*fingerprint) || !address || online == object->end() ||
+        if (!name || !fingerprint || !ValidPeerId(*fingerprint) || !address || online == object->end() ||
             !std::holds_alternative<bool>(online->second) || port == object->end() || !std::holds_alternative<double>(port->second))
         {
             return std::nullopt;

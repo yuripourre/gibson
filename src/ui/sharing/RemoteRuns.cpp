@@ -47,7 +47,7 @@ namespace Gibson
     {
         const std::string computer = SanitizeText(m_peers.NameOf(fingerprint), MaxPeerNameBytes);
         const std::string what = request.command.empty() ? "a terminal" : request.name;
-        const std::string id = "remote-" + ShortFingerprint(fingerprint) + "-" + key;
+        const std::string id = "remote-" + ShortPeerId(fingerprint) + "-" + key;
         m_sessions.Run(fingerprint, id, std::move(request), [this, computer, what](const std::string& reason) {
             m_notifier.Note("Could not run " + SanitizeText(what, MaxNameBytes) + " on " + computer, SanitizeText(reason, MaxNameBytes), {}, nullptr);
         });

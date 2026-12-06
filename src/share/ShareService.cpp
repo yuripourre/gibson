@@ -416,7 +416,7 @@ namespace Gibson
             {
                 const std::string heard = m_table.NameOf(fingerprint);
                 const std::string given = !heard.empty() ? heard : said;
-                const std::string name = given.empty() ? "Computer " + ShortFingerprint(fingerprint) : given;
+                const std::string name = given.empty() ? "Computer " + ShortPeerId(fingerprint) : given;
                 const std::string user = !m_table.UserOf(fingerprint).empty() ? m_table.UserOf(fingerprint) : saidUser;
                 std::string where;
                 uint16_t port = 0;

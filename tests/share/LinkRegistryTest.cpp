@@ -11,8 +11,8 @@ namespace Gibson
 {
     namespace
     {
-        const std::string Low(FingerprintChars, '1');
-        const std::string High(FingerprintChars, '9');
+        const std::string Low(PeerIdChars, '1');
+        const std::string High(PeerIdChars, '9');
 
         std::shared_ptr<ControlLink> Link(bool outgoing)
         {

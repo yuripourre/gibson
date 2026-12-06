@@ -15,7 +15,7 @@ namespace Gibson
 {
     namespace
     {
-        const std::string Id(FingerprintChars, 'c');
+        const std::string Id(PeerIdChars, 'c');
 
         PeerBook Loaded(const std::string& text)
         {
@@ -103,14 +103,14 @@ namespace Gibson
         peer.user = "me";
         peer.port = 2200;
         book.Pair(peer);
-        book.Block(std::string(FingerprintChars, 'd'));
+        book.Block(std::string(PeerIdChars, 'd'));
         ASSERT_TRUE(book.Save());
         PeerBook again(dir / "peers.ini");
         again.Load();
         ASSERT_EQ(again.Paired().size(), 1u);
         EXPECT_EQ(again.Paired()[0].port, 2200);
         EXPECT_EQ(again.Paired()[0].user, "me");
-        EXPECT_TRUE(again.IsBlocked(std::string(FingerprintChars, 'd')));
+        EXPECT_TRUE(again.IsBlocked(std::string(PeerIdChars, 'd')));
         GStatBuf info;
         ASSERT_EQ(g_stat((dir / "peers.ini").c_str(), &info), 0);
         EXPECT_EQ(info.st_mode & 0777, 0600u);
@@ -156,7 +156,7 @@ namespace Gibson
         const std::string b = SecureRandomHex(32);
         EXPECT_EQ(a.size(), 64u);
         EXPECT_NE(a, b);
-        EXPECT_TRUE(ValidFingerprint(a));
+        EXPECT_TRUE(ValidPeerId(a));
     }
 
     TEST(Identity, TheIdFileIsPrivate)

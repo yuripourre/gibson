@@ -35,8 +35,12 @@ source_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/"
 # Checksums, and the receive time as the modification time, so a file that is
 # older than the remote's last build still triggers a rebuild. The anchored
 # excludes keep the remote's own build/ (so builds stay incremental).
-rsync_args=(-rlpzc --no-times --delete -i -e "${ssh_cmd[*]}"
-    --exclude=/build/ --exclude=/.cache/ --exclude=/.git/)
+rsync_args=(-rlpzc --no-times --delete -i -e "${ssh_cmd[*]}")
+# What is not source is listed once, in source-excludes.txt (anchored to the top folder).
+while IFS= read -r name; do
+    case "$name" in '' | '#'*) continue ;; esac
+    rsync_args+=("--exclude=/$name/")
+done < "$source_dir/scripts/source-excludes.txt"
 
 echo "==> Source: $source_dir"
 echo "==> Target: $remote:$remote_dir"

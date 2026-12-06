@@ -245,7 +245,7 @@ namespace Gibson
         {
             return nullptr;
         }
-        if (!channel->ReadFrame(hello) || hello.size() < 2 || hello.size() > 4 || hello[0] != IdVerb || !ValidFingerprint(hello[1]))
+        if (!channel->ReadFrame(hello) || hello.size() < 2 || hello.size() > 4 || hello[0] != IdVerb || !ValidPeerId(hello[1]))
         {
             return nullptr;
         }
@@ -287,7 +287,7 @@ namespace Gibson
         channel->SetTimeout(HandshakeTimeoutSeconds * 2);
         Fields reply;
         if (!channel->WriteFrame(Hello(identity)) || !channel->ReadFrame(reply) || reply.size() < 2 || reply.size() > 4 || reply[0] != IdVerb ||
-            !ValidFingerprint(reply[1]))
+            !ValidPeerId(reply[1]))
         {
             error = DescribeSshFailure(raw->Diagnose(), target);
             return nullptr;

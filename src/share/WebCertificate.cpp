@@ -111,7 +111,7 @@ namespace Gibson
             return false;
         }
         m_fingerprint = FingerprintOf(m_certificate);
-        return ValidFingerprint(m_fingerprint);
+        return ValidPeerId(m_fingerprint);
     }
 
     bool WebCertificate::LoadOrCreate(const std::string& folder)
@@ -146,6 +146,6 @@ namespace Gibson
             return false;
         }
         m_fingerprint = FingerprintOf(m_certificate);
-        return ValidFingerprint(m_fingerprint);
+        return ValidPeerId(m_fingerprint);
     }
 }

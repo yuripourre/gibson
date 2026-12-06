@@ -30,6 +30,6 @@ namespace Gibson
         PeerDirectory directory;
         directory.Set({Peer("aaaaaaaaaaaaaaaaaaaaaaaa", "Laptop")});
         EXPECT_EQ(directory.NameOf("aaaaaaaaaaaaaaaaaaaaaaaa"), "Laptop");
-        EXPECT_EQ(directory.NameOf("bbbbbbbbbbbbbbbbbbbbbbbb"), ShortFingerprint("bbbbbbbbbbbbbbbbbbbbbbbb"));
+        EXPECT_EQ(directory.NameOf("bbbbbbbbbbbbbbbbbbbbbbbb"), ShortPeerId("bbbbbbbbbbbbbbbbbbbbbbbb"));
     }
 }

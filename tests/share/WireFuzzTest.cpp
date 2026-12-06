@@ -57,7 +57,7 @@ namespace Gibson
     {
         std::mt19937 random(1);
         Beacon good;
-        good.fingerprint = std::string(FingerprintChars, 'a');
+        good.fingerprint = std::string(PeerIdChars, 'a');
         good.port = 22;
         good.name = "desk";
         good.user = "me";
@@ -67,7 +67,7 @@ namespace Gibson
             (void)ParseBeacon(RandomBytes(random, random() % (MaxBeaconBytes + 64)));
             if (const auto parsed = ParseBeacon(Bent(random, encoded)))
             {
-                EXPECT_TRUE(ValidFingerprint(parsed->fingerprint));
+                EXPECT_TRUE(ValidPeerId(parsed->fingerprint));
                 EXPECT_LE(parsed->name.size(), MaxBeaconBytes);
             }
         }

@@ -60,9 +60,21 @@ AGENT_LOG   = $(HOME)/Library/Logs/gibson-headless.log
 # The launchd domain: the login session's, or the user's own over SSH with nobody logged in.
 AGENT_DOMAIN = $$(launchctl print gui/$$(id -u) >/dev/null 2>&1 && echo gui/$$(id -u) || echo user/$$(id -u))
 
-.PHONY: all deps-check configure build test test-slow test-asan dev install install-files install-headless --headless reload remote-update update-all vps-install macos-cross rpi-cross live uninstall clean
+.PHONY: all deps-check configure build test test-slow test-asan dev install install-files install-headless --headless reload remote-update update-all vps-install lint help macos-cross rpi-cross live uninstall clean
 
 all: build
+
+# `make help`: what the targets are for.
+help:
+	@echo "build, test, test-slow (VMs), test-asan, dev, install, reload, remote-update, update-all, vps-install, lint, clean"
+	@echo "Targets and what they need are described in README.md (Building, Updating, Tests)."
+
+# Syntax-checks every shell script, and runs shellcheck over them when it is installed.
+lint:
+	@files=`ls scripts/*.sh scripts/gibson-run scripts/gen-dispatch 2>/dev/null; find tests -name '*.sh'; echo install.sh`; \
+	for f in $$files; do [ -f "$$f" ] || continue; head -1 "$$f" | grep -q 'bash\|sh$$' || continue; \
+		bash -n "$$f" || exit 1; done; echo "bash -n: ok"; \
+	if command -v shellcheck >/dev/null 2>&1; then shellcheck -x $$files; else echo "shellcheck is not installed: only the syntax was checked"; fi
 
 # MSYS2 (MINGW/MSYS) is the Windows build. gio-unix and PipeWire stay on Linux.
 deps-check:

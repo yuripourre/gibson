@@ -41,7 +41,7 @@ namespace Gibson
         ASSERT_TRUE(first.LoadOrCreate(folder / "id"));
         ASSERT_TRUE(second.LoadOrCreate(folder / "id"));
         EXPECT_EQ(first.Fingerprint(), second.Fingerprint());
-        EXPECT_TRUE(ValidFingerprint(first.Fingerprint()));
+        EXPECT_TRUE(ValidPeerId(first.Fingerprint()));
     }
 
     TEST(Identity, DiffersFromOneMachineToTheNext)

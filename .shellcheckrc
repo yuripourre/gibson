@@ -1,0 +1,3 @@
+# Checked by `make lint`. The scripts are bash; they source one another by relative path.
+shell=bash
+external-sources=true

@@ -19,6 +19,6 @@ namespace Gibson
     std::string PeerDirectory::NameOf(const std::string& fingerprint) const
     {
         const PeerView* peer = Find(fingerprint);
-        return peer ? peer->name : ShortFingerprint(fingerprint);
+        return peer ? peer->name : ShortPeerId(fingerprint);
     }
 }

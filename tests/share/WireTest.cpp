@@ -10,8 +10,8 @@ namespace Gibson
 {
     namespace
     {
-        const std::string FingerprintA(FingerprintChars, 'a');
-        const std::string FingerprintB(FingerprintChars, 'b');
+        const std::string FingerprintA(PeerIdChars, 'a');
+        const std::string FingerprintB(PeerIdChars, 'b');
     }
 
     TEST(Beacon, RoundTrips)

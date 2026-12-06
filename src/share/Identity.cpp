@@ -39,7 +39,7 @@ namespace Gibson
                 return {};
             }
             const std::string id = Trimmed(contents);
-            return ValidFingerprint(id) ? id : std::string();
+            return ValidPeerId(id) ? id : std::string();
         }
 
         // The id the certificate of an older Gibson stood for: the SHA-256 of its DER bytes.

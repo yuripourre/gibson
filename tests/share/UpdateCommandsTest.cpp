@@ -3,6 +3,9 @@
 #include "TempDir.h"
 
 #include <gtest/gtest.h>
+#include <iterator>
+#include <set>
+#include <fstream>
 
 #include <algorithm>
 
@@ -17,6 +20,39 @@ namespace Gibson
         EXPECT_FALSE(IsSourceTree(home.Path()));
         home.MakeFile("Makefile", "all:");
         EXPECT_TRUE(IsSourceTree(home.Path()));
+    }
+
+    // scripts/source-excludes.txt is the one list; the tar commands here and in scripts/gibson-update repeat it.
+    TEST(UpdateCommands, EveryPlaceThatArchivesTheSourceLeavesOutWhatTheListSays)
+    {
+        std::ifstream list(std::string(GIBSON_SOURCE_DIR) + "/scripts/source-excludes.txt");
+        ASSERT_TRUE(list.good());
+        std::set<std::string> names;
+        for (std::string line; std::getline(list, line);)
+        {
+            if (!line.empty() && line[0] != '#')
+            {
+                names.insert("--exclude=./" + line);
+            }
+        }
+        ASSERT_FALSE(names.empty());
+        std::set<std::string> inCode;
+        for (const std::string& part : ArchiveCommand("/src", "/tmp/a.tar.gz"))
+        {
+            if (part.rfind("--exclude=", 0) == 0)
+            {
+                inCode.insert(part);
+            }
+        }
+        EXPECT_EQ(inCode, names);
+        std::ifstream script(std::string(GIBSON_SOURCE_DIR) + "/scripts/gibson-update");
+        const std::string text((std::istreambuf_iterator<char>(script)), std::istreambuf_iterator<char>());
+        std::set<std::string> inScript;
+        for (size_t at = text.find("\"--exclude="); at != std::string::npos; at = text.find("\"--exclude=", at + 1))
+        {
+            inScript.insert(text.substr(at + 1, text.find('"', at + 1) - at - 1));
+        }
+        EXPECT_EQ(inScript, names);
     }
 
     TEST(UpdateCommands, TheArchiveLeavesOutTheBuildHistoryAndCaches)

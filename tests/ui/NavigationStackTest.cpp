@@ -13,11 +13,11 @@ namespace Gibson
         const Folder WorldFolder{"gibson:world", "World"};
         constexpr const char* Home = "/home/me";
         // A valid fingerprint: lowercase hex of the full length.
-        const std::string Fingerprint(FingerprintChars, 'a');
+        const std::string Fingerprint(PeerIdChars, 'a');
 
         NavigationStack Stack()
         {
-            NavigationStack stack{Home, [](const std::string& fingerprint) { return "Laptop-" + ShortFingerprint(fingerprint); }};
+            NavigationStack stack{Home, [](const std::string& fingerprint) { return "Laptop-" + ShortPeerId(fingerprint); }};
             stack.Reset(WorldFolder);
             return stack;
         }
@@ -71,7 +71,7 @@ namespace Gibson
         NavigationStack stack = Stack();
         const std::vector<Folder> peer = stack.PeerStackFor(MakeShareUri(Fingerprint, "docs/notes"));
         ASSERT_EQ(peer.size(), 4u);
-        EXPECT_EQ(peer[1].name, "Laptop-" + ShortFingerprint(Fingerprint));
+        EXPECT_EQ(peer[1].name, "Laptop-" + ShortPeerId(Fingerprint));
         EXPECT_EQ(peer[2].name, "docs");
         EXPECT_EQ(peer[3].name, "notes");
         stack.Set(peer);
