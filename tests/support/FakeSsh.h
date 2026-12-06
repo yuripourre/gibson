@@ -10,7 +10,9 @@
 #include <atomic>
 #include <cstdint>
 #include <cstdlib>
+#include <filesystem>
 #include <string>
+#include <system_error>
 
 namespace Gibson::TestSupport
 {
@@ -19,7 +21,17 @@ namespace Gibson::TestSupport
     {
         static const std::string folder = [] {
             g_autofree char* path = g_dir_make_tmp("gibson-ssh-XXXXXX", nullptr);
-            return std::string(path != nullptr ? path : "/tmp");
+            std::string made = path != nullptr ? path : "/tmp";
+            // Only the folder this run made: it holds nothing but sockets, and is not left behind.
+            if (path != nullptr)
+            {
+                static const std::string toRemove = made;
+                std::atexit([] {
+                    std::error_code ignored;
+                    std::filesystem::remove_all(toRemove, ignored);
+                });
+            }
+            return made;
         }();
         return folder;
     }

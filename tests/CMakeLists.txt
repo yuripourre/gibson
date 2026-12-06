@@ -127,7 +127,7 @@ if(NOT WIN32)
     if(GIBSON_SSHD AND TARGET gibson-headless AND TARGET gibson-gen)
         add_test(NAME RealSsh.TwoGibsonsPairOverSshd
             COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/support/real-ssh.sh $<TARGET_FILE_DIR:gibson-headless> ${GIBSON_SSHD})
-        set_tests_properties(RealSsh.TwoGibsonsPairOverSshd PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120)
+        set_tests_properties(RealSsh.TwoGibsonsPairOverSshd PROPERTIES LABELS integration SKIP_RETURN_CODE 77 TIMEOUT 120)
         add_dependencies(gibson_share_tests gibson-headless gibson-gen)
     endif()
     target_compile_definitions(gibson_share_tests PRIVATE

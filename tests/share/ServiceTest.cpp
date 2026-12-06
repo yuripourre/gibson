@@ -20,7 +20,7 @@ namespace Gibson
 {
     namespace
     {
-        constexpr int WaitMs = 15000;
+        constexpr int WaitMs = TestSupport::EventuallyMs;
 
         // This run's discovery port: a free one, the same for every machine in
         // it, so runs side by side (ctest -j) and a running Gibson stay apart.
@@ -197,7 +197,7 @@ namespace Gibson
         Machine a, b;
         ASSERT_TRUE(a.service->Start());
         ASSERT_TRUE(b.service->Start());
-        ASSERT_TRUE(TestSupport::RunUntil([&] { return a.Other() && b.Other(); }, WaitMs));
+        ASSERT_EVENTUALLY([&] { return a.Other() && b.Other(); });
         EXPECT_EQ(a.Other()->fingerprint, b.service->Fingerprint());
         EXPECT_EQ(a.Other()->state, PeerState::Unpaired);
         EXPECT_FALSE(a.Other()->paired);
@@ -220,7 +220,7 @@ namespace Gibson
         Machine a, b;
         ASSERT_TRUE(a.service->Start());
         ASSERT_TRUE(b.service->Start());
-        ASSERT_TRUE(TestSupport::RunUntil([&] { return a.Other() && b.Other(); }, WaitMs));
+        ASSERT_EVENTUALLY([&] { return a.Other() && b.Other(); });
         // ssh that always refuses: no key, no login.
         const std::string fake = g_getenv("GIBSON_SSH");
         g_setenv("GIBSON_SSH", "false", TRUE);
@@ -245,13 +245,13 @@ namespace Gibson
         Machine a, b;
         ASSERT_TRUE(a.service->Start());
         ASSERT_TRUE(b.service->Start());
-        ASSERT_TRUE(TestSupport::RunUntil([&] { return a.Other() && b.Other(); }, WaitMs));
+        ASSERT_EVENTUALLY([&] { return a.Other() && b.Other(); });
         bool listed = false, ok = true;
         a.service->List(b.service->Fingerprint(), "", [&](RemoteListing listing) {
             listed = true;
             ok = listing.ok;
         });
-        EXPECT_TRUE(TestSupport::RunUntil([&] { return listed; }, WaitMs));
+        EXPECT_EVENTUALLY([&] { return listed; });
         EXPECT_FALSE(ok);
     }
 
@@ -269,7 +269,7 @@ namespace Gibson
             listing = std::move(result);
             listed = true;
         });
-        ASSERT_TRUE(TestSupport::RunUntil([&] { return listed; }, WaitMs));
+        ASSERT_EVENTUALLY([&] { return listed; });
         ASSERT_TRUE(listing.ok) << listing.error;
         std::vector<std::string> names;
         for (const RemoteItem& item : listing.items)
@@ -286,7 +286,7 @@ namespace Gibson
             fetchOk = ok;
             path = result;
         });
-        ASSERT_TRUE(TestSupport::RunUntil([&] { return fetched; }, WaitMs));
+        ASSERT_EVENTUALLY([&] { return fetched; });
         ASSERT_TRUE(fetchOk) << path;
         g_autofree char* contents = nullptr;
         ASSERT_TRUE(g_file_get_contents(path.c_str(), &contents, nullptr, nullptr));
@@ -308,12 +308,12 @@ namespace Gibson
         SendProgress last;
         pair.a.service->Send(pair.b.service->Fingerprint(), {pair.a.home / "one.txt", pair.a.home / "trip"},
             [&](const SendProgress& progress) { last = progress; });
-        ASSERT_TRUE(TestSupport::RunUntil([&] { return last.finished; }, WaitMs));
+        ASSERT_EVENTUALLY([&] { return last.finished; });
         ASSERT_TRUE(last.ok) << last.error;
         const std::string sender = ShareFs::SafeFolderName(pair.a.service->SelfName(), pair.a.service->Fingerprint());
         EXPECT_TRUE(g_file_test((pair.b.home / ("share/Received/" + sender + "/one.txt")).c_str(), G_FILE_TEST_IS_REGULAR));
         EXPECT_TRUE(g_file_test((pair.b.home / ("share/Received/" + sender + "/trip/day1/p.txt")).c_str(), G_FILE_TEST_IS_REGULAR));
-        ASSERT_TRUE(TestSupport::RunUntil([&] { return !pair.b.receivedFrom.empty(); }, WaitMs));
+        ASSERT_EVENTUALLY([&] { return !pair.b.receivedFrom.empty(); });
         EXPECT_NE(pair.b.receivedFrom[0].find(":2"), std::string::npos);
 
         // What was received is not served back to others.
@@ -323,7 +323,7 @@ namespace Gibson
             again = std::move(result);
             listedAgain = true;
         });
-        ASSERT_TRUE(TestSupport::RunUntil([&] { return listedAgain; }, WaitMs));
+        ASSERT_EVENTUALLY([&] { return listedAgain; });
         for (const RemoteItem& item : again.items)
         {
             EXPECT_NE(item.name, ReceivedFolder);
@@ -378,7 +378,7 @@ namespace Gibson
         const std::string sender = ShareFs::SafeFolderName(pair.a.service->SelfName(), pair.a.service->Fingerprint());
         EXPECT_TRUE(g_file_test((pair.b.home / ("share/Received/" + sender + "/small2.txt")).c_str(), G_FILE_TEST_IS_REGULAR));
         // The door goes quiet once the line is empty.
-        ASSERT_TRUE(TestSupport::RunUntil([&] { return pair.a.Other() && pair.a.Other()->progress < 0 && pair.a.Other()->queued == 0; }, WaitMs));
+        ASSERT_EVENTUALLY([&] { return pair.a.Other() && pair.a.Other()->progress < 0 && pair.a.Other()->queued == 0; });
     }
 
     TEST(Service, ADropWithNothingToSendDoesNotDisturbTheLine)
@@ -391,7 +391,7 @@ namespace Gibson
         const std::string target = pair.b.service->Fingerprint();
         pair.a.service->Send(target, {pair.a.home / "ok.txt"}, [&](const SendProgress& p) { finished.push_back(p); });
         pair.a.service->Send(target, {pair.a.home / ".dot"}, [&](const SendProgress& p) { finished.push_back(p); });
-        ASSERT_TRUE(TestSupport::RunUntil([&] { return finished.size() == 2; }, WaitMs));
+        ASSERT_EVENTUALLY([&] { return finished.size() == 2; });
         const auto good = std::find_if(finished.begin(), finished.end(), [](const SendProgress& p) { return p.ok; });
         const auto bad = std::find_if(finished.begin(), finished.end(), [](const SendProgress& p) { return !p.ok; });
         ASSERT_NE(good, finished.end());
@@ -410,11 +410,11 @@ namespace Gibson
         const std::string target = pair.b.service->Fingerprint();
         pair.a.service->Send(target, {pair.a.home / "big.bin"}, [&](const SendProgress& p) { finished.push_back(p); });
         pair.a.service->Send(target, {pair.a.home / "next.txt"}, [&](const SendProgress& p) { finished.push_back(p); });
-        ASSERT_TRUE(TestSupport::RunUntil([&] { return pair.a.Other() && pair.a.Other()->progress >= 0; }, WaitMs));
+        ASSERT_EVENTUALLY([&] { return pair.a.Other() && pair.a.Other()->progress >= 0; });
         pair.b.service->SayGoodbye(false);
         ASSERT_TRUE(TestSupport::RunUntil([&] { return finished.size() == 2; }, WaitMs * 2));
         EXPECT_TRUE(finished.back().queueDone);
-        ASSERT_TRUE(TestSupport::RunUntil([&] { return !pair.a.Other() || pair.a.Other()->progress < 0; }, WaitMs));
+        ASSERT_EVENTUALLY([&] { return !pair.a.Other() || pair.a.Other()->progress < 0; });
     }
 
     TEST(Service, StatsFlowOnlyToWatchers)
@@ -433,17 +433,17 @@ namespace Gibson
         EXPECT_FALSE(pair.a.Other()->stats.known);
 
         pair.a.service->SetWatching(true);
-        ASSERT_TRUE(TestSupport::RunUntil([&] { return pair.a.Other()->stats.known; }, WaitMs));
+        ASSERT_EVENTUALLY([&] { return pair.a.Other()->stats.known; });
         EXPECT_EQ(pair.a.Other()->stats.cpuPercent, 35);
         EXPECT_EQ(pair.a.Other()->stats.disks.size(), 1u);
         EXPECT_TRUE(pair.b.service->BeingWatched());
 
         stats.cpuPercent = 60;
         pair.b.service->SetLocalStats(stats);
-        ASSERT_TRUE(TestSupport::RunUntil([&] { return pair.a.Other()->stats.cpuPercent == 60; }, WaitMs));
+        ASSERT_EVENTUALLY([&] { return pair.a.Other()->stats.cpuPercent == 60; });
 
         pair.a.service->SetWatching(false);
-        ASSERT_TRUE(TestSupport::RunUntil([&] { return !pair.b.service->BeingWatched(); }, WaitMs));
+        ASSERT_EVENTUALLY([&] { return !pair.b.service->BeingWatched(); });
     }
 
     TEST(Service, PortNamesReachWatchers)
@@ -453,11 +453,11 @@ namespace Gibson
         // Set before anyone watches: it comes with the subscription.
         pair.b.service->SetLocalPortNames({{48577, "hermes", "hermes"}});
         pair.a.service->SetWatching(true);
-        ASSERT_TRUE(TestSupport::RunUntil([&] { return pair.a.Other() && pair.a.Other()->portNames.size() == 1; }, WaitMs));
+        ASSERT_EVENTUALLY([&] { return pair.a.Other() && pair.a.Other()->portNames.size() == 1; });
         EXPECT_EQ(pair.a.Other()->portNames[0], (PeerPortName{48577, "hermes", "hermes"}));
         // And when it changes.
         pair.b.service->SetLocalPortNames({{41389, "", "claude"}, {48577, "hermes", "hermes"}});
-        ASSERT_TRUE(TestSupport::RunUntil([&] { return pair.a.Other()->portNames.size() == 2; }, WaitMs));
+        ASSERT_EVENTUALLY([&] { return pair.a.Other()->portNames.size() == 2; });
         EXPECT_EQ(pair.a.Other()->portNames[0].process, "claude");
     }
 
@@ -467,10 +467,10 @@ namespace Gibson
         ASSERT_TRUE(pair.Pair());
         pair.b.service->SetLocalWebPort(47616);
         pair.a.service->SetWatching(true);
-        ASSERT_TRUE(TestSupport::RunUntil([&] { return pair.a.Other() && pair.a.Other()->webPort == 47616; }, WaitMs));
+        ASSERT_EVENTUALLY([&] { return pair.a.Other() && pair.a.Other()->webPort == 47616; });
         // Turned off, it says so, and the other computer forgets it.
         pair.b.service->SetLocalWebPort(0);
-        ASSERT_TRUE(TestSupport::RunUntil([&] { return pair.a.Other()->webPort == 0; }, WaitMs));
+        ASSERT_EVENTUALLY([&] { return pair.a.Other()->webPort == 0; });
     }
 
     TEST(Service, TheCpuTemperatureReachesWatchersAndComesWithTheSubscription)
@@ -480,9 +480,9 @@ namespace Gibson
         // Told before anyone watches: it comes when they start.
         pair.b.service->SetLocalCpuTemp(70);
         pair.a.service->SetWatching(true);
-        ASSERT_TRUE(TestSupport::RunUntil([&] { return pair.a.Other() && pair.a.Other()->celsius == 70; }, WaitMs));
+        ASSERT_EVENTUALLY([&] { return pair.a.Other() && pair.a.Other()->celsius == 70; });
         pair.b.service->SetLocalCpuTemp(55);
-        ASSERT_TRUE(TestSupport::RunUntil([&] { return pair.a.Other()->celsius == 55; }, WaitMs));
+        ASSERT_EVENTUALLY([&] { return pair.a.Other()->celsius == 55; });
     }
 
     TEST(Service, ThePrismModelReachesWatchersAndItsMeshIsServedAlone)
@@ -496,7 +496,7 @@ namespace Gibson
         // Set before anyone watches: it comes with the subscription.
         pair.b.service->SetLocalPrismModel(key);
         pair.a.service->SetWatching(true);
-        ASSERT_TRUE(TestSupport::RunUntil([&] { return pair.a.Other() && pair.a.Other()->prismModel == key; }, WaitMs));
+        ASSERT_EVENTUALLY([&] { return pair.a.Other() && pair.a.Other()->prismModel == key; });
 
         bool done = false;
         bool ok = false;
@@ -506,7 +506,7 @@ namespace Gibson
             got = std::move(bytes);
             done = true;
         });
-        ASSERT_TRUE(TestSupport::RunUntil([&] { return done; }, WaitMs));
+        ASSERT_EVENTUALLY([&] { return done; });
         EXPECT_TRUE(ok);
         EXPECT_EQ(got, mesh);
 
@@ -518,13 +518,13 @@ namespace Gibson
             error = why;
             done = true;
         });
-        ASSERT_TRUE(TestSupport::RunUntil([&] { return done; }, WaitMs));
+        ASSERT_EVENTUALLY([&] { return done; });
         EXPECT_FALSE(ok);
         EXPECT_NE(error.find("not on its prism"), std::string::npos);
 
         // Back to plain: watchers forget it.
         pair.b.service->SetLocalPrismModel("");
-        ASSERT_TRUE(TestSupport::RunUntil([&] { return pair.a.Other()->prismModel.empty(); }, WaitMs));
+        ASSERT_EVENTUALLY([&] { return pair.a.Other()->prismModel.empty(); });
     }
 
     TEST(Service, APrismIsSetOnlyWhereRemoteCommandsAreOn)
@@ -540,7 +540,7 @@ namespace Gibson
                 result = {ok, error};
                 done = true;
             });
-            EXPECT_TRUE(TestSupport::RunUntil([&] { return done; }, WaitMs));
+            EXPECT_EVENTUALLY([&] { return done; });
             return result;
         };
 
@@ -552,7 +552,7 @@ namespace Gibson
 
         pair.b.service->SetRemoteCommands(true);
         EXPECT_TRUE(set(key, mesh).first);
-        ASSERT_TRUE(TestSupport::RunUntil([&] { return pair.b.prismSets.size() == 1; }, WaitMs));
+        ASSERT_EVENTUALLY([&] { return pair.b.prismSets.size() == 1; });
         EXPECT_NE(pair.b.prismSets[0].find(":" + key + ":7"), std::string::npos);
 
         // Bytes that are not what the key names are refused there.
@@ -564,7 +564,7 @@ namespace Gibson
 
         // And back to plain.
         EXPECT_TRUE(set("", {}).first);
-        ASSERT_TRUE(TestSupport::RunUntil([&] { return pair.b.prismSets.size() == 2; }, WaitMs));
+        ASSERT_EVENTUALLY([&] { return pair.b.prismSets.size() == 2; });
         EXPECT_NE(pair.b.prismSets[1].find("::0"), std::string::npos);
     }
 
@@ -573,7 +573,7 @@ namespace Gibson
         PairedPair pair;
         ASSERT_TRUE(pair.Pair());
         pair.b.service->SayGoodbye(false);
-        ASSERT_TRUE(TestSupport::RunUntil([&] { return Sees(pair.a, PeerState::Off); }, WaitMs));
+        ASSERT_EVENTUALLY([&] { return Sees(pair.a, PeerState::Off); });
         pair.b.service.reset();
         TestSupport::RunUntil([] { return false; }, 500);
         // Still off, in its place, even after its connection closed.
@@ -586,7 +586,7 @@ namespace Gibson
         PairedPair pair;
         ASSERT_TRUE(pair.Pair());
         pair.b.service->SayGoodbye(true);
-        ASSERT_TRUE(TestSupport::RunUntil([&] { return Sees(pair.a, PeerState::Asleep); }, WaitMs));
+        ASSERT_EVENTUALLY([&] { return Sees(pair.a, PeerState::Asleep); });
     }
 
     TEST(Service, ForgettingMakesTheOtherAStrangerAgain)
@@ -609,14 +609,14 @@ namespace Gibson
         Machine a, b;
         ASSERT_TRUE(a.service->Start());
         ASSERT_TRUE(b.service->Start());
-        ASSERT_TRUE(TestSupport::RunUntil([&] { return a.Other() && b.Other(); }, WaitMs));
+        ASSERT_EVENTUALLY([&] { return a.Other() && b.Other(); });
         b.service->Block(a.service->Fingerprint());
         bool finished = false, accepted = true;
         a.service->Pair(b.service->Fingerprint(), [&](const PairProgress& progress) {
             finished = progress.finished;
             accepted = progress.accepted;
         });
-        ASSERT_TRUE(TestSupport::RunUntil([&] { return finished; }, WaitMs));
+        ASSERT_EVENTUALLY([&] { return finished; });
         EXPECT_FALSE(accepted);
         EXPECT_FALSE(a.Other()->paired);
         EXPECT_FALSE(b.Other()->paired);
@@ -633,7 +633,7 @@ namespace Gibson
             finished = progress.finished;
             accepted = progress.accepted;
         });
-        ASSERT_TRUE(TestSupport::RunUntil([&] { return finished; }, WaitMs));
+        ASSERT_EVENTUALLY([&] { return finished; });
         EXPECT_TRUE(accepted);
         EXPECT_TRUE(pair.a.Other()->paired);
     }
@@ -665,20 +665,20 @@ namespace Gibson
             ASSERT_TRUE(a.service->Start());
             ASSERT_TRUE(b->Start());
             fingerprintB = b->Fingerprint();
-            ASSERT_TRUE(TestSupport::RunUntil([&] { return a.Other() != nullptr; }, WaitMs));
+            ASSERT_EVENTUALLY([&] { return a.Other() != nullptr; });
             bool finished = false;
             a.service->Pair(fingerprintB, [&](const PairProgress& progress) {
                 finished = progress.finished;
             });
-            ASSERT_TRUE(TestSupport::RunUntil([&] { return finished && Sees(a, PeerState::Online); }, WaitMs));
+            ASSERT_EVENTUALLY([&] { return finished && Sees(a, PeerState::Online); });
             b.reset();
-            ASSERT_TRUE(TestSupport::RunUntil([&] { return Sees(a, PeerState::Off); }, WaitMs));
+            ASSERT_EVENTUALLY([&] { return Sees(a, PeerState::Off); });
 
             // It comes back with the same identity and is online again, with no new pairing.
             auto again = make(&bPeers);
             ASSERT_TRUE(again->Start());
             EXPECT_EQ(again->Fingerprint(), fingerprintB);
-            ASSERT_TRUE(TestSupport::RunUntil([&] { return Sees(a, PeerState::Online); }, WaitMs));
+            ASSERT_EVENTUALLY([&] { return Sees(a, PeerState::Online); });
             EXPECT_TRUE(a.Other()->paired);
         }
     }
@@ -725,7 +725,7 @@ namespace Gibson
         b.service->Protocol().bulk.Add(std::make_unique<EchoHandler>());
         ASSERT_TRUE(a.service->Start());
         ASSERT_TRUE(b.service->Start());
-        ASSERT_TRUE(TestSupport::RunUntil([&] { return a.Other() && b.Other(); }, WaitMs));
+        ASSERT_EVENTUALLY([&] { return a.Other() && b.Other(); });
 
         // Nobody paired anything: the login is the trust.
         Fields reply;
@@ -836,11 +836,11 @@ namespace Gibson
         request.name = "greet";
         request.command = "echo hello-from-b; exit 3";
         transcript.Start(pair.a, pair.b, request);
-        ASSERT_TRUE(TestSupport::RunUntil([&] { return transcript.finished.load(); }, WaitMs));
+        ASSERT_EVENTUALLY([&] { return transcript.finished.load(); });
         EXPECT_TRUE(transcript.exited);
         EXPECT_EQ(transcript.code, 3);
         EXPECT_NE(transcript.output.find("hello-from-b"), std::string::npos);
-        ASSERT_TRUE(TestSupport::RunUntil([&] { return !pair.b.remoteRuns.empty(); }, WaitMs));
+        ASSERT_EVENTUALLY([&] { return !pair.b.remoteRuns.empty(); });
         EXPECT_NE(pair.b.remoteRuns[0].find(":greet"), std::string::npos);
     }
 
@@ -853,7 +853,7 @@ namespace Gibson
         request.name = "cat";
         request.command = "read line; echo got:$line; stty size";
         transcript.Start(pair.a, pair.b, request);
-        ASSERT_TRUE(TestSupport::RunUntil([&] { return transcript.opened; }, WaitMs));
+        ASSERT_EVENTUALLY([&] { return transcript.opened; });
         ASSERT_TRUE(transcript.stream);
         ExecInput size;
         size.kind = ExecInput::Kind::Size;
@@ -863,7 +863,7 @@ namespace Gibson
         typed.kind = ExecInput::Kind::Data;
         typed.data = "ping\n";
         ASSERT_TRUE(transcript.stream->Write(typed));
-        ASSERT_TRUE(TestSupport::RunUntil([&] { return transcript.finished.load(); }, WaitMs));
+        ASSERT_EVENTUALLY([&] { return transcript.finished.load(); });
         EXPECT_NE(transcript.output.find("got:ping"), std::string::npos);
         EXPECT_NE(transcript.output.find("30 100"), std::string::npos) << transcript.output;
         EXPECT_EQ(transcript.code, 0);
@@ -880,7 +880,7 @@ namespace Gibson
         // Every byte value, Ctrl+C and Ctrl+D among them, as hex: a terminal would have eaten them.
         request.command = "od -An -v -tx1 | tr -d ' \\n'; echo oops >&2; exit 4";
         transcript.Start(pair.a, pair.b, request);
-        ASSERT_TRUE(TestSupport::RunUntil([&] { return transcript.opened; }, WaitMs));
+        ASSERT_EVENTUALLY([&] { return transcript.opened; });
         ASSERT_TRUE(transcript.stream);
         std::string bytes;
         std::string hex;
@@ -898,7 +898,7 @@ namespace Gibson
         ExecInput end;
         end.kind = ExecInput::Kind::EndOfInput;
         ASSERT_TRUE(transcript.stream->Write(end));
-        ASSERT_TRUE(TestSupport::RunUntil([&] { return transcript.finished.load(); }, WaitMs));
+        ASSERT_EVENTUALLY([&] { return transcript.finished.load(); });
         EXPECT_EQ(transcript.output, hex);
         EXPECT_EQ(transcript.errors, "oops\n");
         EXPECT_EQ(transcript.code, 4);
@@ -915,7 +915,7 @@ namespace Gibson
         // It reads one byte and closes its input: what is sent after is dropped, and it goes on.
         request.command = "head -c 1; exec 0<&-; sleep 0.3; echo done";
         transcript.Start(pair.a, pair.b, request);
-        ASSERT_TRUE(TestSupport::RunUntil([&] { return transcript.opened; }, WaitMs));
+        ASSERT_EVENTUALLY([&] { return transcript.opened; });
         ASSERT_TRUE(transcript.stream);
         // A megabyte, past any pipe's buffer, in chunks as gibson-exec sends them.
         ExecInput data;
@@ -928,7 +928,7 @@ namespace Gibson
         ExecInput end;
         end.kind = ExecInput::Kind::EndOfInput;
         transcript.stream->Write(end);
-        ASSERT_TRUE(TestSupport::RunUntil([&] { return transcript.finished.load(); }, WaitMs));
+        ASSERT_EVENTUALLY([&] { return transcript.finished.load(); });
         EXPECT_EQ(transcript.output, "xdone\n");
         EXPECT_EQ(transcript.code, 0);
     }
@@ -944,7 +944,7 @@ namespace Gibson
         request.name = "loop";
         request.command = "while true; do touch '" + marker + "'; sleep 0.1; done";
         transcript.Start(pair.a, pair.b, request);
-        ASSERT_TRUE(TestSupport::RunUntil([&] { return g_file_test(marker.c_str(), G_FILE_TEST_EXISTS); }, WaitMs));
+        ASSERT_EVENTUALLY([&] { return g_file_test(marker.c_str(), G_FILE_TEST_EXISTS); });
         transcript.stream->Close();
         TestSupport::RunUntil([] { return false; }, 3000);
         unlink(marker.c_str());
@@ -957,12 +957,12 @@ namespace Gibson
         Machine a, b(false);
         ASSERT_TRUE(a.service->Start());
         ASSERT_TRUE(b.service->Start());
-        ASSERT_TRUE(TestSupport::RunUntil([&] { return a.Other() && b.Other(); }, WaitMs));
+        ASSERT_EVENTUALLY([&] { return a.Other() && b.Other(); });
         Transcript unpaired;
         ExecRequest request;
         request.command = "echo no";
         unpaired.Start(a, b, request);
-        ASSERT_TRUE(TestSupport::RunUntil([&] { return unpaired.opened; }, WaitMs));
+        ASSERT_EVENTUALLY([&] { return unpaired.opened; });
         EXPECT_FALSE(unpaired.stream);
 
         bool finished = false, accepted = false;
@@ -970,12 +970,12 @@ namespace Gibson
             finished = progress.finished;
             accepted = progress.accepted;
         });
-        ASSERT_TRUE(TestSupport::RunUntil([&] { return finished; }, WaitMs));
+        ASSERT_EVENTUALLY([&] { return finished; });
         ASSERT_TRUE(accepted);
-        ASSERT_TRUE(TestSupport::RunUntil([&] { return Sees(a, PeerState::Online); }, WaitMs));
+        ASSERT_EVENTUALLY([&] { return Sees(a, PeerState::Online); });
         Transcript off;
         off.Start(a, b, request);
-        ASSERT_TRUE(TestSupport::RunUntil([&] { return off.opened; }, WaitMs));
+        ASSERT_EVENTUALLY([&] { return off.opened; });
         EXPECT_FALSE(off.stream);
         EXPECT_NE(off.error.find("off"), std::string::npos);
         EXPECT_TRUE(b.remoteRuns.empty());
@@ -986,7 +986,7 @@ namespace Gibson
         PairedPair pair;
         ASSERT_TRUE(pair.Pair());
         pair.b.service->SetSharedCommands({{"7", "Build", "make -j8", "~/src"}});
-        ASSERT_TRUE(TestSupport::RunUntil([&] { return pair.a.Other() && pair.a.Other()->commands.size() == 1; }, WaitMs));
+        ASSERT_EVENTUALLY([&] { return pair.a.Other() && pair.a.Other()->commands.size() == 1; });
         const PeerCommand& shown = pair.a.Other()->commands[0];
         EXPECT_EQ(shown.id, "7");
         EXPECT_EQ(shown.name, "Build");
@@ -994,7 +994,7 @@ namespace Gibson
         EXPECT_EQ(shown.cwd, "~/src");
 
         pair.b.service->SetSharedCommands({});
-        ASSERT_TRUE(TestSupport::RunUntil([&] { return pair.a.Other() && pair.a.Other()->commands.empty(); }, WaitMs));
+        ASSERT_EVENTUALLY([&] { return pair.a.Other() && pair.a.Other()->commands.empty(); });
     }
 
     TEST(Service, SharedCommandsAreNotShownToStrangers)
@@ -1003,7 +1003,7 @@ namespace Gibson
         b.service->SetSharedCommands({{"1", "Secret", "echo", ""}});
         ASSERT_TRUE(a.service->Start());
         ASSERT_TRUE(b.service->Start());
-        ASSERT_TRUE(TestSupport::RunUntil([&] { return a.Other() && b.Other(); }, WaitMs));
+        ASSERT_EVENTUALLY([&] { return a.Other() && b.Other(); });
         TestSupport::RunUntil([] { return false; }, 500);
         EXPECT_TRUE(a.Other()->commands.empty());
     }
@@ -1032,7 +1032,7 @@ namespace Gibson
         ASSERT_TRUE(pair.Pair());
         std::string error;
         ASSERT_TRUE(SendUpdateFromA(pair, UpdateContents, error)) << error;
-        ASSERT_TRUE(TestSupport::RunUntil([&] { return !pair.b.updates.empty(); }, WaitMs));
+        ASSERT_EVENTUALLY([&] { return !pair.b.updates.empty(); });
         // "<name>:<archive>:ask", the archive one of its own in the private folder.
         const std::string prefix = pair.b.Other()->name + ":" + (pair.b.home / "update/incoming-");
         ASSERT_EQ(pair.b.updates[0].rfind(prefix, 0), 0u) << pair.b.updates[0];
@@ -1050,7 +1050,7 @@ namespace Gibson
         ASSERT_TRUE(pair.Pair());
         std::string error;
         ASSERT_TRUE(SendUpdateFromA(pair, UpdateContents, error)) << error;
-        ASSERT_TRUE(TestSupport::RunUntil([&] { return !pair.b.updates.empty(); }, WaitMs));
+        ASSERT_EVENTUALLY([&] { return !pair.b.updates.empty(); });
         EXPECT_NE(pair.b.updates[0].find(":auto"), std::string::npos);
     }
 
@@ -1075,14 +1075,14 @@ namespace Gibson
         Machine a, b;
         ASSERT_TRUE(a.service->Start());
         ASSERT_TRUE(b.service->Start());
-        ASSERT_TRUE(TestSupport::RunUntil([&] { return a.Other() && b.Other(); }, WaitMs));
+        ASSERT_EVENTUALLY([&] { return a.Other() && b.Other(); });
         a.home.MakeFile("update.tar.gz", UpdateContents);
         bool finished = false, ok = true;
         a.service->SendUpdate(b.service->Fingerprint(), a.home / "update.tar.gz", [&](bool sent, const std::string&) {
             finished = true;
             ok = sent;
         });
-        ASSERT_TRUE(TestSupport::RunUntil([&] { return finished; }, WaitMs));
+        ASSERT_EVENTUALLY([&] { return finished; });
         EXPECT_FALSE(ok);
         EXPECT_TRUE(b.updates.empty());
     }
@@ -1224,7 +1224,7 @@ exit 0
         EXPECT_EQ(Contents(pair.a.home / "out/copy.png"), std::string("PNG\0data\n", 9));
         EXPECT_NE(Contents(pair.a.home / "out/result.json").find("\"main\""), std::string::npos);
         EXPECT_EQ(result.log, (std::vector<std::string>{"PROGRESS 0.5 halfway", "done"}));
-        ASSERT_TRUE(TestSupport::RunUntil([&] { return !pair.b.generating.empty(); }, WaitMs));
+        ASSERT_EVENTUALLY([&] { return !pair.b.generating.empty(); });
         EXPECT_EQ(pair.b.generating[0], pair.b.Other()->name + ":fire wall");
 
         // The job folder is gone, and it was where the contract says.
@@ -1332,7 +1332,7 @@ exit 0
         ASSERT_TRUE(pair.Pair());
         // a's window shows b: b's job goes to it as GENJOB frames.
         pair.a.service->SetWatching(true);
-        ASSERT_TRUE(TestSupport::RunUntil([&] { return pair.b.service->BeingWatched(); }, WaitMs));
+        ASSERT_EVENTUALLY([&] { return pair.b.service->BeingWatched(); });
         Fields idle, during;
         pair.a.home.MakeFolder("out");
         ASSERT_TRUE(OnConnection(pair.a, pair.b, [&](Channel& channel) {
@@ -1376,13 +1376,13 @@ exit 0
         // b's desktop heard the progress and the end; a's view of b shows it, then not.
         ASSERT_EQ(pair.b.genProgress.size(), 1u);
         EXPECT_NE(pair.b.genProgress[0].find(":waits:50:halfway"), std::string::npos) << pair.b.genProgress[0];
-        ASSERT_TRUE(TestSupport::RunUntil([&] { return !pair.b.genEnded.empty(); }, WaitMs));
+        ASSERT_EVENTUALLY([&] { return !pair.b.genEnded.empty(); });
         EXPECT_NE(pair.b.genEnded[0].find(":waits:Cancelled."), std::string::npos) << pair.b.genEnded[0];
         ASSERT_FALSE(pair.a.genSeen.empty());
         EXPECT_EQ(pair.a.genSeen.back().label, "waits");
         EXPECT_FLOAT_EQ(pair.a.genSeen.back().progress, 0.5f);
         EXPECT_EQ(pair.a.genSeen.back().message, "halfway");
-        ASSERT_TRUE(TestSupport::RunUntil([&] { return pair.a.Other() && !pair.a.Other()->gen.running; }, WaitMs));
+        ASSERT_EVENTUALLY([&] { return pair.a.Other() && !pair.a.Other()->gen.running; });
 
         // And afterwards, the last job.
         Fields after;
@@ -1400,11 +1400,11 @@ exit 0
         PairedPair pair(Generator());
         ASSERT_TRUE(pair.Pair());
         // b asked its gen-command for its workers when it started; its own door has them.
-        ASSERT_TRUE(TestSupport::RunUntil([&] { return !pair.b.peers.empty() && pair.b.peers[0].workers.size() == 2; }, WaitMs));
+        ASSERT_EVENTUALLY([&] { return !pair.b.peers.empty() && pair.b.peers[0].workers.size() == 2; });
         EXPECT_EQ(pair.b.peers[0].workers[1], (PeerWorker{"slow", false, "no model", ""}));
         // a's window shows b: the workers come with the subscription.
         pair.a.service->SetWatching(true);
-        ASSERT_TRUE(TestSupport::RunUntil([&] { return pair.a.Other() && pair.a.Other()->workers.size() == 2; }, WaitMs));
+        ASSERT_EVENTUALLY([&] { return pair.a.Other() && pair.a.Other()->workers.size() == 2; });
         EXPECT_EQ(pair.a.Other()->workers[0], (PeerWorker{"fake", true, "", "image"}));
 
         // A job: the worker named itself, to b's own view and a's view of b, and its WORKER line is no log line.
@@ -1431,7 +1431,7 @@ exit 0
         EXPECT_EQ(pair.a.genSeen.back().worker, "fake");
         const auto named = std::find_if(pair.b.ownJobSeen.begin(), pair.b.ownJobSeen.end(), [](const PeerGenJob& job) { return job.worker == "fake"; });
         EXPECT_NE(named, pair.b.ownJobSeen.end());
-        ASSERT_TRUE(TestSupport::RunUntil([&] { return !pair.b.genEnded.empty(); }, WaitMs));
+        ASSERT_EVENTUALLY([&] { return !pair.b.genEnded.empty(); });
         EXPECT_NE(pair.b.genEnded[0].find(":waits:Stopped by that computer's user."), std::string::npos) << pair.b.genEnded[0];
         // Nothing left to stop.
         EXPECT_FALSE(pair.b.service->StopLocalJob());
@@ -1651,7 +1651,7 @@ exit 0
         // The caller is gone; the job runs on, in its folder under jobs/.
         ASSERT_TRUE(Holding(pair.b, "one"));
         EXPECT_EQ(Contents(pair.b.home / "last-job"), pair.b.home / ("jobs/" + started.id));
-        ASSERT_TRUE(TestSupport::RunUntil([&] { return !pair.b.generating.empty(); }, WaitMs));
+        ASSERT_EVENTUALLY([&] { return !pair.b.generating.empty(); });
         EXPECT_EQ(pair.b.generating[0], pair.b.Other()->name + ":fire wall");
 
         // Listed, in GENSTATUS as the running job, and not yet fetchable.
@@ -1681,7 +1681,7 @@ exit 0
         ASSERT_TRUE(followed.done) << followed.error;
         EXPECT_EQ(followed.exitCode, 0);
         EXPECT_EQ(log, (std::vector<std::string>{"PROGRESS 0.5 halfway", "holding one", "done"}));
-        ASSERT_TRUE(TestSupport::RunUntil([&] { return !pair.b.genEnded.empty(); }, WaitMs));
+        ASSERT_EVENTUALLY([&] { return !pair.b.genEnded.empty(); });
         EXPECT_NE(pair.b.genEnded[0].find(":fire wall:exit 0"), std::string::npos) << pair.b.genEnded[0];
         EXPECT_FALSE(pair.b.genProgress.empty());
 
@@ -1727,8 +1727,8 @@ exit 0
         ASSERT_TRUE(parsed);
         EXPECT_NE(parsed->json.find("\"queued\":2"), std::string::npos) << parsed->json;
         EXPECT_NE(parsed->text.find("2 queued"), std::string::npos) << parsed->text;
-        ASSERT_TRUE(TestSupport::RunUntil([&] { return !pair.b.peers.empty() && pair.b.peers[0].gen.queued == 2; }, WaitMs));
-        ASSERT_TRUE(TestSupport::RunUntil([&] { return pair.a.Other() && pair.a.Other()->gen.running && pair.a.Other()->gen.queued == 2; }, WaitMs));
+        ASSERT_EVENTUALLY([&] { return !pair.b.peers.empty() && pair.b.peers[0].gen.queued == 2; });
+        ASSERT_EVENTUALLY([&] { return pair.a.Other() && pair.a.Other()->gen.running && pair.a.Other()->gen.queued == 2; });
         GenAttachReply waiting;
         std::vector<std::string> none;
         ASSERT_TRUE(OnConnection(pair.a, pair.b, [&](Channel& channel) {
@@ -1764,16 +1764,16 @@ exit 0
         EXPECT_FALSE(fetched.done);
         EXPECT_EQ(fetched.error, "Cancelled.");
         EXPECT_EQ(Contents(pair.b.home / "order"), "one\ntwo\n");
-        ASSERT_TRUE(TestSupport::RunUntil([&] {
+        ASSERT_EVENTUALLY([&] {
             return std::any_of(pair.b.genEnded.begin(), pair.b.genEnded.end(), [](const std::string& e) { return e.find(":two:Cancelled.") != std::string::npos; });
-        }, WaitMs));
+        });
 
         // Stopped from b's own figure, like an attached one.
         const GenStartOutcome four = StartJob(pair.a, pair.b, "four", "{\"hold\":\"four\"}");
         ASSERT_TRUE(four.ok) << four.error;
         EXPECT_EQ(four.position, 0);
         ASSERT_TRUE(Holding(pair.b, "four"));
-        ASSERT_TRUE(TestSupport::RunUntil([&] { return pair.b.service->StopLocalJob(); }, WaitMs));
+        ASSERT_EVENTUALLY([&] { return pair.b.service->StopLocalJob(); });
         ASSERT_TRUE(WaitForState(pair.a, pair.b, four.id, "cancelled"));
         EXPECT_NE(ListJobs(pair.a, pair.b).text.find("Stopped by that computer's user."), std::string::npos);
 
@@ -1794,15 +1794,15 @@ exit 0
         // c pairs with b too.
         Machine c;
         ASSERT_TRUE(c.service->Start());
-        ASSERT_TRUE(TestSupport::RunUntil([&] {
+        ASSERT_EVENTUALLY([&] {
             return std::any_of(c.peers.begin(), c.peers.end(), [&](const PeerView& v) { return v.fingerprint == pair.b.service->Fingerprint(); });
-        }, WaitMs));
+        });
         bool finished = false, accepted = false;
         c.service->Pair(pair.b.service->Fingerprint(), [&](const PairProgress& progress) {
             finished = progress.finished;
             accepted = progress.accepted;
         });
-        ASSERT_TRUE(TestSupport::RunUntil([&] { return finished; }, WaitMs));
+        ASSERT_EVENTUALLY([&] { return finished; });
         ASSERT_TRUE(accepted);
 
         const GenStartOutcome started = StartJob(pair.a, pair.b, "a's job", "{\"hold\":\"one\"}");
@@ -1853,7 +1853,7 @@ exit 0
         // It comes back, finds the job still running and follows it again; the line is as it was.
         const size_t heard = pair.b.generating.size();
         ASSERT_TRUE(pair.b.Restart());
-        ASSERT_TRUE(TestSupport::RunUntil([&] { return pair.b.generating.size() > heard; }, WaitMs));
+        ASSERT_EVENTUALLY([&] { return pair.b.generating.size() > heard; });
         EXPECT_NE(pair.b.generating.back().find(":one"), std::string::npos) << pair.b.generating.back();
         GenStatusReply listed = ListJobs(pair.a, pair.b);
         EXPECT_EQ(StateIn(listed.json, fast.id), "done");
@@ -1905,7 +1905,7 @@ exit 0
         EXPECT_EQ(StateIn(listed.json, one.id), "running");
         EXPECT_EQ(StateIn(listed.json, two.id), "running");
         EXPECT_EQ(StateIn(listed.json, three.id), "queued");
-        ASSERT_TRUE(TestSupport::RunUntil([&] { return pair.b.service->Peers().size() > 0 && !pair.b.service->Peers()[0].otherGen.empty(); }, WaitMs));
+        ASSERT_EVENTUALLY([&] { return pair.b.service->Peers().size() > 0 && !pair.b.service->Peers()[0].otherGen.empty(); });
         const GenStatusReply status = Status(pair.a, pair.b);
         EXPECT_NE(status.json.find("\"jobs\":[{\"label\":\"one\""), std::string::npos) << status.json;
         EXPECT_NE(status.json.find("},{\"label\":\"two\""), std::string::npos) << status.json;
@@ -1915,13 +1915,13 @@ exit 0
         EXPECT_NE(status.text.find("\ntwo for "), std::string::npos) << status.text;
 
         // b's pad, a's view of b, and b's notifications: one each.
-        ASSERT_TRUE(TestSupport::RunUntil([&] { return !pair.b.peers.empty() && pair.b.peers[0].otherGen.size() == 1; }, WaitMs));
+        ASSERT_EVENTUALLY([&] { return !pair.b.peers.empty() && pair.b.peers[0].otherGen.size() == 1; });
         EXPECT_EQ(pair.b.peers[0].gen.label, "one");
         EXPECT_EQ(pair.b.peers[0].otherGen[0].label, "two");
-        ASSERT_TRUE(TestSupport::RunUntil([&] { return pair.a.Other() && pair.a.Other()->otherGen.size() == 1 && pair.a.Other()->gen.queued == 1; }, WaitMs));
+        ASSERT_EVENTUALLY([&] { return pair.a.Other() && pair.a.Other()->otherGen.size() == 1 && pair.a.Other()->gen.queued == 1; });
         EXPECT_EQ(pair.a.Other()->gen.limit, 3);
         EXPECT_EQ(pair.a.Other()->otherGen[0].label, "two");
-        ASSERT_TRUE(TestSupport::RunUntil([&] { return pair.b.generatingJobs.size() >= 2; }, WaitMs));
+        ASSERT_EVENTUALLY([&] { return pair.b.generatingJobs.size() >= 2; });
         EXPECT_NE(pair.b.generatingJobs[0], pair.b.generatingJobs[1]);
 
         // One ends: the third starts in the slot it freed, beside the other.
@@ -1941,7 +1941,7 @@ exit 0
         // One and two started together (in either order), three after.
         const std::string order = Contents(pair.b.home / "order");
         EXPECT_TRUE(order == "one\ntwo\nthree\n" || order == "two\none\nthree\n") << order;
-        ASSERT_TRUE(TestSupport::RunUntil([&] { return pair.a.Other() && !pair.a.Other()->gen.running && pair.a.Other()->otherGen.empty(); }, WaitMs));
+        ASSERT_EVENTUALLY([&] { return pair.a.Other() && !pair.a.Other()->gen.running && pair.a.Other()->otherGen.empty(); });
     }
 
     TEST(Service, AGpuJobRunsBesideCpuJobsAndAFittingJobPassesAWaitingOne)
@@ -2031,10 +2031,10 @@ exit 0
         ASSERT_TRUE(two.ok && two.position == 0) << two.error;
         ASSERT_TRUE(Holding(pair.b, "two"));
         EXPECT_EQ(RunJob(pair, "{}").outcome.error, "Busy with another job.");
-        ASSERT_TRUE(TestSupport::RunUntil([&] {
+        ASSERT_EVENTUALLY([&] {
             const auto running = pair.b.service->Peers();
             return !running.empty() && running[0].otherGen.size() == 1 && running[0].gen.worker == "fake" && running[0].otherGen[0].worker == "fake";
-        }, WaitMs));
+        });
         EXPECT_FALSE(pair.b.service->StopLocalJob("slow"));
         EXPECT_EQ(StateIn(ListJobs(pair.a, pair.b).json, two.id), "running");
         // The fake worker's figure has both.
@@ -2099,7 +2099,7 @@ exit 0
             }
             done = true;
         });
-        ASSERT_TRUE(TestSupport::RunUntil([&] { return done.load(); }, WaitMs));
+        ASSERT_EVENTUALLY([&] { return done.load(); });
         caller.join();
         listener.Stop();
 
@@ -2153,7 +2153,7 @@ exit 0
         }};
         ASSERT_TRUE(desk.service->Start());
 
-        ASSERT_TRUE(TestSupport::RunUntil([&] { return desk.Other() != nullptr; }, WaitMs));
+        ASSERT_EVENTUALLY([&] { return desk.Other() != nullptr; });
         EXPECT_EQ(desk.Other()->fingerprint, server.service->Fingerprint());
         EXPECT_EQ(desk.Other()->host, entry);
         EXPECT_EQ(desk.Other()->state, PeerState::Unpaired);
@@ -2165,9 +2165,9 @@ exit 0
             finished = progress.finished;
             accepted = progress.accepted;
         });
-        ASSERT_TRUE(TestSupport::RunUntil([&] { return finished; }, WaitMs));
+        ASSERT_EVENTUALLY([&] { return finished; });
         ASSERT_TRUE(accepted);
-        EXPECT_TRUE(TestSupport::RunUntil([&] { return Sees(desk, PeerState::Online) && Sees(server, PeerState::Online); }, WaitMs));
+        EXPECT_EVENTUALLY([&] { return Sees(desk, PeerState::Online) && Sees(server, PeerState::Online); });
 
         // Paired, it browses like any other.
         bool listed = false, ok = false;
@@ -2175,7 +2175,7 @@ exit 0
             listed = true;
             ok = listing.ok;
         });
-        ASSERT_TRUE(TestSupport::RunUntil([&] { return listed; }, WaitMs));
+        ASSERT_EVENTUALLY([&] { return listed; });
         EXPECT_TRUE(ok);
     }
 

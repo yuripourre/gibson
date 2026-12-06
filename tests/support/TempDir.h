@@ -4,8 +4,9 @@
 
 #include <glib.h>
 
-#include <cstdlib>
+#include <filesystem>
 #include <string>
+#include <system_error>
 
 namespace Gibson::TestSupport
 {
@@ -20,8 +21,8 @@ namespace Gibson::TestSupport
         }
         ~TempDir()
         {
-            const std::string command = "rm -rf '" + m_path + "'";
-            [[maybe_unused]] const int status = std::system(command.c_str());
+            std::error_code ignored;
+            std::filesystem::remove_all(m_path, ignored);
         }
         TempDir(const TempDir&) = delete;
         TempDir& operator=(const TempDir&) = delete;
