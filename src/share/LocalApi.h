@@ -4,7 +4,7 @@
 // unix socket nobody else can open: $XDG_RUNTIME_DIR/gibson/api.sock.
 //
 //   PEERS\n   one JSON object per paired computer, one per line, then an empty line:
-//             {"name":"studio","fingerprint":"<64 hex>","online":true,"address":"192.168.1.20","port":40211}
+//             {"name":"studio","fingerprint":"<64 hex>","online":true,"address":"192.168.1.20","port":22,"user":"yuri"}
 //
 // That is all it answers; anything else closes the connection. The keys stay
 // in their files: a program that wants to talk to a paired computer loads the
@@ -30,9 +30,11 @@ namespace Gibson
         std::string name;
         std::string fingerprint;
         bool online{};
-        // Where it was last heard from; empty (and port 0) before that.
+        // Where it was last heard from; empty (and port 0) before that. The port is
+        // where its ssh listens, and `user` the account Gibson runs as there.
         std::string address;
         uint16_t port{};
+        std::string user;
 
         bool operator==(const ApiPeer&) const = default;
     };
@@ -54,6 +56,8 @@ namespace Gibson
 
     // $XDG_RUNTIME_DIR/gibson/api.sock.
     std::string ApiSocketPath();
+    // $XDG_RUNTIME_DIR/gibson/share.sock: where `gibson-attach --stdio` reaches Gibson.
+    std::string ShareSocketPath();
 
     // A unix socket only this user can open (mode 0600, in a 0700 folder made
     // when missing), listening; -1 when it cannot be made.

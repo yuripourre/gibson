@@ -1,9 +1,9 @@
 #pragma once
 
 // What a new connection from another computer wants, from its first frame:
-// to say hello, to pair, to open the control link, or (anything else) to
-// make bulk requests. Each is a ConnectionHandler; the router also says who
-// has to be paired first.
+// to say hello, to open the control link, or (anything else) to make bulk
+// requests. Each is a ConnectionHandler. Whoever connects got in through ssh,
+// so none of them asks who it is.
 
 #include "Channel.h"
 
@@ -14,12 +14,10 @@
 
 namespace Gibson
 {
-    class GuardedPeerBook;
-
     struct ConnectionSession
     {
         Channel& channel;
-        // The other computer's certificate fingerprint, and where it connected from.
+        // The other computer's id, and where it connected from.
         const std::string& peer;
         const std::string& address;
     };
@@ -30,8 +28,6 @@ namespace Gibson
         virtual ~ConnectionHandler() = default;
         // The first frame's verb this handles; empty for the fallback.
         virtual std::string_view Verb() const = 0;
-        // True when only paired computers may be served.
-        virtual bool NeedsPairing() const { return true; }
         virtual void Handle(ConnectionSession& session, Fields first) = 0;
     };
 
@@ -42,8 +38,8 @@ namespace Gibson
         // Takes what no verb claims (the bulk requests).
         void SetFallback(std::unique_ptr<ConnectionHandler> handler);
         ConnectionHandler* Find(std::string_view verb) const;
-        // Refuses the unpaired where a handler needs pairing, then hands over.
-        void Dispatch(ConnectionSession& session, Fields first, const GuardedPeerBook& book) const;
+        // Hands the first frame to the handler for its verb.
+        void Dispatch(ConnectionSession& session, Fields first) const;
 
     private:
         std::vector<std::unique_ptr<ConnectionHandler>> m_handlers;

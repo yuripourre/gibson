@@ -766,16 +766,19 @@ namespace Gibson
         }
     }
 
-    TEST(LocalPorts, GibsonsOwnPortStandsAsGibson)
+    TEST(LocalPorts, GibsonIsKnownByItsProcessAndHasNoPortOfItsOwn)
     {
         const ServiceCatalog catalog = LoadServiceCatalog({GIBSON_DATA_DIR "/services"}, HostFiles());
-        // Sharing's preferred port (ListenPort).
-        const ServiceSpec* gibson = catalog.ForPort(41795);
+        // Computers reach it through ssh: no port belongs to Gibson, so none is claimed for it.
+        EXPECT_EQ(catalog.ForPort(41795), nullptr);
+        const ServiceSpec* gibson = catalog.ForProcess("gibson");
         ASSERT_NE(gibson, nullptr);
         EXPECT_EQ(gibson->label, "Gibson");
+        EXPECT_TRUE(gibson->ports.empty());
         EXPECT_NE(gibson->icon.find("gibson.svg"), std::string::npos);
         LandGeometry out;
-        BuildSockets(District{}, {"41795"}, {}, true, out, &catalog);
+        // Whatever port one of its programs took (the web terminals, say), the plate is Gibson's.
+        BuildSockets(District{}, {"47616"}, {}, true, out, &catalog, {{"47616", {"gibson", {}}}});
         EXPECT_TRUE(out.icons.empty());
         ASSERT_EQ(out.models.size(), 1u);
         EXPECT_EQ(out.models[0].mesh, ServiceModel(gibson->model));

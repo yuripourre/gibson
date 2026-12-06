@@ -1,7 +1,6 @@
 #include "Control.h"
 
 #include "LocalApi.h"
-#include "PairQueue.h"
 
 #include <glib.h>
 
@@ -13,7 +12,7 @@ namespace Gibson
         constexpr const char* SocketName = "headless.sock";
         constexpr const char* OkLine = "OK";
         constexpr std::string_view ErrPrefix = "ERR ";
-        constexpr size_t MaxCodeDigits = 16;
+        constexpr size_t MaxComputerChars = 96;
         constexpr int AnswerTimeoutMs = 5000;
         constexpr size_t MaxAnswerBytes = 256 * 1024;
         constexpr size_t ReadBytes = 4096;
@@ -31,12 +30,8 @@ namespace Gibson
         {
         case ControlVerb::Status:
             return "STATUS";
-        case ControlVerb::Pending:
-            return "PENDING";
-        case ControlVerb::Accept:
-            return "ACCEPT " + NormalizePairCode(request.code);
-        case ControlVerb::Decline:
-            return "DECLINE " + NormalizePairCode(request.code);
+        case ControlVerb::Pair:
+            return "PAIR " + OneLine(request.computer);
         }
         return "STATUS";
     }
@@ -47,22 +42,15 @@ namespace Gibson
         {
             return ControlRequest{ControlVerb::Status, {}};
         }
-        if (line == "PENDING")
+        constexpr std::string_view Pair = "PAIR ";
+        if (line.substr(0, Pair.size()) == Pair)
         {
-            return ControlRequest{ControlVerb::Pending, {}};
-        }
-        for (const auto& [prefix, verb] : {std::pair{std::string_view("ACCEPT "), ControlVerb::Accept}, {std::string_view("DECLINE "), ControlVerb::Decline}})
-        {
-            if (line.substr(0, prefix.size()) != prefix)
-            {
-                continue;
-            }
-            const std::string code(line.substr(prefix.size()));
-            if (code.empty() || code.size() > MaxCodeDigits || NormalizePairCode(code) != code)
+            const std::string computer(line.substr(Pair.size()));
+            if (computer.empty() || computer.size() > MaxComputerChars || computer.find_first_of("\r\n") != std::string::npos)
             {
                 return std::nullopt;
             }
-            return ControlRequest{verb, code};
+            return ControlRequest{ControlVerb::Pair, computer};
         }
         return std::nullopt;
     }

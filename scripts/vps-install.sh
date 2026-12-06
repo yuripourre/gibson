@@ -15,8 +15,9 @@
 #   --log        where the details go (default ~/.local/share/gibson/vps/<host>.log)
 #
 # It logs in with an SSH key only (BatchMode: it never asks for a password) as root, or
-# as a user with password-less sudo. It opens TCP 41795 there (ufw or firewalld when
-# running); a provider's own firewall must allow it too. It installs no GPU driver.
+# as a user with password-less sudo. Gibson opens no port of its own there: computers
+# reach it by logging in with ssh as --user, which gets the same keys as the login used
+# here. It installs no GPU driver.
 # VPS_SSH_OPTS adds ssh options, such as "-i ~/.ssh/vps_key".
 #
 # Gibson is compiled on this computer when it can: in a container (podman or
@@ -33,7 +34,6 @@
 set -uo pipefail
 
 readonly TOTAL=6
-readonly GIBSON_PORT=41795
 readonly SWAP_FILE=/swapfile.gibson
 # A C++ compile job can take this much memory (kB).
 readonly JOB_MEMORY_KB=1500000
@@ -290,8 +290,8 @@ else
 fi
 
 # ---- 3. The user, lingering, the firewall, swap ----
-say_step 3 "Preparing the $vps_user account and opening port $GIBSON_PORT"
-as_login $sudo env VPS_USER="$vps_user" LOGIN_USER="$login_user" PORT="$GIBSON_PORT" SWAP_FILE="$SWAP_FILE" bash -s <<'EOF' ||
+say_step 3 "Preparing the $vps_user account"
+as_login $sudo env VPS_USER="$vps_user" LOGIN_USER="$login_user" SWAP_FILE="$SWAP_FILE" bash -s <<'EOF' ||
 set -e
 if ! id "$VPS_USER" >/dev/null 2>&1; then
     useradd -m -s /bin/bash "$VPS_USER"
@@ -310,13 +310,6 @@ chown "$VPS_USER:$(id -gn "$VPS_USER")" "$home/.ssh/authorized_keys"
 chmod 600 "$home/.ssh/authorized_keys"
 # Its services run with nobody logged in, and start at boot.
 loginctl enable-linger "$VPS_USER"
-if command -v ufw >/dev/null && ufw status 2>/dev/null | grep -q '^Status: active'; then
-    ufw allow "$PORT/tcp"
-fi
-if command -v firewall-cmd >/dev/null && firewall-cmd --state >/dev/null 2>&1; then
-    firewall-cmd --permanent --add-port="$PORT/tcp"
-    firewall-cmd --reload
-fi
 # A small machine runs out of memory compiling: give it swap while it has none.
 mem=$(awk '/^MemTotal/ {print $2}' /proc/meminfo)
 swap=$(awk '/^SwapTotal/ {print $2}' /proc/meminfo)

@@ -103,7 +103,7 @@ namespace Gibson
     TEST(ServiceCatalog, FindsAServiceByPatternUserOrId)
     {
         ServiceCatalog catalog;
-        catalog.Add(*ParseServiceSpec("id=gibson\nports=41795\nprocesses=gibson, gibson_*\n"));
+        catalog.Add(*ParseServiceSpec("id=gibson\nports=47616\nprocesses=gibson, gibson_*\n"));
         catalog.Add(*ParseServiceSpec("id=dns\nports=53\nusers=passim, systemd-resolve\n"));
         EXPECT_EQ(catalog.ForProcess("gibson")->id, "gibson");
         // A test binary, cut to 15 characters as /proc/pid/comm keeps it.

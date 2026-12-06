@@ -29,10 +29,10 @@ namespace Gibson
             return;
         }
         std::thread writer([link] { link->Write(); });
-        m_services.pool.Post([this, fingerprint, address = channel.PeerAddress()] {
+        m_services.pool.Post([this, fingerprint, address = channel.PeerAddress(), name = channel.PeerName(), user = channel.PeerUser()] {
             if (m_services.events.linkUp)
             {
-                m_services.events.linkUp(fingerprint, address);
+                m_services.events.linkUp(fingerprint, address, name, user);
             }
         });
         if (m_services.stats.Watching())

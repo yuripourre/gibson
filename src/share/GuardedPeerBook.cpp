@@ -41,10 +41,24 @@ namespace Gibson
         return {};
     }
 
-    void GuardedPeerBook::Pair(const std::string& fingerprint, const std::string& name, const std::string& address, double now)
+    std::string GuardedPeerBook::UserOf(const std::string& fingerprint) const
     {
         std::lock_guard lock(m_mutex);
-        m_book.Pair({fingerprint, SanitizeText(name, MaxPeerNameBytes), address, now});
+        for (const KnownPeer& peer : m_book.Paired())
+        {
+            if (peer.fingerprint == fingerprint)
+            {
+                return peer.user;
+            }
+        }
+        return {};
+    }
+
+    void GuardedPeerBook::Pair(const std::string& fingerprint, const std::string& name, const std::string& address, double now,
+        const std::string& user, uint16_t port)
+    {
+        std::lock_guard lock(m_mutex);
+        m_book.Pair({fingerprint, SanitizeText(name, MaxPeerNameBytes), address, now, ValidSshAccount(user) ? user : std::string(), port});
         m_book.Save();
     }
 

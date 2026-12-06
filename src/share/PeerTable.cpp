@@ -24,6 +24,11 @@ namespace Gibson
         peer.name = known.name;
         peer.address = known.address;
         peer.lastSeen = known.lastSeen;
+        peer.user = known.user;
+        if (known.port != 0)
+        {
+            peer.port = known.port;
+        }
         peer.state = PeerState::Looking;
         peer.lookingSince = now;
     }
@@ -109,6 +114,10 @@ namespace Gibson
         peer.beaconed = true;
         peer.address = FormatIpv4(address);
         peer.port = beacon.port;
+        if (!beacon.user.empty())
+        {
+            peer.user = beacon.user;
+        }
         if (!peer.paired)
         {
             peer.name = beacon.name;
@@ -320,6 +329,12 @@ namespace Gibson
         return true;
     }
 
+    std::string PeerTable::UserOf(const std::string& fingerprint) const
+    {
+        const auto found = m_peers.find(fingerprint);
+        return found == m_peers.end() ? std::string{} : found->second.user;
+    }
+
     std::string PeerTable::NameOf(const std::string& fingerprint) const
     {
         const auto found = m_peers.find(fingerprint);
@@ -333,7 +348,7 @@ namespace Gibson
         {
             if (peer.paired)
             {
-                result.push_back({fingerprint, peer.name, peer.address, peer.lastSeen});
+                result.push_back({fingerprint, peer.name, peer.address, peer.lastSeen, peer.user, peer.port});
             }
         }
         return result;
@@ -349,6 +364,7 @@ namespace Gibson
             view.name = peer.name;
             view.address = peer.address;
             view.port = peer.port;
+            view.user = peer.user;
             view.state = peer.paired && peer.state == PeerState::Unpaired ? PeerState::Looking : peer.state;
             view.paired = peer.paired;
             view.lastSeen = peer.lastSeen;

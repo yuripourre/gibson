@@ -16,7 +16,6 @@ readonly ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 readonly GIBSON_USER=gibson
 readonly GIBSON_UID=1000
 readonly BEACON_PORT=47615
-readonly LISTEN_PORT=41795
 readonly ROOT_MIB=12288
 readonly GRUB_TIMEOUT_SECONDS=10
 readonly VOLID=Gibson-Live
@@ -150,7 +149,6 @@ render() {
         -e "s|@GIBSON_USER@|$GIBSON_USER|g" \
         -e "s|@GIBSON_UID@|$GIBSON_UID|g" \
         -e "s|@BEACON_PORT@|$BEACON_PORT|g" \
-        -e "s|@LISTEN_PORT@|$LISTEN_PORT|g" \
         "$src" >"$dest"
 }
 

@@ -13,12 +13,16 @@
 
 namespace Gibson
 {
-    // The UDP port beacons use, and the version they carry.
+    // The UDP port beacons use, and the version they carry. The version is 2
+    // since the connections moved from TLS to ssh: a Gibson of version 1 cannot
+    // talk to this one, and does not show up as a door.
     constexpr uint16_t BeaconPort = 47615;
-    // The TCP port sharing listens on when it is free (any port otherwise),
-    // so the landscape knows Gibson's own plate (data/services/gibson.ini).
-    constexpr uint16_t ListenPort = 41795;
-    constexpr int ProtocolVersion = 1;
+    constexpr int ProtocolVersion = 2;
+    // Where ssh listens when nothing says otherwise: the only port Gibson uses
+    // to reach another computer, and it is not Gibson's.
+    constexpr uint16_t SshPort = 22;
+    // The longest account name a beacon or a HELLO carries.
+    constexpr size_t MaxAccountChars = 32;
     constexpr size_t MaxBeaconBytes = 256;
     // Frames carry commands and listings; file bodies follow a frame raw.
     constexpr size_t MaxFrameBytes = 1024 * 1024;
@@ -31,8 +35,12 @@ namespace Gibson
     struct Beacon
     {
         std::string fingerprint;
+        // Where this computer's ssh listens.
         uint16_t port{};
         std::string name;
+        // The account Gibson runs as there, which ssh logs in as. Empty: unknown, or not a plain
+        // account name; the one ssh would use is tried.
+        std::string user;
         // Asks whoever hears it to answer once, directly.
         bool query{};
         // This machine is going away, for a nap (asleep) or for good.
@@ -98,21 +106,8 @@ namespace Gibson
     bool ValidFingerprint(std::string_view fingerprint);
     // First chars of a fingerprint, for names that clash.
     std::string ShortFingerprint(std::string_view fingerprint);
-    // The 6 digits both screens show while pairing, from both fingerprints and the
-    // nonce each side chose for this attempt. The asker commits to its nonce
-    // (PairingCommit) before it hears the answerer's, and the answerer picks its
-    // own before the asker's is revealed, so neither side, nor anyone making
-    // certificates offline, can steer the code: a stranger gets one guess in a
-    // million for each prompt a person has to answer.
-    std::string PairingCode(const std::string& askerFingerprint, const std::string& answererFingerprint, const std::string& askerNonce,
-        const std::string& answererNonce);
-    constexpr size_t PairingNonceChars = 64;
-    // A fresh nonce for one pairing attempt: 32 random bytes as lowercase hex.
-    std::string PairingNonce();
-    // What the asker sends first: the SHA-256 of its nonce.
-    std::string PairingCommit(const std::string& nonce);
-    // A nonce or commitment as they travel: 64 lowercase hex digits.
-    bool ValidPairingHex(std::string_view text);
+    // Whether `name` is a plain account name: what ssh may log in as, and nothing it could read as an option.
+    bool ValidSshAccount(std::string_view name);
     // Lowercase hex SHA-256 of `bytes`.
     std::string Sha256Hex(std::string_view bytes);
 }

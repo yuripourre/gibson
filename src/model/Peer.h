@@ -190,9 +190,11 @@ namespace Gibson
     {
         std::string fingerprint;
         std::string name;
-        // Where it was last heard from (IPv4), empty before that, and the port it listens on.
+        // Where it was last heard from (IPv4), empty before that, and the port its ssh listens on.
         std::string address;
         uint16_t port{};
+        // The account Gibson runs as there, which ssh logs in as (empty: not known).
+        std::string user;
         PeerState state{PeerState::Unpaired};
         bool self{};
         bool paired{};

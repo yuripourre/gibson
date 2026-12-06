@@ -27,6 +27,7 @@ namespace Gibson
     {
         constexpr const char* SocketFolder = "gibson";
         constexpr const char* SocketName = "api.sock";
+        constexpr const char* ShareSocketName = "share.sock";
         constexpr const char* PeersRequest = "PEERS";
 #ifndef _WIN32
         constexpr mode_t PrivateSocketMode = 0600;
@@ -281,7 +282,7 @@ namespace Gibson
             {
                 continue;
             }
-            peers.push_back({view.name, view.fingerprint, view.state == PeerState::Online, view.address, view.address.empty() ? uint16_t{0} : view.port});
+            peers.push_back({view.name, view.fingerprint, view.state == PeerState::Online, view.address, view.address.empty() ? uint16_t{0} : view.port, view.user});
         }
         return peers;
     }
@@ -315,7 +316,7 @@ namespace Gibson
     {
         return "{\"name\":" + JsonString(SanitizeText(peer.name, MaxPeerNameBytes)) + ",\"fingerprint\":" + JsonString(peer.fingerprint) +
                ",\"online\":" + (peer.online ? "true" : "false") + ",\"address\":" + JsonString(peer.address) +
-               ",\"port\":" + std::to_string(peer.port) + "}";
+               ",\"port\":" + std::to_string(peer.port) + ",\"user\":" + JsonString(peer.user) + "}";
     }
 
     std::optional<ApiPeer> ParseApiPeer(std::string_view line)
@@ -344,7 +345,8 @@ namespace Gibson
         {
             return std::nullopt;
         }
-        return ApiPeer{*name, *fingerprint, std::get<bool>(online->second), *address, static_cast<uint16_t>(number)};
+        const std::string* user = text("user");
+        return ApiPeer{*name, *fingerprint, std::get<bool>(online->second), *address, static_cast<uint16_t>(number), user ? *user : std::string()};
     }
 
     std::optional<std::string> AnswerApi(std::string_view request, const std::vector<ApiPeer>& peers)
@@ -359,6 +361,12 @@ namespace Gibson
             answer += EncodeApiPeer(peer) + "\n";
         }
         return answer + "\n";
+    }
+
+    std::string ShareSocketPath()
+    {
+        g_autofree char* path = g_build_filename(g_get_user_runtime_dir(), SocketFolder, ShareSocketName, nullptr);
+        return path;
     }
 
     std::string ApiSocketPath()

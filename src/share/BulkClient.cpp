@@ -2,9 +2,11 @@
 
 namespace Gibson
 {
-    TrackedChannel BulkClient::Connect(const std::string& address, uint16_t port, const std::string& fingerprint, std::string& error) const
+    TrackedChannel BulkClient::Connect(const std::string& address, uint16_t port, const std::string& fingerprint, std::string& error,
+        const std::string& user) const
     {
-        std::unique_ptr<Channel> channel(Channel::Connect(address, port, m_identity, fingerprint, error));
+        const std::string account = !user.empty() ? user : (m_userOf ? m_userOf(fingerprint) : std::string());
+        std::unique_ptr<Channel> channel(Channel::Connect(address, port, account, m_identity, fingerprint, error));
         if (!channel)
         {
             return {};

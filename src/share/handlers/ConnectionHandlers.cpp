@@ -4,12 +4,7 @@ namespace Gibson
 {
     void HelloHandler::Handle(ConnectionSession& session, Fields)
     {
-        session.channel.WriteFrame({"OK", m_selfName});
-    }
-
-    void PairHandler::Handle(ConnectionSession& session, Fields first)
-    {
-        m_pairing.Handle(session.channel, first, session.address);
+        session.channel.WriteFrame({"OK", m_selfName, m_selfUser});
     }
 
     void ControlLinkHandler::Handle(ConnectionSession& session, Fields)

@@ -1,6 +1,6 @@
 #include "WebServer.h"
 
-#include "Identity.h"
+#include "WebCertificate.h"
 #include "MainLoop.h"
 
 #include <glib/gstdio.h>
@@ -67,7 +67,7 @@ namespace Gibson
             Served()
             {
                 std::string certPem, keyPem;
-                EXPECT_TRUE(Identity::Generate(certPem, keyPem));
+                EXPECT_TRUE(WebCertificate::Generate(certPem, keyPem));
                 const std::string both = certPem + keyPem;
                 GTlsCertificate* certificate = g_tls_certificate_new_from_pem(both.c_str(), static_cast<gssize>(both.size()), nullptr);
                 server.SetCertificate(certificate);

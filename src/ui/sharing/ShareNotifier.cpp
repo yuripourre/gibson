@@ -16,8 +16,7 @@ namespace Gibson
         constexpr int64_t GenUpdateMicros = 3 * G_USEC_PER_SEC;
         constexpr int GenUpdateStep = 5;
         constexpr const char* GenBody = "A paired computer asked for it; the job runs in the background.";
-        constexpr unsigned HandlerLifetimeSeconds = PairPromptSeconds + 5;
-        constexpr const char* AcceptAction = "accept";
+        constexpr unsigned HandlerLifetimeSeconds = 65;
         constexpr const char* DeclineAction = "decline";
         constexpr const char* ShowAction = "show";
         constexpr int FirstButton = 0;
@@ -85,16 +84,6 @@ namespace Gibson
                 }
             }
         });
-    }
-
-    void ShareNotifier::AskToPair(const PairPrompt& prompt, std::function<void(bool)> answer)
-    {
-        const std::string name = SanitizeText(prompt.name, MaxPeerNameBytes);
-        const std::string body = "Code " + prompt.code + ". Accept only if this computer shows the same code. Paired computers can browse "
-            "your shared folder and send you files.";
-        auto reply = std::make_shared<std::function<void(bool)>>(std::move(answer));
-        Note("“" + name + "” wants to pair", body, {{AcceptAction, "Pair"}, {DeclineAction, "Decline"}},
-            [reply](const std::string& action) { (*reply)(action == AcceptAction); });
     }
 
     void ShareNotifier::OnReceived(const std::string& sender, int count, const std::string& folder)

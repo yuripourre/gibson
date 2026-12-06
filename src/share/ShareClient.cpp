@@ -33,10 +33,30 @@ namespace Gibson
         uint16_t port = 0;
         if (!m_running || !m_table.Where(fingerprint, address, port))
         {
-            progress({"", true, false, Unreachable, {}});
+            progress({true, false, Unreachable});
             return;
         }
-        m_pairing.Ask(fingerprint, address, port, std::move(progress));
+        const std::string user = m_table.UserOf(fingerprint);
+        m_pool.Spawn([this, fingerprint, address, port, user, progress = std::move(progress)] {
+            // Logging in is the whole of it: if ssh lets this computer in, it is trusted.
+            std::string error;
+            TrackedChannel channel = m_client.Connect(address, port, fingerprint, error, user);
+            Fields reply;
+            if (!channel || !BulkClient::Exchange(*channel, {"HELLO"}, reply))
+            {
+                const std::string why = channel ? std::string("It did not answer as Gibson.") : (error.empty() ? std::string(Unreachable) : error);
+                m_pool.Post([progress, why] { progress({true, false, why}); });
+                return;
+            }
+            channel.Reset();
+            const std::string name = SanitizeText(reply.size() > 1 ? reply[1] : "", MaxPeerNameBytes);
+            const std::string account = !user.empty() ? user : (reply.size() > 2 && ValidSshAccount(reply[2]) ? reply[2] : std::string());
+            m_book.Pair(fingerprint, name, address, Now(), account, port);
+            m_pool.Post([this, fingerprint, name, progress] {
+                OnPaired(fingerprint, name);
+                progress({true, true, {}});
+            });
+        });
     }
 
     void ShareService::List(const std::string& fingerprint, const std::string& relative, std::function<void(RemoteListing)> done)

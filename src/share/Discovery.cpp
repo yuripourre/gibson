@@ -84,6 +84,7 @@ namespace Gibson
         beacon.fingerprint = m_settings.fingerprint;
         beacon.port = m_settings.port;
         beacon.name = m_settings.name;
+        beacon.user = m_settings.user;
         return beacon;
     }
 

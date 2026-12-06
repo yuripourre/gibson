@@ -24,13 +24,15 @@ namespace Gibson
     //   world=~/.config/gibson/world.ini
     //   sharing=true               be found by, and pair with, other Gibsons on the network
     //   share=~/Public             the one folder paired machines can browse and send into
-    //   hosts=203.0.113.7, gpu.example.com:41795
+    //   hosts=203.0.113.7, gibson@gpu.example.com:2222
     //                              computers to reach by address, beyond the network's beacons
     //                              (rented servers): asked every 30 s; Add Computer… adds them
     //   remote-commands=false      paired computers may run any command here (off until set)
     //   web-terminals=false        commands run in tmux, and a browser on the network (with the
     //                              PIN Gibson shows) can see and type into them (off until set)
     //   web-port=47616             the port that page is served on
+    //   ssh-port=22                where this computer's ssh listens, told to the others (Gibson
+    //                              has no port of its own: computers reach it by logging in)
     //   stocks=false               S&P 500 and MSFT as mountains past the river (off until set)
     //   scan-devices=false         the devices on the local network on the near bank: the neighbour
     //                              table, filled by a gentle sweep every 10 min (off until set)
@@ -81,6 +83,7 @@ namespace Gibson
         // A browser on the network may attach to the terminals of commands run here.
         bool webTerminals{false};
         int webPort{47616};
+        int sshPort{22};
         // S&P 500 and MSFT candles on an island past the river.
         bool stocks{false};
         // The devices on the local network, and the Wi-Fi networks in range.

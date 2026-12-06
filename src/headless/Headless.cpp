@@ -11,6 +11,8 @@
 #include <glib-unix.h>
 #include <glib/gstdio.h>
 
+#include <algorithm>
+#include <cctype>
 #include <csignal>
 #include <iostream>
 
@@ -127,6 +129,7 @@ namespace Gibson
         m_settings.genLimits.jobs = m_config.genJobs;
         m_settings.genLimits.resources = m_config.genResources;
         m_settings.hosts = [] { return Config::LoadHosts(); };
+        m_settings.sshPort = static_cast<uint16_t>(m_config.sshPort);
 
         m_service = std::make_unique<ShareService>(m_settings, Callbacks());
         for (const ServiceSpec& spec : m_service->PluginServices())
@@ -143,7 +146,7 @@ namespace Gibson
         const std::string socket = ControlSocketPath();
         if (!m_control.Start(socket, [this](const ControlRequest& request) { return Answer(request); }))
         {
-            LogError("cannot listen on " + socket + ": gibson-headless accept will not reach this one");
+            LogError("cannot listen on " + socket + ": gibson-headless pair will not reach this one");
         }
         // Sampled only while a paired computer watches; nothing else looks.
         m_monitor.Start([this](const SystemSnapshot& snapshot) {
@@ -155,7 +158,7 @@ namespace Gibson
         m_monitor.SetRunning(m_service->BeingWatched());
 
         Log("headless Gibson: " + Quoted(m_service->SelfName()) + ", fingerprint " + m_service->Fingerprint());
-        Log("listening on port " + std::to_string(m_service->Port()) + "; shared folder " + m_settings.shareFolder);
+        Log("reached over ssh (port " + std::to_string(m_settings.sshPort) + ", as this user); shared folder " + m_settings.shareFolder);
         Log(std::string("remote commands ") + OnOff(m_settings.remoteCommands) + ", generation jobs " + OnOff(m_settings.generate) +
             (m_settings.generate && !m_settings.genCommand.empty() ? " (" + m_settings.genCommand + ")" : "") + ", updates " +
             PolicyWord(m_settings.updatePolicy));
@@ -184,7 +187,6 @@ namespace Gibson
     {
         ShareCallbacks callbacks;
         callbacks.peersChanged = [this](std::vector<PeerView> peers) { OnPeers(peers); };
-        callbacks.askPairing = [this](const PairPrompt& prompt, std::function<void(bool)> answer) { OnAskPairing(prompt, std::move(answer)); };
         callbacks.received = [](const std::string& sender, int count, const std::string& folder) {
             Log(Quoted(sender) + " sent " + (count == 1 ? std::string("1 file") : std::to_string(count) + " files") + " into " + folder);
         };
@@ -218,13 +220,6 @@ namespace Gibson
         }
     }
 
-    void Headless::OnAskPairing(const PairPrompt& prompt, std::function<void(bool)> answer)
-    {
-        m_pairs.Add(prompt, std::move(answer), Now());
-        Log(Quoted(prompt.name) + " (" + prompt.fingerprint.substr(0, LoggedFingerprint) + ") wants to pair, code " + prompt.code +
-            ". If its screen shows the same code, run within a minute: gibson-headless accept " + prompt.code);
-    }
-
     ControlAnswer Headless::Answer(const ControlRequest& request)
     {
         if (!m_service)
@@ -235,12 +230,8 @@ namespace Gibson
         {
         case ControlVerb::Status:
             return Status();
-        case ControlVerb::Pending:
-            return Pending();
-        case ControlVerb::Accept:
-            return Respond(request.code, true);
-        case ControlVerb::Decline:
-            return Respond(request.code, false);
+        case ControlVerb::Pair:
+            return PairWith(request.computer);
         }
         return {false, "Not a request headless Gibson knows.", {}};
     }
@@ -250,7 +241,7 @@ namespace Gibson
         ControlAnswer answer{true, {}, {}};
         answer.lines.push_back("name: " + SanitizeText(m_service->SelfName(), MaxPeerNameBytes));
         answer.lines.push_back("fingerprint: " + m_service->Fingerprint());
-        answer.lines.push_back("port: " + std::to_string(m_service->Port()));
+        answer.lines.push_back("ssh port: " + std::to_string(m_settings.sshPort));
         answer.lines.push_back("shared folder: " + m_settings.shareFolder);
         answer.lines.push_back(std::string("remote commands: ") + OnOff(m_service->RemoteCommands()));
         answer.lines.push_back(std::string("generation jobs: ") + OnOff(m_settings.generate) +
@@ -266,41 +257,41 @@ namespace Gibson
             }
         }
         answer.lines.push_back("paired: " + (paired.empty() ? std::string("none yet") : paired));
-        answer.lines.push_back("pairing requests waiting: " + std::to_string(m_pairs.Pending(Now()).size()));
         return answer;
     }
 
-    ControlAnswer Headless::Pending()
+    ControlAnswer Headless::PairWith(const std::string& computer)
     {
-        ControlAnswer answer{true, {}, {}};
-        const double now = Now();
-        for (const PendingPair& pending : m_pairs.Pending(now))
+        // The door the name says (as the log shows it), or an id that starts so.
+        std::string lowered = computer;
+        std::transform(lowered.begin(), lowered.end(), lowered.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        std::vector<PeerView> matches;
+        for (const PeerView& peer : m_service->Peers())
         {
-            const int left = static_cast<int>(pending.expiresAt - now);
-            answer.lines.push_back(pending.code + "  " + Quoted(pending.name) + "  " + pending.fingerprint.substr(0, LoggedFingerprint) + "  " +
-                                   std::to_string(left) + " s left");
+            std::string name = SanitizeText(peer.name, MaxPeerNameBytes);
+            std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+            if (!peer.self && !peer.paired && (name == lowered || peer.fingerprint.rfind(lowered, 0) == 0))
+            {
+                matches.push_back(peer);
+            }
         }
-        if (answer.lines.empty())
+        if (matches.empty())
         {
-            answer.lines.push_back("No pairing requests are waiting. Double-click this computer's door on the other one to ask.");
+            return {false, "No computer called " + Quoted(computer) + " is heard on the network that is not paired yet (gibson-headless status lists them).", {}};
         }
-        return answer;
-    }
-
-    ControlAnswer Headless::Respond(const std::string& code, bool accept)
-    {
-        PendingPair which;
-        switch (m_pairs.Respond(code, accept, Now(), &which))
+        if (matches.size() > 1)
         {
-        case PairQueue::Outcome::Answered:
-            Log(std::string(accept ? "accepted" : "declined") + " pairing with " + Quoted(which.name) + " (code " + which.code + ")");
-            return {true, {}, {accept ? "Pairing with " + Quoted(which.name) + ": its door shows it paired once its side finishes." : "Declined " + Quoted(which.name) + "."}};
-        case PairQueue::Outcome::Ambiguous:
-            return {false, "Two requests wait with that code; decline both and pair again.", {}};
-        case PairQueue::Outcome::NotFound:
-            break;
+            return {false, "More than one computer answers to " + Quoted(computer) + "; give more of its id.", {}};
         }
-        return {false, "No pairing request waits with code " + NormalizePairCode(code) + " (it lasts a minute; gibson-headless pending lists them).", {}};
+        const std::string name = SanitizeText(matches[0].name, MaxPeerNameBytes);
+        m_service->Pair(matches[0].fingerprint, [name](const PairProgress& progress) {
+            if (!progress.finished)
+            {
+                return;
+            }
+            Log(progress.accepted ? "paired with " + Quoted(name) : "not paired with " + Quoted(name) + ": " + SanitizeText(progress.error, MaxNameBytes));
+        });
+        return {true, {}, {"Logging in to " + Quoted(name) + " over ssh; the log says how it went."}};
     }
 
     void Headless::OnUpdate(const std::string& sender, const std::string& archive, bool needsApproval)

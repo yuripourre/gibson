@@ -4,9 +4,7 @@
 //
 //   gibson-headless [run]            be this computer's Gibson with no screen (the systemd unit runs this)
 //   gibson-headless status           who it is, what it allows, who it is paired with
-//   gibson-headless pending          pairing requests waiting for an answer
-//   gibson-headless accept <code>    pair with the computer that shows <code>
-//   gibson-headless decline <code>   turn it down
+//   gibson-headless pair <computer>  log in to a computer with ssh and keep it as paired
 
 #include "Control.h"
 

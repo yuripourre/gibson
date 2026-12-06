@@ -5,7 +5,6 @@
 #include "VideoParsers.h"
 
 #include <glib.h>
-#include <openssl/rand.h>
 
 #include <algorithm>
 #include <cstdio>
@@ -18,8 +17,6 @@ namespace Gibson
         constexpr char QueryFlag = 'q';
         constexpr char GoodbyeFlag = 'g';
         constexpr char AsleepFlag = 's';
-        constexpr int PairingDigits = 6;
-        constexpr unsigned PairingModulus = 1000000;
         constexpr size_t HeaderBytes = 4;
         // Long enough that making a certificate whose fingerprint starts the same takes
         // real work (2^32 tries), since it is what tells two doors of one name apart.
@@ -59,43 +56,13 @@ namespace Gibson
         return hex;
     }
 
-    std::string PairingCode(const std::string& askerFingerprint, const std::string& answererFingerprint, const std::string& askerNonce,
-        const std::string& answererNonce)
+    bool ValidSshAccount(std::string_view name)
     {
-        const std::string digest =
-            Sha256Hex("gibson-pair-2\n" + askerFingerprint + "\n" + answererFingerprint + "\n" + askerNonce + "\n" + answererNonce);
-        // Eight hex digits is plenty for a number below a million.
-        const unsigned long value = std::stoul(digest.substr(0, 8), nullptr, 16);
-        char text[16];
-        std::snprintf(text, sizeof(text), "%0*lu", PairingDigits, value % PairingModulus);
-        return text;
-    }
-
-    std::string PairingNonce()
-    {
-        unsigned char bytes[PairingNonceChars / 2];
-        if (RAND_bytes(bytes, sizeof bytes) != 1)
-        {
-            return {};
-        }
-        static const char digits[] = "0123456789abcdef";
-        std::string out;
-        for (const unsigned char byte : bytes)
-        {
-            out.push_back(digits[byte >> 4]);
-            out.push_back(digits[byte & 0xF]);
-        }
-        return out;
-    }
-
-    std::string PairingCommit(const std::string& nonce)
-    {
-        return Sha256Hex("gibson-pair-commit\n" + nonce);
-    }
-
-    bool ValidPairingHex(std::string_view text)
-    {
-        return text.size() == PairingNonceChars && text.find_first_not_of("0123456789abcdef") == std::string_view::npos;
+        // Never a leading dash (ssh would read an option), and nothing a shell or a frame treats specially.
+        return !name.empty() && name.size() <= MaxAccountChars && name[0] != '-' &&
+               std::all_of(name.begin(), name.end(), [](char c) {
+                   return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || c == '-' || c == '.';
+               });
     }
 
     namespace
@@ -440,7 +407,7 @@ namespace Gibson
         flags += beacon.goodbye ? GoodbyeFlag : '-';
         flags += beacon.asleep ? AsleepFlag : '-';
         return Join({std::string(BeaconMagic) + std::to_string(ProtocolVersion), beacon.fingerprint, std::to_string(beacon.port), flags,
-            SanitizeText(beacon.name, MaxPeerNameBytes)});
+            SanitizeText(beacon.name, MaxPeerNameBytes), ValidSshAccount(beacon.user) ? beacon.user : std::string()});
     }
 
     std::optional<Beacon> ParseBeacon(std::string_view data)
@@ -450,7 +417,7 @@ namespace Gibson
             return std::nullopt;
         }
         const Fields fields = ParseFields(data);
-        if (fields.size() != 5 || fields[0] != std::string(BeaconMagic) + std::to_string(ProtocolVersion) || !ValidFingerprint(fields[1]) ||
+        if (fields.size() != 6 || fields[0] != std::string(BeaconMagic) + std::to_string(ProtocolVersion) || !ValidFingerprint(fields[1]) ||
             fields[3].size() != 3)
         {
             return std::nullopt;
@@ -468,6 +435,7 @@ namespace Gibson
         beacon.goodbye = fields[3][1] == GoodbyeFlag;
         beacon.asleep = fields[3][2] == AsleepFlag;
         beacon.name = SanitizeText(fields[4], MaxPeerNameBytes);
+        beacon.user = ValidSshAccount(fields[5]) ? fields[5] : std::string();
         return beacon;
     }
 

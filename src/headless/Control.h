@@ -5,9 +5,7 @@
 // ($XDG_RUNTIME_DIR/gibson/headless.sock), and the answer back.
 //
 //   STATUS            who this computer is, what it allows, and who it is paired with
-//   PENDING           the pairing requests waiting for an answer
-//   ACCEPT <code>     pairs with the computer that shows <code>
-//   DECLINE <code>    turns it down
+//   PAIR <computer>   logs in to a computer heard on the network with ssh, and keeps it when that works
 //
 // The answer is "OK" or "ERR <why>" on its first line, then lines of text for
 // a person, then an empty line.
@@ -22,16 +20,14 @@ namespace Gibson
     enum class ControlVerb
     {
         Status,
-        Pending,
-        Accept,
-        Decline,
+        Pair,
     };
 
     struct ControlRequest
     {
         ControlVerb verb{ControlVerb::Status};
-        // ACCEPT and DECLINE: the code as typed (digits only travel).
-        std::string code;
+        // PAIR: the computer's name as its door shows it, or the start of its id.
+        std::string computer;
 
         bool operator==(const ControlRequest&) const = default;
     };

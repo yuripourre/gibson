@@ -4,6 +4,8 @@
 #include "Net.h"
 #include "Wire.h"
 
+#include <gio/gio.h>
+
 #include <algorithm>
 #include <cctype>
 #include <memory>
@@ -21,6 +23,22 @@ namespace Gibson
             return std::isalnum(static_cast<unsigned char>(c)) || c == '.' || c == '-' || c == '_';
         }
 
+        uint32_t ResolveIpv4(const std::string& host)
+        {
+            g_autoptr(GResolver) resolver = g_resolver_get_default();
+            g_autolist(GInetAddress) found = g_resolver_lookup_by_name(resolver, host.c_str(), nullptr, nullptr);
+            for (GList* item = found; item != nullptr; item = item->next)
+            {
+                GInetAddress* candidate = G_INET_ADDRESS(item->data);
+                if (g_inet_address_get_family(candidate) == G_SOCKET_FAMILY_IPV4)
+                {
+                    g_autofree char* text = g_inet_address_to_string(candidate);
+                    return ParseIpv4(text);
+                }
+            }
+            return 0;
+        }
+
         std::string Trimmed(std::string_view text)
         {
             const size_t start = text.find_first_not_of(" \t");
@@ -36,11 +54,22 @@ namespace Gibson
     std::optional<HostAddress> ParseHostAddress(std::string_view text)
     {
         const std::string entry = Trimmed(text);
-        HostAddress address{entry, ListenPort};
-        const size_t colon = entry.rfind(':');
+        HostAddress address{entry, SshPort, {}};
+        std::string rest = entry;
+        if (const size_t at = rest.find('@'); at != std::string::npos)
+        {
+            address.user = rest.substr(0, at);
+            rest = rest.substr(at + 1);
+            if (!ValidSshAccount(address.user))
+            {
+                return std::nullopt;
+            }
+        }
+        address.host = rest;
+        const size_t colon = rest.rfind(':');
         if (colon != std::string::npos)
         {
-            const std::string port = entry.substr(colon + 1);
+            const std::string port = rest.substr(colon + 1);
             if (port.empty() || port.size() > 5 || !std::all_of(port.begin(), port.end(), [](char c) { return std::isdigit(static_cast<unsigned char>(c)); }))
             {
                 return std::nullopt;
@@ -50,7 +79,7 @@ namespace Gibson
             {
                 return std::nullopt;
             }
-            address.host = entry.substr(0, colon);
+            address.host = rest.substr(0, colon);
             address.port = static_cast<uint16_t>(number);
         }
         if (address.host.empty() || address.host.size() > MaxHostBytes || address.host.front() == '-' ||
@@ -139,7 +168,7 @@ namespace Gibson
                     break;
                 }
                 std::string error;
-                std::unique_ptr<Channel> raw(Channel::ConnectUnpinned(target.host, target.port, m_identity, error));
+                std::unique_ptr<Channel> raw(Channel::ConnectUnpinned(target.host, target.port, target.user, m_identity, error));
                 if (!raw)
                 {
                     continue;
@@ -150,12 +179,19 @@ namespace Gibson
                 {
                     continue;
                 }
-                const uint32_t address = ParseIpv4(channel->PeerAddress());
+                // A name is looked up: doors are kept by address.
+                uint32_t address = ParseIpv4(channel->PeerAddress());
+                if (address == 0)
+                {
+                    address = ResolveIpv4(target.host);
+                }
                 if (address == 0 || channel->PeerFingerprint() == m_identity.Fingerprint())
                 {
                     continue;
                 }
-                heard->push_back({entry, channel->PeerFingerprint(), SanitizeText(reply[1], MaxPeerNameBytes), address, target.port});
+                // Who Gibson runs as there: the account typed, or the one it says.
+                const std::string user = !target.user.empty() ? target.user : (reply.size() > 2 && ValidSshAccount(reply[2]) ? reply[2] : std::string());
+                heard->push_back({entry, channel->PeerFingerprint(), SanitizeText(reply[1], MaxPeerNameBytes), address, target.port, user});
             }
             m_pool.Post([this, heard] {
                 m_busy = false;

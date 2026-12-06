@@ -1,44 +1,29 @@
 #pragma once
 
-// The ways a connection can begin: HELLO, PAIR, CONTROL, and bulk requests.
+// The ways a connection can begin: HELLO, CONTROL, and bulk requests.
 
 #include "BulkServer.h"
 #include "ConnectionRouter.h"
 #include "LinkManager.h"
-#include "Pairing.h"
 
 namespace Gibson
 {
-    // HELLO: answers with this computer's name; anyone may ask.
+    // HELLO: answers with this computer's name and the account Gibson runs as, which is what
+    // another computer logs in as to reach it.
     class HelloHandler : public ConnectionHandler
     {
     public:
-        explicit HelloHandler(const std::string& selfName)
+        HelloHandler(const std::string& selfName, std::string selfUser)
             : m_selfName{selfName}
+            , m_selfUser{std::move(selfUser)}
         {
         }
         std::string_view Verb() const override { return "HELLO"; }
-        bool NeedsPairing() const override { return false; }
         void Handle(ConnectionSession& session, Fields first) override;
 
     private:
         const std::string& m_selfName;
-    };
-
-    // PAIR <name>: a stranger asks to pair.
-    class PairHandler : public ConnectionHandler
-    {
-    public:
-        explicit PairHandler(Pairing& pairing)
-            : m_pairing{pairing}
-        {
-        }
-        std::string_view Verb() const override { return "PAIR"; }
-        bool NeedsPairing() const override { return false; }
-        void Handle(ConnectionSession& session, Fields first) override;
-
-    private:
-        Pairing& m_pairing;
+        std::string m_selfUser;
     };
 
     // CONTROL: opens the long-lived link.

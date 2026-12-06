@@ -27,11 +27,9 @@
 #include "Listener.h"
 #include "LocalApi.h"
 #include "Net.h"
-#include "Pairing.h"
 #include "PeerTable.h"
 #include "Plugin.h"
 #include "PrismMeshes.h"
-#include "PromptThrottle.h"
 #include "RemoteExec.h"
 #include "SendPlan.h"
 #include "SendQueues.h"
@@ -66,8 +64,12 @@ namespace Gibson
         bool testMode{};
         // The discovery port (DiscoverySettings::beaconPort).
         uint16_t beaconPort{BeaconPort};
-        // The port to listen on when it is free (any port otherwise; 0 for any).
-        uint16_t listenPort{ListenPort};
+        // Where this computer's ssh listens, which beacons tell the others (a computer
+        // is reached through it; Gibson has no port of its own).
+        uint16_t sshPort{SshPort};
+        // The private socket `gibson-attach --stdio` connects to when someone logs in
+        // to reach this Gibson (LocalApi.h: ShareSocketPath).
+        std::string shareSocket;
         // Whether paired computers may run commands here.
         bool remoteCommands{};
         // Run those in a systemd user scope (tests have no user manager).
@@ -97,8 +99,6 @@ namespace Gibson
     {
         // The doors changed.
         std::function<void(std::vector<PeerView>)> peersChanged;
-        // A stranger wants to pair; call `answer(true)` to accept.
-        AskPairing askPairing;
         // Someone sent files into our share.
         std::function<void(const std::string& sender, int count, const std::string& folder)> received;
         // Whether any paired machine is watching our stats.
@@ -185,7 +185,8 @@ namespace Gibson
         void SetHasDisplay(bool has);
         bool BeingWatched() const { return m_stats.BeingWatched(); }
 
-        // Pairing: asks the peer, shows `progress` (the code first, then the result).
+        // Pairing: logs in to the computer with ssh, and keeps it when that works;
+        // `progress` runs once, with the result.
         void Pair(const std::string& fingerprint, std::function<void(const PairProgress&)> progress);
         void Forget(const std::string& fingerprint);
         void Block(const std::string& fingerprint);
@@ -233,7 +234,6 @@ namespace Gibson
         const std::vector<ServiceSpec>& PluginServices() const { return m_pluginServices; }
 
         // Test hooks.
-        uint16_t Port() const { return m_port; }
         void ForgetAddressesForTests() { m_discovery.ForgetRepliesForTests(); }
 
     private:
@@ -283,10 +283,9 @@ namespace Gibson
         Identity m_identity;
         ShareFs m_fs;
         std::string m_selfName;
-        uint16_t m_port{};
+        // The account Gibson runs as, which others log in as.
+        std::string m_selfUser;
         bool m_running{};
-        // Connections now open from computers that are not paired (worker threads).
-        std::atomic<int> m_strangers{0};
 
         // The parts. Order matters: each may use the ones above it.
         WorkerPool m_pool;
@@ -294,7 +293,6 @@ namespace Gibson
         BulkClient m_client;
         GuardedPeerBook m_book;
         LinkRegistry m_links;
-        Pairing m_pairing;
         StatsExchange m_stats;
         FetchCache m_cache;
         SendQueues m_sends;

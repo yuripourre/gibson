@@ -1,27 +1,29 @@
 #pragma once
 
-// Accepts TLS connections from other Gibsons on ListenPort, or an ephemeral
-// port when that is taken, handing
-// each to a handler on its own worker thread. Needs the main loop running.
+// Accepts connections from other Gibsons on a socket only this user can open,
+// handing each to a handler on its own worker thread. There is no port: a
+// computer reaches this one by logging in with ssh, and the bridge sshd starts
+// (`gibson-attach --stdio`) connects to this socket. Whoever got in through ssh
+// is who may connect.
 
 #include "Channel.h"
 
+#include <atomic>
 #include <condition_variable>
 #include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
+#include <string>
+#include <thread>
 
 namespace Gibson
 {
     // Concurrent connections, in all and from one address.
     constexpr int MaxConnections = 32;
     constexpr int MaxConnectionsPerAddress = 8;
-    // Of those, how many may be computers that are not paired (pairing, HELLO):
-    // the rest stay free for paired ones whatever strangers do.
-    constexpr int MaxStrangerConnections = 8;
-    // How long a stranger has to send its first frame, however it trickles in.
-    constexpr int StrangerFirstFrameSeconds = 10;
+    // How long a computer has to send its first frame, however it trickles in.
+    constexpr int FirstFrameSeconds = 10;
 
     class Listener
     {
@@ -34,18 +36,22 @@ namespace Gibson
         Listener(const Listener&) = delete;
         Listener& operator=(const Listener&) = delete;
 
-        // Starts listening, on `preferred` if it is free; returns the port, or 0.
-        uint16_t Start(const Identity& identity, Handler handler, uint16_t preferred = 0);
+        // Starts listening on the private socket at `path`; false when it cannot be made.
+        bool Start(const Identity& identity, Handler handler, const std::string& path);
         void Stop();
 
     private:
-        static gboolean OnRun(GThreadedSocketService* service, GSocketConnection* connection, GObject* source, gpointer data);
+        void Serve();
+        void Handle(int fd);
         bool Enter(const std::string& address);
         void Leave(const std::string& address);
 
-        GSocketService* m_service{};
         const Identity* m_identity{};
         Handler m_handler;
+        std::string m_path;
+        int m_listener{-1};
+        std::atomic<bool> m_stop{false};
+        std::thread m_thread;
         std::mutex m_mutex;
         std::condition_variable m_idle;
         static constexpr int StopWaitMs = 1500;

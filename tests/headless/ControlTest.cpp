@@ -13,21 +13,20 @@ namespace Gibson
 {
     TEST(Control, RequestsGoAndComeBack)
     {
-        for (const ControlRequest& request : {ControlRequest{ControlVerb::Status, {}}, ControlRequest{ControlVerb::Pending, {}},
-                 ControlRequest{ControlVerb::Accept, "123456"}, ControlRequest{ControlVerb::Decline, "654321"}})
+        for (const ControlRequest& request : {ControlRequest{ControlVerb::Status, {}}, ControlRequest{ControlVerb::Pair, "studio"}, ControlRequest{ControlVerb::Pair, "Ana's laptop"}})
         {
             EXPECT_EQ(ParseControlRequest(EncodeControlRequest(request)), request);
         }
-        EXPECT_EQ(EncodeControlRequest({ControlVerb::Accept, "123 456"}), "ACCEPT 123456");
+        EXPECT_EQ(EncodeControlRequest({ControlVerb::Pair, "studio"}), "PAIR studio");
     }
 
     TEST(Control, AnythingElseIsNotARequest)
     {
         EXPECT_FALSE(ParseControlRequest(""));
         EXPECT_FALSE(ParseControlRequest("status"));
-        EXPECT_FALSE(ParseControlRequest("ACCEPT "));
-        EXPECT_FALSE(ParseControlRequest("ACCEPT 12a456"));
-        EXPECT_FALSE(ParseControlRequest("ACCEPT 12345678901234567890"));
+        EXPECT_FALSE(ParseControlRequest("PAIR "));
+        EXPECT_FALSE(ParseControlRequest("PAIR " + std::string(200, 'x')));
+        EXPECT_FALSE(ParseControlRequest("ACCEPT 123456"));
         EXPECT_FALSE(ParseControlRequest("PEERS"));
     }
 
@@ -40,7 +39,7 @@ namespace Gibson
         // Not all there yet.
         EXPECT_FALSE(ParseControlAnswer(text.substr(0, text.size() - 1)));
 
-        const ControlAnswer refused{false, "No pairing request waits.", {}};
+        const ControlAnswer refused{false, "No such computer.", {}};
         EXPECT_EQ(ParseControlAnswer(EncodeControlAnswer(refused)), refused);
         EXPECT_FALSE(ParseControlAnswer("HELLO\n\n"));
     }
@@ -62,7 +61,7 @@ namespace Gibson
         std::thread::id answeredOn;
         ASSERT_TRUE(server.Start(path, [&](const ControlRequest& request) {
             answeredOn = std::this_thread::get_id();
-            return ControlAnswer{request.verb == ControlVerb::Accept, "nope", {"code " + request.code}};
+            return ControlAnswer{request.verb == ControlVerb::Pair, "nope", {"for " + request.computer}};
         }));
 
         std::atomic<bool> done{false};
@@ -70,14 +69,14 @@ namespace Gibson
         std::string error;
         bool asked = false;
         std::thread client([&] {
-            asked = AskControl(path, {ControlVerb::Accept, "123456"}, answer, error);
+            asked = AskControl(path, {ControlVerb::Pair, "studio"}, answer, error);
             done = true;
         });
         EXPECT_TRUE(TestSupport::RunUntil([&] { return done.load(); }, 5000));
         client.join();
         ASSERT_TRUE(asked) << error;
         EXPECT_TRUE(answer.ok);
-        EXPECT_EQ(answer.lines, (std::vector<std::string>{"code 123456"}));
+        EXPECT_EQ(answer.lines, (std::vector<std::string>{"for studio"}));
         EXPECT_EQ(answeredOn, std::this_thread::get_id());
 
         server.Stop();

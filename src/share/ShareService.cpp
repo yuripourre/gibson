@@ -55,10 +55,8 @@ namespace Gibson
               [this](const GenJobRef& job, const std::string& worker) { OnGenWorker(job, worker); },
               [this](std::vector<GenQueuedJob> line) { OnGenQueue(std::move(line)); }, std::make_shared<GenBoard>(), &m_exec.enabled}
         , m_jobs{m_gen, m_settings.genJobsFolder}
-        , m_client{m_identity, m_channels}
+        , m_client{m_identity, m_channels, [this](const std::string& fingerprint) { return m_book.UserOf(fingerprint); }}
         , m_book{m_settings.peersFile}
-        , m_pairing{m_pool, m_book, m_client, m_identity, m_selfName,
-              Pairing::Hooks{m_callbacks.askPairing, [this](const std::string& fingerprint, const std::string& name) { OnPaired(fingerprint, name); }}}
         , m_stats{m_links, [this](bool watched) {
             if (m_callbacks.watchedChanged)
             {
@@ -77,7 +75,7 @@ namespace Gibson
         , m_bulkServer{m_protocol.bulk, BulkServices{m_fs, m_book, m_folder, m_exec, m_sharedCommands, m_updates, m_gen, m_jobs, m_prism, &m_show}, m_pool,
               [this](const BulkReceipt& receipt) { OnBulkReceived(receipt); }}
     {
-        MakeBuiltinProtocol(m_protocol, ProtocolParts{m_selfName, m_pairing, m_linkManager, m_bulkServer});
+        MakeBuiltinProtocol(m_protocol, ProtocolParts{m_selfName, m_selfUser, m_linkManager, m_bulkServer});
         AddPlugin(MakeExecPlugin());
         AddPlugin(MakeUpdatePlugin());
         AddPlugin(MakeGenPlugin());
@@ -135,11 +133,6 @@ namespace Gibson
 
     bool ShareService::Start()
     {
-        if (!g_tls_backend_supports_tls(g_tls_backend_get_default()))
-        {
-            std::cerr << "sharing is off: no TLS support (install glib-networking)" << std::endl;
-            return false;
-        }
         if (!m_fs.Open(m_settings.shareFolder))
         {
             std::cerr << "sharing is off: " << m_settings.shareFolder << " is not a folder" << std::endl;
@@ -157,6 +150,8 @@ namespace Gibson
 
         m_book.Load();
         m_selfName = DeviceName();
+        m_selfUser = ValidSshAccount(g_get_user_name()) ? g_get_user_name() : "";
+        m_identity.Describe(m_selfName, m_selfUser);
         m_table.SetSelf(m_identity.Fingerprint());
         m_table.SetLimits(m_settings.testMode ? MaxUnpairedPeers : MaxUnpairedPerAddress, MaxUnpairedPeers);
         const double now = Now();
@@ -165,22 +160,16 @@ namespace Gibson
             m_table.Remember(peer, now);
         }
 
-        m_port = m_listener.Start(m_identity, [this](Channel& channel, const std::string& address) {
-            WorkerScope scope(m_pool);
-            HandleConnection(channel, address);
-        }, m_settings.listenPort);
-        if (m_port == 0)
+        if (m_settings.shareSocket.empty() || !m_listener.Start(m_identity, [this](Channel& channel, const std::string& address) {
+                WorkerScope scope(m_pool);
+                HandleConnection(channel, address);
+            }, m_settings.shareSocket))
         {
-            std::cerr << "sharing is off: cannot listen" << std::endl;
+            std::cerr << "sharing is off: cannot open " << m_settings.shareSocket << std::endl;
             return false;
         }
         m_running = true;
-        m_discovery.Start({m_identity.Fingerprint(), m_selfName, m_port, m_settings.testMode, m_settings.beaconPort});
-        if (m_port != m_settings.listenPort && m_settings.listenPort != 0)
-        {
-            std::cerr << "sharing: port " << m_settings.listenPort << " is taken, listening on " << m_port
-                      << " instead; computers that add this one by address must name that port" << std::endl;
-        }
+        m_discovery.Start({m_identity.Fingerprint(), m_selfName, m_settings.sshPort, m_settings.testMode, m_settings.beaconPort, m_selfUser});
         m_dialTimer = g_timeout_add(DialTickMs, [](gpointer data) -> gboolean {
             static_cast<ShareService*>(data)->DialTick();
             return G_SOURCE_CONTINUE;
@@ -199,7 +188,7 @@ namespace Gibson
         {
             LocalGenChanged(false);
         }
-        std::cout << "sharing " << m_settings.shareFolder << " as \"" << m_selfName << "\" on port " << m_port << std::endl;
+        std::cout << "sharing " << m_settings.shareFolder << " as \"" << m_selfName << "\" over ssh (port " << m_settings.sshPort << ")" << std::endl;
         Publish();
         // Last: its first round starts a thread that connects, which must not be
         // the first to load GIO's modules while this thread loads others (above).
@@ -211,6 +200,7 @@ namespace Gibson
                 beacon.fingerprint = heard.fingerprint;
                 beacon.port = heard.port;
                 beacon.name = heard.name;
+                beacon.user = heard.user;
                 HandleBeacon(beacon, heard.address);
             });
         }
@@ -418,7 +408,23 @@ namespace Gibson
     PeerEvents ShareService::MakePeerEvents()
     {
         PeerEvents events;
-        events.linkUp = [this](const std::string& fingerprint, const std::string& address) {
+        events.linkUp = [this](const std::string& fingerprint, const std::string& address, const std::string& said, const std::string& saidUser) {
+            // A computer that got in through ssh and opened a link is one that was paired from its side:
+            // that it can log in here is the trust, so this side keeps it too (unless it was blocked here).
+            // It is a door here under the name its beacon had, or else the one it gave.
+            if (!m_table.Paired(fingerprint) && !m_book.IsBlocked(fingerprint))
+            {
+                const std::string heard = m_table.NameOf(fingerprint);
+                const std::string given = !heard.empty() ? heard : said;
+                const std::string name = given.empty() ? "Computer " + ShortFingerprint(fingerprint) : given;
+                const std::string user = !m_table.UserOf(fingerprint).empty() ? m_table.UserOf(fingerprint) : saidUser;
+                std::string where;
+                uint16_t port = 0;
+                m_table.Where(fingerprint, where, port);
+                m_book.Pair(fingerprint, name, address, Now(), user, port);
+                m_table.Remember({fingerprint, name, address, Now(), user, port}, Now());
+                m_table.MarkPaired(fingerprint, name, Now());
+            }
             if (m_table.OnLinkUp(fingerprint, Now(), address))
             {
                 Publish();
@@ -570,31 +576,14 @@ namespace Gibson
     {
         TrackedScope tracked(m_channels, channel);
         const std::string peer = channel.PeerFingerprint();
-        // A stranger (any certificate will do) takes one of a few places, and has
-        // a few seconds for its first frame: slow or many, strangers cannot use up
-        // the connections paired computers need.
-        const bool stranger = !m_book.IsPaired(peer);
-        struct Place
+        // Whoever is here got in through ssh. A computer this one blocked is refused all the same,
+        // and any computer has a few seconds for its first frame: connections that say nothing
+        // cannot use up the ones that do.
+        if (m_book.IsBlocked(peer) || peer == m_identity.Fingerprint())
         {
-            std::atomic<int>* count{};
-            ~Place()
-            {
-                if (count)
-                {
-                    --*count;
-                }
-            }
-        } place;
-        if (stranger)
-        {
-            if (++m_strangers > MaxStrangerConnections)
-            {
-                --m_strangers;
-                return;
-            }
-            place.count = &m_strangers;
-            channel.SetReadDeadline(g_get_monotonic_time() + static_cast<int64_t>(StrangerFirstFrameSeconds) * G_USEC_PER_SEC);
+            return;
         }
+        channel.SetReadDeadline(g_get_monotonic_time() + static_cast<int64_t>(FirstFrameSeconds) * G_USEC_PER_SEC);
         Fields first;
         const bool read = channel.ReadFrame(first);
         channel.SetReadDeadline(0);
@@ -602,12 +591,8 @@ namespace Gibson
         {
             return;
         }
-        if (peer == m_identity.Fingerprint())
-        {
-            return;
-        }
         ConnectionSession session{channel, peer, address};
-        m_protocol.connection.Dispatch(session, std::move(first), m_book);
+        m_protocol.connection.Dispatch(session, std::move(first));
     }
 
     // Files arrived over a connection (a worker thread): tell the watchers and the app.

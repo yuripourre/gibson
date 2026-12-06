@@ -6,7 +6,7 @@ lang en_US.UTF-8
 keyboard us
 timezone UTC --utc
 selinux --permissive
-firewall --enabled --port=@LISTEN_PORT@:tcp,@BEACON_PORT@:udp
+firewall --enabled --service=ssh --port=@BEACON_PORT@:udp
 network --bootproto=dhcp --device=link --activate --onboot=yes
 rootpw --lock
 user --name=@GIBSON_USER@ --uid=@GIBSON_UID@ --groups=wheel --password=unused --plaintext
@@ -18,7 +18,7 @@ bootloader --timeout=1 --boot-drive=sda
 firstboot --disabled
 shutdown
 
-services --enabled=NetworkManager,firewalld
+services --enabled=NetworkManager,firewalld,sshd
 
 url --url="https://dl.fedoraproject.org/pub/fedora/linux/releases/@RELEASE@/Everything/x86_64/os/"
 repo --name=updates --baseurl="https://dl.fedoraproject.org/pub/fedora/linux/updates/@RELEASE@/Everything/x86_64/"
@@ -55,6 +55,7 @@ NetworkManager-wifi
 NetworkManager-tui
 linux-firmware
 firewalld
+openssh-server
 %end
 
 %post --erroronfail

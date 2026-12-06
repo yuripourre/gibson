@@ -8,8 +8,7 @@ namespace Gibson
 {
     void MakeBuiltinProtocol(ShareProtocol& protocol, const ProtocolParts& parts)
     {
-        protocol.connection.Add(std::make_unique<HelloHandler>(parts.selfName));
-        protocol.connection.Add(std::make_unique<PairHandler>(parts.pairing));
+        protocol.connection.Add(std::make_unique<HelloHandler>(parts.selfName, parts.selfUser));
         protocol.connection.Add(std::make_unique<ControlLinkHandler>(parts.links));
         protocol.connection.SetFallback(std::make_unique<BulkConnectionHandler>(parts.bulkServer));
 

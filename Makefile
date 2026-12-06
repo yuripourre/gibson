@@ -60,7 +60,7 @@ AGENT_LOG   = $(HOME)/Library/Logs/gibson-headless.log
 # The launchd domain: the login session's, or the user's own over SSH with nobody logged in.
 AGENT_DOMAIN = $$(launchctl print gui/$$(id -u) >/dev/null 2>&1 && echo gui/$$(id -u) || echo user/$$(id -u))
 
-.PHONY: all deps-check configure build test test-asan dev install install-files install-headless --headless reload remote-update vps-install macos-cross rpi-cross live uninstall clean
+.PHONY: all deps-check configure build test test-slow test-asan dev install install-files install-headless --headless reload remote-update vps-install macos-cross rpi-cross live uninstall clean
 
 all: build
 
@@ -102,7 +102,16 @@ build: configure
 
 test: TESTS = ON
 test: build
-	ctest --test-dir $(BUILD_DIR) --output-on-failure
+	ctest --test-dir $(BUILD_DIR) --output-on-failure -LE slow
+
+# The slow tests: virtual machines (qemu with KVM and Fedora cloud images, downloaded once into
+# ~/.cache/gibson-vm) with real sshd between them. Minutes, so apart from `make test`. A test
+# that cannot run here (no qemu, KVM or network) says skipped. See tests/vm/lib.sh.
+test-slow: TESTS = ON
+test-slow: build
+	cmake -S . -B $(BUILD_DIR) -DGIBSON_TESTS=ON -DGIBSON_SLOW_TESTS=ON $(CMAKE_HEADLESS) >/dev/null
+	cmake --build $(BUILD_DIR)
+	ctest --test-dir $(BUILD_DIR) --output-on-failure -L slow
 
 # The tests again, built with AddressSanitizer and UBSan in their own folder:
 # reading freed memory, an overflow or undefined behaviour fails the test that

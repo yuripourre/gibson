@@ -79,6 +79,7 @@ namespace Gibson
         settings.genFolder = UserPath(g_get_user_cache_dir(), "gen");
         settings.genJobsFolder = UserPath(g_get_user_cache_dir(), "jobs");
         settings.apiSocket = ApiSocketPath();
+        settings.shareSocket = ShareSocketPath();
         return settings;
     }
 }

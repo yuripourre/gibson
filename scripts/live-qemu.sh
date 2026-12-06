@@ -175,13 +175,13 @@ main() {
         show_log console-1
         die "console boot did not print a fingerprint"
     }
-    cert1=$(debugfs_cat "$persist" .local/share/gibson/identity/cert.pem | sha256sum | awk '{ print $1 }')
+    cert1=$(debugfs_cat "$persist" .local/share/gibson/identity/id | sha256sum | awk '{ print $1 }')
     say "console fingerprint $first_fp"
 
     boot_once console-2 "$console_args"
     second=$(debugfs_cat "$persist" smoke-status.txt || true)
     second_fp=$(printf '%s\n' "$second" | sed -n 's/^fingerprint: //p' | head -n 1)
-    cert2=$(debugfs_cat "$persist" .local/share/gibson/identity/cert.pem | sha256sum | awk '{ print $1 }')
+    cert2=$(debugfs_cat "$persist" .local/share/gibson/identity/id | sha256sum | awk '{ print $1 }')
     if [[ $second_fp != "$first_fp" || $cert2 != "$cert1" ]]; then
         show_log console-2
         die "persistence did not keep the fingerprint ($first_fp then $second_fp)"

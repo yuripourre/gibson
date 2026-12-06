@@ -60,7 +60,6 @@ namespace Gibson
         void AskWhoItIs(Setup& setup);
         void WaitForDoor(Setup& setup);
         void PairWith(Setup& setup);
-        void Accept(const std::string& key, const std::string& code, int attempt);
         void Finish(const std::string& key, const std::string& title, const std::string& body);
         void Say(Setup& setup, const std::string& title, const std::string& body);
         void Remove(const std::string& uri);

@@ -103,21 +103,37 @@ set(GIBSON_SHARE_TESTS
     share/PeerTableTest.cpp
     share/PlatformTest.cpp
     share/PluginTest.cpp
-    share/PromptThrottleTest.cpp
     share/ProtocolTest.cpp
     share/RemoteExecTest.cpp
     share/SelfStatsTest.cpp
     share/UpdateCommandsTest.cpp
-    share/UpdateInboxTest.cpp
-    share/TlsTest.cpp)
+    share/UpdateInboxTest.cpp)
 if(NOT WIN32)
     list(APPEND GIBSON_SHARE_TESTS
+        share/ChannelTest.cpp
+        share/TransportTest.cpp
         share/GenerationTest.cpp
         share/LocalApiTest.cpp
         share/ServiceTest.cpp
         share/ShareFsTest.cpp)
 endif()
 gibson_tests(share ${GIBSON_SHARE_TESTS})
+if(NOT WIN32)
+    # Computers reach each other through ssh; the tests put a stand-in for it between two of them
+    # in one process (support/FakeSsh.h), which runs the bridge sshd would: gibson-attach --stdio.
+    add_dependencies(gibson_share_tests gibson-attach)
+    # The same over a real sshd (a private one on a high port), skipped where there is none.
+    find_program(GIBSON_SSHD sshd PATHS /usr/sbin /usr/local/sbin /usr/lib/openssh)
+    if(GIBSON_SSHD AND TARGET gibson-headless AND TARGET gibson-gen)
+        add_test(NAME RealSsh.TwoGibsonsPairOverSshd
+            COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/support/real-ssh.sh $<TARGET_FILE_DIR:gibson-headless> ${GIBSON_SSHD})
+        set_tests_properties(RealSsh.TwoGibsonsPairOverSshd PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120)
+        add_dependencies(gibson_share_tests gibson-headless gibson-gen)
+    endif()
+    target_compile_definitions(gibson_share_tests PRIVATE
+        GIBSON_TEST_ATTACH="$<TARGET_FILE:gibson-attach>"
+        GIBSON_TEST_SSH="${CMAKE_CURRENT_SOURCE_DIR}/support/fake-ssh.sh")
+endif()
 gibson_tests(gen
     gen/GenCliTest.cpp)
 gibson_tests(exec
@@ -181,6 +197,16 @@ if(NOT WIN32)
     gibson_tests(headless
         headless/ControlTest.cpp
         headless/HeadlessCliTest.cpp
-        headless/PairQueueTest.cpp
         headless/PeerLogTest.cpp)
+endif()
+
+# Slow tests: whole computers (virtual machines under qemu) with real sshd and real networks.
+# Off by default and labelled `slow`, so `make test` never runs them; `make test-slow` does.
+option(GIBSON_SLOW_TESTS "Register the slow virtual-machine tests (label: slow)" OFF)
+if(GIBSON_SLOW_TESTS AND NOT WIN32 AND TARGET gibson-headless AND TARGET gibson-gen AND TARGET gibson-exec AND TARGET gibson-attach)
+    add_test(NAME Vm.TwoGuestsPairOverSshAndRunACommand
+        COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/vm/two-vm-ssh.sh $<TARGET_FILE_DIR:gibson-headless>)
+    set_tests_properties(Vm.TwoGuestsPairOverSshAndRunACommand PROPERTIES
+        LABELS "slow;vm" SKIP_RETURN_CODE 77 TIMEOUT 1500)
+    add_dependencies(gibson_share_tests gibson-exec)
 endif()

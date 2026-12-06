@@ -1,6 +1,6 @@
 #include "WebStream.h"
 
-#include "Identity.h"
+#include "WebCertificate.h"
 
 #include <gtest/gtest.h>
 #include <sys/socket.h>
@@ -40,7 +40,7 @@ namespace Gibson
         GTlsCertificate* MakeCertificate()
         {
             std::string certPem, keyPem;
-            EXPECT_TRUE(Identity::Generate(certPem, keyPem));
+            EXPECT_TRUE(WebCertificate::Generate(certPem, keyPem));
             const std::string both = certPem + keyPem;
             return g_tls_certificate_new_from_pem(both.c_str(), static_cast<gssize>(both.size()), nullptr);
         }

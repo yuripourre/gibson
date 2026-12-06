@@ -6,7 +6,7 @@ gibson_package(attach
 if(WIN32)
     set(GIBSON_ATTACH_MAIN win/main.cpp)
 else()
-    set(GIBSON_ATTACH_MAIN main.cpp)
+    set(GIBSON_ATTACH_MAIN main.cpp Stdio.cpp)
 endif()
 add_executable(gibson-attach ${GIBSON_ATTACH_MAIN})
 target_compile_options(gibson-attach PRIVATE -Wall -Wextra)

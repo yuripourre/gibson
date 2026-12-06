@@ -39,6 +39,7 @@ namespace Gibson
         settings.genLimits.jobs = m_app.config.genJobs;
         settings.genLimits.resources = m_app.config.genResources;
         settings.hosts = [] { return Config::LoadHosts(); };
+        settings.sshPort = static_cast<uint16_t>(m_app.config.sshPort);
 
         m_service = std::make_unique<ShareService>(std::move(settings), std::move(callbacks));
         // What plugins ask to be recognised by port joins the catalog (once, before anything is drawn).

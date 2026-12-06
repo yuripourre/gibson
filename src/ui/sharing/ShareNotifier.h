@@ -34,7 +34,6 @@ namespace Gibson
         void Note(const std::string& title, const std::string& body, std::vector<std::pair<std::string, std::string>> actions,
             std::function<void(const std::string& action)> chosen, std::function<void(uint32_t id)> shown = nullptr);
         // A stranger wants to pair: asks, then calls `answer`.
-        void AskToPair(const PairPrompt& prompt, std::function<void(bool)> answer);
         // Files arrived in our share.
         void OnReceived(const std::string& sender, int count, const std::string& folder);
         // A paired computer started a command here.

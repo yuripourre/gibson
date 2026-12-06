@@ -77,7 +77,7 @@ namespace
             return nullptr;
         }
         std::string why;
-        std::unique_ptr<Channel> channel(Channel::Connect(peer->address, peer->port, identity, peer->fingerprint, why));
+        std::unique_ptr<Channel> channel(Channel::Connect(peer->address, peer->port, peer->user, identity, peer->fingerprint, why));
         if (!channel)
         {
             error = "Cannot connect to " + peer->name + ": " + why;
@@ -87,11 +87,6 @@ namespace
 
     bool LoadIdentity(Identity& identity, std::string& error)
     {
-        if (!g_tls_backend_supports_tls(g_tls_backend_get_default()))
-        {
-            error = "no TLS support (install glib-networking)";
-            return false;
-        }
         if (!identity.Load(IdentityPath()))
         {
             error = "cannot read this computer's identity in " + IdentityPath() + " (start Gibson with sharing on once)";
@@ -208,7 +203,7 @@ namespace
             }
             asking.emplace_back([&, peer] {
                 std::string why;
-                std::unique_ptr<Channel> channel(Channel::Connect(peer.address, peer.port, identity, peer.fingerprint, why));
+                std::unique_ptr<Channel> channel(Channel::Connect(peer.address, peer.port, peer.user, identity, peer.fingerprint, why));
                 if (!channel)
                 {
                     return;

@@ -1,14 +1,19 @@
 #pragma once
 
-// A TLS connection to another Gibson, with blocking framed reads and writes.
-// Used from worker threads only. Both ends pin the other's certificate.
+// A connection to another Gibson, with blocking framed reads and writes.
+// Used from worker threads only. Nothing here encrypts or authenticates:
+// it runs over SSH, which does both (see Transport.h). A connection starts
+// with each side saying which machine it is (ID), and that id only tells
+// machines apart.
 
 #include "Identity.h"
+#include "Transport.h"
 #include "Wire.h"
 
-#include <gio/gio.h>
+#include <glib.h>
 
 #include <atomic>
+#include <memory>
 #include <mutex>
 #include <string>
 
@@ -17,63 +22,73 @@ namespace Gibson
     // Named limits for connections.
     constexpr int HandshakeTimeoutSeconds = 8;
     constexpr int IdleTimeoutSeconds = 30;
-    // Kernel keepalive: a dead peer is noticed in idle + interval * count seconds.
-    constexpr int KeepIdleSeconds = 10;
-    constexpr int KeepIntervalSeconds = 5;
-    constexpr int KeepCount = 3;
     constexpr size_t ChunkBytes = 64 * 1024;
 
     class Channel
     {
     public:
-        // Takes over `tls` (and its base connection). `peerFingerprint` is the
-        // certificate the other end presented.
-        Channel(GIOStream* tls, GSocketConnection* base, std::string peerFingerprint);
+        // `peerAddress` is where the other end is, as text, when known.
+        Channel(std::unique_ptr<Transport> transport, std::string peerFingerprint, std::string peerAddress);
         ~Channel();
         Channel(const Channel&) = delete;
         Channel& operator=(const Channel&) = delete;
 
         const std::string& PeerFingerprint() const { return m_peer; }
-        // The other end's IPv4 address as text, when known.
-        std::string PeerAddress() const;
+        // The other end's address as text, when known.
+        const std::string& PeerAddress() const { return m_address; }
+        // What it said of itself (its door's name, and the account Gibson runs as there), made
+        // safe to show; empty when it said nothing (a program such as gibson-gen).
+        const std::string& PeerName() const { return m_name; }
+        const std::string& PeerUser() const { return m_user; }
 
         bool ReadFrame(Fields& fields);
         bool WriteFrame(const Fields& fields);
         bool ReadExactly(char* buffer, size_t length);
         bool WriteAll(const char* data, size_t length);
-        // Nothing times out while idle: the kernel's keepalive ends dead links.
+        // Nothing times out while idle: ssh's keepalive ends dead links.
         void SetIdleForever();
+        // A read or write that makes no progress for this long ends the connection.
         void SetTimeout(int seconds);
         // Reads fail once the monotonic clock (g_get_monotonic_time) passes
         // `monotonicUs`, however steadily bytes trickle in; 0 lifts it. For the
-        // first frame from a stranger, which may otherwise send a byte a minute.
+        // first frame from a computer, which may otherwise send a byte a minute.
         void SetReadDeadline(int64_t monotonicUs) { m_readDeadline = monotonicUs; }
         // Wakes a blocked read and ends the connection.
         void Close();
         bool Closed() const { return m_closed; }
 
-        // Server side: a handshake on an accepted connection. Any certificate is
-        // accepted at this level; the caller decides what the fingerprint may do.
-        static Channel* Accept(GSocketConnection* connection, const Identity& identity);
-        // Client side: connects and checks the certificate is `expectedFingerprint`.
-        static Channel* Connect(const std::string& address, uint16_t port, const Identity& identity, const std::string& expectedFingerprint,
+        // Server side: a connection the bridge made on our socket. It says where the
+        // ssh login came from (VIA), then which machine it is (ID); we answer with ours.
+        static Channel* Accept(std::unique_ptr<Transport> transport, const Identity& identity);
+        // Client side: logs in with ssh and checks it is `expectedFingerprint` that answered.
+        static Channel* Connect(const std::string& address, uint16_t port, const std::string& user, const Identity& identity,
+            const std::string& expectedFingerprint, std::string& error);
+        // Client side, taking whichever Gibson answers (PeerFingerprint says which). Only for asking
+        // a computer added by address who it is (HELLO).
+        static Channel* ConnectUnpinned(const std::string& address, uint16_t port, const std::string& user, const Identity& identity,
             std::string& error);
-        // Client side, taking whatever certificate the other end shows (PeerFingerprint
-        // says which). Only for asking a computer added by address who it is (HELLO):
-        // nothing it says is trusted until pairing, and every later connection is pinned.
-        static Channel* ConnectUnpinned(const std::string& address, uint16_t port, const Identity& identity, std::string& error);
+
+        // Watchdog hooks: ends the connection when what it waits on takes too long.
+        bool Expired(int64_t nowUs) const;
 
     private:
-        static void EnableKeepalive(GSocket* socket);
-        // `expected` empty with `pinned` false takes any valid certificate.
-        static Channel* Dial(const std::string& address, uint16_t port, const Identity& identity, const std::string& expected, bool pinned,
-            std::string& error);
+        // The ID frame: this computer's id, then its name and account (which may be empty).
+        static Fields Hello(const Identity& identity);
+        void Learn(const Fields& hello);
+        static Channel* Dial(const std::string& address, uint16_t port, const std::string& user, const Identity& identity,
+            const std::string& expected, bool pinned, std::string& error);
 
-        GIOStream* m_tls{};
-        GSocketConnection* m_base{};
+        std::unique_ptr<Transport> m_transport;
         std::string m_peer;
+        std::string m_address;
+        std::string m_name;
+        std::string m_user;
         std::mutex m_write;
         std::atomic<bool> m_closed{false};
         std::atomic<int64_t> m_readDeadline{0};
+        // Seconds a single read or write may wait (0: as long as it takes), and when the one
+        // in progress began (0: none is).
+        std::atomic<int> m_timeout{0};
+        std::atomic<int64_t> m_busySince{0};
     };
 }

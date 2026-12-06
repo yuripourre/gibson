@@ -2,10 +2,10 @@
 
 // Computers added by address (gibson.conf hosts=), for the ones beacons cannot
 // reach: a rented server on the internet, another network. Every so often each
-// one is asked who it is (HELLO, over TLS that takes any certificate), and the
-// answer is handed on as if its beacon had been heard: a door appears, and once
-// paired it is dialed like any other. Nothing it says is trusted: pairing still
-// compares the code, and every later connection is pinned to the fingerprint.
+// one is asked who it is (HELLO, over ssh), and the answer is handed on as if
+// its beacon had been heard: a door appears, and once paired it is dialed like
+// any other. Only what ssh lets in answers; every later connection is pinned to
+// the id it gave.
 
 #include "ChannelTracker.h"
 #include "Identity.h"
@@ -31,12 +31,15 @@ namespace Gibson
     {
         std::string host;
         uint16_t port{};
+        // The account to log in as; empty: whichever ssh would use.
+        std::string user;
 
         bool operator==(const HostAddress&) const = default;
     };
 
-    // "203.0.113.7", "vps.example.com:41795", "[::1]" is not IPv4 and so not one;
-    // the port is ListenPort when not given. Nullopt for anything else.
+    // "203.0.113.7", "vps.example.com:2222", "[::1]" is not IPv4 and so not one;
+    // "ana@vps.example.com:2222" logs in as ana; the port is ssh's (22) when not given.
+    // Nullopt for anything else.
     std::optional<HostAddress> ParseHostAddress(std::string_view text);
 
     struct HostHeard
@@ -48,6 +51,7 @@ namespace Gibson
         // Where it answered from (host order), and the port it was asked on.
         uint32_t address{};
         uint16_t port{};
+        std::string user;
     };
 
     class HostProbe

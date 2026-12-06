@@ -1,7 +1,5 @@
 #include "ConnectionRouter.h"
 
-#include "GuardedPeerBook.h"
-
 namespace Gibson
 {
     void ConnectionRouter::Add(std::unique_ptr<ConnectionHandler> handler)
@@ -26,7 +24,7 @@ namespace Gibson
         return m_fallback.get();
     }
 
-    void ConnectionRouter::Dispatch(ConnectionSession& session, Fields first, const GuardedPeerBook& book) const
+    void ConnectionRouter::Dispatch(ConnectionSession& session, Fields first) const
     {
         if (first.empty())
         {
@@ -36,11 +34,6 @@ namespace Gibson
         if (handler == nullptr)
         {
             session.channel.WriteFrame({"ERR", "unknown request"});
-            return;
-        }
-        if (handler->NeedsPairing() && !book.IsPaired(session.peer))
-        {
-            session.channel.WriteFrame({"ERR", "not paired"});
             return;
         }
         handler->Handle(session, std::move(first));

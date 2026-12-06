@@ -462,6 +462,12 @@ namespace Gibson
             config.webPort = webPort;
         }
         g_clear_error(&error);
+        const gint sshPort = g_key_file_get_integer(file, "gibson", "ssh-port", &error);
+        if (!error && sshPort > 0 && sshPort < 65536)
+        {
+            config.sshPort = sshPort;
+        }
+        g_clear_error(&error);
         if (g_autofree char* updates = g_key_file_get_string(file, "gibson", "updates", nullptr))
         {
             const std::string value = updates;

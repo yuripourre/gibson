@@ -3,6 +3,7 @@
 // keyboard and the screen over a local socket that only the user can open.
 
 #include "AttachWire.h"
+#include "Stdio.h"
 
 #include <fcntl.h>
 #include <poll.h>
@@ -135,9 +136,14 @@ namespace
 
 int main(int argc, char** argv)
 {
+    // What sshd runs when another computer logs in to reach this one's Gibson.
+    if (argc >= 2 && std::strcmp(argv[1], "--stdio") == 0)
+    {
+        return Gibson::RunStdioBridge(argc > 2 ? argv[2] : nullptr);
+    }
     if (argc != 2)
     {
-        std::fprintf(stderr, "usage: gibson-attach <socket>\n");
+        std::fprintf(stderr, "usage: gibson-attach <socket> | gibson-attach --stdio [socket]\n");
         return UsageStatus;
     }
     const int socketFd = Connect(argv[1]);

@@ -5,7 +5,7 @@
 #include "sharing/ShareNotifier.h"
 
 #ifndef _WIN32
-#include "Identity.h"
+#include "WebCertificate.h"
 #include "Qr.h"
 #include "WebAuth.h"
 #include "WebServer.h"
@@ -280,10 +280,10 @@ namespace Gibson
             }
             return false;
         }
-        // The page's own certificate, kept apart from the pairing identity and made once,
-        // so a browser that accepted it keeps accepting it after a restart.
+        // The page's own certificate, made once, so a browser that accepted it keeps accepting it
+        // after a restart.
         g_autofree char* identityFolder = g_build_filename(g_get_user_data_dir(), "gibson", "web-identity", nullptr);
-        Identity identity;
+        WebCertificate identity;
         if (!identity.LoadOrCreate(identityFolder))
         {
             std::cerr << "web terminals: cannot make or read the certificate in " << identityFolder << std::endl;

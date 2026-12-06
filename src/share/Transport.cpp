@@ -1,0 +1,284 @@
+#include "Transport.h"
+
+#include "LocalApi.h"
+
+#include <glib.h>
+
+#ifdef _WIN32
+#include <io.h>
+#include <windows.h>
+#else
+#include <csignal>
+#include <fcntl.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
+
+#include <cerrno>
+#include <mutex>
+#include <sstream>
+
+namespace Gibson
+{
+    namespace
+    {
+        constexpr int ConnectTimeoutSeconds = 8;
+        constexpr int AliveIntervalSeconds = 10;
+        constexpr int AliveCount = 3;
+        constexpr size_t MaxDiagnosticBytes = 2048;
+        constexpr const char* DefaultSsh = "ssh";
+
+        class Local : public Transport
+        {
+        public:
+            explicit Local(int fd)
+                : m_fd{fd}
+            {
+            }
+            ~Local() override { CloseLocal(m_fd); }
+
+            long Read(char* buffer, size_t length) override { return ReadLocal(m_fd, buffer, length); }
+            bool Write(const char* data, size_t length) override { return SendAllFd(m_fd, std::string_view(data, length)); }
+            void Shutdown() override { ShutdownLocal(m_fd); }
+
+        private:
+            int m_fd;
+        };
+
+        long ReadFd(int fd, char* buffer, size_t length)
+        {
+#ifdef _WIN32
+            return _read(fd, buffer, static_cast<unsigned>(length));
+#else
+            for (;;)
+            {
+                const ssize_t got = read(fd, buffer, length);
+                if (got < 0 && errno == EINTR)
+                {
+                    continue;
+                }
+                return static_cast<long>(got);
+            }
+#endif
+        }
+
+        bool WriteFd(int fd, const char* data, size_t length)
+        {
+            while (length > 0)
+            {
+#ifdef _WIN32
+                const int put = _write(fd, data, static_cast<unsigned>(length));
+#else
+                const ssize_t put = write(fd, data, length);
+                if (put < 0 && errno == EINTR)
+                {
+                    continue;
+                }
+#endif
+                if (put <= 0)
+                {
+                    return false;
+                }
+                data += put;
+                length -= static_cast<size_t>(put);
+            }
+            return true;
+        }
+
+        void CloseFd(int& fd)
+        {
+            if (fd >= 0)
+            {
+#ifdef _WIN32
+                _close(fd);
+#else
+                close(fd);
+#endif
+                fd = -1;
+            }
+        }
+
+        class Ssh : public SshTransport
+        {
+        public:
+            Ssh(GPid pid, int in, int out, int err)
+                : m_pid{pid}
+                , m_in{in}
+                , m_out{out}
+                , m_err{err}
+            {
+            }
+            ~Ssh() override
+            {
+                Stop();
+                CloseFd(m_in);
+                CloseFd(m_out);
+                CloseFd(m_err);
+                g_spawn_close_pid(m_pid);
+            }
+
+            long Read(char* buffer, size_t length) override { return ReadFd(m_out, buffer, length); }
+            bool Write(const char* data, size_t length) override { return WriteFd(m_in, data, length); }
+            void Shutdown() override { Stop(); }
+
+            std::string Diagnose() override
+            {
+                Stop();
+                std::string said;
+                char buffer[512];
+                while (said.size() < MaxDiagnosticBytes)
+                {
+                    const long got = ReadFd(m_err, buffer, sizeof(buffer));
+                    if (got <= 0)
+                    {
+                        break;
+                    }
+                    said.append(buffer, static_cast<size_t>(got));
+                }
+                return said;
+            }
+
+        private:
+            // ssh ends when told to, which closes the pipes and wakes whoever reads them.
+            void Stop()
+            {
+                std::lock_guard lock(m_mutex);
+                if (m_stopped)
+                {
+                    return;
+                }
+                m_stopped = true;
+#ifdef _WIN32
+                TerminateProcess(m_pid, 1);
+#else
+                kill(m_pid, SIGTERM);
+                // Reaped here, so none is left behind; ssh does not outlast a TERM.
+                int status = 0;
+                while (waitpid(m_pid, &status, 0) < 0 && errno == EINTR)
+                {
+                }
+#endif
+            }
+
+            GPid m_pid;
+            int m_in;
+            int m_out;
+            int m_err;
+            std::mutex m_mutex;
+            bool m_stopped{};
+        };
+
+        std::string Trimmed(std::string text)
+        {
+            while (!text.empty() && (text.back() == '\n' || text.back() == '\r' || text.back() == ' '))
+            {
+                text.pop_back();
+            }
+            return text;
+        }
+    }
+
+    std::unique_ptr<Transport> MakeLocalTransport(int fd)
+    {
+        return std::make_unique<Local>(fd);
+    }
+
+    std::vector<std::string> SshCommand()
+    {
+        std::vector<std::string> words;
+        const char* custom = g_getenv("GIBSON_SSH");
+        std::istringstream in(custom != nullptr ? custom : "");
+        std::string word;
+        while (in >> word)
+        {
+            words.push_back(word);
+        }
+        if (words.empty())
+        {
+            words.push_back(DefaultSsh);
+        }
+        return words;
+    }
+
+    std::string RemoteBridgeCommand()
+    {
+        // A login that runs one command has a short PATH; Gibson installs to ~/.local/bin.
+        return "p=\"$HOME/.local/bin/gibson-attach\"; [ -x \"$p\" ] || p=gibson-attach; exec \"$p\" --stdio";
+    }
+
+    std::vector<std::string> SshArguments(const SshPeer& target)
+    {
+        std::vector<std::string> argv = SshCommand();
+        // Keys only (a login that needs a password has nobody to ask), and the host keys
+        // ssh already knows: nothing here makes a computer trusted that ssh would not.
+        for (const std::string& option :
+            {std::string("-T"), std::string("-o"), std::string("BatchMode=yes"), std::string("-o"),
+                "ConnectTimeout=" + std::to_string(ConnectTimeoutSeconds), std::string("-o"),
+                "ServerAliveInterval=" + std::to_string(AliveIntervalSeconds), std::string("-o"),
+                "ServerAliveCountMax=" + std::to_string(AliveCount), std::string("-o"), std::string("LogLevel=ERROR"), std::string("-p"),
+                std::to_string(target.port == 0 ? 22 : target.port)})
+        {
+            argv.push_back(option);
+        }
+        if (!target.user.empty())
+        {
+            argv.push_back("-l");
+            argv.push_back(target.user);
+        }
+        argv.push_back("--");
+        argv.push_back(target.address);
+        argv.push_back(RemoteBridgeCommand());
+        return argv;
+    }
+
+    std::unique_ptr<SshTransport> SshTransport::Start(const SshPeer& target, std::string& error)
+    {
+#ifndef _WIN32
+        // Writing to ssh after it ended must fail, not end this program.
+        static std::once_flag once;
+        std::call_once(once, [] { signal(SIGPIPE, SIG_IGN); });
+#endif
+        const std::vector<std::string> argv = SshArguments(target);
+        std::vector<char*> raw;
+        for (const std::string& word : argv)
+        {
+            raw.push_back(const_cast<char*>(word.c_str()));
+        }
+        raw.push_back(nullptr);
+        GPid pid{};
+        gint in = -1, out = -1, err = -1;
+        g_autoptr(GError) failure = nullptr;
+        if (!g_spawn_async_with_pipes(nullptr, raw.data(), nullptr, static_cast<GSpawnFlags>(G_SPAWN_SEARCH_PATH | G_SPAWN_DO_NOT_REAP_CHILD),
+                nullptr, nullptr, &pid, &in, &out, &err, &failure))
+        {
+            error = "cannot run " + argv.front() + (failure ? ": " + std::string(failure->message) : std::string());
+            return nullptr;
+        }
+        return std::make_unique<Ssh>(pid, in, out, err);
+    }
+
+    std::string DescribeSshFailure(const std::string& said, const SshPeer& target)
+    {
+        const std::string text = Trimmed(said);
+        const std::string where = (target.user.empty() ? std::string() : target.user + "@") + target.address;
+        if (text.find("Host key verification failed") != std::string::npos || text.find("REMOTE HOST IDENTIFICATION HAS CHANGED") != std::string::npos)
+        {
+            return "ssh does not trust " + where + "'s host key. Run `ssh " + where + "` once and check it.";
+        }
+        if (text.find("Permission denied") != std::string::npos)
+        {
+            return "ssh to " + where + " was refused: it has no key of yours (ssh-copy-id " + where + ").";
+        }
+        if (text.find("command not found") != std::string::npos || text.find("No such file") != std::string::npos ||
+            text.find("not found") != std::string::npos)
+        {
+            return "Gibson is not installed for that login on " + where + " (no gibson-attach).";
+        }
+        if (text.empty())
+        {
+            return "Could not connect to " + where + " over ssh.";
+        }
+        const size_t last = text.rfind('\n');
+        return last == std::string::npos ? text : text.substr(last + 1);
+    }
+}

@@ -52,11 +52,11 @@ namespace Gibson
         EXPECT_EQ(router.Find("OTHER"), nullptr);
     }
 
-    TEST(ConnectionRouter, UnknownVerbsGoToTheFallbackWhichNeedsPairing)
+    TEST(ConnectionRouter, UnknownVerbsGoToTheFallback)
     {
         const std::string name = "me";
         ConnectionRouter router;
-        router.Add(std::make_unique<HelloHandler>(name));
+        router.Add(std::make_unique<HelloHandler>(name, "me"));
         EXPECT_EQ(router.Find("ANYTHING"), nullptr);
 
         BulkRouter bulk;
@@ -70,16 +70,5 @@ namespace Gibson
         router.SetFallback(std::make_unique<Fallback>());
         ConnectionHandler* found = router.Find("ANYTHING");
         ASSERT_NE(found, nullptr);
-        EXPECT_TRUE(found->NeedsPairing());
-    }
-
-    TEST(ConnectionRouter, HelloAndPairAreOpenToStrangers)
-    {
-        const std::string name = "me";
-        ConnectionRouter router;
-        router.Add(std::make_unique<HelloHandler>(name));
-        ConnectionHandler* hello = router.Find("HELLO");
-        ASSERT_NE(hello, nullptr);
-        EXPECT_FALSE(hello->NeedsPairing());
     }
 }

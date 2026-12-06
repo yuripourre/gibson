@@ -20,11 +20,13 @@ namespace Gibson
         beacon.fingerprint = FingerprintA;
         beacon.port = 4242;
         beacon.name = "Ana's laptop";
+        beacon.user = "ana";
         beacon.query = true;
         const auto parsed = ParseBeacon(EncodeBeacon(beacon));
         ASSERT_TRUE(parsed);
         EXPECT_EQ(parsed->fingerprint, FingerprintA);
         EXPECT_EQ(parsed->port, 4242);
+        EXPECT_EQ(parsed->user, "ana");
         EXPECT_EQ(parsed->name, "Ana's laptop");
         EXPECT_TRUE(parsed->query);
         EXPECT_FALSE(parsed->goodbye);
@@ -57,15 +59,27 @@ namespace Gibson
     {
         EXPECT_FALSE(ParseBeacon(""));
         EXPECT_FALSE(ParseBeacon("hello"));
-        EXPECT_FALSE(ParseBeacon("GIBSON1\nnothex\n1\n---\nname"));
-        EXPECT_FALSE(ParseBeacon("GIBSON1\n" + FingerprintA + "\n0\n---\nname"));
-        EXPECT_FALSE(ParseBeacon("GIBSON1\n" + FingerprintA + "\n70000\n---\nname"));
+        EXPECT_FALSE(ParseBeacon("GIBSON2\nnothex\n1\n---\nname\n"));
+        EXPECT_FALSE(ParseBeacon("GIBSON2\n" + FingerprintA + "\n0\n---\nname\n"));
+        EXPECT_FALSE(ParseBeacon("GIBSON2\n" + FingerprintA + "\n70000\n---\nname\n"));
         EXPECT_FALSE(ParseBeacon(std::string(MaxBeaconBytes + 1, 'x')));
+    }
+
+    TEST(Beacon, AnAccountThatIsNotPlainIsLeftOut)
+    {
+        const auto parsed = ParseBeacon("GIBSON2\n" + FingerprintA + "\n22\n---\nname\n-oProxyCommand=x");
+        ASSERT_TRUE(parsed);
+        EXPECT_TRUE(parsed->user.empty());
+        Beacon beacon;
+        beacon.fingerprint = FingerprintA;
+        beacon.port = 22;
+        beacon.user = "a b";
+        EXPECT_TRUE(ParseBeacon(EncodeBeacon(beacon))->user.empty());
     }
 
     TEST(Beacon, CleansTheName)
     {
-        const auto parsed = ParseBeacon("GIBSON1\n" + FingerprintA + "\n9\n---\nev\xE2\x80\xAEil");
+        const auto parsed = ParseBeacon("GIBSON2\n" + FingerprintA + "\n9\n---\nev\xE2\x80\xAEil\n");
         // The newline split keeps it one field; the bidi override is removed.
         ASSERT_TRUE(parsed);
         EXPECT_EQ(parsed->name, "evil");
@@ -86,36 +100,16 @@ namespace Gibson
         EXPECT_FALSE(FrameLength(header));
     }
 
-    TEST(Pairing, CodeDependsOnBothFingerprintsAndBothNonces)
+    TEST(Account, IsAPlainName)
     {
-        const std::string n1 = PairingNonce();
-        const std::string n2 = PairingNonce();
-        ASSERT_TRUE(ValidPairingHex(n1));
-        ASSERT_TRUE(ValidPairingHex(n2));
-        EXPECT_NE(n1, n2);
-        const std::string code = PairingCode(FingerprintA, FingerprintB, n1, n2);
-        EXPECT_EQ(code.size(), 6u);
-        EXPECT_EQ(code, PairingCode(FingerprintA, FingerprintB, n1, n2));
-        // A different certificate, or either side's fresh nonce, gives another code
-        // (by chance the same once in a million; these are fixed, so they differ).
-        const std::string other(FingerprintChars, 'c');
-        const std::string n3(PairingNonceChars, '1');
-        EXPECT_NE(PairingCode(FingerprintA, FingerprintB, n3, n2), PairingCode(FingerprintA, other, n3, n2));
-        EXPECT_NE(PairingCode(FingerprintA, FingerprintB, n3, n2), PairingCode(FingerprintA, FingerprintB, n3, std::string(PairingNonceChars, '2')));
-        EXPECT_NE(PairingCode(FingerprintA, FingerprintB, n3, n2), PairingCode(FingerprintA, FingerprintB, std::string(PairingNonceChars, '3'), n2));
-    }
-
-    TEST(Pairing, ACommitmentHidesItsNonceAndOnlyFitsIt)
-    {
-        const std::string nonce = PairingNonce();
-        const std::string commit = PairingCommit(nonce);
-        EXPECT_TRUE(ValidPairingHex(commit));
-        EXPECT_NE(commit, nonce);
-        EXPECT_EQ(commit, PairingCommit(nonce));
-        EXPECT_NE(commit, PairingCommit(PairingNonce()));
-        EXPECT_FALSE(ValidPairingHex(""));
-        EXPECT_FALSE(ValidPairingHex(std::string(PairingNonceChars, 'G')));
-        EXPECT_FALSE(ValidPairingHex(std::string(PairingNonceChars - 1, 'a')));
+        EXPECT_TRUE(ValidSshAccount("gibson"));
+        EXPECT_TRUE(ValidSshAccount("ana.b-2_x"));
+        EXPECT_FALSE(ValidSshAccount(""));
+        EXPECT_FALSE(ValidSshAccount("-oProxyCommand=x"));
+        EXPECT_FALSE(ValidSshAccount("a b"));
+        EXPECT_FALSE(ValidSshAccount("a@b"));
+        EXPECT_FALSE(ValidSshAccount("a\nb"));
+        EXPECT_FALSE(ValidSshAccount(std::string(MaxAccountChars + 1, 'a')));
     }
 
     TEST(OnLink, MatchesTheInterfaceNetwork)

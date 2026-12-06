@@ -17,18 +17,17 @@ namespace Gibson
         EXPECT_FALSE(status.run);
         EXPECT_TRUE(status.error.empty());
         EXPECT_EQ(status.request.verb, ControlVerb::Status);
-        EXPECT_EQ(ParseHeadlessArgs({"pending"}).request.verb, ControlVerb::Pending);
 
-        const HeadlessCommand accept = ParseHeadlessArgs({"accept", "123-456"});
-        EXPECT_TRUE(accept.error.empty());
-        EXPECT_EQ(accept.request, (ControlRequest{ControlVerb::Accept, "123456"}));
-        EXPECT_EQ(ParseHeadlessArgs({"decline", "654321"}).request, (ControlRequest{ControlVerb::Decline, "654321"}));
+        const HeadlessCommand pair = ParseHeadlessArgs({"pair", "studio"});
+        EXPECT_TRUE(pair.error.empty());
+        EXPECT_EQ(pair.request, (ControlRequest{ControlVerb::Pair, "studio"}));
     }
 
     TEST(HeadlessCli, WrongArgumentsSayWhy)
     {
-        EXPECT_FALSE(ParseHeadlessArgs({"accept"}).error.empty());
-        EXPECT_FALSE(ParseHeadlessArgs({"accept", "abc"}).error.empty());
+        // The pairing codes are gone: ssh is what lets a computer in.
+        EXPECT_FALSE(ParseHeadlessArgs({"accept", "123456"}).error.empty());
+        EXPECT_FALSE(ParseHeadlessArgs({"pending"}).error.empty());
         EXPECT_FALSE(ParseHeadlessArgs({"status", "extra"}).error.empty());
         EXPECT_FALSE(ParseHeadlessArgs({"run", "now"}).error.empty());
         EXPECT_FALSE(ParseHeadlessArgs({"pair"}).error.empty());

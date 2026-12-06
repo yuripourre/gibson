@@ -8,10 +8,10 @@ namespace Gibson
         Fields request = std::move(first);
         do
         {
-            // Pairing can be undone while the connection lives.
-            if (!m_services.book.IsPaired(session.peer))
+            // A computer that was blocked while its connection lived is let go.
+            if (m_services.book.IsBlocked(session.peer))
             {
-                channel.WriteFrame({"ERR", "not paired"});
+                channel.WriteFrame({"ERR", "refused"});
                 break;
             }
             if (!request.empty() && m_router.Dispatch(session, request) == BulkNext::End)

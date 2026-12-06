@@ -1,8 +1,8 @@
 #pragma once
 
 // Gibson with no screen: the ShareService and what feeds it, on a plain GLib
-// main loop. It is found on the network, pairs (each request answered with
-// `gibson-headless accept <code>`), sends its live stats to the computers
+// main loop. It is found on the network, is reached over ssh (and pairs with
+// `gibson-headless pair <computer>`), sends its live stats to the computers
 // watching it, and does for paired computers what gibson.conf allows: remote
 // commands, generation jobs, updates (updates=auto only: there is nobody to
 // ask) and the shared folder. Everything it would have shown goes to stdout,
@@ -10,7 +10,6 @@
 
 #include "Config.h"
 #include "ControlServer.h"
-#include "PairQueue.h"
 #include "PeerLog.h"
 #include "SelfStats.h"
 #include "ServiceCatalog.h"
@@ -43,11 +42,9 @@ namespace Gibson
         ShareCallbacks Callbacks();
         ControlAnswer Answer(const ControlRequest& request);
         ControlAnswer Status();
-        ControlAnswer Pending();
-        ControlAnswer Respond(const std::string& code, bool accept);
+        ControlAnswer PairWith(const std::string& computer);
 
         void OnPeers(const std::vector<PeerView>& peers);
-        void OnAskPairing(const PairPrompt& prompt, std::function<void(bool)> answer);
         void OnUpdate(const std::string& sender, const std::string& archive, bool needsApproval);
         // Builds and installs what arrived, in the background; the installer restarts this service.
         void ApplyUpdate(const std::string& sender, const std::string& archive);
@@ -61,7 +58,6 @@ namespace Gibson
         std::unique_ptr<ShareService> m_service;
         SystemMonitor m_monitor;
         SelfStatsFeed m_stats;
-        PairQueue m_pairs;
         PeerMarks m_peers;
         ControlServer m_control;
         GMainLoop* m_loop{};

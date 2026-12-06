@@ -28,12 +28,15 @@ namespace Gibson
     {
         std::string fingerprint;
         std::string name;
+        // Where this computer's ssh listens.
         uint16_t port{};
         // Several instances on one machine, for tests: loopback counts as a network.
         bool testMode{};
         // Where beacons are sent and heard; tests give each run its own, so
         // runs side by side (and Gibson itself) do not find each other.
         uint16_t beaconPort{BeaconPort};
+        // The account Gibson runs as, which ssh logs in as.
+        std::string user;
     };
 
     class Discovery

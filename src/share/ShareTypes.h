@@ -9,19 +9,7 @@
 
 namespace Gibson
 {
-    // Pairing prompts expire.
-    constexpr int PairPromptSeconds = 60;
     constexpr int MaxListItems = 2000;
-
-    struct PairPrompt
-    {
-        std::string fingerprint;
-        std::string name;
-        std::string code;
-    };
-
-    // A stranger wants to pair; the callee calls `answer(true)` to accept.
-    using AskPairing = std::function<void(const PairPrompt&, std::function<void(bool)> answer)>;
 
     struct RemoteItem
     {
@@ -38,18 +26,12 @@ namespace Gibson
         std::vector<RemoteItem> items;
     };
 
-    // How pairing went, as the one who asked sees it.
+    // How pairing went, as the one who asked sees it: logging in to the other computer with ssh.
     struct PairProgress
     {
-        // Shown on both screens; set when the peer has been asked.
-        std::string code;
         bool finished{};
         bool accepted{};
         std::string error;
-        // With the code: this side's answer, true only when the other screen shows
-        // the same code (or the computer is known some other way, as over SSH).
-        // Nothing is paired here until it is called with true.
-        std::function<void(bool matches)> confirm;
     };
 
     struct SendProgress

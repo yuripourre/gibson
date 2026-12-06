@@ -257,6 +257,25 @@ namespace Gibson
         EXPECT_FALSE(loaded.IsPaired(High));
     }
 
+    TEST(PeerBook, TheSshPortAndAccountOfAPairedComputerSurviveARestart)
+    {
+        PeerBook book("/nonexistent/peers.ini");
+        book.Pair({High, "Server", "203.0.113.7", 1234, "gibson", 2222});
+        PeerBook loaded("/nonexistent/peers.ini");
+        loaded.Parse(book.Serialize());
+        ASSERT_EQ(loaded.Paired().size(), 1u);
+        EXPECT_EQ(loaded.Paired()[0].port, 2222);
+        EXPECT_EQ(loaded.Paired()[0].user, "gibson");
+        // A remembered computer can be dialed before any beacon is heard from it.
+        PeerTable table;
+        table.Remember(loaded.Paired()[0], 0);
+        std::string address;
+        uint16_t port = 0;
+        EXPECT_TRUE(table.Where(High, address, port));
+        EXPECT_EQ(address, "203.0.113.7");
+        EXPECT_EQ(port, 2222);
+    }
+
     TEST(PeerBook, PairingUnblocks)
     {
         PeerBook book("/nonexistent/peers.ini");

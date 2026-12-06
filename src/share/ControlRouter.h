@@ -23,7 +23,8 @@ namespace Gibson
     struct PeerEvents
     {
         // The link is up; `address` is where its TLS connection comes from.
-        std::function<void(const std::string& fingerprint, const std::string& address)> linkUp;
+        // `name` and `user` are what the other computer said of itself when it connected (may be empty).
+        std::function<void(const std::string& fingerprint, const std::string& address, const std::string& name, const std::string& user)> linkUp;
         std::function<void(const std::string& fingerprint)> linkDown;
         std::function<void(const std::string& fingerprint)> shareChanged;
         std::function<void(const std::string& fingerprint, const PeerStats& stats)> stats;

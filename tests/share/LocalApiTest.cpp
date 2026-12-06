@@ -17,9 +17,9 @@ namespace Gibson
 
     TEST(LocalApi, APeerIsOneLineOfJson)
     {
-        const ApiPeer peer{"studio", FingerprintA, true, "192.168.1.20", 40211};
-        EXPECT_EQ(EncodeApiPeer(peer),
-            "{\"name\":\"studio\",\"fingerprint\":\"" + FingerprintA + "\",\"online\":true,\"address\":\"192.168.1.20\",\"port\":40211}");
+        const ApiPeer peer{"studio", FingerprintA, true, "192.168.1.20", 22, "yuri"};
+        EXPECT_EQ(EncodeApiPeer(peer), "{\"name\":\"studio\",\"fingerprint\":\"" + FingerprintA +
+                                           "\",\"online\":true,\"address\":\"192.168.1.20\",\"port\":22,\"user\":\"yuri\"}");
         EXPECT_EQ(ParseApiPeer(EncodeApiPeer(peer)), peer);
     }
 

@@ -13,6 +13,7 @@ gibson_package(share
         BulkRouter.cpp
         BulkServer.cpp
         Channel.cpp
+        Transport.cpp
         ChannelTracker.cpp
         ConnectionRouter.cpp
         ControlLink.cpp
@@ -26,6 +27,7 @@ gibson_package(share
         GuardedPeerBook.cpp
         HostProbe.cpp
         Identity.cpp
+        WebCertificate.cpp
         LinkManager.cpp
         LinkRegistry.cpp
         Listener.cpp
@@ -41,11 +43,9 @@ gibson_package(share
         NeighbourScan.cpp
         PortCheck.cpp
         Net.cpp
-        Pairing.cpp
         PeerBook.cpp
         PeerTable.cpp
         PrismMeshes.cpp
-        PromptThrottle.cpp
         RemoteExec.cpp
         SelfStats.cpp
         SendPlan.cpp

@@ -111,17 +111,13 @@ namespace
         {
             return CannotRun(peer->name + " is offline.");
         }
-        if (!g_tls_backend_supports_tls(g_tls_backend_get_default()))
-        {
-            return CannotRun("no TLS support (install glib-networking)");
-        }
         Identity identity;
         if (!identity.Load(IdentityPath()))
         {
             return CannotRun("cannot read this computer's identity in " + IdentityPath() + " (start Gibson with sharing on once)");
         }
         std::string why;
-        std::unique_ptr<Channel> channel(Channel::Connect(peer->address, peer->port, identity, peer->fingerprint, why));
+        std::unique_ptr<Channel> channel(Channel::Connect(peer->address, peer->port, peer->user, identity, peer->fingerprint, why));
         if (!channel)
         {
             return CannotRun("Cannot connect to " + peer->name + ": " + why);

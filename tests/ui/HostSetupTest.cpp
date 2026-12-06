@@ -83,7 +83,7 @@ namespace Gibson
     TEST(HostSetup, TheFingerprintComesFromTheStatus)
     {
         const std::string fingerprint(64, 'b');
-        EXPECT_EQ(FingerprintInStatus("name: gibson on vps1\nfingerprint: " + fingerprint + "\nport: 41795\n"), fingerprint);
+        EXPECT_EQ(FingerprintInStatus("name: gibson on vps1\nfingerprint: " + fingerprint + "\nssh port: 22\n"), fingerprint);
         EXPECT_EQ(FingerprintInStatus("fingerprint: short\n"), "");
         EXPECT_EQ(FingerprintInStatus(""), "");
     }

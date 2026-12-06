@@ -109,12 +109,12 @@ layering fails to compile. Lowest first:
 | `src/system` | util | reading the machine: one `Probe` per source under `probes/` (through `HostFiles`, which tests fake), parsers per source (`MemoryParsers`, `NetParsers`, `CgroupParsers`…), `Advance` turning two samples into a snapshot, and `SystemMonitor` running the `Sampler` once a second; running commands (`CommandLaunch`, `CommandRunner`) |
 | `src/config` | util | `gibson.conf` (`Config`): what it says, and changing one key while keeping the rest; a package of its own so the headless programs read it without the world, the 3D models or the file formats |
 | `src/world` | model | the placed objects (`World`, a facade over `WorldStore`, `WorldPlacement`, `WorldFile` and `SaveDebounce`; what each kind of object is lives in the `ObjectKindRegistry` under `kinds/`; `WorldEntries`), the folder path (`Navigation`), and the file system: `EntryReader` (a file → an `Entry`), `DirectoryLister`, `EntryStat`, `FolderWatcher`, `FileOps`, `Thumbnails` |
-| `src/share` | model, system, util | other computers: identity (a self-signed certificate), the beacon and its `PeerTable` state machine, TLS channels pinned to a fingerprint, pairing, the live-stats links, and the file transfer (`ShareService`, a thin facade over the pieces: `Discovery`, `HostProbe` (computers added by address, `hosts=`), `Pairing`, `LinkManager`, `SendQueues`, `FetchCache`…, with `ShareFs` doing every disk access under the shared folder, and the wire protocol as routers of handlers: `ConnectionRouter`, `BulkRouter`, `ControlRouter`, put together by `MakeBuiltinProtocol`) |
+| `src/share` | model, system, util | other computers: identity (a random id), the beacon and its `PeerTable` state machine, channels over ssh (`Channel`, `Transport`: the `ssh` client out, a private socket in), the live-stats links, and the file transfer (`ShareService`, a thin facade over the pieces: `Discovery`, `HostProbe` (computers added by address, `hosts=`), `LinkManager`, `SendQueues`, `FetchCache`…, with `ShareFs` doing every disk access under the shared folder, and the wire protocol as routers of handlers: `ConnectionRouter`, `BulkRouter`, `ControlRouter`, put together by `MakeBuiltinProtocol`) |
 | `src/web` | system | the terminal page for browsers (off until `web-terminals=true`): a tiny HTTPS and WebSocket server (`WebServer`, `WebStream` for the TLS, `Http`, `WebSocket`), the PIN login (`WebAuth`), and the tmux sessions of Gibson's commands (`Tmux`) bridged to a pty; the page and xterm.js (`third_party/xterm`) are compiled in. Not built on Windows |
 | `src/attach` | | `gibson-attach`, run inside the terminal for a remote command: it joins the terminal to the stream over a private unix socket (no GTK; installed beside `gibson`) |
 | `src/exec` | gen | `gibson-exec`, which runs a command on a paired computer from a terminal, the way `gibson-gen` runs jobs: it finds the computer through the running Gibson and connects with this computer's identity (no GTK; not on Windows) |
 | `src/gen` | share | `gibson-gen`, which runs asset generation jobs (attached or detached) on a paired computer: it asks the running Gibson who is paired over a private socket (`LocalApi`) and talks to them itself with this computer's identity (no GTK; installed beside `gibson`) |
-| `src/headless` | share, world | `gibson-headless`, Gibson for a computer with no screen: the `ShareService` on a plain GLib main loop with the system sampling, the pairing requests waiting for `gibson-headless accept <code>` (`PairQueue`), the private control socket it is asked on (`Control`, `ControlServer`), and the log lines it writes instead of drawing (`PeerLog`). No GTK, GL or PipeWire; not on Windows |
+| `src/headless` | share, world | `gibson-headless`, Gibson for a computer with no screen: the `ShareService` on a plain GLib main loop with the system sampling, `gibson-headless pair <computer>`, the private control socket it is asked on (`Control`, `ControlServer`), and the log lines it writes instead of drawing (`PeerLog`). No GTK, GL or PipeWire; not on Windows |
 | `src/render` | model | layout and culling; the `Scene` (its parts under `scene/`: animation, blocks, shadows, labels, picking); the `Camera` (under `camera/`: inertia, glide, flights, walking); and the OpenGL `GlRenderer`, a list of passes under `passes/` (sky, floor, blocks, shadows, floor strips, textured quads) |
 | `src/landscape` | render, system | the live system as a list of `LandPart`s under `parts/` (sky, CPU, memory, circuits, apps, containers, sockets, river, links, doors, wall, commands, symlinks), each quantizing its slice of a snapshot and drawing it with the builders beside them (`Obelisk`, `MemoryTank`, `River`…); `MakeBuiltinParts` lists them, `Landscape` runs them and decides when to redraw (`RedrawTracker`), and `LandAtlas` holds the label and icon pictures; a door and an island come from `PeerSlots`, `DoorBuilder`, `IslandBuilder` and `PeerText` |
 | `src/ui` | everything | the window and the app's parts, wired by `App`: `PointerInput` and `KeyboardInput` (with `ObjectDrag`, `HeldKeys` and the key binding table in `Keymap`), the `Navigator` (a `NavigationStack`, the `WorldLoader` and `BrowseLoader`, `Places`, the `Presenter` and the `LocationPrompt`), `Highlights`, `FrameLoop`, `FileActions`, `WorldActions` (a facade over `ObjectPlacer`, `ObjectEditor`, `ObjectAssigner`, `LookActions` and `CommandActions`, with the dialogs of each object kind in `kinds/`), `LiveMarks`, `Sharing` (a facade over `ShareHost`, `PeerDirectory`, `ShareNotifier`, `DoorActions`, `HostActions` (Add Computer…, with `HostSetup`'s plain parts) and `RemoteFiles`, under `sharing/`), the `ActionRegistry` under `actions/` that every menu action is registered in, `ThemeWatch`, `PauseControl`, the menus (`Menus`, `ContextMenu`) and dialogs (`NameDialog`, `FormDialog`) |
@@ -221,7 +221,7 @@ them up again when it starts. `GenJobs` also holds the slots every running
 job takes, attached or detached; what may run side by side and who starts
 next are pure functions in `GenSlots.h`. The same board and callbacks serve
 both, so a detached job looks like any other to `GENSTATUS`, the figures and
-the notification. Only the core of the protocol (hello, pairing,
+the notification. Only the core of the protocol (hello,
 files, the control link) is in `MakeBuiltinProtocol`.
 
 ### A service on the islands
@@ -263,8 +263,9 @@ the new frame's trailer as malformed, so update both ends together.
 
 For a request or frame of your own, write a plugin (above). The wire protocol
 is three routers of handlers, one per kind of connection; the first line of a
-connection is a `ConnectionHandler` (with `NeedsPairing` saying whether strangers
-may use it), added in `MakeBuiltinProtocol` (`BuiltinProtocol.cpp`).
+connection is a `ConnectionHandler`, added in `MakeBuiltinProtocol`
+(`BuiltinProtocol.cpp`). Whoever is connected got in through ssh, so no handler
+asks who it is.
 
 ### A kind of world object
 
@@ -316,13 +317,14 @@ from login. `make dev` (`gibson --windowed`) still runs it in a normal window.
 other computers see. Alt+Enter fills it; Esc returns to the window.
 There is no Task View counterpart of the overview's live clone.
 
-Allow UDP `47615` and inbound TCP in Windows Defender Firewall, or other Gibsons show this one as firewalled. A `run.script` job runs in PowerShell here and in bash on Linux. `make remote-update` is still the Linux deploy script, and `make test-asan` stays on Linux.
+Allow UDP `47615` in Windows Defender Firewall so beacons are heard. Gibson has no TCP port: the computers reach each other with ssh (OpenSSH's `ssh.exe` is what dials; the Windows side of `gibson-attach --stdio`, which an sshd there would run, is not written yet, so a Windows computer can log in to others but is not yet reached over ssh itself). A `run.script` job runs in PowerShell here and in bash on Linux. `make remote-update` is still the Linux deploy script, and `make test-asan` stays on Linux.
 
 ## Run
 
 ```sh
 make test                             # builds and runs the unit tests (GoogleTest: sudo dnf install gtest-devel)
 make test-asan                        # the same with AddressSanitizer and UBSan, in build-asan/ (low priority, half the cores)
+make test-slow                        # the slow tests (label `slow`): whole computers as qemu guests, with real sshd between them
 make dev                              # in a normal window
 make dev ARGS=--root=$HOME/Downloads  # another folder
 make install                          # binaries (gibson, gibson-headless, gibson-attach, gibson-gen) + GNOME extension (Windows: gibson-desktop)
@@ -343,6 +345,18 @@ deps-check HEADLESS=ON` checks). `HEADLESS=OFF` insists on the desktop.
 
 `make build`, `make install` and `make reload` leave the tests out (so an update
 does not compile them); `make test` turns them on, as does `TESTS=ON make build`.
+
+**Slow tests.** `make test` skips anything labelled `slow`. `make test-slow` registers and runs
+them (`-DGIBSON_SLOW_TESTS=ON`): `tests/vm/two-vm-ssh.sh` boots two Fedora cloud guests on a
+private LAN (qemu with KVM; the image, about 500 MB, is downloaded once into
+`~/.cache/gibson-vm`, checked against Fedora's checksum) and puts the built programs in each,
+then checks that beacons cross the network, one pairs with the other by logging in, a command
+runs there as `gibson` with its exit code, a computer ssh turns away is refused with the
+reason, and the two find each other again after a restart. A test that cannot run here (no
+qemu, KVM, or network for the image) is reported skipped. `GIBSON_VM_KEEP=1` leaves the guests'
+logs behind, `GIBSON_VM_IMAGE_URL` picks another image; `tests/vm/lib.sh` has the helpers for
+more guest tests.
+
 A source tree without a `tests/` folder builds too, with the tests off.
 
 After the first `make install`, log out and back in once (GNOME Wayland only
@@ -374,7 +388,7 @@ make install -- --headless                   # build with no display, install, e
 make install-headless                        # or by hand: build (headless where there is no GTK 4), install, enable and start the service
 sudo loginctl enable-linger $USER            # once, by hand: keep it running with nobody logged in, and start it at boot
 journalctl --user -u gibson-headless -f      # its log
-gibson-headless status                       # its name, fingerprint, port, what it allows, who it is paired with
+gibson-headless status                       # its name, id, ssh port, what it allows, who it is paired with
 ```
 
 It runs as `~/.config/systemd/user/gibson-headless.service` (restarted when it
@@ -382,23 +396,26 @@ fails; `systemctl --user stop gibson-headless` stops it). Only Gibson's own
 process is stopped with it, so detached jobs and an update being installed
 outlive a restart, as they outlive the desktop Gibson.
 
-**Pairing.** Double-click its door on a computer with a screen. That screen shows
-six digits, and the headless one writes the same request to its log:
-
-    “Yuri on laptop” (3f9a2c1b7d04) wants to pair, code 482913. If its screen shows the same code, run within a minute: gibson-headless accept 482913
-
-On the headless computer (over SSH), check the code is the one on the screen and:
+**Reaching it.** There is no Gibson port and no code to compare: other computers
+log in to it with ssh, as the user that runs it, and `gibson-attach --stdio`
+(which sshd starts) joins that login to the private socket of the running
+Gibson (`$XDG_RUNTIME_DIR/gibson/share.sock`, which only this user can open).
+Whoever ssh lets in is trusted, so give the other computers' keys a place in
+`~/.ssh/authorized_keys` there, and make sure the computer that dials knows its
+host key (`ssh user@host` once). From a computer with a screen, double-click
+its door; the first time that logs in, and the door turns paired. From the
+headless one:
 
 ```sh
-gibson-headless pending          # the requests waiting, with their codes and time left
-gibson-headless accept 482913    # or: gibson-headless decline 482913
+gibson-headless pair studio      # log in to the computer called studio (as its door shows it) with ssh
 ```
 
-A request waits a minute, like the prompt on a screen, and nothing pairs
-without the code being typed. `accept` talks to the running service over
-`$XDG_RUNTIME_DIR/gibson/headless.sock`, which only this user can open. A
-headless computer cannot ask to pair itself yet: pair it from a computer with a
-screen.
+It writes how that went to its log. Both computers need a key that the other
+accepts for the pairing to go both ways; one way is enough for the one that
+logs in to browse, send and run, and the one it logged in to then shows it as
+paired too (the door of a computer that logged in is kept as paired). `pair`
+talks to the running service over `$XDG_RUNTIME_DIR/gibson/headless.sock`,
+which only this user can open.
 
 **What it allows** is in its `gibson.conf` as usual (`remote-commands=true`,
 `generate=true`, `share=`...; `make install-headless` sets up the `run` worker
@@ -431,7 +448,8 @@ entries and, after 10 seconds, starts the first:
   `gibson-headless` so other Gibsons on the network see this machine.
 
 Every boot shows the menu again. Pair from a computer with a screen
-(double-click the door) and type the code here with `gibson-headless accept`.
+(double-click the door; ssh has to let it in as `gibson` here, so add its key to
+`~/.ssh/authorized_keys`).
 Wi-Fi is `nmtui`.
 
 What survives a reboot is the partition labeled `GIBSON` on the stick:
@@ -456,7 +474,8 @@ macOS runs the headless Gibson only (`gibson-headless`, `gibson-gen`,
 `gibson-exec`, `gibson-attach`, `gibson-audit`; there is no Gibson desktop
 there), as a launchd agent in place of the systemd service. Pairing, the
 shared folder, remote commands, generation jobs and `gibson-headless status |
-pending | accept` work as above. Two ways to get it:
+pair` work as above (a Mac is reached through its Remote Login: System Settings,
+General, Sharing). Two ways to get it:
 
 ```sh
 # On the Mac, with Homebrew: builds there, and updates from paired computers build there too.
@@ -472,7 +491,7 @@ tar -xzf gibson-headless-macos-arm64.tar.gz && gibson-headless-macos-arm64/insta
 
 `make macos-cross` gets GLib, OpenSSL and glib-networking for the Mac from
 MacPorts' binary packages the first time, builds against them, and packs the
-programs with those libraries (and GIO's TLS module) under `lib/gibson`.
+programs with those libraries (and GIO's TLS module, still used by stocks and web terminals) under `lib/gibson`.
 `install.sh` copies them into `~/.local`, signs them again ad hoc (Apple silicon
 runs no unsigned code), and starts the agent; `--no-service` only installs the
 files, `--uninstall` removes them.
@@ -535,9 +554,9 @@ does the rest in the background, with one notification following it:
    like; Gibson only uses the key from then on;
 3. installs the build tools (Ubuntu, Debian, Fedora, Rocky or Alma);
 4. makes a `gibson` account with the same key, keeps its services running with
-   nobody logged in (`loginctl enable-linger`), opens TCP port 41795 (ufw or
-   firewalld, when running), and adds 2 GB of swap to a machine with less than
-   2 GB of memory and none, so the build fits;
+   nobody logged in (`loginctl enable-linger`), and adds 2 GB of swap to a
+   machine with less than 2 GB of memory and none, so the build fits (no port is
+   opened: Gibson there is reached through the ssh that is already open);
 5. sends this Gibson's source (as Update Gibson There does);
 6. builds it headless and starts the `gibson-headless` service (see A computer
    with no screen), with `remote-commands=true`, `updates=auto` and generation
@@ -559,13 +578,12 @@ does the rest in the background, with one notification following it:
    `/var/log/gibson-build-tools.log` there). Without podman or docker, or with
    `VPS_BUILD=there`, it all installs first and compiles on the server, which
    takes a while on one core;
-6. adds it to `hosts=` in your `gibson.conf`, waits for its door and pairs with it.
+6. adds `gibson@<address>` to `hosts=` in your `gibson.conf`, waits for its door and pairs with it.
 
-There is no code to compare: Gibson reads the server's fingerprint over SSH,
-pairs only with the door that has it, and types the code into
-`gibson-headless accept` there itself, which takes it only if it matches the
-code computed here. Its pad then stands in front of the river like any other
-paired computer's, and runs what you send it:
+There is no code to compare and nothing else to set up: Gibson reads the
+server's id over SSH, and pairing is logging in to it with your key as
+`gibson`. Its pad then stands in front of the river like any other paired
+computer's, and runs what you send it:
 
 ```sh
 gibson-run --peer auto --needs gpu -c 'python3 inputs/train.py' --input train.py   # wherever a GPU is free now
@@ -579,17 +597,14 @@ with the most room left first, or else to the shortest line, and says which on
 stderr. A computer that allows none of what the job needs (`gpu=0`) never gets it.
 
 A computer added by address is reached by your computer, not found by
-beacons: every 30 seconds Gibson asks each `hosts=` entry who it is (over TLS,
-taking whatever certificate it shows), and shows a door for the answer. That
-only makes a door: pairing still checks the code, and every connection after
-it is pinned to the paired fingerprint. Your computer dials out, so a home
-router needs nothing; the server must let TCP 41795 in. If the provider has a
-firewall of its own (a security group), allow 41795 there too; until then the
-notification says the port does not answer, and the door appears by itself
-once it does. Anyone can reach that port, as with SSH, but a computer that is
-not paired gets nothing past HELLO, and pairing needs the code typed there.
-Paired computers can run anything on it as `gibson`: only add servers you
-would give your SSH key to.
+beacons: every 30 seconds Gibson logs in to each `hosts=` entry (`host`,
+`account@host` or `account@host:sshport`) with ssh and asks who it is, and
+shows a door for the answer. Your computer dials out, so a home router needs
+nothing, and the server needs nothing but its ssh: Gibson has no port of its own
+to open or to put in a provider's firewall. Until ssh lets you in the notification
+says so, and the door appears by itself once it does. What gets in is what
+your key gets in, and nothing else does. Paired computers can run anything on it
+as `gibson`: only add servers you would give your SSH key to.
 
 Untick **Set Gibson up there** to add a server that already runs
 `gibson-headless`: Gibson then only asks it over SSH who it is, and pairs.
@@ -604,8 +619,7 @@ make vps-install REMOTE=root@203.0.113.7         # VPS_USER=gibson; VPS_SSH_OPTS
 ```
 
 after which Add Computer… with the box unticked pairs it, or add
-`hosts=203.0.113.7` to `gibson.conf` and pair with its door as usual
-(`gibson-headless accept <code>` there).
+`hosts=gibson@203.0.113.7` to `gibson.conf` and double-click its door.
 
 ### Generating assets on another computer from a terminal
 
@@ -825,9 +839,10 @@ computer: none of it is sent to paired computers.
 Run Gibson on two or more Linux computers on the same Wi-Fi or LAN and nothing
 else needs setting up: each one appears as a smaller station pad in front of the river, with a door at its front edge.
 
-- **Browse.** Double-click a door (the first time it asks the other computer to
-  pair, and both screens show the same six digits: accept only if they match;
-  both computers need a Gibson from after the pairing change below)
+- **Browse.** Double-click a door (the first time it logs in to the other
+  computer with ssh, with your key, as the account Gibson runs as there: that
+  is the whole of pairing, and `ssh user@host` has to work from here first, with
+  its host key known)
   to fly into that computer's shared folder, `~/Public` by default. Open a file
   and it is fetched to a cache and opened; right-click a file for Save to My
   Public. Nothing on the other computer can be renamed, trashed or added to
@@ -923,9 +938,8 @@ else needs setting up: each one appears as a smaller station pad in front of the
   in the job's folder. That is a remote command, so the `run` worker works only
   while remote commands are on there too (Allow Remote Commands, or
   `remote-commands=true`): with `generate=true` alone, paired computers can use
-  only the workers listed in `gen-workers.ini`. Only paired computers can send
-  jobs: Gibson refuses every other caller, and the link is pinned to the paired
-  fingerprint. Send jobs from a terminal:
+  only the workers listed in `gen-workers.ini`. Only what ssh lets in can send
+  jobs, and `gibson-run` logs in as you with your keys. Send jobs from a terminal:
 
   ```sh
   gibson-run --peer Hunyuan -- nvidia-smi
@@ -1098,18 +1112,18 @@ How it behaves: every Gibson sends one small UDP broadcast of about 100 bytes
 when it starts (three, in the first three seconds, so others see it at once),
 then one every 30 seconds or so, and one more when it goes to sleep or quits so
 the others grey its door at once instead of waiting. A computer that hears a
-newcomer answers it once, directly. Paired computers keep one TLS connection
+newcomer answers it once, directly. Paired computers keep one ssh connection
 between them, used only for a goodbye, a change in the shared folder and the
 stats; stats are sent only when a number has moved two visible steps (CPU 10
 points, memory and disks 2%), at most every two seconds, and only to a computer that
-has its window showing. Files go over short-lived TLS connections. Idle, that
+has its window showing. Files go over short-lived ssh connections. Idle, that
 is a few hundred bytes a minute for the beacons plus the connection's
 keepalive.
 
 What is exposed: only the shared folder (`share=`, listing and reading, with no
 following of links out of it), to computers you have paired; and, with
 `remote-commands=true`, the ability to run anything as you (verb `EXEC`, a
-pty over a TLS connection; the list of shared commands is verb `CMDS`) and to
+pty over an ssh connection; the list of shared commands is verb `CMDS`) and to
 set the model on your CPU prism (`SETPRISM`); the mesh of the model shown there
 (`PRISMMESH`, that one alone); and,
 with `generate=true`, running the worker on the jobs they send (verbs `GEN`,
@@ -1118,29 +1132,32 @@ removing the detached ones (`GENSTATUS`, `GENJOBS`, `GENATTACH`, `GENFETCH`,
 `GENCANCEL`, `GENREMOVE`). Leave them off unless you trust every paired computer. On this
 computer, programs of yours can ask the running Gibson who is paired over
 `$XDG_RUNTIME_DIR/gibson/api.sock` (only you can open it; it answers `PEERS`
-and nothing else; the keys never leave their files). Pairing is mutual
-and confirmed by hand with the code; each computer is its own authority (a
-self-signed certificate in `~/.local/share/gibson/`, pinned by fingerprint),
-and who is paired is kept in `~/.config/gibson/peers.ini`. The six digits come
-from both fingerprints and a fresh nonce from each side: the asker sends the
-SHA-256 of its nonce (`PAIR <name> <commitment>`), the other answers with its
-own (`NONCE`), and only then is the first revealed (`REVEAL`), so neither side,
-nor anyone making certificates offline, can steer the code to match another
-computer's; a stranger gets one guess in a million per prompt someone answers.
-A Gibson that pairs the old way (no commitment) is refused ("too old to pair
-safely"); computers already paired are not affected. A stranger's prompts are
-limited by certificate and by address, a paired computer keeps the name it was
-paired under, and while its link is up no beacon can move its address (anyone
-can broadcast a beacon with any fingerprint in it). Anything received, fetched
+and nothing else; the keys never leave their files). There is no port of
+Gibson's, no certificate and no code: a computer is reached by logging in to
+it with ssh, as the user that runs Gibson there, and what ssh lets in is
+trusted (`~/.ssh/authorized_keys` there, and `known_hosts` here; ssh runs with
+`BatchMode`, so it never stops to ask a question, and says in the door's alert what
+it needs, such as `ssh user@host` once). On the other end sshd runs
+`gibson-attach --stdio`, which joins the login to a unix socket only that
+user can open (`$XDG_RUNTIME_DIR/gibson/share.sock`), and the two Gibsons
+say which computers they are (a random id kept in `~/.local/share/gibson/identity/id`,
+which tells computers apart and proves nothing). The ssh port and the account
+travel in the beacon, so double-clicking a door logs in to the right place; set
+`GIBSON_SSH` (words, split at spaces, such as `ssh -i ~/.ssh/vps`) to change how
+ssh is run. A computer that logs in and opens a link is kept as paired by
+the one it logged in to; who is paired is kept in `~/.config/gibson/peers.ini`,
+a paired computer keeps the name it was paired under, and while its link is up no
+beacon can move its address (anyone can broadcast a beacon with any id in it).
+Anything received, fetched
 or saved from another computer carries its mark (`user.gibson.from`) and is
 shown as a plain file: a `.desktop` launcher or a script is opened as text,
 never run, and a program or package (an executable, an AppImage, a `.jar`, an
 installer…) is not opened at all. Each update that arrives is kept under a name
 of its own, and a later one removes the earlier, so "Update" on a prompt builds
-the archive it asked about or nothing. The ports are chosen by the system; Fedora Workstation's
-default firewall already allows them. A computer whose beacon is heard but
-cannot be connected to is shown as blocked by a firewall; allow the Gibson
-beacon port (UDP 47615) and TCP between the computers there.
+the archive it asked about or nothing. The beacons are the one thing Gibson sends by itself (UDP 47615); everything
+else goes over ssh, so what a firewall has to allow between the computers is
+ssh. A computer whose beacon is heard but cannot be logged in to is shown as
+blocked by a firewall.
 
 To turn it all off set `sharing=false`: nothing is sent, opened or listened on.
 The shell extension's notifications (the pairing request, files arriving) need

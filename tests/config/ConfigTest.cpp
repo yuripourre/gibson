@@ -89,6 +89,14 @@ namespace Gibson
         EXPECT_EQ(Config::Parse("[gibson]\nweb-port=8080\n", Defaults(), "/h").webPort, 8080);
     }
 
+    TEST(Config, TheSshPortIsWhereSshListensNotAGibsonPort)
+    {
+        EXPECT_EQ(Config::Parse("[gibson]\n", Defaults(), "/h").sshPort, 22);
+        EXPECT_EQ(Config::Parse("[gibson]\nssh-port=2222\n", Defaults(), "/h").sshPort, 2222);
+        EXPECT_EQ(Config::Parse("[gibson]\nssh-port=0\n", Defaults(), "/h").sshPort, 22);
+        EXPECT_EQ(Config::Parse("[gibson]\nssh-port=70000\n", Defaults(), "/h").sshPort, 22);
+    }
+
     TEST(Config, RemembersWhetherRemoteCommandsAreAllowed)
     {
         const auto on = Config::WithRemoteCommands("[gibson]\nfigures-roam=false\n", true);

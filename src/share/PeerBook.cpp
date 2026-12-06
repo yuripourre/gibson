@@ -49,6 +49,12 @@ namespace Gibson
                 {
                     peer.address = address;
                 }
+                if (g_autofree char* user = g_key_file_get_string(file, group.c_str(), "user", nullptr))
+                {
+                    peer.user = ValidSshAccount(user) ? user : std::string();
+                }
+                const gint port = g_key_file_get_integer(file, group.c_str(), "port", nullptr);
+                peer.port = port > 0 && port < 65536 ? static_cast<uint16_t>(port) : 0;
                 peer.lastSeen = g_key_file_get_double(file, group.c_str(), "last-seen", nullptr);
                 m_paired.push_back(std::move(peer));
             }
@@ -75,6 +81,14 @@ namespace Gibson
             const std::string group = PeerGroupPrefix + peer.fingerprint;
             g_key_file_set_string(file, group.c_str(), "name", peer.name.c_str());
             g_key_file_set_string(file, group.c_str(), "address", peer.address.c_str());
+            if (!peer.user.empty())
+            {
+                g_key_file_set_string(file, group.c_str(), "user", peer.user.c_str());
+            }
+            if (peer.port != 0)
+            {
+                g_key_file_set_integer(file, group.c_str(), "port", peer.port);
+            }
             g_key_file_set_double(file, group.c_str(), "last-seen", peer.lastSeen);
         }
         for (const std::string& fingerprint : m_blocked)
@@ -146,6 +160,14 @@ namespace Gibson
                     if (!fresh.address.empty())
                     {
                         existing.address = fresh.address;
+                    }
+                    if (!fresh.user.empty())
+                    {
+                        existing.user = fresh.user;
+                    }
+                    if (fresh.port != 0)
+                    {
+                        existing.port = fresh.port;
                     }
                     existing.lastSeen = std::max(existing.lastSeen, fresh.lastSeen);
                 }

@@ -25,9 +25,12 @@ namespace Gibson
         std::vector<KnownPeer> Paired() const;
         // The name a paired computer gave, or empty.
         std::string NameOf(const std::string& fingerprint) const;
+        // The account ssh logs in as there, or empty.
+        std::string UserOf(const std::string& fingerprint) const;
 
         // Pairs (or refreshes) a computer; the name is made safe to show.
-        void Pair(const std::string& fingerprint, const std::string& name, const std::string& address, double now);
+        void Pair(const std::string& fingerprint, const std::string& name, const std::string& address, double now, const std::string& user = {},
+            uint16_t port = 0);
         void Forget(const std::string& fingerprint);
         // Blocks a computer, which also forgets it.
         void Block(const std::string& fingerprint);

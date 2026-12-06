@@ -34,6 +34,10 @@ namespace Gibson
         std::string name;
         std::string address;
         double lastSeen{};
+        // The account Gibson runs as there, which ssh logs in as (empty: ssh's own choice).
+        std::string user;
+        // The port its ssh listens on (0: not known yet, so it cannot be dialed until it is heard).
+        uint16_t port{};
     };
 
     class PeerTable
@@ -78,8 +82,10 @@ namespace Gibson
         // Paired peers whose control connection should be dialed now.
         std::vector<std::string> DialCandidates(double now) const;
         bool Paired(const std::string& fingerprint) const;
-        // Where to connect: the address and port last heard.
+        // Where to connect: the address and ssh port last heard.
         bool Where(const std::string& fingerprint, std::string& address, uint16_t& port) const;
+        // The account to log in as there, as last heard (empty: unknown).
+        std::string UserOf(const std::string& fingerprint) const;
         std::string NameOf(const std::string& fingerprint) const;
         // The peers to remember in peers.ini.
         std::vector<KnownPeer> Known() const;
@@ -95,6 +101,7 @@ namespace Gibson
             std::string name;
             std::string address;
             uint16_t port{};
+            std::string user;
             bool paired{};
             PeerState state{PeerState::Unpaired};
             // 0 when never.

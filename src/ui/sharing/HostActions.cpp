@@ -25,12 +25,8 @@ namespace Gibson
         constexpr const char* KeyNames[] = {"id_ed25519", "id_ecdsa", "id_rsa"};
         constexpr const char* AddAction = "add-computer";
         constexpr const char* RemoveAction = "peer-remove-host";
-        // How long the door may take to appear once Gibson runs there, and how
-        // often (and how many times) the code is offered there while the request
-        // makes its way into that computer's queue.
+        // How long the door may take to appear once Gibson runs there.
         constexpr int DoorWaitSeconds = 60;
-        constexpr int AcceptAttempts = 10;
-        constexpr guint AcceptRetryMs = 1000;
 
         std::string LogPath(const std::string& host)
         {
@@ -200,7 +196,7 @@ namespace Gibson
             {"SSH address", "", "root@203.0.113.7", true, false},
             {"Password", "", "the provider's, if your SSH key is not there yet", false, false, true},
             {"Gibson's account there", DefaultGibsonAccount, DefaultGibsonAccount, true, false},
-            {"Set Gibson up there (packages, a user, TCP port 41795 opened)", "1", "", false, true},
+            {"Set Gibson up there (packages, and a user it runs as, reached over ssh)", "1", "", false, true},
         };
         AskForFields(m_app.window ? m_app.window->Gtk() : nullptr, "Add a Computer", "_Add", std::move(fields),
             [this, alive = std::weak_ptr<int>(m_alive)](std::optional<std::vector<std::string>> values) {
@@ -240,7 +236,8 @@ namespace Gibson
         setup->target = target;
         setup->password = password;
         setup->account = account;
-        setup->entry = target.host;
+        // As the probe takes it: the account Gibson runs as there, and where ssh listens.
+        setup->entry = account + "@" + target.host + (target.port == DefaultSshPort ? std::string() : ":" + std::to_string(target.port));
         setup->install = install;
         Setup& added = *setup;
         m_setups[key] = std::move(setup);
@@ -622,8 +619,8 @@ namespace Gibson
                 {
                     setup->timer = 0;
                     self->Finish(wait->key, "No answer from Gibson on " + wait->key,
-                        "Gibson runs there, but its port 41795 (TCP) does not answer from here. Allow it in the provider's firewall; "
-                        "the door appears by itself once it does.");
+                        "Gibson runs there, but ssh does not let this computer in as its account, or does not answer from here. "
+                        "The door appears by itself once it does.");
                     return G_SOURCE_REMOVE;
                 }
                 return G_SOURCE_CONTINUE;
@@ -641,26 +638,12 @@ namespace Gibson
             return;
         }
         const std::string name = SanitizeText(m_peers.NameOf(setup.fingerprint), MaxPeerNameBytes);
-        Say(setup, "Pairing with " + name, "Checking the code over SSH…");
-        auto offered = std::make_shared<bool>(false);
-        service->Pair(setup.fingerprint, [this, key, name, offered, alive = std::weak_ptr<int>(m_alive)](const PairProgress& progress) {
-            if (alive.expired())
+        Say(setup, "Pairing with " + name, "Logging in over SSH…");
+        // The fingerprint came over SSH, and the login is as the account the installer made there:
+        // that it lets this computer in is all the pairing there is.
+        service->Pair(setup.fingerprint, [this, key, name, alive = std::weak_ptr<int>(m_alive)](const PairProgress& progress) {
+            if (alive.expired() || !progress.finished)
             {
-                return;
-            }
-            if (!progress.finished)
-            {
-                if (!progress.code.empty() && !*offered)
-                {
-                    *offered = true;
-                    // The fingerprint came over SSH and the link is pinned to it, so
-                    // this side knows who answered; the code is accepted there over SSH.
-                    if (progress.confirm)
-                    {
-                        progress.confirm(true);
-                    }
-                    Accept(key, progress.code, 0);
-                }
                 return;
             }
             if (progress.accepted)
@@ -668,43 +651,8 @@ namespace Gibson
                 Finish(key, "Paired with " + name, "Its pad stands in front of the river. Send it work with gibson-run --peer auto.");
                 return;
             }
-            Finish(key, "Not paired with " + name, progress.error.empty() ? std::string("It did not accept.") : SanitizeText(progress.error, MaxNameBytes));
+            Finish(key, "Not paired with " + name, progress.error.empty() ? std::string("ssh did not let this computer in.") : SanitizeText(progress.error, MaxNameBytes));
         });
-    }
-
-    void HostActions::Accept(const std::string& key, const std::string& code, int attempt)
-    {
-        Setup* setup = Find(key);
-        if (setup == nullptr)
-        {
-            return;
-        }
-        RunProgram(SshArgv(setup->target, setup->account, HeadlessCommand("accept " + code)), m_alive,
-            [this, key, code, attempt](bool ok, const std::string&) {
-                if (ok || attempt + 1 >= AcceptAttempts || Find(key) == nullptr)
-                {
-                    // Not taken there: the pairing ends unanswered, and says so.
-                    return;
-                }
-                struct Retry
-                {
-                    HostActions* self;
-                    std::weak_ptr<int> alive;
-                    std::string key;
-                    std::string code;
-                    int attempt;
-                };
-                g_timeout_add_full(G_PRIORITY_DEFAULT, AcceptRetryMs,
-                    [](gpointer data) -> gboolean {
-                        auto* retry = static_cast<Retry*>(data);
-                        if (!retry->alive.expired())
-                        {
-                            retry->self->Accept(retry->key, retry->code, retry->attempt);
-                        }
-                        return G_SOURCE_REMOVE;
-                    },
-                    new Retry{this, m_alive, key, code, attempt + 1}, [](gpointer data) { delete static_cast<Retry*>(data); });
-            });
     }
 
     void HostActions::Say(Setup& setup, const std::string& title, const std::string& body)

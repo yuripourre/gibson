@@ -3,6 +3,7 @@
 #include "Listener.h"
 #include "RemoteExec.h"
 
+#include "FakeSsh.h"
 #include "MainLoop.h"
 #include "TempDir.h"
 
@@ -44,8 +45,6 @@ namespace Gibson
         {
             TestSupport::TempDir home;
             std::vector<PeerView> peers;
-            std::vector<PairPrompt> prompts;
-            bool accept{true};
             std::vector<std::string> receivedFrom;
             std::vector<bool> watched;
             std::vector<std::string> remoteRuns;
@@ -76,7 +75,9 @@ namespace Gibson
                 settings.cacheFolder = home / "cache";
                 settings.testMode = true;
                 settings.beaconPort = BeaconPortForThisRun();
-                settings.listenPort = 0;
+                TestSupport::InstallFakeSsh();
+                settings.sshPort = TestSupport::NextSshPort();
+                settings.shareSocket = TestSupport::SocketFor(settings.sshPort);
                 settings.remoteCommands = remoteCommands;
                 settings.commandScopes = false;
                 settings.updatePolicy = updatePolicy;
@@ -115,10 +116,6 @@ namespace Gibson
                             sawGenProgress = sawGenProgress || view.gen.progress >= 0;
                         }
                     }
-                };
-                callbacks.askPairing = [this](const PairPrompt& prompt, std::function<void(bool)> answer) {
-                    prompts.push_back(prompt);
-                    answer(accept);
                 };
                 callbacks.received = [this](const std::string& sender, int count, const std::string&) {
                     receivedFrom.push_back(sender + ":" + std::to_string(count));
@@ -162,8 +159,6 @@ namespace Gibson
         struct PairedPair
         {
             Machine a, b;
-            // The code a's screen showed while asking.
-            std::string code;
             explicit PairedPair(UpdatePolicy policyOfB = UpdatePolicy::Ask)
                 : b{true, policyOfB}
             {
@@ -187,17 +182,10 @@ namespace Gibson
                 }
                 bool finished = false, accepted = false;
                 a.service->Pair(b.service->Fingerprint(), [&](const PairProgress& progress) {
-                    if (progress.confirm)
-                    {
-                        progress.confirm(true);
-                    }
                     finished = progress.finished;
                     accepted = progress.accepted;
-                    if (!progress.code.empty())
-                    {
-                        code = progress.code;
-                    }
                 });
+                // b never asked: a logged in, which is what paired it there too.
                 return TestSupport::RunUntil([&] { return finished; }, WaitMs) && accepted &&
                        TestSupport::RunUntil([&] { return Sees(a, PeerState::Online) && Sees(b, PeerState::Online); }, WaitMs);
             }
@@ -217,35 +205,37 @@ namespace Gibson
         EXPECT_TRUE(a.peers.front().self);
     }
 
-    TEST(Service, PairingNeedsBothSidesAndShowsTheSameCode)
+    TEST(Service, PairingIsLoggingInAndTheOtherSideKeepsTheComputerThatGotIn)
     {
         PairedPair pair;
         ASSERT_TRUE(pair.Pair());
-        ASSERT_EQ(pair.b.prompts.size(), 1u);
-        EXPECT_EQ(pair.b.prompts[0].code.size(), 6u);
-        EXPECT_EQ(pair.b.prompts[0].code, pair.code);
         EXPECT_TRUE(pair.a.Other()->paired);
+        // b was never asked anything: a got in, so b keeps a (under the name it announced).
         EXPECT_TRUE(pair.b.Other()->paired);
+        EXPECT_EQ(pair.b.Other()->fingerprint, pair.a.service->Fingerprint());
     }
 
-    TEST(Service, ADeclinedPairingStaysUnpaired)
+    TEST(Service, APairingFailsWhenSshDoesNotLetItIn)
     {
         Machine a, b;
-        b.accept = false;
         ASSERT_TRUE(a.service->Start());
         ASSERT_TRUE(b.service->Start());
         ASSERT_TRUE(TestSupport::RunUntil([&] { return a.Other() && b.Other(); }, WaitMs));
+        // ssh that always refuses: no key, no login.
+        const std::string fake = g_getenv("GIBSON_SSH");
+        g_setenv("GIBSON_SSH", "false", TRUE);
         bool finished = false, accepted = true;
+        std::string error;
         a.service->Pair(b.service->Fingerprint(), [&](const PairProgress& progress) {
-            if (progress.confirm)
-            {
-                progress.confirm(true);
-            }
             finished = progress.finished;
             accepted = progress.accepted;
+            error = progress.error;
         });
-        ASSERT_TRUE(TestSupport::RunUntil([&] { return finished; }, WaitMs));
+        const bool done = TestSupport::RunUntil([&] { return finished; }, WaitMs);
+        g_setenv("GIBSON_SSH", fake.c_str(), TRUE);
+        ASSERT_TRUE(done);
         EXPECT_FALSE(accepted);
+        EXPECT_FALSE(error.empty());
         EXPECT_FALSE(a.Other()->paired);
         EXPECT_FALSE(b.Other()->paired);
     }
@@ -614,59 +604,37 @@ namespace Gibson
         EXPECT_FALSE(ok);
     }
 
-    TEST(Service, TheAskerPairsOnlyWhenItsUserSaysTheCodesMatch)
+    TEST(Service, ABlockedComputerIsRefusedEvenThoughSshLetItIn)
     {
-        // The other side accepts (it saw a code it liked), but this side's user
-        // says the codes differ: whoever answered is not trusted here.
         Machine a, b;
         ASSERT_TRUE(a.service->Start());
         ASSERT_TRUE(b.service->Start());
         ASSERT_TRUE(TestSupport::RunUntil([&] { return a.Other() && b.Other(); }, WaitMs));
-        bool finished = false, accepted = true, asked = false;
-        std::string error;
+        b.service->Block(a.service->Fingerprint());
+        bool finished = false, accepted = true;
         a.service->Pair(b.service->Fingerprint(), [&](const PairProgress& progress) {
-            if (progress.confirm)
-            {
-                asked = true;
-                progress.confirm(false);
-            }
             finished = progress.finished;
             accepted = progress.accepted;
-            error = progress.error;
         });
         ASSERT_TRUE(TestSupport::RunUntil([&] { return finished; }, WaitMs));
-        EXPECT_TRUE(asked);
         EXPECT_FALSE(accepted);
-        EXPECT_FALSE(error.empty());
         EXPECT_FALSE(a.Other()->paired);
+        EXPECT_FALSE(b.Other()->paired);
     }
 
-    TEST(Service, PairingAgainAfterForgettingAsksBothUsersAgain)
+    TEST(Service, PairingAgainAfterForgettingLogsInAgain)
     {
-        // The other side still trusts this one, but answers with a code to compare,
-        // never a bare OK, and keeps the name it paired under.
         PairedPair pair;
         ASSERT_TRUE(pair.Pair());
         pair.a.service->Forget(pair.b.service->Fingerprint());
         ASSERT_FALSE(pair.a.Other()->paired);
         bool finished = false, accepted = false;
-        std::string code;
         pair.a.service->Pair(pair.b.service->Fingerprint(), [&](const PairProgress& progress) {
-            if (progress.confirm)
-            {
-                progress.confirm(true);
-            }
-            if (!progress.code.empty())
-            {
-                code = progress.code;
-            }
             finished = progress.finished;
             accepted = progress.accepted;
         });
         ASSERT_TRUE(TestSupport::RunUntil([&] { return finished; }, WaitMs));
         EXPECT_TRUE(accepted);
-        ASSERT_EQ(pair.b.prompts.size(), 2u);
-        EXPECT_EQ(pair.b.prompts[1].code, code);
         EXPECT_TRUE(pair.a.Other()->paired);
     }
 
@@ -685,10 +653,11 @@ namespace Gibson
                 settings.cacheFolder = bHome / "cache";
                 settings.testMode = true;
                 settings.beaconPort = BeaconPortForThisRun();
-                settings.listenPort = 0;
+                TestSupport::InstallFakeSsh();
+                settings.sshPort = TestSupport::NextSshPort();
+                settings.shareSocket = TestSupport::SocketFor(settings.sshPort);
                 ShareCallbacks callbacks;
                 callbacks.peersChanged = [peers](std::vector<PeerView> views) { *peers = std::move(views); };
-                callbacks.askPairing = [](const PairPrompt&, std::function<void(bool)> answer) { answer(true); };
                 return std::make_unique<ShareService>(settings, callbacks);
             };
             std::vector<PeerView> bPeers;
@@ -699,10 +668,6 @@ namespace Gibson
             ASSERT_TRUE(TestSupport::RunUntil([&] { return a.Other() != nullptr; }, WaitMs));
             bool finished = false;
             a.service->Pair(fingerprintB, [&](const PairProgress& progress) {
-                if (progress.confirm)
-                {
-                    progress.confirm(true);
-                }
                 finished = progress.finished;
             });
             ASSERT_TRUE(TestSupport::RunUntil([&] { return finished && Sees(a, PeerState::Online); }, WaitMs));
@@ -743,7 +708,7 @@ namespace Gibson
                 if (identity.LoadOrCreate(from.home / "data/identity"))
                 {
                     std::string error;
-                    std::unique_ptr<Channel> channel(Channel::Connect("127.0.0.1", to.service->Port(), identity, to.service->Fingerprint(), error));
+                    std::unique_ptr<Channel> channel(Channel::Connect("127.0.0.1", to.settings.sshPort, "", identity, to.service->Fingerprint(), error));
                     ok = channel && channel->WriteFrame(request) && channel->ReadFrame(reply);
                 }
                 finished = true;
@@ -754,46 +719,7 @@ namespace Gibson
         }
     }
 
-    TEST(Service, PairingTheOldWayOrWithAWrongRevealIsRefusedWithoutAPrompt)
-    {
-        Machine a, b;
-        ASSERT_TRUE(a.service->Start());
-        ASSERT_TRUE(b.service->Start());
-        ASSERT_TRUE(TestSupport::RunUntil([&] { return a.Other() && b.Other(); }, WaitMs));
-
-        // No commitment: a code an asker could steer.
-        Fields reply;
-        ASSERT_TRUE(Ask(a, b, {"PAIR", "Mallory"}, reply));
-        EXPECT_EQ(reply, (Fields{"ERR", "outdated"}));
-
-        // A reveal that does not fit the commitment.
-        std::atomic<bool> finished{false};
-        Fields nonce, last;
-        std::thread worker([&] {
-            Identity identity;
-            if (identity.LoadOrCreate(a.home / "data/identity"))
-            {
-                std::string error;
-                std::unique_ptr<Channel> channel(Channel::Connect("127.0.0.1", b.service->Port(), identity, b.service->Fingerprint(), error));
-                if (channel && channel->WriteFrame({"PAIR", "Mallory", PairingCommit(PairingNonce())}) && channel->ReadFrame(nonce))
-                {
-                    channel->WriteFrame({"REVEAL", PairingNonce()});
-                    channel->ReadFrame(last);
-                }
-            }
-            finished = true;
-        });
-        ASSERT_TRUE(TestSupport::RunUntil([&] { return finished.load(); }, WaitMs));
-        worker.join();
-        ASSERT_EQ(nonce.size(), 2u);
-        EXPECT_EQ(nonce[0], "NONCE");
-        EXPECT_TRUE(ValidPairingHex(nonce[1]));
-        EXPECT_EQ(last, (Fields{"ERR", "failed"}));
-        EXPECT_TRUE(b.prompts.empty());
-        EXPECT_FALSE(b.Other()->paired);
-    }
-
-    TEST(Service, ACustomBulkHandlerAnswersPairedComputersOnly)
+    TEST(Service, ACustomBulkHandlerAnswersWhoeverGotInThroughSsh)
     {
         Machine a, b;
         b.service->Protocol().bulk.Add(std::make_unique<EchoHandler>());
@@ -801,24 +727,8 @@ namespace Gibson
         ASSERT_TRUE(b.service->Start());
         ASSERT_TRUE(TestSupport::RunUntil([&] { return a.Other() && b.Other(); }, WaitMs));
 
+        // Nobody paired anything: the login is the trust.
         Fields reply;
-        ASSERT_TRUE(Ask(a, b, {"ECHO", "hi"}, reply));
-        ASSERT_FALSE(reply.empty());
-        EXPECT_EQ(reply[0], "ERR");
-
-        bool finished = false, accepted = false;
-        a.service->Pair(b.service->Fingerprint(), [&](const PairProgress& progress) {
-            if (progress.confirm)
-            {
-                progress.confirm(true);
-            }
-            finished = progress.finished;
-            accepted = progress.accepted;
-        });
-        ASSERT_TRUE(TestSupport::RunUntil([&] { return finished; }, WaitMs));
-        ASSERT_TRUE(accepted);
-
-        reply.clear();
         ASSERT_TRUE(Ask(a, b, {"ECHO", "hi"}, reply));
         ASSERT_EQ(reply.size(), 2u);
         EXPECT_EQ(reply[0], "OK");
@@ -1057,10 +967,6 @@ namespace Gibson
 
         bool finished = false, accepted = false;
         a.service->Pair(b.service->Fingerprint(), [&](const PairProgress& progress) {
-            if (progress.confirm)
-            {
-                progress.confirm(true);
-            }
             finished = progress.finished;
             accepted = progress.accepted;
         });
@@ -1259,7 +1165,7 @@ exit 0
                 if (identity.LoadOrCreate(from.home / "data/identity"))
                 {
                     std::string error;
-                    std::unique_ptr<Channel> channel(Channel::Connect("127.0.0.1", to.service->Port(), identity, to.service->Fingerprint(), error));
+                    std::unique_ptr<Channel> channel(Channel::Connect("127.0.0.1", to.settings.sshPort, "", identity, to.service->Fingerprint(), error));
                     if (channel)
                     {
                         connected = true;
@@ -1398,7 +1304,7 @@ exit 0
                 Identity identity;
                 identity.LoadOrCreate(pair.a.home / "data/identity");
                 std::string error;
-                std::unique_ptr<Channel> other(Channel::Connect("127.0.0.1", pair.b.service->Port(), identity, pair.b.service->Fingerprint(), error));
+                std::unique_ptr<Channel> other(Channel::Connect("127.0.0.1", pair.b.settings.sshPort, "", identity, pair.b.service->Fingerprint(), error));
                 if (other)
                 {
                     other->WriteFrame(EncodeGenRequest({"second", "{}", 0}));
@@ -1434,7 +1340,7 @@ exit 0
             identity.LoadOrCreate(pair.a.home / "data/identity");
             auto ask = [&](Fields& reply) {
                 std::string error;
-                std::unique_ptr<Channel> other(Channel::Connect("127.0.0.1", pair.b.service->Port(), identity, pair.b.service->Fingerprint(), error));
+                std::unique_ptr<Channel> other(Channel::Connect("127.0.0.1", pair.b.settings.sshPort, "", identity, pair.b.service->Fingerprint(), error));
                 if (other)
                 {
                     other->WriteFrame({"GENSTATUS"});
@@ -1622,7 +1528,7 @@ exit 0
         EXPECT_EQ(peers[0].fingerprint, pair.b.service->Fingerprint());
         EXPECT_TRUE(peers[0].online);
         EXPECT_FALSE(peers[0].address.empty());
-        EXPECT_EQ(peers[0].port, pair.b.service->Port());
+        EXPECT_EQ(peers[0].port, pair.b.settings.sshPort);
         pair.b.service.reset();
         pair.a.service.reset();
         EXPECT_FALSE(g_file_test(path.c_str(), G_FILE_TEST_EXISTS));
@@ -1893,10 +1799,6 @@ exit 0
         }, WaitMs));
         bool finished = false, accepted = false;
         c.service->Pair(pair.b.service->Fingerprint(), [&](const PairProgress& progress) {
-            if (progress.confirm)
-            {
-                progress.confirm(true);
-            }
             finished = progress.finished;
             accepted = progress.accepted;
         });
@@ -2145,13 +2047,15 @@ exit 0
     {
         // An older Gibson: GEN and GENSTART with four fields only, anything else unknown.
         TestSupport::TempDir home;
+        TestSupport::InstallFakeSsh();
         Identity server, client;
         ASSERT_TRUE(server.LoadOrCreate(home / "server"));
         ASSERT_TRUE(client.LoadOrCreate(home / "client"));
+        const uint16_t port = TestSupport::NextSshPort();
         std::mutex mutex;
         std::vector<Fields> seen;
         Listener listener;
-        const uint16_t port = listener.Start(server, [&](Channel& channel, const std::string&) {
+        ASSERT_TRUE(listener.Start(server, [&](Channel& channel, const std::string&) {
             Fields request;
             while (channel.ReadFrame(request))
             {
@@ -2175,15 +2079,14 @@ exit 0
                 channel.WriteFrame({"DONE", "0"});
                 return;
             }
-        });
-        ASSERT_NE(port, 0);
+        }, TestSupport::SocketFor(port)));
         GenStartOutcome started, plain;
         GenOutcome ran;
         std::vector<std::string> log;
         std::atomic<bool> done{false};
         std::thread caller([&] {
             std::string error;
-            auto connect = [&] { return std::unique_ptr<Channel>(Channel::Connect("127.0.0.1", port, client, server.Fingerprint(), error)); };
+            auto connect = [&] { return std::unique_ptr<Channel>(Channel::Connect("127.0.0.1", port, "", client, server.Fingerprint(), error)); };
             if (auto channel = connect())
             {
                 started = GenJob(*channel).Start({"train", "{}", 0, {"gpu"}}, {});
@@ -2243,7 +2146,7 @@ exit 0
         // Two machines that cannot hear each other's beacons, as across the internet.
         Machine server{true, UpdatePolicy::Ask, [](ShareSettings& settings, TestSupport::TempDir&) { settings.beaconPort = LonelyBeaconPort(); }};
         ASSERT_TRUE(server.service->Start());
-        const std::string entry = "127.0.0.1:" + std::to_string(server.service->Port());
+        const std::string entry = "127.0.0.1:" + std::to_string(server.settings.sshPort);
         Machine desk{true, UpdatePolicy::Ask, [&](ShareSettings& settings, TestSupport::TempDir&) {
             settings.beaconPort = LonelyBeaconPort();
             settings.hosts = [entry] { return std::vector<std::string>{entry}; };
@@ -2259,16 +2162,11 @@ exit 0
 
         bool finished = false, accepted = false;
         desk.service->Pair(server.service->Fingerprint(), [&](const PairProgress& progress) {
-            if (progress.confirm)
-            {
-                progress.confirm(true);
-            }
             finished = progress.finished;
             accepted = progress.accepted;
         });
         ASSERT_TRUE(TestSupport::RunUntil([&] { return finished; }, WaitMs));
         ASSERT_TRUE(accepted);
-        ASSERT_EQ(server.prompts.size(), 1u);
         EXPECT_TRUE(TestSupport::RunUntil([&] { return Sees(desk, PeerState::Online) && Sees(server, PeerState::Online); }, WaitMs));
 
         // Paired, it browses like any other.

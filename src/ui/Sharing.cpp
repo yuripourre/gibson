@@ -50,7 +50,6 @@ namespace Gibson
     {
         ShareCallbacks callbacks;
         callbacks.peersChanged = [this](std::vector<PeerView> peers) { OnPeers(std::move(peers)); };
-        callbacks.askPairing = [this](const PairPrompt& prompt, std::function<void(bool)> answer) { m_notifier.AskToPair(prompt, std::move(answer)); };
         callbacks.received = [this](const std::string& sender, int count, const std::string& folder) { m_notifier.OnReceived(sender, count, folder); };
         callbacks.remoteRun = [this](const std::string& sender, const std::string& name) { m_notifier.OnRemoteRun(sender, name); };
         callbacks.showing = [this](const std::string& sender, const std::string& summary) { m_notifier.OnShowing(sender, summary); };

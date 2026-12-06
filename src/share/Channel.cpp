@@ -1,114 +1,146 @@
 #include "Channel.h"
 
-#ifdef _WIN32
-#include <winsock2.h>
-#include <mstcpip.h>
-#else
-#include <netinet/in.h>
-#include <netinet/tcp.h>
-#include <sys/socket.h>
-#endif
+#include "Names.h"
 
 #include <algorithm>
+#include <chrono>
+#include <condition_variable>
 #include <cstring>
+#include <set>
+#include <thread>
 
 namespace Gibson
 {
     namespace
     {
-        gboolean AcceptAny(GTlsConnection*, GTlsCertificate*, GTlsCertificateFlags, gpointer)
-        {
-            return TRUE;
-        }
+        constexpr int WatchdogTickMs = 500;
+        constexpr size_t MaxAddressChars = 64;
+        constexpr const char* ViaVerb = "VIA";
+        constexpr const char* IdVerb = "ID";
 
-        gboolean AcceptPinned(GTlsConnection*, GTlsCertificate* certificate, GTlsCertificateFlags, gpointer data)
+        // Ends the connections whose reads and writes wait too long. The timeouts
+        // are in Channel's own words, so the same rules hold whatever carries the bytes.
+        class Watchdog
         {
-            return Identity::FingerprintOf(certificate) == *static_cast<const std::string*>(data);
-        }
+        public:
+            static Watchdog& Instance()
+            {
+                static Watchdog watchdog;
+                return watchdog;
+            }
 
-        // Peers are known by their pinned fingerprint, never by a certificate
-        // authority, so the system's trust store is no use here. Left unset,
-        // the first connection loads and keeps every system CA (about 18 MB).
-        // It must be null from the start: the backend fetches the default
-        // database while it makes the connection, before a setter could run.
-        GIOStream* NewServerTls(GIOStream* base, GTlsCertificate* certificate, GError** error)
-        {
-            GTlsBackend* backend = g_tls_backend_get_default();
-            return G_IO_STREAM(g_initable_new(g_tls_backend_get_server_connection_type(backend), nullptr, error, "base-io-stream", base,
-                "certificate", certificate, "database", nullptr, nullptr));
-        }
+            void Add(Channel* channel)
+            {
+                std::lock_guard lock(m_mutex);
+                m_channels.insert(channel);
+                if (!m_thread.joinable())
+                {
+                    m_thread = std::thread([this] { Run(); });
+                }
+            }
 
-        GIOStream* NewClientTls(GIOStream* base, GError** error)
-        {
-            GTlsBackend* backend = g_tls_backend_get_default();
-            return G_IO_STREAM(g_initable_new(g_tls_backend_get_client_connection_type(backend), nullptr, error, "base-io-stream", base,
-                "database", nullptr, nullptr));
-        }
+            void Remove(Channel* channel)
+            {
+                std::lock_guard lock(m_mutex);
+                m_channels.erase(channel);
+            }
 
-        std::string PeerFingerprintOf(GTlsConnection* tls)
+        private:
+            Watchdog() = default;
+            ~Watchdog()
+            {
+                {
+                    std::lock_guard lock(m_mutex);
+                    m_stop = true;
+                }
+                m_wake.notify_all();
+                if (m_thread.joinable())
+                {
+                    m_thread.join();
+                }
+            }
+
+            void Run()
+            {
+                std::unique_lock lock(m_mutex);
+                while (!m_stop)
+                {
+                    m_wake.wait_for(lock, std::chrono::milliseconds(WatchdogTickMs));
+                    const int64_t now = g_get_monotonic_time();
+                    for (Channel* channel : m_channels)
+                    {
+                        if (channel->Expired(now))
+                        {
+                            channel->Close();
+                        }
+                    }
+                }
+            }
+
+            std::mutex m_mutex;
+            std::condition_variable m_wake;
+            std::set<Channel*> m_channels;
+            bool m_stop{};
+            std::thread m_thread;
+        };
+
+        // An address as the bridge reports it: text an IP address is made of, and nothing else.
+        std::string SafeAddress(const std::string& text)
         {
-            // Owned by the connection.
-            GTlsCertificate* peer = g_tls_connection_get_peer_certificate(tls);
-            return peer ? Identity::FingerprintOf(peer) : std::string{};
+            if (text.empty() || text.size() > MaxAddressChars)
+            {
+                return {};
+            }
+            for (const char c : text)
+            {
+                const bool ok = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F') || c == '.' || c == ':';
+                if (!ok)
+                {
+                    return {};
+                }
+            }
+            return text;
         }
     }
 
-    Channel::Channel(GIOStream* tls, GSocketConnection* base, std::string peerFingerprint)
-        : m_tls{tls}
-        , m_base{base}
+    Channel::Channel(std::unique_ptr<Transport> transport, std::string peerFingerprint, std::string peerAddress)
+        : m_transport{std::move(transport)}
         , m_peer{std::move(peerFingerprint)}
+        , m_address{std::move(peerAddress)}
     {
+        Watchdog::Instance().Add(this);
     }
 
     Channel::~Channel()
     {
-        g_io_stream_close(m_tls, nullptr, nullptr);
-        g_object_unref(m_tls);
-        g_object_unref(m_base);
+        Watchdog::Instance().Remove(this);
+        Close();
     }
 
-    std::string Channel::PeerAddress() const
+    bool Channel::Expired(int64_t nowUs) const
     {
-        g_autoptr(GSocketAddress) remote = g_socket_connection_get_remote_address(m_base, nullptr);
-        if (remote == nullptr || !G_IS_INET_SOCKET_ADDRESS(remote))
+        const int64_t since = m_busySince;
+        if (since == 0)
         {
-            return {};
+            return false;
         }
-        g_autofree char* text = g_inet_address_to_string(g_inet_socket_address_get_address(G_INET_SOCKET_ADDRESS(remote)));
-        return text ? text : "";
+        const int64_t deadline = m_readDeadline;
+        if (deadline != 0 && nowUs > deadline)
+        {
+            return true;
+        }
+        const int timeout = m_timeout;
+        return timeout > 0 && nowUs - since > static_cast<int64_t>(timeout) * G_USEC_PER_SEC;
     }
 
     void Channel::SetTimeout(int seconds)
     {
-        g_socket_set_timeout(g_socket_connection_get_socket(m_base), static_cast<guint>(seconds));
+        m_timeout = seconds;
     }
 
     void Channel::SetIdleForever()
     {
         SetTimeout(0);
-    }
-
-    void Channel::EnableKeepalive(GSocket* socket)
-    {
-        g_socket_set_keepalive(socket, TRUE);
-        const int fd = g_socket_get_fd(socket);
-#ifdef _WIN32
-        tcp_keepalive keepalive{};
-        keepalive.onoff = 1;
-        keepalive.keepalivetime = static_cast<u_long>(KeepIdleSeconds * 1000);
-        keepalive.keepaliveinterval = static_cast<u_long>(KeepIntervalSeconds * 1000);
-        DWORD returned = 0;
-        WSAIoctl(static_cast<SOCKET>(fd), SIO_KEEPALIVE_VALS, &keepalive, sizeof(keepalive), nullptr, 0, &returned, nullptr, nullptr);
-#else
-        const int idle = KeepIdleSeconds, interval = KeepIntervalSeconds, count = KeepCount;
-#ifdef __APPLE__
-        setsockopt(fd, IPPROTO_TCP, TCP_KEEPALIVE, &idle, sizeof(idle));
-#else
-        setsockopt(fd, IPPROTO_TCP, TCP_KEEPIDLE, &idle, sizeof(idle));
-#endif
-        setsockopt(fd, IPPROTO_TCP, TCP_KEEPINTVL, &interval, sizeof(interval));
-        setsockopt(fd, IPPROTO_TCP, TCP_KEEPCNT, &count, sizeof(count));
-#endif
     }
 
     void Channel::Close()
@@ -117,45 +149,34 @@ namespace Gibson
         {
             return;
         }
-        // Shutting the socket wakes a read blocked in another thread.
-#ifdef _WIN32
-        shutdown(g_socket_get_fd(g_socket_connection_get_socket(m_base)), SD_BOTH);
-#else
-        shutdown(g_socket_get_fd(g_socket_connection_get_socket(m_base)), SHUT_RDWR);
-#endif
+        // Shutting it down wakes a read blocked in another thread.
+        m_transport->Shutdown();
     }
 
     bool Channel::ReadExactly(char* buffer, size_t length)
     {
-        if (m_closed)
-        {
-            return false;
-        }
-        GInputStream* in = g_io_stream_get_input_stream(m_tls);
-        const int64_t deadline = m_readDeadline;
-        if (deadline == 0)
-        {
-            gsize got = 0;
-            const gboolean ok = g_input_stream_read_all(in, buffer, length, &got, nullptr, nullptr);
-            return ok && got == length;
-        }
-        // Piece by piece, checking the clock between pieces (each read still ends
-        // at the socket's own timeout when nothing comes at all).
         size_t got = 0;
         while (got < length)
         {
-            if (g_get_monotonic_time() > deadline)
+            if (m_closed)
             {
                 return false;
             }
-            const gssize piece = g_input_stream_read(in, buffer + got, length - got, nullptr, nullptr);
+            const int64_t deadline = m_readDeadline;
+            if (deadline != 0 && g_get_monotonic_time() > deadline)
+            {
+                return false;
+            }
+            m_busySince = g_get_monotonic_time();
+            const long piece = m_transport->Read(buffer + got, length - got);
+            m_busySince = 0;
             if (piece <= 0)
             {
                 return false;
             }
             got += static_cast<size_t>(piece);
         }
-        return true;
+        return !m_closed;
     }
 
     bool Channel::WriteAll(const char* data, size_t length)
@@ -165,10 +186,10 @@ namespace Gibson
         {
             return false;
         }
-        gsize put = 0;
-        GOutputStream* out = g_io_stream_get_output_stream(m_tls);
-        const gboolean ok = g_output_stream_write_all(out, data, length, &put, nullptr, nullptr);
-        return ok && put == length && g_output_stream_flush(out, nullptr, nullptr);
+        m_busySince = g_get_monotonic_time();
+        const bool ok = m_transport->Write(data, length);
+        m_busySince = 0;
+        return ok;
     }
 
     bool Channel::ReadFrame(Fields& fields)
@@ -202,100 +223,83 @@ namespace Gibson
         return WriteAll(frame.data(), frame.size());
     }
 
-    Channel* Channel::Accept(GSocketConnection* connection, const Identity& identity)
+    Fields Channel::Hello(const Identity& identity)
     {
-        GSocket* socket = g_socket_connection_get_socket(connection);
-        g_socket_set_timeout(socket, HandshakeTimeoutSeconds);
-        EnableKeepalive(socket);
-        g_autoptr(GError) error = nullptr;
-        GIOStream* tls = NewServerTls(G_IO_STREAM(connection), identity.Certificate(), &error);
-        if (tls == nullptr)
-        {
-            return nullptr;
-        }
-        g_object_set(tls, "authentication-mode", G_TLS_AUTHENTICATION_REQUIRED, nullptr);
-        g_signal_connect(tls, "accept-certificate", G_CALLBACK(AcceptAny), nullptr);
-        if (!g_tls_connection_handshake(G_TLS_CONNECTION(tls), nullptr, &error))
-        {
-            g_object_unref(tls);
-            return nullptr;
-        }
-        const std::string peer = PeerFingerprintOf(G_TLS_CONNECTION(tls));
-        if (!ValidFingerprint(peer))
-        {
-            g_object_unref(tls);
-            return nullptr;
-        }
-        g_socket_set_timeout(socket, IdleTimeoutSeconds);
-        return new Channel(tls, G_SOCKET_CONNECTION(g_object_ref(connection)), peer);
+        return {IdVerb, identity.Fingerprint(), SanitizeText(identity.Name(), MaxPeerNameBytes), ValidSshAccount(identity.User()) ? identity.User() : std::string()};
     }
 
-    Channel* Channel::Connect(const std::string& address, uint16_t port, const Identity& identity, const std::string& expected,
+    // The name and account the other end gave, when it gave them (an older frame has the id alone).
+    void Channel::Learn(const Fields& hello)
+    {
+        m_name = hello.size() > 2 ? SanitizeText(hello[2], MaxPeerNameBytes) : std::string();
+        m_user = hello.size() > 3 && ValidSshAccount(hello[3]) ? hello[3] : std::string();
+    }
+
+    Channel* Channel::Accept(std::unique_ptr<Transport> transport, const Identity& identity)
+    {
+        // The channel exists from the start so its timeouts hold during the handshake.
+        std::unique_ptr<Channel> channel(new Channel(std::move(transport), {}, {}));
+        channel->SetTimeout(HandshakeTimeoutSeconds);
+        Fields via, hello;
+        if (!channel->ReadFrame(via) || via.size() != 2 || via[0] != ViaVerb)
+        {
+            return nullptr;
+        }
+        if (!channel->ReadFrame(hello) || hello.size() < 2 || hello.size() > 4 || hello[0] != IdVerb || !ValidFingerprint(hello[1]))
+        {
+            return nullptr;
+        }
+        if (!channel->WriteFrame(Hello(identity)))
+        {
+            return nullptr;
+        }
+        channel->m_peer = hello[1];
+        channel->Learn(hello);
+        channel->m_address = SafeAddress(via[1]);
+        channel->SetTimeout(IdleTimeoutSeconds);
+        return channel.release();
+    }
+
+    Channel* Channel::Connect(const std::string& address, uint16_t port, const std::string& user, const Identity& identity,
+        const std::string& expected, std::string& error)
+    {
+        return Dial(address, port, user, identity, expected, true, error);
+    }
+
+    Channel* Channel::ConnectUnpinned(const std::string& address, uint16_t port, const std::string& user, const Identity& identity,
         std::string& error)
     {
-        return Dial(address, port, identity, expected, true, error);
+        return Dial(address, port, user, identity, {}, false, error);
     }
 
-    Channel* Channel::ConnectUnpinned(const std::string& address, uint16_t port, const Identity& identity, std::string& error)
+    Channel* Channel::Dial(const std::string& address, uint16_t port, const std::string& user, const Identity& identity,
+        const std::string& expected, bool pinned, std::string& error)
     {
-        return Dial(address, port, identity, {}, false, error);
-    }
-
-    Channel* Channel::Dial(const std::string& address, uint16_t port, const Identity& identity, const std::string& expected, bool pinned,
-        std::string& error)
-    {
-        g_autoptr(GSocketClient) client = g_socket_client_new();
-        g_socket_client_set_family(client, G_SOCKET_FAMILY_IPV4);
-        g_socket_client_set_timeout(client, HandshakeTimeoutSeconds);
-        g_autoptr(GError) failure = nullptr;
-        g_autoptr(GSocketConnectable) target = g_network_address_new(address.c_str(), port);
-        GSocketConnection* connection = g_socket_client_connect(client, target, nullptr, &failure);
-        if (connection == nullptr)
+        const SshPeer target{address, port, user};
+        std::unique_ptr<SshTransport> ssh = SshTransport::Start(target, error);
+        if (!ssh)
         {
-            error = failure ? failure->message : "cannot connect";
             return nullptr;
         }
-        GSocket* socket = g_socket_connection_get_socket(connection);
-        g_socket_set_timeout(socket, HandshakeTimeoutSeconds);
-        EnableKeepalive(socket);
-        GIOStream* tls = NewClientTls(G_IO_STREAM(connection), &failure);
-        if (tls == nullptr)
+        SshTransport* raw = ssh.get();
+        std::unique_ptr<Channel> channel(new Channel(std::move(ssh), {}, address));
+        // ssh has the connect timeout of its own; this is for a login that never answers.
+        channel->SetTimeout(HandshakeTimeoutSeconds * 2);
+        Fields reply;
+        if (!channel->WriteFrame(Hello(identity)) || !channel->ReadFrame(reply) || reply.size() < 2 || reply.size() > 4 || reply[0] != IdVerb ||
+            !ValidFingerprint(reply[1]))
         {
-            error = failure ? failure->message : "no tls";
-            g_object_unref(connection);
+            error = DescribeSshFailure(raw->Diagnose(), target);
             return nullptr;
         }
-        std::string want = expected;
-        g_tls_connection_set_certificate(G_TLS_CONNECTION(tls), identity.Certificate());
-        if (pinned)
+        if (pinned && reply[1] != expected)
         {
-            g_signal_connect(tls, "accept-certificate", G_CALLBACK(AcceptPinned), &want);
-        }
-        else
-        {
-            g_signal_connect(tls, "accept-certificate", G_CALLBACK(AcceptAny), nullptr);
-        }
-        if (!g_tls_connection_handshake(G_TLS_CONNECTION(tls), nullptr, &failure))
-        {
-            error = failure ? failure->message : "handshake failed";
-            g_object_unref(tls);
-            g_object_unref(connection);
+            error = "a different computer answers at " + address;
             return nullptr;
         }
-        if (pinned)
-        {
-            // The signal's data is gone after this call; the check is done.
-            g_signal_handlers_disconnect_by_func(tls, reinterpret_cast<gpointer>(AcceptPinned), &want);
-        }
-        const std::string peer = PeerFingerprintOf(G_TLS_CONNECTION(tls));
-        if (pinned ? peer != expected : !ValidFingerprint(peer))
-        {
-            error = "unexpected certificate";
-            g_object_unref(tls);
-            g_object_unref(connection);
-            return nullptr;
-        }
-        g_socket_set_timeout(socket, IdleTimeoutSeconds);
-        return new Channel(tls, connection, peer);
+        channel->m_peer = reply[1];
+        channel->Learn(reply);
+        channel->SetTimeout(IdleTimeoutSeconds);
+        return channel.release();
     }
 }
