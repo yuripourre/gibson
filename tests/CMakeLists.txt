@@ -92,6 +92,8 @@ set(GIBSON_SHARE_TESTS
     share/HostProbeTest.cpp
     share/ShowTest.cpp
     share/WireTest.cpp
+    share/WireFuzzTest.cpp
+    share/PeerBookCorruptionTest.cpp
     share/NamesTest.cpp
     share/NeighbourParsersTest.cpp
     share/DeviceRiskTest.cpp
@@ -111,6 +113,8 @@ set(GIBSON_SHARE_TESTS
 if(NOT WIN32)
     list(APPEND GIBSON_SHARE_TESTS
         share/ChannelTest.cpp
+        share/ListenerTest.cpp
+        share/LinkRegistryTest.cpp
         share/TransportTest.cpp
         share/GenerationTest.cpp
         share/LocalApiTest.cpp

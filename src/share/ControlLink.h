@@ -22,6 +22,12 @@ namespace Gibson
         {
         }
 
+        // A link with no connection behind it: what a registry's tests (and nothing else) need.
+        explicit ControlLink(bool outgoing)
+            : m_outgoing{outgoing}
+        {
+        }
+
         bool Outgoing() const { return m_outgoing; }
         bool Done() const;
 
