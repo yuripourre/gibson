@@ -160,12 +160,12 @@ namespace Gibson
         EXPECT_EQ(StateOf(table, High), PeerState::Online);
     }
 
-    TEST(PeerTable, HearingItButNotReachingItIsFirewalled)
+    TEST(PeerTable, HearingItButNotReachingItIsCannotConnect)
     {
         PeerTable table = PairedTable();
         table.OnBeacon(BeaconFrom(High), Address, 10);
         table.OnDialFailed(High, 11);
-        EXPECT_EQ(StateOf(table, High), PeerState::Firewalled);
+        EXPECT_EQ(StateOf(table, High), PeerState::CannotConnect);
     }
 
     TEST(PeerTable, NotHearingItAndNotReachingItIsUnreachable)

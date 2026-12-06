@@ -36,8 +36,8 @@ namespace Gibson
             return "off";
         case PeerState::Unreachable:
             return "unreachable";
-        case PeerState::Firewalled:
-            return "firewalled (heard, but it cannot be connected to)";
+        case PeerState::CannotConnect:
+            return "cannot connect (heard, but ssh cannot log in: no key, host key, a firewall or sshd off)";
         }
         return "unknown";
     }

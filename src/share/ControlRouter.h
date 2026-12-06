@@ -22,7 +22,7 @@ namespace Gibson
     // What a computer on the other end of a link did, as the main thread hears it.
     struct PeerEvents
     {
-        // The link is up; `address` is where its TLS connection comes from.
+        // The link is up; `address` is where its connection comes from.
         // `name` and `user` are what the other computer said of itself when it connected (may be empty).
         std::function<void(const std::string& fingerprint, const std::string& address, const std::string& name, const std::string& user)> linkUp;
         std::function<void(const std::string& fingerprint)> linkDown;

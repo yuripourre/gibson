@@ -66,7 +66,7 @@ namespace Gibson
 
         // A beacon from `address` (host order). Returns whether the view changed.
         bool OnBeacon(const Beacon& beacon, uint32_t address, double now);
-        // The link is up from `address`, as its TLS connection says (empty: unknown).
+        // The link is up from `address`, as the connection says (empty: unknown).
         // That address is the peer's from now on, and while the link lasts no beacon
         // moves it: anyone can send a beacon with any fingerprint in it.
         bool OnLinkUp(const std::string& fingerprint, double now, const std::string& address = {});

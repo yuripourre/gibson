@@ -273,6 +273,15 @@ class GpuSlotTest(unittest.TestCase):
         self.assertEqual(self.pinned("gpu:3/4", two), {"CUDA_VISIBLE_DEVICES": "1"})
         self.assertEqual(self.pinned("gpu:1/2", [{"vendor": "amd"}, {"vendor": "amd"}]), {"HIP_VISIBLE_DEVICES": "1"})
 
+    def test_an_integrated_gpu_beside_a_real_one_is_no_device_to_give(self):
+        # Hunyuan: a 32 GB Radeon AI PRO and the processor's 2 GB graphics. Two GPU jobs share the card, unpinned.
+        card_and_igpu = [{"vendor": "amd", "memoryMiB": 30576}, {"vendor": "amd", "memoryMiB": 2048}]
+        self.assertEqual(self.pinned("gpu:0/2", card_and_igpu), {})
+        self.assertEqual(self.pinned("gpu:1/2", card_and_igpu), {})
+        # Two cards of one size still get one each; a computer with only a small GPU keeps it.
+        self.assertEqual(self.pinned("gpu:1/2", [{"vendor": "amd", "memoryMiB": 16000}, {"vendor": "amd", "memoryMiB": 16000}]), {"HIP_VISIBLE_DEVICES": "1"})
+        self.assertEqual(self.pinned("gpu:1/2", [{"vendor": "amd", "memoryMiB": 2048}]), {})
+
     def test_left_alone_unless_there_is_a_choice_to_make(self):
         two = [{"vendor": "nvidia"}, {"vendor": "nvidia"}]
         # gpu = 1 (one GPU job at a time may use them all), one GPU, no gpu slot, or a choice made already.

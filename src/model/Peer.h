@@ -23,8 +23,8 @@ namespace Gibson
         Off,
         // Went silent without saying goodbye.
         Unreachable,
-        // Its beacon is heard, but it cannot be connected to.
-        Firewalled,
+        // Its beacon is heard, but ssh cannot log in to it (no key, an unknown host key, a firewall, sshd off).
+        CannotConnect,
     };
 
     // At most this many disks travel in the stats.

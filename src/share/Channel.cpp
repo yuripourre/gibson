@@ -235,7 +235,7 @@ namespace Gibson
         m_user = hello.size() > 3 && ValidSshAccount(hello[3]) ? hello[3] : std::string();
     }
 
-    Channel* Channel::Accept(std::unique_ptr<Transport> transport, const Identity& identity)
+    std::unique_ptr<Channel> Channel::Accept(std::unique_ptr<Transport> transport, const Identity& identity)
     {
         // The channel exists from the start so its timeouts hold during the handshake.
         std::unique_ptr<Channel> channel(new Channel(std::move(transport), {}, {}));
@@ -257,22 +257,22 @@ namespace Gibson
         channel->Learn(hello);
         channel->m_address = SafeAddress(via[1]);
         channel->SetTimeout(IdleTimeoutSeconds);
-        return channel.release();
+        return channel;
     }
 
-    Channel* Channel::Connect(const std::string& address, uint16_t port, const std::string& user, const Identity& identity,
+    std::unique_ptr<Channel> Channel::Connect(const std::string& address, uint16_t port, const std::string& user, const Identity& identity,
         const std::string& expected, std::string& error)
     {
         return Dial(address, port, user, identity, expected, true, error);
     }
 
-    Channel* Channel::ConnectUnpinned(const std::string& address, uint16_t port, const std::string& user, const Identity& identity,
+    std::unique_ptr<Channel> Channel::ConnectUnpinned(const std::string& address, uint16_t port, const std::string& user, const Identity& identity,
         std::string& error)
     {
         return Dial(address, port, user, identity, {}, false, error);
     }
 
-    Channel* Channel::Dial(const std::string& address, uint16_t port, const std::string& user, const Identity& identity,
+    std::unique_ptr<Channel> Channel::Dial(const std::string& address, uint16_t port, const std::string& user, const Identity& identity,
         const std::string& expected, bool pinned, std::string& error)
     {
         const SshPeer target{address, port, user};
@@ -300,6 +300,6 @@ namespace Gibson
         channel->m_peer = reply[1];
         channel->Learn(reply);
         channel->SetTimeout(IdleTimeoutSeconds);
-        return channel.release();
+        return channel;
     }
 }

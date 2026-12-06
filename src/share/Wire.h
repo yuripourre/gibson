@@ -1,7 +1,7 @@
 #pragma once
 
 // What goes over the network, as pure encode and parse functions: the
-// beacon (one UDP datagram) and frames (length-prefixed, on a TLS stream).
+// beacon (one UDP datagram) and frames (length-prefixed, over ssh).
 
 #include "Peer.h"
 

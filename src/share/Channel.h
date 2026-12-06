@@ -59,13 +59,13 @@ namespace Gibson
 
         // Server side: a connection the bridge made on our socket. It says where the
         // ssh login came from (VIA), then which machine it is (ID); we answer with ours.
-        static Channel* Accept(std::unique_ptr<Transport> transport, const Identity& identity);
+        static std::unique_ptr<Channel> Accept(std::unique_ptr<Transport> transport, const Identity& identity);
         // Client side: logs in with ssh and checks it is `expectedFingerprint` that answered.
-        static Channel* Connect(const std::string& address, uint16_t port, const std::string& user, const Identity& identity,
+        static std::unique_ptr<Channel> Connect(const std::string& address, uint16_t port, const std::string& user, const Identity& identity,
             const std::string& expectedFingerprint, std::string& error);
         // Client side, taking whichever Gibson answers (PeerFingerprint says which). Only for asking
         // a computer added by address who it is (HELLO).
-        static Channel* ConnectUnpinned(const std::string& address, uint16_t port, const std::string& user, const Identity& identity,
+        static std::unique_ptr<Channel> ConnectUnpinned(const std::string& address, uint16_t port, const std::string& user, const Identity& identity,
             std::string& error);
 
         // Watchdog hooks: ends the connection when what it waits on takes too long.
@@ -75,7 +75,7 @@ namespace Gibson
         // The ID frame: this computer's id, then its name and account (which may be empty).
         static Fields Hello(const Identity& identity);
         void Learn(const Fields& hello);
-        static Channel* Dial(const std::string& address, uint16_t port, const std::string& user, const Identity& identity,
+        static std::unique_ptr<Channel> Dial(const std::string& address, uint16_t port, const std::string& user, const Identity& identity,
             const std::string& expected, bool pinned, std::string& error);
 
         std::unique_ptr<Transport> m_transport;

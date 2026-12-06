@@ -1180,7 +1180,7 @@ of its own, and a later one removes the earlier, so "Update" on a prompt builds
 the archive it asked about or nothing. The beacons are the one thing Gibson sends by itself (UDP 47615); everything
 else goes over ssh, so what a firewall has to allow between the computers is
 ssh. A computer whose beacon is heard but cannot be logged in to is shown as
-blocked by a firewall.
+"heard, but ssh cannot log in" (a key, a host key, a firewall or sshd off; the log says which).
 
 To turn it all off set `sharing=false`: nothing is sent, opened or listened on.
 The shell extension's notifications (the pairing request, files arriving) need

@@ -123,7 +123,7 @@ namespace Gibson
             peer.name = beacon.name;
             peer.state = PeerState::Unpaired;
         }
-        else if (!peer.linked && peer.state != PeerState::Looking && peer.state != PeerState::Firewalled)
+        else if (!peer.linked && peer.state != PeerState::Looking && peer.state != PeerState::CannotConnect)
         {
             // Back from off, asleep or unreachable: a connection is on its way.
             peer.state = PeerState::Looking;
@@ -226,7 +226,7 @@ namespace Gibson
             return false;
         }
         // We hear it but cannot connect: a firewall, rather than a machine that is off.
-        const PeerState next = peer.lastBeacon > 0 && now - peer.lastBeacon < m_timing.keepalive * m_timing.missedBeacons ? PeerState::Firewalled
+        const PeerState next = peer.lastBeacon > 0 && now - peer.lastBeacon < m_timing.keepalive * m_timing.missedBeacons ? PeerState::CannotConnect
                                                                                                                             : PeerState::Unreachable;
         const bool changed = peer.state != next;
         peer.state = next;
@@ -278,7 +278,7 @@ namespace Gibson
                 peer.state = PeerState::Unreachable;
                 changed = true;
             }
-            else if (peer.state == PeerState::Firewalled && now - peer.lastBeacon > expiry)
+            else if (peer.state == PeerState::CannotConnect && now - peer.lastBeacon > expiry)
             {
                 peer.state = PeerState::Unreachable;
                 changed = true;
