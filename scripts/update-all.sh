@@ -139,6 +139,7 @@ for line in "${all[@]:-}"; do
     [[ -z $line ]] && continue
     IFS=$'\t' read -r user host port <<<"$line"
     key="$host"
+    [[ -z $key ]] && continue
     if [[ -n ${seen[$key]:-} ]]; then
         # Fill in what the first entry did not say.
         continue
