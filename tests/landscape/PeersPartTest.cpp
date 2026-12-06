@@ -757,7 +757,7 @@ namespace Gibson
 
     TEST(LocalPorts, TheShippedGlobeAndPrinterLoadWhole)
     {
-        for (const char* name : {"dns.glb", "printer.glb", "gibson.glb"})
+        for (const char* name : {"dns.glb", "printer.glb"})
         {
             const std::shared_ptr<const ModelMesh> model = ServiceModel(std::string(GIBSON_DATA_DIR "/icons/services/") + name);
             ASSERT_TRUE(model) << name;
@@ -766,23 +766,12 @@ namespace Gibson
         }
     }
 
-    TEST(LocalPorts, GibsonIsKnownByItsProcessAndHasNoPortOfItsOwn)
+    TEST(LocalPorts, GibsonHasNoServiceEntryBecauseItHasNoPort)
     {
+        // Computers reach it through ssh: nothing of Gibson's own listens, so no plate stands for it.
         const ServiceCatalog catalog = LoadServiceCatalog({GIBSON_DATA_DIR "/services"}, HostFiles());
-        // Computers reach it through ssh: no port belongs to Gibson, so none is claimed for it.
+        EXPECT_EQ(catalog.ForId("gibson"), nullptr);
         EXPECT_EQ(catalog.ForPort(41795), nullptr);
-        const ServiceSpec* gibson = catalog.ForProcess("gibson");
-        ASSERT_NE(gibson, nullptr);
-        EXPECT_EQ(gibson->label, "Gibson");
-        EXPECT_TRUE(gibson->ports.empty());
-        EXPECT_NE(gibson->icon.find("gibson.svg"), std::string::npos);
-        LandGeometry out;
-        // Whatever port one of its programs took (the web terminals, say), the plate is Gibson's.
-        BuildSockets(District{}, {"47616"}, {}, true, out, &catalog, {{"47616", {"gibson", {}}}});
-        EXPECT_TRUE(out.icons.empty());
-        ASSERT_EQ(out.models.size(), 1u);
-        EXPECT_EQ(out.models[0].mesh, ServiceModel(gibson->model));
-        EXPECT_TRUE(out.models[0].mesh);
     }
 
     TEST(LocalPorts, HermesIsKnownByItsProcess)
@@ -1026,24 +1015,21 @@ namespace Gibson
         EXPECT_LT(installed.icons[0].alpha, 1.0f);
     }
 
-    TEST(LocalPorts, PassimIsDnsAndGibsonsTestsAreGibson)
+    TEST(LocalPorts, PassimIsDns)
     {
         const ServiceCatalog catalog = LoadServiceCatalog({GIBSON_DATA_DIR "/services"}, HostFiles());
         LandGeometry out;
-        // passim's files cannot be read: only its user is known. A share test took a port at random.
-        BuildSockets(District{}, {"27500", "39001", "39002"}, {}, true, out, &catalog,
-            {{"27500", {{}, "passim"}}, {"39001", {"gibson_share_te", {}}}, {"39002", {"gibson", {}}}});
-        ASSERT_EQ(out.boxes.size(), 3u);
+        // passim's files cannot be read: only its user is known.
+        BuildSockets(District{}, {"27500"}, {}, true, out, &catalog, {{"27500", {{}, "passim"}}});
+        ASSERT_EQ(out.boxes.size(), 1u);
         EXPECT_NE(out.boxes[0].pick.title.find("DNS"), std::string::npos);
-        EXPECT_NE(out.boxes[1].pick.title.find("Gibson"), std::string::npos);
-        EXPECT_NE(out.boxes[2].pick.title.find("Gibson"), std::string::npos);
-        // Each stands its service's model.
+        // It stands its service's model.
         size_t models = 0;
         for (const ModelDrawBatch& batch : out.models)
         {
             models += batch.instances.size();
         }
-        EXPECT_EQ(models, 3u);
+        EXPECT_EQ(models, 1u);
     }
 
     TEST(Island, APortTakenAtRandomShowsWhatItIs)
