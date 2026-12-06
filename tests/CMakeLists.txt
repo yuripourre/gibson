@@ -114,7 +114,12 @@ if(NOT WIN32)
         share/TransportTest.cpp
         share/GenerationTest.cpp
         share/LocalApiTest.cpp
-        share/ServiceTest.cpp
+        share/ServicePairingTest.cpp
+        share/ServiceFilesTest.cpp
+        share/ServiceStatsTest.cpp
+        share/ServiceExecTest.cpp
+        share/ServiceGenJobsTest.cpp
+        share/ServiceLocalTest.cpp
         share/ShareFsTest.cpp)
 endif()
 gibson_tests(share ${GIBSON_SHARE_TESTS})
