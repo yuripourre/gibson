@@ -55,6 +55,9 @@ namespace Gibson
             case 401: return "Unauthorized";
             case 403: return "Forbidden";
             case 404: return "Not Found";
+            case 411: return "Length Required";
+            case 413: return "Payload Too Large";
+            case 503: return "Service Unavailable";
             case 429: return "Too Many Requests";
             default: return "Error";
             }
@@ -169,5 +172,33 @@ namespace Gibson
             header = semi == std::string_view::npos ? std::string_view{} : header.substr(semi + 1);
         }
         return {};
+    }
+}
+
+namespace Gibson
+{
+    std::optional<size_t> ContentLength(const HttpRequest& request)
+    {
+        const auto it = request.headers.find("content-length");
+        if (it == request.headers.end() || it->second.empty() || it->second.size() > 15)
+        {
+            return std::nullopt;
+        }
+        size_t value = 0;
+        for (const char c : it->second)
+        {
+            if (c < '0' || c > '9')
+            {
+                return std::nullopt;
+            }
+            value = value * 10 + static_cast<size_t>(c - '0');
+        }
+        return value;
+    }
+
+    bool ExpectsContinue(const HttpRequest& request)
+    {
+        const auto it = request.headers.find("expect");
+        return it != request.headers.end() && Lower(it->second) == "100-continue";
     }
 }

@@ -378,4 +378,30 @@ namespace Gibson
         EXPECT_EQ(odd.genCapabilities.at("long"), std::string(255, 'a'));
         EXPECT_EQ(Config::Parse("[gen-capabilities]\nlong = " + std::string(300, 'b') + "\n", Defaults(), "/h").genCapabilities.at("long").size(), 256u);
     }
+
+    TEST(ConfigLlm, DefaultsAndValues)
+    {
+        const Config none = Config::Parse("", Defaults(), "/h");
+        EXPECT_FALSE(none.llmApi);
+        EXPECT_FALSE(none.llmServe);
+        EXPECT_EQ(none.llmApiPort, 47617);
+        EXPECT_EQ(none.llmStreams, 4);
+        EXPECT_EQ(none.llmBackend, "http://127.0.0.1:11434");
+        const Config set = Config::Parse(
+            "[gibson]\nllm-api=true\nllm-serve=true\nllm-api-port=9000\nllm-streams=2\nllm-backend=http://127.0.0.1:8080\n",
+            Defaults(), "/h");
+        EXPECT_TRUE(set.llmApi);
+        EXPECT_TRUE(set.llmServe);
+        EXPECT_EQ(set.llmApiPort, 9000);
+        EXPECT_EQ(set.llmStreams, 2);
+        EXPECT_EQ(set.llmBackend, "http://127.0.0.1:8080");
+    }
+
+    TEST(ConfigLlm, OutOfRangeValuesAreIgnored)
+    {
+        const Config bad = Config::Parse("[gibson]\nllm-api-port=70000\nllm-streams=99\nllm-backend=\n", Defaults(), "/h");
+        EXPECT_EQ(bad.llmApiPort, 47617);
+        EXPECT_EQ(bad.llmStreams, 4);
+        EXPECT_EQ(bad.llmBackend, "http://127.0.0.1:11434");
+    }
 }

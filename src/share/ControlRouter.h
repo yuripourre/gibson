@@ -43,6 +43,8 @@ namespace Gibson
         std::function<void(const std::string& fingerprint, const std::vector<PeerLink>& links)> netLinks;
         // The key of the model on its CPU prism (empty: a plain one).
         std::function<void(const std::string& fingerprint, const std::string& key)> prismModel;
+        // The language models it serves (empty: none).
+        std::function<void(const std::string& fingerprint, const std::vector<std::string>& models)> llmModels;
         // It asked for our stats (its window shows).
         std::function<void(const std::string& fingerprint)> subscribed;
         std::function<void(const std::string& fingerprint, bool asleep)> goodbye;

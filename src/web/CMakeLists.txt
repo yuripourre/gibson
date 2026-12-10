@@ -22,7 +22,6 @@ add_custom_command(
 
 gibson_package(web
     SOURCES
-        Http.cpp
         Qr.cpp
         ${CMAKE_SOURCE_DIR}/third_party/qrcodegen/qrcodegen.cpp
         Tmux.cpp

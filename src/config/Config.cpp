@@ -568,6 +568,37 @@ namespace Gibson
             config.webPort = webPort;
         }
         g_clear_error(&error);
+        const gboolean llmApi = g_key_file_get_boolean(file, "gibson", "llm-api", &error);
+        if (!error)
+        {
+            config.llmApi = llmApi;
+        }
+        g_clear_error(&error);
+        const gint llmApiPort = g_key_file_get_integer(file, "gibson", "llm-api-port", &error);
+        if (!error && llmApiPort > 0 && llmApiPort < 65536)
+        {
+            config.llmApiPort = llmApiPort;
+        }
+        g_clear_error(&error);
+        const gboolean llmServe = g_key_file_get_boolean(file, "gibson", "llm-serve", &error);
+        if (!error)
+        {
+            config.llmServe = llmServe;
+        }
+        g_clear_error(&error);
+        if (g_autofree char* llmBackend = g_key_file_get_string(file, "gibson", "llm-backend", nullptr))
+        {
+            if (*g_strstrip(llmBackend))
+            {
+                config.llmBackend = llmBackend;
+            }
+        }
+        const gint llmStreams = g_key_file_get_integer(file, "gibson", "llm-streams", &error);
+        if (!error && llmStreams >= 1 && llmStreams <= 16)
+        {
+            config.llmStreams = llmStreams;
+        }
+        g_clear_error(&error);
         const gint sshPort = g_key_file_get_integer(file, "gibson", "ssh-port", &error);
         if (!error && sshPort > 0 && sshPort < 65536)
         {

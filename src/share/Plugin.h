@@ -75,4 +75,7 @@ namespace Gibson
     // The model on the CPU prism: PRISMMESH (the mesh shown, open to every
     // paired computer) and SETPRISM (a new one, or none), gated by `remote-commands`.
     std::unique_ptr<Plugin> MakePrismPlugin();
+    // Language models: LLM (a request for the server here), gated by `llm-serve`,
+    // and LLMMODELS (which models it has) on the control link.
+    std::unique_ptr<Plugin> MakeLlmPlugin();
 }

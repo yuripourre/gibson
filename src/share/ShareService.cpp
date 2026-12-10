@@ -73,7 +73,8 @@ namespace Gibson
         , m_discovery{[this](const Beacon& beacon, uint32_t address) { HandleBeacon(beacon, address); }}
         , m_controlServices{m_pool, m_links, m_stats, m_sends, MakePeerEvents()}
         , m_linkManager{m_controlServices, m_protocol.control, m_client, m_identity, m_folder}
-        , m_bulkServer{m_protocol.bulk, BulkServices{m_fs, m_book, m_folder, m_exec, m_sharedCommands, m_updates, m_gen, m_jobs, m_prism, &m_show}, m_pool,
+        , m_llm{m_settings.llmServe, ParseLlmBackend(m_settings.llmBackend), m_settings.llmStreams}
+        , m_bulkServer{m_protocol.bulk, BulkServices{m_fs, m_book, m_folder, m_exec, m_sharedCommands, m_updates, m_gen, m_jobs, m_prism, m_llm, &m_show}, m_pool,
               [this](const BulkReceipt& receipt) { OnBulkReceived(receipt); }}
     {
         MakeBuiltinProtocol(m_protocol, ProtocolParts{m_selfName, m_selfUser, m_linkManager, m_bulkServer});
@@ -81,6 +82,7 @@ namespace Gibson
         AddPlugin(MakeUpdatePlugin());
         AddPlugin(MakeGenPlugin());
         AddPlugin(MakePrismPlugin());
+        AddPlugin(MakeLlmPlugin());
         m_show.SetStarted([this](const std::string& peer, const std::string& summary) {
             const std::string sender = m_book.NameOf(peer);
             m_pool.Post([this, sender, summary] {
@@ -125,6 +127,10 @@ namespace Gibson
         if (m_dialTimer != 0)
         {
             g_source_remove(m_dialTimer);
+        }
+        if (m_llmTimer != 0)
+        {
+            g_source_remove(m_llmTimer);
         }
         SaveBook();
         m_listener.Stop();
@@ -182,6 +188,14 @@ namespace Gibson
             std::cerr << "sharing: cannot open " << m_settings.apiSocket << " (gibson-gen will not find the paired computers)" << std::endl;
         }
         RefreshLocalWorkers();
+        if (m_llm.Enabled())
+        {
+            RefreshLocalLlmModels();
+            m_llmTimer = g_timeout_add_seconds(static_cast<guint>(std::max(1, m_settings.llmPollSeconds)), [](gpointer data) -> gboolean {
+                static_cast<ShareService*>(data)->RefreshLocalLlmModels();
+                return G_SOURCE_CONTINUE;
+            }, this);
+        }
         // Detached jobs that ran on while Gibson was away, and the line of those still waiting.
         m_jobs.Start();
         // How many jobs could run here, for watchers' figures, before any job does.
@@ -222,6 +236,10 @@ namespace Gibson
         self.self = true;
         self.paired = true;
         self.workers = m_localWorkers;
+        if (m_llm.Enabled())
+        {
+            self.llmModels = m_llm.Models();
+        }
         std::vector<PeerGenJob> local = LocalGenJobs(true);
         if (!local.empty())
         {
@@ -269,6 +287,11 @@ namespace Gibson
             if (workers != m_peerWorkers.end() && view.paired)
             {
                 view.workers = workers->second;
+            }
+            const auto llm = m_peerLlmModels.find(view.fingerprint);
+            if (llm != m_peerLlmModels.end() && view.paired)
+            {
+                view.llmModels = llm->second;
             }
             const auto names = m_peerPortNames.find(view.fingerprint);
             if (names != m_peerPortNames.end() && view.paired)
@@ -431,10 +454,15 @@ namespace Gibson
                 Publish();
             }
             RefreshCommands(fingerprint);
+            if (m_llm.Enabled())
+            {
+                m_links.SendTo(fingerprint, EncodeLlmModels(m_llm.Models()));
+            }
         };
         events.linkDown = [this](const std::string& fingerprint) {
             const bool hadJob = m_genJobs.erase(fingerprint) > 0;
-            if (m_table.OnLinkDown(fingerprint, Now()) || hadJob)
+            const bool hadModels = m_peerLlmModels.erase(fingerprint) > 0;
+            if (m_table.OnLinkDown(fingerprint, Now()) || hadJob || hadModels)
             {
                 Publish();
             }
@@ -453,9 +481,31 @@ namespace Gibson
                 Publish();
             }
         };
+        events.llmModels = [this](const std::string& fingerprint, const std::vector<std::string>& models) {
+            if (!m_book.IsPaired(fingerprint))
+            {
+                return;
+            }
+            std::vector<std::string> sorted = models;
+            std::sort(sorted.begin(), sorted.end());
+            const auto known = m_peerLlmModels.find(fingerprint);
+            if (sorted.empty() ? known != m_peerLlmModels.end() : known == m_peerLlmModels.end() || known->second != sorted)
+            {
+                if (sorted.empty())
+                {
+                    m_peerLlmModels.erase(fingerprint);
+                }
+                else
+                {
+                    m_peerLlmModels[fingerprint] = std::move(sorted);
+                }
+                Publish();
+            }
+        };
         events.goodbye = [this](const std::string& fingerprint, bool asleep) {
             const bool hadJob = m_genJobs.erase(fingerprint) > 0;
-            if (m_table.OnGoodbye(fingerprint, asleep, Now()) || hadJob)
+            const bool hadModels = m_peerLlmModels.erase(fingerprint) > 0;
+            if (m_table.OnGoodbye(fingerprint, asleep, Now()) || hadJob || hadModels)
             {
                 Publish();
             }
@@ -836,11 +886,11 @@ namespace Gibson
         });
     }
 
-    std::optional<std::vector<ApiPeer>> ShareService::ApiPeers()
+    std::optional<std::vector<PeerView>> ShareService::PeersFromAnyThread()
     {
-        auto answer = std::make_shared<std::promise<std::vector<ApiPeer>>>();
-        std::future<std::vector<ApiPeer>> peers = answer->get_future();
-        m_pool.Post([this, answer] { answer->set_value(ApiPeersOf(Peers())); });
+        auto answer = std::make_shared<std::promise<std::vector<PeerView>>>();
+        std::future<std::vector<PeerView>> peers = answer->get_future();
+        m_pool.Post([this, answer] { answer->set_value(Peers()); });
         if (peers.wait_for(std::chrono::milliseconds(ApiPeersWaitMs)) != std::future_status::ready)
         {
             return std::nullopt;
@@ -853,6 +903,68 @@ namespace Gibson
         {
             // The pool closed before the main loop got to it.
             return std::nullopt;
+        }
+    }
+
+    std::optional<std::vector<ApiPeer>> ShareService::ApiPeers()
+    {
+        const std::optional<std::vector<PeerView>> peers = PeersFromAnyThread();
+        if (!peers)
+        {
+            return std::nullopt;
+        }
+        return ApiPeersOf(*peers);
+    }
+
+    std::unique_ptr<LlmCall> ShareService::OpenLlm(const PeerView& node, const std::string& method, const std::string& path, const std::string& body,
+        std::string& error)
+    {
+        if (!m_running || m_pool.Stopping())
+        {
+            error = "Gibson is shutting down.";
+            return nullptr;
+        }
+        if (node.self)
+        {
+            return CallBackend(m_llm, method, path, body, error);
+        }
+        if (!node.paired || node.address.empty() || node.port == 0)
+        {
+            error = "That computer is not reachable.";
+            return nullptr;
+        }
+        TrackedChannel channel = m_client.Connect(node.address, node.port, node.fingerprint, error, node.user);
+        if (!channel)
+        {
+            error = "Could not connect.";
+            return nullptr;
+        }
+        return CallOverChannel(std::move(channel), method, path, body, error);
+    }
+
+    void ShareService::RefreshLocalLlmModels()
+    {
+        if (!m_running || !m_llm.Enabled() || m_llmPolling || !m_llm.Backend())
+        {
+            return;
+        }
+        m_llmPolling = true;
+        const LlmBackendAddress backend = *m_llm.Backend();
+        m_pool.Spawn([this, backend] {
+            std::optional<std::vector<std::string>> models = FetchBackendModels(backend);
+            m_pool.Post([this, models = std::move(models)]() mutable {
+                m_llmPolling = false;
+                ApplyLocalLlmModels(models.value_or(std::vector<std::string>{}));
+            });
+        });
+    }
+
+    void ShareService::ApplyLocalLlmModels(std::vector<std::string> models)
+    {
+        if (m_llm.SetModels(std::move(models)))
+        {
+            m_links.SendAll(EncodeLlmModels(m_llm.Models()));
+            Publish();
         }
     }
 
@@ -1001,6 +1113,7 @@ namespace Gibson
         m_peerCommands.erase(fingerprint);
         m_peerWorkers.erase(fingerprint);
         m_peerPortNames.erase(fingerprint);
+        m_peerLlmModels.erase(fingerprint);
         m_peerWebPort.erase(fingerprint);
         m_peerShow.erase(fingerprint);
         m_peerCpuTemp.erase(fingerprint);

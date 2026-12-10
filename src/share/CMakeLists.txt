@@ -32,6 +32,7 @@ gibson_package(share
         LinkManager.cpp
         LinkRegistry.cpp
         Listener.cpp
+        LlmServe.cpp
         LocalApi.cpp
         Names.cpp
         DeviceInfo.cpp
@@ -71,6 +72,7 @@ gibson_package(share
         handlers/FileHandlers.cpp
         handlers/GenHandler.cpp
         handlers/GenJobHandlers.cpp
+        handlers/LlmHandler.cpp
         handlers/PrismHandlers.cpp
         handlers/ShowHandler.cpp
         handlers/UpdateHandler.cpp

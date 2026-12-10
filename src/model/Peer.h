@@ -230,6 +230,8 @@ namespace Gibson
         // Its CPU package temperature, °C, in 5° steps, as it last told (CPUTEMP);
         // 0 when not known (no sensor there, or an older Gibson).
         int celsius{};
+        // The language models it serves for the others (LLMMODELS); empty: none, or an older Gibson.
+        std::vector<std::string> llmModels;
         // Its network interfaces, as it last told (NETLINKS); empty for an older Gibson.
         std::vector<PeerLink> links;
         // The gibson.conf hosts= entry it was added by, when it is reached by

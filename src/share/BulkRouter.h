@@ -8,6 +8,7 @@
 #include "GenJobs.h"
 #include "Generation.h"
 #include "GuardedPeerBook.h"
+#include "LlmServe.h"
 #include "PrismMeshes.h"
 #include "RemoteExec.h"
 #include "ShareFolderWatch.h"
@@ -35,6 +36,7 @@ namespace Gibson
         const GenSettings& gen;
         GenJobs& jobs;
         const PrismMeshes& prism;
+        LlmServe& llm;
         // Opens a dropped picture or video fullscreen. Null when this build has none.
         ShowStage* show{};
     };

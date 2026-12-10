@@ -113,6 +113,7 @@ layering fails to compile. Lowest first:
 | `src/web` | system | the terminal page for browsers (off until `web-terminals=true`): a tiny HTTPS and WebSocket server (`WebServer`, `WebStream` for the TLS, `Http`, `WebSocket`), the PIN login (`WebAuth`), and the tmux sessions of Gibson's commands (`Tmux`) bridged to a pty; the page and xterm.js (`third_party/xterm`) are compiled in. Not built on Windows |
 | `src/attach` | | `gibson-attach`, run inside the terminal for a remote command: it joins the terminal to the stream over a private unix socket (no GTK; installed beside `gibson`) |
 | `src/exec` | gen | `gibson-exec`, which runs a command on a paired computer from a terminal, the way `gibson-gen` runs jobs: it finds the computer through the running Gibson and connects with this computer's identity (no GTK; not on Windows) |
+| `src/llm` | share, util | the OpenAI-compatible endpoint (off until `llm-api=true`): `LlmApiServer` (plain HTTP on 127.0.0.1, one thread a request), `LlmRouter` (which computer serves a model and has room), `LlmModels`, `LlmRequest`, and `StartLlmEndpoint`, which joins it to a running `ShareService`; it is handed two functions and never sees the service |
 | `src/gen` | share | `gibson-gen`, which runs asset generation jobs (attached or detached) on a paired computer: it asks the running Gibson who is paired over a private socket (`LocalApi`) and talks to them itself with this computer's identity (no GTK; installed beside `gibson`) |
 | `src/headless` | share, world | `gibson-headless`, Gibson for a computer with no screen: the `ShareService` on a plain GLib main loop with the system sampling, `gibson-headless pair <computer>`, the private control socket it is asked on (`Control`, `ControlServer`), and the log lines it writes instead of drawing (`PeerLog`). No GTK, GL or PipeWire; not on Windows |
 | `src/render` | model | layout and culling; the `Scene` (its parts under `scene/`: animation, blocks, shadows, labels, picking); the `Camera` (under `camera/`: inertia, glide, flights, walking); and the OpenGL `GlRenderer`, a list of passes under `passes/` (sky, floor, blocks, shadows, floor strips, textured quads) |
@@ -205,7 +206,12 @@ which may add:
 - `AddControl(handler)`: a frame on the long-lived control link.
 - `AddService(spec)`: a service recognised by port (below).
 
-Give it to `ShareService::AddPlugin` before `Start()` (the built-in three are added
+`LlmPlugin` is the smallest of them: the verb `LLM` (a request for this computer's
+language model server, answered as the exec stream is) behind `llm-serve`, and
+the control frame `LLMMODELS`, which goes to every link (not only to computers
+that watch, so a computer with no screen hears it too).
+
+Give it to `ShareService::AddPlugin` before `Start()` (the built-in ones are added
 in its constructor) and test it as in `tests/share/PluginTest.cpp` and
 `tests/share/ServiceTest.cpp`. `GenPlugin` is the fullest example: its verbs
 (`GEN` and `GENCAPS`, in `handlers/GenHandler.cpp`, with the frames as pure
@@ -680,6 +686,51 @@ computer may list, follow, fetch, cancel or remove any job there. An older
 Gibson there answers "does not know detached jobs yet (update it first)". One
 from before several jobs could run side by side takes jobs as before, one at
 a time, and leaves out `--needs` (`gibson-gen` says so).
+
+### Language models across your computers
+
+Point any program that speaks the OpenAI API at one address on this computer, and
+Gibson sends each request to a paired computer that serves the model. Each
+computer that has a GPU runs a server of its own (Ollama, llama-server, vLLM);
+Gibson only relays to it over the ssh link it already has.
+
+```ini
+# on each computer with a model server (gibson.conf, then make reload)
+llm-serve=true
+llm-backend=http://127.0.0.1:11434   # the default: Ollama
+
+# on the computer the programs run on
+llm-api=true                          # llm-api-port=47617
+```
+
+```sh
+export OPENAI_BASE_URL=http://127.0.0.1:47617/v1 OPENAI_API_KEY=unused
+curl -s $OPENAI_BASE_URL/models                       # every model on every computer, once each
+curl -N $OPENAI_BASE_URL/chat/completions -H 'Content-Type: application/json' \
+  -d '{"model":"llama3.2","stream":true,"messages":[{"role":"user","content":"hi"}]}'
+curl -s $OPENAI_BASE_URL/chat/completions -H 'X-Gibson-Node: studio' ...   # only on that computer
+```
+
+`/v1/chat/completions`, `/v1/completions` and `/v1/embeddings` go to a computer
+serving the body's `model` (`llama3.2` and `llama3.2:latest` are the same), the
+one with the fewest requests in flight; at most four at a time per computer,
+more wait up to 30 seconds. A computer that cannot be reached before it says
+anything is skipped for the next one; once the first byte has gone to your
+program nothing is retried. Answers pass through byte for byte, so streaming
+(`text/event-stream`) works, and a program that hangs up stops the generation
+there. The errors are OpenAI's (`{"error":{"message","type","code"}}`): 404
+`model_not_found`, 503 when every computer serving it is busy or gone.
+
+What is exposed: the endpoint listens on 127.0.0.1 only and has no key, so any
+program of any user on this computer can use it; it also refuses a request whose
+`Host` is not this address or that carries an `Origin`, so a web page cannot
+reach it, nor a rebound DNS name. A computer with `llm-serve=true` lets every
+paired computer send its server the three POST paths and `GET /v1/models`, and
+nothing else (not pulling or deleting models). Models are learned from the
+server every 30 seconds and told to the paired computers (`LLMMODELS`); an
+older Gibson ignores that, so update the computers that serve first. Each
+request opens one ssh login to its computer, about a tenth of a second to
+a second before the first token.
 
 ### Running a command on another computer from a terminal
 
@@ -1336,6 +1387,11 @@ generate=false                   # let paired computers run jobs here (runs gen-
 gen-command=                     # the worker those jobs run (make install: gen-dispatch); through your login shell
 gen-timeout=3600                 # seconds before a job is stopped
 gen-jobs=1                       # jobs at once, attached and detached together (see Several jobs at once)
+llm-api=false                    # an OpenAI-compatible endpoint on 127.0.0.1 that sends each request to a paired computer serving the model
+llm-api-port=47617               # its port
+llm-serve=false                  # let paired computers use this computer's language model server
+llm-backend=http://127.0.0.1:11434  # that server: Ollama, llama-server, vLLM (plain http)
+llm-streams=4                    # requests it takes at once (1 to 16)
 
 [gen-resources]                  # slots per resource a job may need (--needs); none listed: only gen-jobs bounds them
 gpu=1

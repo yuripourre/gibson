@@ -24,6 +24,7 @@
 #include "Identity.h"
 #include "LinkRegistry.h"
 #include "LinkManager.h"
+#include "LlmServe.h"
 #include "Listener.h"
 #include "LocalApi.h"
 #include "Net.h"
@@ -91,6 +92,13 @@ namespace Gibson
         std::function<GenCapabilities()> genCapabilities;
         // Where detached jobs are kept until fetched (~/.cache/gibson/jobs); empty: no detached jobs.
         std::string genJobsFolder;
+        // Whether paired computers may use the language model server here (the
+        // OpenAI-compatible server at llmBackend), how many requests at once, and how
+        // often its model list is read.
+        bool llmServe{};
+        std::string llmBackend{"http://127.0.0.1:11434"};
+        int llmStreams{4};
+        int llmPollSeconds{30};
         // The socket programs of this user ask for the paired computers on
         // (see LocalApi.h); empty: none.
         std::string apiSocket;
@@ -261,6 +269,20 @@ namespace Gibson
         void RefreshLocalWorkers();
         // The paired computers, for the local socket (its thread): asked of the main loop.
         std::optional<std::vector<ApiPeer>> ApiPeers();
+
+    public:
+        // The doors as Peers() lists them, asked of the main loop from another thread (waits up to
+        // two seconds; nullopt when it cannot answer, e.g. while shutting down).
+        std::optional<std::vector<PeerView>> PeersFromAnyThread();
+        // A request for the language model server on `node` (this computer: its own server, directly;
+        // a paired one: over ssh). Callable from any thread; blocks while connecting. Null and `error` on failure.
+        std::unique_ptr<LlmCall> OpenLlm(const PeerView& node, const std::string& method, const std::string& path, const std::string& body,
+            std::string& error);
+
+    private:
+        // Reads the local server's model list now, and tells the others when it changed.
+        void RefreshLocalLlmModels();
+        void ApplyLocalLlmModels(std::vector<std::string> models);
         // Asks a paired computer which commands it shares.
         void RefreshCommands(const std::string& fingerprint);
         PeerEvents MakePeerEvents();
@@ -314,12 +336,17 @@ namespace Gibson
         // Opens what a paired computer drops on the screen. Before the server, which points at it.
         ShowStage m_show;
         bool m_hasDisplay{};
+        LlmServe m_llm;
         BulkServer m_bulkServer;
         LocalApi m_api;
 
         // Main thread only.
         PeerTable m_table;
         guint m_dialTimer{};
+        guint m_llmTimer{};
+        bool m_llmPolling{};
+        // The language models each paired computer last told it serves (LLMMODELS).
+        std::map<std::string, std::vector<std::string>> m_peerLlmModels;
         std::map<std::string, SendStatus> m_progress;
         // The jobs paired computers run (their GENJOB frames), and when each was heard.
         struct HeardGenJob

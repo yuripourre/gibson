@@ -52,4 +52,12 @@ namespace Gibson
         EXPECT_TRUE(JsonValue::Parse("  {}  "));
         EXPECT_TRUE(JsonValue::Parse("[]"));
     }
+
+    TEST(Json, QuoteEscapesWhatMustBe)
+    {
+        EXPECT_EQ(JsonQuote("a\"b\\c\n\x01"), "\"a\\\"b\\\\c\\n\\u0001\"");
+        const auto back = JsonValue::Parse(JsonQuote("x\ty\"z\xc3\xa9"));
+        ASSERT_TRUE(back);
+        EXPECT_EQ(back->AsString(), "x\ty\"z\xc3\xa9");
+    }
 }

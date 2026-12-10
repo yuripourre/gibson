@@ -48,6 +48,12 @@ namespace Gibson
     //   gen-command=tm worker      the worker those jobs run: `<gen-command> caps`, `<gen-command> run <job>`
     //   gen-timeout=3600           seconds before a job is stopped
     //   gen-jobs=1                 jobs at once, attached and detached together
+    //   llm-api=false              serve an OpenAI-compatible endpoint on 127.0.0.1 that sends each
+    //                              request to a paired computer serving the model
+    //   llm-api-port=47617         the port of that endpoint
+    //   llm-serve=false            paired computers may use this computer's language model server
+    //   llm-backend=http://127.0.0.1:11434   that server (Ollama, llama-server, vLLM...)
+    //   llm-streams=4              requests it takes at once (1 to 16)
     //
     //   [gen-resources]            slots per resource a job may need (`--needs gpu`); a job
     //   gpu=1                      that names none needs `cpu`; one not listed is bounded only
@@ -89,6 +95,11 @@ namespace Gibson
         // A browser on the network may attach to the terminals of commands run here.
         bool webTerminals{false};
         int webPort{47616};
+        bool llmApi{false};
+        int llmApiPort{47617};
+        bool llmServe{false};
+        std::string llmBackend{"http://127.0.0.1:11434"};
+        int llmStreams{4};
         int sshPort{22};
         // S&P 500 and MSFT candles on an island past the river.
         bool stocks{false};

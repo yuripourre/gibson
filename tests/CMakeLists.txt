@@ -19,6 +19,7 @@ gibson_tests(util
     util/TextTest.cpp
     util/UrisTest.cpp
     util/ExePathTest.cpp
+    util/HttpTest.cpp
     util/JsonTest.cpp
     util/WinQuoteTest.cpp)
 if(NOT GIBSON_HEADLESS)
@@ -41,7 +42,6 @@ if(NOT GIBSON_HEADLESS)
 endif()
 if(NOT WIN32 AND NOT GIBSON_HEADLESS)
     gibson_tests(web
-        web/HttpTest.cpp
         web/QrTest.cpp
         web/TmuxTest.cpp
         web/WebAuthTest.cpp
@@ -104,6 +104,7 @@ set(GIBSON_SHARE_TESTS
     share/DeviceInventoryTest.cpp
     share/PeerTableTest.cpp
     share/PlatformTest.cpp
+    share/LlmServeTest.cpp
     share/PluginTest.cpp
     share/ProtocolTest.cpp
     share/RemoteExecTest.cpp
@@ -122,6 +123,7 @@ if(NOT WIN32)
         share/ServiceFilesTest.cpp
         share/ServiceStatsTest.cpp
         share/ServiceExecTest.cpp
+        share/ServiceLlmTest.cpp
         share/ServiceGenJobsTest.cpp
         share/ServiceLocalTest.cpp
         share/ShareFsTest.cpp)
@@ -144,6 +146,10 @@ if(NOT WIN32)
         GIBSON_TEST_SSH="${CMAKE_CURRENT_SOURCE_DIR}/support/fake-ssh.sh"
         GIBSON_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 endif()
+gibson_tests(llm
+    llm/LlmRouterTest.cpp
+    llm/LlmRequestTest.cpp
+    llm/LlmApiServerTest.cpp)
 gibson_tests(gen
     gen/GenCliTest.cpp)
 gibson_tests(exec

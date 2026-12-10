@@ -130,6 +130,9 @@ namespace Gibson
         m_settings.genLimits.resources = m_config.genResources;
         m_settings.genLimits.capabilities = m_config.genCapabilities;
         m_settings.genCapabilities = Config::GenCapabilitiesReader();
+        m_settings.llmServe = m_config.llmServe;
+        m_settings.llmBackend = m_config.llmBackend;
+        m_settings.llmStreams = m_config.llmStreams;
         m_settings.hosts = [] { return Config::LoadHosts(); };
         m_settings.sshPort = static_cast<uint16_t>(m_config.sshPort);
 
@@ -150,6 +153,14 @@ namespace Gibson
         {
             LogError("cannot listen on " + socket + ": gibson-headless pair will not reach this one");
         }
+        if (m_config.llmApi)
+        {
+            m_llmApi = StartLlmEndpoint(*m_service, static_cast<uint16_t>(m_config.llmApiPort));
+            if (m_llmApi)
+            {
+                Log("LLM endpoint http://127.0.0.1:" + std::to_string(m_llmApi->Port()) + "/v1");
+            }
+        }
         // Sampled only while a paired computer watches; nothing else looks.
         m_monitor.Start([this](const SystemSnapshot& snapshot) {
             if (m_service)
@@ -164,6 +175,8 @@ namespace Gibson
         Log(std::string("remote commands ") + OnOff(m_settings.remoteCommands) + ", generation jobs " + OnOff(m_settings.generate) +
             (m_settings.generate && !m_settings.genCommand.empty() ? " (" + m_settings.genCommand + ")" : "") + ", updates " +
             PolicyWord(m_settings.updatePolicy));
+        Log(std::string("language models served to paired computers ") + OnOff(m_settings.llmServe) +
+            (m_settings.llmServe ? " (" + m_settings.llmBackend + ")" : ""));
         if (policy == UpdatePolicy::Ask)
         {
             Log("updates=ask needs someone at a screen: refusing updates. Set updates=auto in gibson.conf to let paired computers update this one.");
@@ -181,6 +194,7 @@ namespace Gibson
         }
         m_control.Stop();
         m_monitor.SetRunning(false);
+        m_llmApi.reset();
         m_service.reset();
         m_lock.Release();
     }

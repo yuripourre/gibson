@@ -64,4 +64,8 @@ namespace Gibson
 
         friend class JsonParser;
     };
+
+    // `text` as a JSON string, quotes included: control characters are escaped,
+    // bytes of 0x80 and up are passed through.
+    std::string JsonQuote(std::string_view text);
 }

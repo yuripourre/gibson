@@ -9,6 +9,7 @@
 // which systemd puts in the journal.
 
 #include "Config.h"
+#include "LlmEndpoint.h"
 #include "ControlServer.h"
 #include "PeerLog.h"
 #include "SelfStats.h"
@@ -56,6 +57,8 @@ namespace Gibson
         ServiceCatalog m_services;
         ShareLock m_lock;
         std::unique_ptr<ShareService> m_service;
+        // Before the service goes: its requests hold the service's channels.
+        std::unique_ptr<LlmApiServer> m_llmApi;
         SystemMonitor m_monitor;
         SelfStatsFeed m_stats;
         PeerMarks m_peers;

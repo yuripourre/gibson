@@ -1,6 +1,7 @@
 gibson_package(util
     SOURCES
         Format.cpp
+        Http.cpp
         Json.cpp
         Text.cpp
         Uris.cpp

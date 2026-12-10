@@ -31,6 +31,12 @@ namespace Gibson
     std::string HttpResponse(int status, std::string_view contentType, std::string_view body,
         const std::map<std::string, std::string>& extra = {});
 
+    // The Content-Length header as a whole number; nullopt when absent or not one.
+    std::optional<size_t> ContentLength(const HttpRequest& request);
+
+    // Whether the client sent `Expect: 100-continue` and waits for the go-ahead.
+    bool ExpectsContinue(const HttpRequest& request);
+
     // The value of `name` in a Cookie header, or empty.
     std::string CookieValue(std::string_view header, std::string_view name);
 }

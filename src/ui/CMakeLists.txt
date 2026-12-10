@@ -98,6 +98,7 @@ gibson_package(ui
         gibson_config
         gibson_formats
         gibson_landscape
+        gibson_llm
         gibson_share
         ${GIBSON_UI_WEB}
         gibson_world

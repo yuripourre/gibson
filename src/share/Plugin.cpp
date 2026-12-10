@@ -4,6 +4,7 @@
 #include "handlers/ShowHandler.h"
 #include "handlers/GenHandler.h"
 #include "handlers/GenJobHandlers.h"
+#include "handlers/LlmHandler.h"
 #include "handlers/PrismHandlers.h"
 #include "handlers/UpdateHandler.h"
 
@@ -86,6 +87,19 @@ namespace Gibson
             }
         };
 
+        class LlmPlugin : public Plugin
+        {
+        public:
+            std::string_view Id() const override { return "llm"; }
+
+            void Contribute(PluginHost& host) override
+            {
+                host.AddVerb(std::make_unique<LlmHandler>(),
+                    {[](const BulkServices& services) { return services.llm.Enabled(); }, "Serving language models is off on that computer."});
+                host.AddControl(std::make_unique<LlmModelsHandler>());
+            }
+        };
+
         class GenPlugin : public Plugin
         {
         public:
@@ -145,5 +159,10 @@ namespace Gibson
     std::unique_ptr<Plugin> MakeGenPlugin()
     {
         return std::make_unique<GenPlugin>();
+    }
+
+    std::unique_ptr<Plugin> MakeLlmPlugin()
+    {
+        return std::make_unique<LlmPlugin>();
     }
 }

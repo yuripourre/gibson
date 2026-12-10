@@ -79,6 +79,7 @@ endif()
 #   config     gibson.conf
 #   world      the placed objects and the file system (Gio)
 #   share      other Gibsons on the network: presence, pairing, sharing one folder
+#   llm        the OpenAI-compatible endpoint that sends requests to paired computers serving the model
 #   web        browser terminals: tmux sessions of commands, over HTTP and WebSocket (not on Windows)
 #   gen        gibson-gen, asking a paired computer to generate assets (no GTK)
 #   exec       gibson-exec, running a command on a paired computer (no GTK)
@@ -119,6 +120,7 @@ add_subdirectory(src/share)
 if(NOT WIN32 AND NOT GIBSON_HEADLESS)
     add_subdirectory(src/web)
 endif()
+add_subdirectory(src/llm)
 add_subdirectory(src/gen)
 add_subdirectory(src/exec)
 add_subdirectory(src/audit)

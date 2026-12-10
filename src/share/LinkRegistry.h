@@ -27,6 +27,8 @@ namespace Gibson
         void Drop(const std::string& fingerprint);
 
         void SendAll(const Fields& fields);
+        // To one computer, when it is linked.
+        void SendTo(const std::string& fingerprint, const Fields& fields);
         // To the computers that watch our stats.
         void SendToSubscribers(const Fields& fields);
         std::vector<std::shared_ptr<ControlLink>> All() const;

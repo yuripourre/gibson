@@ -1,6 +1,7 @@
 #pragma once
 
 #include "AppContext.h"
+#include "LlmEndpoint.h"
 #include "ShareService.h"
 #include "ShareSetup.h"
 
@@ -39,6 +40,8 @@ namespace Gibson
     private:
         AppContext& m_app;
         std::unique_ptr<ShareService> m_service;
+        // Before the service goes: its requests hold the service's channels.
+        std::unique_ptr<LlmApiServer> m_llmApi;
         ShareLock m_lock;
         std::shared_ptr<int> m_alive{std::make_shared<int>(0)};
     };

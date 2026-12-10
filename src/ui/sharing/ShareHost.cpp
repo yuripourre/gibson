@@ -40,6 +40,9 @@ namespace Gibson
         settings.genLimits.resources = m_app.config.genResources;
         settings.genLimits.capabilities = m_app.config.genCapabilities;
         settings.genCapabilities = Config::GenCapabilitiesReader();
+        settings.llmServe = m_app.config.llmServe;
+        settings.llmBackend = m_app.config.llmBackend;
+        settings.llmStreams = m_app.config.llmStreams;
         settings.hosts = [] { return Config::LoadHosts(); };
         settings.sshPort = static_cast<uint16_t>(m_app.config.sshPort);
 
@@ -55,12 +58,17 @@ namespace Gibson
             return false;
         }
         m_service->SetHasDisplay(HasShowDisplay());
+        if (m_app.config.llmApi)
+        {
+            m_llmApi = StartLlmEndpoint(*m_service, static_cast<uint16_t>(m_app.config.llmApiPort));
+        }
         return true;
     }
 
     void ShareHost::Stop()
     {
         m_alive.reset();
+        m_llmApi.reset();
         m_service.reset();
         m_lock.Release();
     }

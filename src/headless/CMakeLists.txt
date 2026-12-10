@@ -9,6 +9,7 @@ gibson_package(headless
         PeerLog.cpp
     DEPENDS
         gibson_share
+        gibson_llm
         gibson_config)
 
 add_executable(gibson-headless main.cpp)

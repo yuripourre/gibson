@@ -60,6 +60,16 @@ namespace Gibson
         }
     }
 
+    void LinkRegistry::SendTo(const std::string& fingerprint, const Fields& fields)
+    {
+        std::lock_guard lock(m_mutex);
+        const auto link = m_links.find(fingerprint);
+        if (link != m_links.end())
+        {
+            link->second->Enqueue(fields);
+        }
+    }
+
     void LinkRegistry::SendToSubscribers(const Fields& fields)
     {
         std::lock_guard lock(m_mutex);

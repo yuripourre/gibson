@@ -47,4 +47,18 @@ namespace Gibson
         EXPECT_EQ(CookieValue("a=1", "gibson_web"), "");
         EXPECT_EQ(CookieValue("xgibson_web=1", "gibson_web"), "");
     }
+
+    TEST(HttpHelpers, ContentLengthAndExpect)
+    {
+        auto request = ParseHttpRequest("POST /v1/x HTTP/1.1\r\nContent-Length: 42\r\nExpect: 100-Continue\r\n\r\n");
+        ASSERT_TRUE(request);
+        EXPECT_EQ(ContentLength(*request), 42u);
+        EXPECT_TRUE(ExpectsContinue(*request));
+        request = ParseHttpRequest("POST /v1/x HTTP/1.1\r\nContent-Length: 4x\r\n\r\n");
+        ASSERT_TRUE(request);
+        EXPECT_FALSE(ContentLength(*request));
+        EXPECT_FALSE(ExpectsContinue(*request));
+        request = ParseHttpRequest("POST /v1/x HTTP/1.1\r\n\r\n");
+        EXPECT_FALSE(ContentLength(*request));
+    }
 }
