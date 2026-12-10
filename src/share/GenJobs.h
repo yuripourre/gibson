@@ -60,7 +60,8 @@ namespace Gibson
         std::optional<std::string> BeginAttached(const std::vector<std::string>& needs, GenSlotMap& slots);
         void EndAttached(const std::string& key);
 
-        const GenLimits& Limits() const { return m_settings.limits; }
+        // What may run here, with what it offers now (GenSettings::capabilities).
+        GenLimits Limits() const;
         // What is taken and free now, for GENCAPS and GENSTATUS (GenSlotsJson, GenSlotsText).
         std::string SlotsJson() const;
         std::string SlotsText() const;

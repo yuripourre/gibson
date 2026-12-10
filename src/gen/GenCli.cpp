@@ -1,6 +1,7 @@
 #include "GenCli.h"
 
 #include "Generation.h"
+#include "Names.h"
 
 #include <glib.h>
 
@@ -66,6 +67,10 @@ namespace Gibson
         {
             line.verb = GenCommandLine::Verb::Peers;
         }
+        else if (args[0] == "offers")
+        {
+            line.verb = GenCommandLine::Verb::Offers;
+        }
         else if (args[0] == "caps")
         {
             line.verb = GenCommandLine::Verb::Caps;
@@ -89,7 +94,8 @@ namespace Gibson
         }
         using Verb = GenCommandLine::Verb;
         const Verb verb = line.verb;
-        const bool peers = verb == Verb::Peers;
+        // Commands about every paired computer, which take no --peer.
+        const bool peers = verb == Verb::Peers || verb == Verb::Offers;
         const bool run = verb == Verb::Run;
         const bool start = verb == Verb::Start;
         const bool fetch = verb == Verb::Fetch;
@@ -123,7 +129,7 @@ namespace Gibson
                 continue;
             }
             const bool takesValue = (option == "--peer" && !peers) ||
-                                    ((run || start) && (option == "--spec" || option == "--input" || option == "--label" || option == "--needs")) ||
+                                    ((run || start) && (option == "--spec" || option == "--input" || option == "--label" || option == "--needs" || option == "--requires")) ||
                                     ((run || fetch) && option == "--out") || (verb == Verb::Attach && option == "--from");
             if (!takesValue)
             {
@@ -161,6 +167,21 @@ namespace Gibson
                 if (line.needs.size() > MaxGenNeeds)
                 {
                     error = "a job may need " + std::to_string(MaxGenNeeds) + " resources at most";
+                    return std::nullopt;
+                }
+            }
+            else if (option == "--requires")
+            {
+                const std::optional<std::vector<std::string>> required = ParseGenNeeds(value);
+                if (!required || required->empty())
+                {
+                    error = "--requires takes capability names (1-32 of a-z, 0-9, dot, dash, underscore), such as comfyui-qwen-image";
+                    return std::nullopt;
+                }
+                line.required = MergeGenNeeds(line.required, *required);
+                if (line.required.size() > MaxGenRequires)
+                {
+                    error = "a job may require " + std::to_string(MaxGenRequires) + " capabilities at most";
                     return std::nullopt;
                 }
             }
@@ -215,10 +236,13 @@ namespace Gibson
     std::string GenUsage()
     {
         return "usage: gibson-gen peers [--json]\n"
+               "       gibson-gen offers [--json]\n"
                "       gibson-gen caps --peer <name>\n"
                "       gibson-gen status --peer <name> [--json]\n"
                "       gibson-gen run --peer <name> --spec spec.json [--input file]... --out <dir> [--label text] [--needs resource]...\n"
+               "                      [--requires capability]...\n"
                "       gibson-gen start --peer <name> --spec spec.json [--input file]... [--label text] [--needs resource]...\n"
+               "                      [--requires capability]...\n"
                "       gibson-gen jobs --peer <name> [--json]\n"
                "       gibson-gen attach --peer <name> <id> [--from N]\n"
                "       gibson-gen fetch --peer <name> <id> --out <dir> [--keep]\n"
@@ -235,8 +259,15 @@ namespace Gibson
                "\"needs\"); a job that names nothing needs cpu. `caps` and `status --json` show the limits and what\n"
                "is free now under \"slots\". An older Gibson there runs one job at a time and ignores --needs.\n"
                "\n"
+               "A computer offers capabilities ([gen-capabilities] in its gibson.conf: blender = Blender 5.3).\n"
+               "--requires says what a job must find there (repeatable; also the spec's \"requires\"): it takes no\n"
+               "slot, unlike --needs, and a computer that does not offer one refuses the job (exit 70). `offers`\n"
+               "lists every paired computer online with its address, what it offers and its free slots now.\n"
+               "\n"
                "`--peer auto` (run, start) asks every paired computer online how busy it is and sends the job to one\n"
-               "where it starts now (the most room left), else to the one with the shortest line; it says which.\n"
+               "that offers all it requires and where it starts now (the most room left), else to the one with the\n"
+               "shortest line; it says which. A computer whose Gibson says nothing of capabilities (an older one)\n"
+               "never gets a job that requires one.\n"
                "\n"
                "`start` sends a detached job and prints its id: it runs there even when this computer goes away\n"
                "or that computer's Gibson restarts, waits its turn behind other jobs, and its files stay there\n"
@@ -459,7 +490,8 @@ namespace Gibson
                 return false;
             }
 
-            // Escapes are kept as they are past the backslash: names here are plain.
+            // Escapes are kept as they are past the backslash: names here are plain, and a
+            // capability's text has no control characters (GenCapabilitiesJson).
             bool String(std::string& out)
             {
                 if (!Take('"'))
@@ -557,10 +589,69 @@ namespace Gibson
                 }
             }
         }
+        if (const Json* offered = Member(slots, "capabilities"))
+        {
+            if (const JsonObject* object = std::get_if<JsonObject>(&offered->value))
+            {
+                GenCapabilities capabilities;
+                for (const auto& [name, text] : *object)
+                {
+                    const std::string* value = text ? std::get_if<std::string>(&text->value) : nullptr;
+                    if (ValidGenResource(name) && capabilities.size() < MaxGenCapabilities)
+                    {
+                        capabilities[name] = value ? SanitizeText(*value, MaxGenCapabilityTextBytes) : std::string();
+                    }
+                }
+                room.capabilities = std::move(capabilities);
+            }
+        }
         return room;
     }
 
-    int PickPeer(const std::vector<GenCandidate>& candidates, const std::vector<std::string>& needs)
+    bool OffersAll(const GenRoom& room, const std::vector<std::string>& required)
+    {
+        if (required.empty())
+        {
+            return true;
+        }
+        if (!room.capabilities)
+        {
+            return false;
+        }
+        return std::all_of(required.begin(), required.end(), [&](const std::string& name) { return room.capabilities->count(name) > 0; });
+    }
+
+    std::string OffersRefusal(const std::string& name, const GenRoom& room, const std::vector<std::string>& required)
+    {
+        if (OffersAll(room, required))
+        {
+            return {};
+        }
+        if (!room.capabilities)
+        {
+            return name + "'s Gibson is older and says nothing of capabilities, so it cannot take a job that requires " + JoinGenNeeds(required) +
+                   " (update it first).";
+        }
+        return GenRequiresRefusal(*room.capabilities, required, name);
+    }
+
+    std::string NoOffererText(const std::vector<GenCandidate>& candidates, const std::vector<std::string>& required)
+    {
+        std::string text = "None of the computers online offers ";
+        for (size_t i = 0; i < required.size(); ++i)
+        {
+            text += (i == 0 ? "" : i + 1 == required.size() ? " and " : ", ") + required[i];
+        }
+        text += ".";
+        for (const GenCandidate& candidate : candidates)
+        {
+            const GenRoom& room = candidate.room;
+            text += " " + candidate.peer.name + (room.capabilities ? " offers " + GenCapabilityNames(*room.capabilities) : " says nothing of capabilities (an older Gibson)") + ".";
+        }
+        return text;
+    }
+
+    int PickPeer(const std::vector<GenCandidate>& candidates, const std::vector<std::string>& needs, const std::vector<std::string>& required)
     {
         int best = -1;
         bool bestNow = false;
@@ -568,6 +659,10 @@ namespace Gibson
         for (size_t i = 0; i < candidates.size(); ++i)
         {
             const GenRoom& room = candidates[i].room;
+            if (!OffersAll(room, required))
+            {
+                continue;
+            }
             const std::vector<std::string> wanted = needs.empty() ? std::vector<std::string>{room.defaultResource} : needs;
             bool now = false;
             const auto fit = Fit(room, wanted, now);
@@ -603,6 +698,83 @@ namespace Gibson
             text += " · " + std::to_string(room.queued) + " waiting";
         }
         return text;
+    }
+
+    std::string OffersText(const std::vector<GenOffer>& offers)
+    {
+        std::string text;
+        for (const GenOffer& offer : offers)
+        {
+            const std::string where = offer.peer.address.empty() ? "-" : offer.peer.address;
+            text += (text.empty() ? "" : "\n") + offer.peer.name + "  " + where + "  ";
+            if (!offer.room)
+            {
+                text += offer.why.empty() ? "takes no jobs\n" : offer.why + "\n";
+                continue;
+            }
+            text += GenRoomText(*offer.room) + "\n";
+            if (!offer.room->capabilities)
+            {
+                text += "  (an older Gibson: says nothing of what it offers)\n";
+                continue;
+            }
+            if (offer.room->capabilities->empty())
+            {
+                text += "  (offers nothing: [gen-capabilities] in its gibson.conf)\n";
+                continue;
+            }
+            size_t width = 0;
+            for (const auto& [name, what] : *offer.room->capabilities)
+            {
+                width = std::max(width, name.size());
+            }
+            for (const auto& [name, what] : *offer.room->capabilities)
+            {
+                std::string padded = name;
+                padded.resize(width, ' ');
+                text += "  " + padded + "  " + what + "\n";
+            }
+        }
+        return text;
+    }
+
+    std::string OffersJson(const std::vector<GenOffer>& offers)
+    {
+        std::string json = "[";
+        for (size_t i = 0; i < offers.size(); ++i)
+        {
+            const GenOffer& offer = offers[i];
+            const ApiPeer& peer = offer.peer;
+            json += std::string(i == 0 ? "\n  " : ",\n  ") + "{\"name\":" + JsonString(SanitizeText(peer.name, MaxPeerNameBytes)) +
+                    ",\"fingerprint\":" + JsonString(peer.fingerprint) + ",\"address\":" + JsonString(peer.address) + ",\"port\":" +
+                    std::to_string(peer.port) + ",\"user\":" + JsonString(peer.user) + ",\"capabilities\":";
+            if (offer.room && offer.room->capabilities)
+            {
+                json += GenCapabilitiesJson(*offer.room->capabilities);
+            }
+            else
+            {
+                json += "null";
+            }
+            json += ",\"slots\":";
+            if (!offer.room)
+            {
+                json += "null,\"error\":" + JsonString(offer.why.empty() ? std::string("takes no jobs") : offer.why) + "}";
+                continue;
+            }
+            const GenRoom& room = *offer.room;
+            const auto number = [](const std::optional<int>& value) { return value ? std::to_string(*value) : std::string("null"); };
+            json += "{\"jobs\":{\"free\":" + std::to_string(std::max(0, room.jobsFree)) + ",\"running\":" + std::to_string(room.running) +
+                    "},\"queued\":" + std::to_string(room.queued) + ",\"resources\":{";
+            bool first = true;
+            for (const auto& [name, resource] : room.resources)
+            {
+                json += (first ? "" : ",") + JsonString(name) + ":{\"limit\":" + number(resource.limit) + ",\"free\":" + number(resource.free) + "}";
+                first = false;
+            }
+            json += "}}}";
+        }
+        return json + (offers.empty() ? "]\n" : "\n]\n");
     }
 
     std::vector<std::string> SpecNeeds(const std::string& specJson)

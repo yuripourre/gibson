@@ -42,7 +42,7 @@ namespace Gibson
         BulkNext Handle(BulkSession& session, const Fields& request) override;
     };
 
-    // GEN with four fields, or five (<needs>): one handler each, as the router matches the count.
+    // GEN with four fields, five (<needs>) or six (<needs> <requires>): one handler each, as the router matches the count.
     class GenHandler : public BulkHandler
     {
     public:
@@ -60,6 +60,7 @@ namespace Gibson
 
     // What a job asks for in the end: the request's <needs> and its spec's
     // "needs" together, or the default; nullopt and what to answer when they
-    // are bad, or this computer can never run them.
+    // are bad, or this computer can never run them, or it does not offer every
+    // capability the request's <requires> and the spec's "requires" name.
     std::optional<std::vector<std::string>> GenJobNeeds(const GenRequest& request, const GenLimits& limits, std::string& error);
 }

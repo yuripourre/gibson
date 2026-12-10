@@ -9,7 +9,7 @@
 
 namespace Gibson
 {
-    // GENSTART with four fields, or five (<needs>).
+    // GENSTART with four fields, five (<needs>) or six (<needs> <requires>).
     class GenStartHandler : public BulkHandler
     {
     public:

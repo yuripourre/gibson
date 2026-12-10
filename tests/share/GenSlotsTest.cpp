@@ -71,6 +71,67 @@ namespace Gibson
         EXPECT_FALSE(GenSpecNeeds(R"({"needs":["../x"]})", error));
     }
 
+    TEST(GenCapabilities, AreRequiredByTheSpecAsNeedsAre)
+    {
+        std::string error;
+        EXPECT_EQ(GenSpecRequires(R"({"worker":"run","requires":"Blender"})", error), Needs{"blender"});
+        EXPECT_EQ(GenSpecRequires(R"({"requires":["comfyui-qwen-image","blender"],"needs":"gpu"})", error), (Needs{"blender", "comfyui-qwen-image"}));
+        EXPECT_EQ(GenSpecRequires(R"({"needs":"gpu"})", error), Needs{});
+        EXPECT_EQ(GenSpecRequires(R"({"run":{"requires":"blender"}})", error), Needs{});
+        EXPECT_TRUE(error.empty());
+        EXPECT_FALSE(GenSpecRequires(R"({"requires":["../x"]})", error));
+        EXPECT_NE(error.find("\"requires\" must be a capability name"), std::string::npos) << error;
+        EXPECT_FALSE(GenSpecRequires(R"({"requires":["a","b","c","d","e","f","g","h","i"]})", error));
+        EXPECT_FALSE(GenSpecRequires(R"({"requires":true})", error));
+    }
+
+    TEST(GenCapabilities, AJobIsRefusedWhereOneItRequiresIsNotOffered)
+    {
+        const GenCapabilities offered{{"blender", "Blender 5.3"}, {"strata-vision", "openai:qwen36-35b-a3b@http://{host}:8080/v1"}};
+        EXPECT_TRUE(GenRequiresRefusal(offered, {}).empty());
+        EXPECT_TRUE(GenRequiresRefusal(offered, {"blender"}).empty());
+        EXPECT_TRUE(GenRequiresRefusal(offered, {"blender", "strata-vision"}).empty());
+        EXPECT_EQ(GenRequiresRefusal(offered, {"blender", "comfyui-qwen-image"}),
+            "That computer does not offer comfyui-qwen-image; it offers: blender, strata-vision.");
+        EXPECT_EQ(GenRequiresRefusal({}, {"a", "b"}, "studio"), "studio does not offer a, b; it offers: nothing.");
+        // Reported with the slots, made safe to show; none is {}.
+        GenLimits limits = Limits(1);
+        EXPECT_NE(GenSlotsJson(limits, {}, {}).find(",\"capabilities\":{}}"), std::string::npos);
+        limits.capabilities = offered;
+        limits.capabilities["odd"] = "say \"hi\"\x1b[2J";
+        const std::string json = GenSlotsJson(limits, {}, {});
+        EXPECT_NE(json.find(",\"capabilities\":{\"blender\":\"Blender 5.3\",\"odd\":\"say \\\"hi\\\"[2J\",\"strata-vision\":"
+                            "\"openai:qwen36-35b-a3b@http://{host}:8080/v1\"}}"),
+            std::string::npos) << json;
+    }
+
+    TEST(GenCapabilities, RequestsCarryThemApartFromNeeds)
+    {
+        GenRequest request{"render", "{}", 0};
+        request.required = {"blender"};
+        // No needs: a "-" holds their place.
+        Fields fields = EncodeGenRequest(request);
+        ASSERT_EQ(fields.size(), 6u);
+        EXPECT_EQ(fields[4], "-");
+        EXPECT_EQ(fields[5], "blender");
+        std::string error;
+        auto parsed = ParseGenRequest(fields, error);
+        ASSERT_TRUE(parsed) << error;
+        EXPECT_TRUE(parsed->needs.empty());
+        EXPECT_EQ(parsed->required, Needs{"blender"});
+        request.needs = {"gpu"};
+        request.required = {"comfyui", "blender"};
+        parsed = ParseGenStartRequest(EncodeGenStartRequest(request), error);
+        ASSERT_TRUE(parsed) << error;
+        EXPECT_EQ(parsed->needs, Needs{"gpu"});
+        EXPECT_EQ(parsed->required, (Needs{"blender", "comfyui"}));
+        EXPECT_FALSE(ParseGenRequest({"GEN", "", "7b7d", "0", "-", "../x"}, error));
+        EXPECT_EQ(error, "The job's requirements are not capability names.");
+        EXPECT_FALSE(ParseGenRequest({"GEN", "", "7b7d", "0", "-", "a,b,c,d,e,f,g,h,i"}, error));
+        // "-" stands for no needs only beside requirements.
+        EXPECT_FALSE(ParseGenRequest({"GEN", "", "7b7d", "0", "-"}, error));
+    }
+
     TEST(GenSlots, LimitsDefaultToOneJobAtATime)
     {
         const GenLimits limits;
@@ -203,7 +264,7 @@ namespace Gibson
         // The training holds the GPU and a CPU job a CPU slot; a CPU+GPU job waits, claiming the other CPU slot.
         const std::string json = GenSlotsJson(limits, {{{"gpu", 0}}, {{"cpu", 0}}}, Line{{"cpu", "gpu"}});
         EXPECT_EQ(json, "{\"jobs\":{\"limit\":3,\"running\":2,\"free\":1},\"resources\":{\"cpu\":{\"limit\":2,\"used\":1,\"free\":0},"
-                        "\"gpu\":{\"limit\":1,\"used\":1,\"free\":0}},\"default\":\"cpu\",\"queued\":1}");
+                        "\"gpu\":{\"limit\":1,\"used\":1,\"free\":0}},\"default\":\"cpu\",\"queued\":1,\"capabilities\":{}}");
         EXPECT_EQ(GenSlotsText(limits, {{{"gpu", 0}}, {{"cpu", 0}}}), "2 of 3 jobs · cpu 1 of 2 · gpu 1 of 1");
         // A resource with no limit shows while a job holds it.
         EXPECT_NE(GenSlotsJson(Limits(1), {{{"disk", 0}}}, {}).find("\"disk\":{\"limit\":null,\"used\":1,\"free\":null}"), std::string::npos);

@@ -2,6 +2,7 @@
 
 #include "Generation.h"
 #include "LocalApi.h"
+#include "Names.h"
 
 #include <glib.h>
 
@@ -330,43 +331,58 @@ namespace Gibson
         return needs.empty() ? std::vector<std::string>{DefaultGenResource} : needs;
     }
 
-    std::optional<std::vector<std::string>> GenSpecNeeds(std::string_view spec, std::string& error)
+    namespace
     {
-        error.clear();
-        SpecScanner scanner(spec);
-        bool found = false;
-        bool list = false;
-        std::vector<std::string> values;
-        const bool read = scanner.Find("needs", found, values, list);
-        if (!found)
+        // spec.json's top-level `key`: names, as "needs" and "requires" take them.
+        std::optional<std::vector<std::string>> SpecNames(std::string_view spec, std::string_view key, std::string_view what, size_t most,
+            std::string& error)
         {
-            return std::vector<std::string>{};
-        }
-        const auto bad = [&] {
-            error = "The spec's \"needs\" must be a resource name or a list of them (" + std::to_string(MaxGenNeeds) +
-                    " at most, each 1-32 of a-z, 0-9, dot, dash, underscore).";
-            return std::nullopt;
-        };
-        if (!read)
-        {
-            return bad();
-        }
-        std::vector<std::string> needs;
-        for (const std::string& value : values)
-        {
-            const std::optional<std::vector<std::string>> parsed = ParseGenNeeds(value);
-            // In a list, each string is one name.
-            if (!parsed || (list && parsed->size() != 1))
+            error.clear();
+            SpecScanner scanner(spec);
+            bool found = false;
+            bool list = false;
+            std::vector<std::string> values;
+            const bool read = scanner.Find(key, found, values, list);
+            if (!found)
+            {
+                return std::vector<std::string>{};
+            }
+            const auto bad = [&] {
+                error = "The spec's \"" + std::string(key) + "\" must be a " + std::string(what) + " name or a list of them (" + std::to_string(most) +
+                        " at most, each 1-32 of a-z, 0-9, dot, dash, underscore).";
+                return std::nullopt;
+            };
+            if (!read)
             {
                 return bad();
             }
-            needs = MergeGenNeeds(needs, *parsed);
+            std::vector<std::string> names;
+            for (const std::string& value : values)
+            {
+                const std::optional<std::vector<std::string>> parsed = ParseGenNeeds(value);
+                // In a list, each string is one name.
+                if (!parsed || (list && parsed->size() != 1))
+                {
+                    return bad();
+                }
+                names = MergeGenNeeds(names, *parsed);
+            }
+            if (names.size() > most)
+            {
+                return bad();
+            }
+            return names;
         }
-        if (needs.size() > MaxGenNeeds)
-        {
-            return bad();
-        }
-        return needs;
+    }
+
+    std::optional<std::vector<std::string>> GenSpecNeeds(std::string_view spec, std::string& error)
+    {
+        return SpecNames(spec, "needs", "resource", MaxGenNeeds, error);
+    }
+
+    std::optional<std::vector<std::string>> GenSpecRequires(std::string_view spec, std::string& error)
+    {
+        return SpecNames(spec, "requires", "capability", MaxGenRequires, error);
     }
 
     std::string GenSpecWorker(std::string_view spec)
@@ -402,6 +418,43 @@ namespace Gibson
             }
         }
         return {};
+    }
+
+    std::string GenCapabilityNames(const GenCapabilities& offered)
+    {
+        std::string names;
+        for (const auto& [name, text] : offered)
+        {
+            names += (names.empty() ? "" : ", ") + name;
+        }
+        return names.empty() ? "nothing" : names;
+    }
+
+    std::string GenRequiresRefusal(const GenCapabilities& offered, const std::vector<std::string>& required, const std::string& who)
+    {
+        std::string missing;
+        for (const std::string& name : required)
+        {
+            if (offered.count(name) == 0)
+            {
+                missing += (missing.empty() ? "" : ", ") + name;
+            }
+        }
+        if (missing.empty())
+        {
+            return {};
+        }
+        return who + " does not offer " + missing + "; it offers: " + GenCapabilityNames(offered) + ".";
+    }
+
+    std::string GenCapabilitiesJson(const GenCapabilities& offered)
+    {
+        std::string out = "{";
+        for (const auto& [name, text] : offered)
+        {
+            out += (out.size() == 1 ? "" : ",") + JsonString(name) + ":" + JsonString(text.empty() ? std::string() : SanitizeText(text, MaxGenCapabilityTextBytes));
+        }
+        return out + "}";
     }
 
     std::string EncodeGenSlots(const GenSlotMap& slots)
@@ -570,7 +623,8 @@ namespace Gibson
                    ",\"free\":" + (limit ? Number(std::max(0, *limit - used - claimed[name])) : std::string("null")) + "}";
             first = false;
         }
-        out += "},\"default\":" + JsonString(DefaultGenResource) + ",\"queued\":" + Number(static_cast<int>(line.size())) + "}";
+        out += "},\"default\":" + JsonString(DefaultGenResource) + ",\"queued\":" + Number(static_cast<int>(line.size()));
+        out += ",\"capabilities\":" + GenCapabilitiesJson(limits.capabilities) + "}";
         return out;
     }
 

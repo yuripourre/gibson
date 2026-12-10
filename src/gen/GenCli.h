@@ -3,18 +3,21 @@
 // gibson-gen's command line and what it prints, as pure functions:
 //
 //   gibson-gen peers [--json]
+//   gibson-gen offers [--json]
 //   gibson-gen caps --peer <name>
 //   gibson-gen status --peer <name> [--json]
-//   gibson-gen run --peer <name> --spec spec.json [--input file]... --out <dir> [--label text] [--needs resource]...
-//   gibson-gen start --peer <name> --spec spec.json [--input file]... [--label text] [--needs resource]...
+//   gibson-gen run --peer <name> --spec spec.json [--input file]... --out <dir> [--label text] [--needs resource]... [--requires capability]...
+//   gibson-gen start --peer <name> --spec spec.json [--input file]... [--label text] [--needs resource]... [--requires capability]...
 //   gibson-gen jobs --peer <name> [--json]
 //   gibson-gen attach --peer <name> <id> [--from N]
 //   gibson-gen fetch --peer <name> <id> --out <dir> [--keep]
 //   gibson-gen cancel --peer <name> <id>
 //   gibson-gen remove --peer <name> <id>
 //
-// For run and start, `--peer auto` sends the job to the paired computer with room for it (PickPeer).
+// For run and start, `--peer auto` sends the job to the paired computer with room for it (PickPeer)
+// among those that offer every capability it requires.
 
+#include "GenSlots.h"
 #include "LocalApi.h"
 
 #include <cstdint>
@@ -37,6 +40,7 @@ namespace Gibson
         enum class Verb
         {
             Peers,
+            Offers,
             Caps,
             Status,
             Run,
@@ -59,6 +63,8 @@ namespace Gibson
         std::string label;
         // run, start: what the job needs there (GenSlots.h), sorted, each once; empty: what its spec says, else cpu.
         std::vector<std::string> needs;
+        // run, start: the capabilities it requires there (GenSlots.h), sorted, each once; the spec's "requires" add to them.
+        std::vector<std::string> required;
         // A detached job (attach, fetch, cancel, remove).
         std::string id;
         // attach: the first log line to show (0: from the start).
@@ -97,23 +103,49 @@ namespace Gibson
         };
         std::map<std::string, Resource> resources;
         std::string defaultResource{"cpu"};
+        // What it offers ([gen-capabilities]); nullopt: its Gibson says nothing of
+        // capabilities (it is older), so it takes no job that requires one.
+        std::optional<GenCapabilities> capabilities;
         bool operator==(const GenRoom&) const = default;
     };
     // Nullopt when there are no slots in it (an older Gibson) or it is not JSON.
     std::optional<GenRoom> ParseGenRoom(const std::string& statusJson);
+    // Whether `room` offers every one of `required`.
+    bool OffersAll(const GenRoom& room, const std::vector<std::string>& required);
+    // Why `name` (its room as read) takes no job requiring `required`; empty when it offers them all.
+    std::string OffersRefusal(const std::string& name, const GenRoom& room, const std::vector<std::string>& required);
 
     struct GenCandidate
     {
         ApiPeer peer;
         GenRoom room;
     };
-    // Where a job that needs `needs` (empty: the computer's default resource) goes:
+    // Where a job that needs `needs` (empty: the computer's default resource) and
+    // requires `required` goes, among the computers that offer all of `required`:
     //   1. a computer where it starts now: a gen-jobs slot and every resource it
     //      needs free (the most room left wins, then fewer running);
     //   2. else the one with the shortest line (then fewer running), where it waits.
-    // A computer that allows none of a resource it needs (limit 0) never takes it.
+    // A computer that allows none of a resource it needs (limit 0) never takes it,
+    // nor one that says nothing of capabilities when the job requires any.
     // Its index, or -1 when none can take it.
-    int PickPeer(const std::vector<GenCandidate>& candidates, const std::vector<std::string>& needs);
+    int PickPeer(const std::vector<GenCandidate>& candidates, const std::vector<std::string>& needs, const std::vector<std::string>& required = {});
+    // Why --peer auto found no computer for a job requiring `required`: what each one asked offers.
+    std::string NoOffererText(const std::vector<GenCandidate>& candidates, const std::vector<std::string>& required);
+
+    // `gibson-gen offers`: one paired computer online, and what it said (nullopt:
+    // no room to read, because it takes no jobs or did not answer; `why` says which).
+    struct GenOffer
+    {
+        ApiPeer peer;
+        std::optional<GenRoom> room;
+        std::string why;
+    };
+    // For people, a block each: its name, address and free slots, then a line per capability.
+    std::string OffersText(const std::vector<GenOffer>& offers);
+    // A JSON array: [{"name","fingerprint","address","port","user","capabilities" ({...}, or null: its
+    // Gibson says nothing of them), "slots" ({"jobs":{"free","running"},"queued","resources":{"<name>":
+    // {"limit","free"}}}, or null), "error" (only when it gave no slots: why)}].
+    std::string OffersJson(const std::vector<GenOffer>& offers);
     // What a spec.json says the job needs ("needs": "gpu" or ["gpu", "cpu"]); empty when nothing.
     std::vector<std::string> SpecNeeds(const std::string& specJson);
     // "2 of 3 jobs free · gpu 1 free" for the line that says where it went.

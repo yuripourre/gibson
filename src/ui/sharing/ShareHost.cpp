@@ -38,6 +38,8 @@ namespace Gibson
         settings.genTimeoutSeconds = m_app.config.genTimeout;
         settings.genLimits.jobs = m_app.config.genJobs;
         settings.genLimits.resources = m_app.config.genResources;
+        settings.genLimits.capabilities = m_app.config.genCapabilities;
+        settings.genCapabilities = Config::GenCapabilitiesReader();
         settings.hosts = [] { return Config::LoadHosts(); };
         settings.sshPort = static_cast<uint16_t>(m_app.config.sshPort);
 

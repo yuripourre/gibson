@@ -39,8 +39,11 @@ namespace Gibson
         constexpr int DecimalBase = 10;
         constexpr size_t MaxNumberChars = 20;
         constexpr size_t RequestFields = 4;
-        // With <needs>.
+        // With <needs>, and with <needs> and <requires>.
         constexpr size_t RequestFieldsWithNeeds = 5;
+        constexpr size_t RequestFieldsWithRequires = 6;
+        // <needs> when the job names none but requires something.
+        constexpr const char* NoNeeds = "-";
         constexpr int FileMode = 0600;
         // Open folders nftw may hold while it walks a job folder.
         constexpr int WalkFolders = 16;
@@ -164,9 +167,15 @@ namespace Gibson
         {
             Fields fields{verb, HexEncode(SanitizeText(request.label, MaxGenLabelBytes)), HexEncode(request.spec), std::to_string(request.inputs)};
             // Only when it names some, so a request without is one an older Gibson knows.
-            if (const std::string needs = JoinGenNeeds(request.needs); !needs.empty())
+            const std::string needs = JoinGenNeeds(request.needs);
+            const std::string required = JoinGenNeeds(request.required);
+            if (!needs.empty() || !required.empty())
             {
-                fields.push_back(needs);
+                fields.push_back(needs.empty() ? NoNeeds : needs);
+            }
+            if (!required.empty())
+            {
+                fields.push_back(required);
             }
             return fields;
         }
@@ -174,12 +183,13 @@ namespace Gibson
         std::optional<GenRequest> ParseRequestAs(const char* verb, const Fields& fields, std::string& error)
         {
             error = "bad request";
-            if ((fields.size() != RequestFields && fields.size() != RequestFieldsWithNeeds) || fields[0] != verb)
+            if ((fields.size() != RequestFields && fields.size() != RequestFieldsWithNeeds && fields.size() != RequestFieldsWithRequires) ||
+                fields[0] != verb)
             {
                 return std::nullopt;
             }
             std::vector<std::string> needs;
-            if (fields.size() == RequestFieldsWithNeeds)
+            if (fields.size() >= RequestFieldsWithNeeds && !(fields.size() == RequestFieldsWithRequires && fields[4] == NoNeeds))
             {
                 const std::optional<std::vector<std::string>> named = ParseGenNeeds(fields[4]);
                 if (!named || named->empty())
@@ -188,6 +198,17 @@ namespace Gibson
                     return std::nullopt;
                 }
                 needs = *named;
+            }
+            std::vector<std::string> required;
+            if (fields.size() == RequestFieldsWithRequires)
+            {
+                const std::optional<std::vector<std::string>> named = ParseGenNeeds(fields[5]);
+                if (!named || named->empty() || named->size() > MaxGenRequires)
+                {
+                    error = "The job's requirements are not capability names.";
+                    return std::nullopt;
+                }
+                required = *named;
             }
             const std::optional<std::string> label = HexDecode(fields[1]);
             const std::optional<std::string> spec = HexDecode(fields[2]);
@@ -212,6 +233,7 @@ namespace Gibson
             request.spec = *spec;
             request.inputs = static_cast<int>(*inputs);
             request.needs = std::move(needs);
+            request.required = std::move(required);
             return request;
         }
     }
@@ -716,6 +738,12 @@ namespace Gibson
         if (!m_channel.WriteFrame(EncodeRequestAs(verb, request)) || !m_channel.ReadFrame(reply))
         {
             return false;
+        }
+        if (!request.required.empty() && IsUnknownRequest(reply))
+        {
+            // A Gibson from before capabilities: it cannot say whether it offers them, so the job does not go without.
+            reply = {"ERR", OlderThanCapabilities};
+            return true;
         }
         if (request.needs.empty() || !IsUnknownRequest(reply))
         {

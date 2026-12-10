@@ -28,7 +28,7 @@ namespace Gibson
         ASSERT_TRUE(OnConnection(pair.a, pair.b, [&](Channel& channel) { channel.WriteFrame({"GENCAPS"}) && channel.ReadFrame(reply); }));
         // With what is free here, added to the worker's own object.
         EXPECT_EQ(ParseGenCapsReply(reply), std::string("{\"worker\":\"fake\",\"kinds\":[\"image\"],\"slots\":{\"jobs\":{\"limit\":1,\"running\":0,"
-                                                        "\"free\":1},\"resources\":{},\"default\":\"cpu\",\"queued\":0}}"));
+                                                        "\"free\":1},\"resources\":{},\"default\":\"cpu\",\"queued\":0,\"capabilities\":{}}}"));
     }
 
     TEST(Service, AFailedJobStillSendsWhatItWroteThenItsExitCode)
@@ -155,7 +155,7 @@ namespace Gibson
 
         const auto before = ParseGenStatusReply(idle);
         ASSERT_TRUE(before);
-        EXPECT_EQ(before->json, "{\"running\":false,\"slots\":{\"jobs\":{\"limit\":1,\"running\":0,\"free\":1},\"resources\":{},\"default\":\"cpu\",\"queued\":0}}");
+        EXPECT_EQ(before->json, "{\"running\":false,\"slots\":{\"jobs\":{\"limit\":1,\"running\":0,\"free\":1},\"resources\":{},\"default\":\"cpu\",\"queued\":0,\"capabilities\":{}}}");
         EXPECT_EQ(before->text, "Idle");
         const auto status = ParseGenStatusReply(during);
         ASSERT_TRUE(status) << (during.empty() ? "" : during[0]);
@@ -784,5 +784,167 @@ namespace Gibson
         EXPECT_EQ(seen[2].size(), 4u);
         EXPECT_EQ(seen[3], (Fields{"GEN", HexEncode("render"), HexEncode("{}"), "0", "cpu,gpu"}));
         EXPECT_EQ(seen[4].size(), 4u);
+    }
+
+    // ---- Capabilities ([gen-capabilities]) ----
+
+    TEST(Service, AJobRequiringWhatTheComputerDoesNotOfferIsRefusedAtOnce)
+    {
+        const auto base = Generator(2, std::map<std::string, int>{});
+        PairedPair pair([&](ShareSettings& settings, TestSupport::TempDir& home) {
+            base(settings, home);
+            settings.genLimits.capabilities = {{"blender", "Blender 5.3"}, {"strata-vision", "openai:q@http://{host}:8080/v1"}};
+        });
+        ASSERT_TRUE(pair.Pair());
+        const std::string refusal = "That computer does not offer comfyui-qwen-image; it offers: blender, strata-vision.";
+
+        // Attached, by <requires> or by the spec's "requires": refused before anything runs.
+        GenOutcome attached;
+        ASSERT_TRUE(OnConnection(pair.a, pair.b, [&](Channel& channel) {
+            GenRequest request{"image", "{}", 0};
+            request.required = {"blender", "comfyui-qwen-image"};
+            attached = GenJob(channel).Run(request, {}, pair.a.home / "out", {});
+        }));
+        EXPECT_FALSE(attached.done);
+        EXPECT_EQ(attached.error, refusal);
+        const JobResult inSpec = RunJob(pair, "{\"requires\":[\"comfyui-qwen-image\"]}");
+        EXPECT_FALSE(inSpec.outcome.done);
+        EXPECT_EQ(inSpec.outcome.error, refusal);
+        EXPECT_FALSE(g_file_test((pair.b.home / "last-job").c_str(), G_FILE_TEST_EXISTS));
+        EXPECT_TRUE(pair.b.generating.empty());
+
+        // Detached: refused too, not kept waiting.
+        GenStartOutcome started;
+        ASSERT_TRUE(OnConnection(pair.a, pair.b, [&](Channel& channel) {
+            GenRequest request{"image", "{}", 0, {"gpu"}};
+            request.required = {"comfyui-qwen-image"};
+            started = GenJob(channel).Start(request, {});
+        }));
+        EXPECT_FALSE(started.ok);
+        EXPECT_EQ(started.error, refusal);
+        EXPECT_EQ(ListJobs(pair.a, pair.b).json.find("\"id\""), std::string::npos);
+
+        // What it offers runs, beside a need; the requirement takes no slot.
+        GenStartOutcome render;
+        ASSERT_TRUE(OnConnection(pair.a, pair.b, [&](Channel& channel) {
+            GenRequest request{"render", "{\"hold\":\"r1\"}", 0, {"gpu"}};
+            request.required = {"blender"};
+            render = GenJob(channel).Start(request, {});
+        }));
+        ASSERT_TRUE(render.ok) << render.error;
+        ASSERT_TRUE(Holding(pair.b, "r1"));
+        EXPECT_EQ(Contents(pair.b.home / "slots-r1"), "gpu gpu:0\n");
+        Release(pair.b, "r1");
+        ASSERT_TRUE(WaitForState(pair.a, pair.b, render.id, "done"));
+
+        // Status and caps say what it offers, under the slots.
+        const std::string offered = "\"capabilities\":{\"blender\":\"Blender 5.3\",\"strata-vision\":\"openai:q@http://{host}:8080/v1\"}}";
+        EXPECT_NE(Status(pair.a, pair.b).json.find(offered), std::string::npos);
+        Fields reply;
+        ASSERT_TRUE(OnConnection(pair.a, pair.b, [&](Channel& channel) { channel.WriteFrame({"GENCAPS"}) && channel.ReadFrame(reply); }));
+        EXPECT_NE(ParseGenCapsReply(reply).value_or("").find(offered), std::string::npos);
+    }
+
+    TEST(Service, AJobThatRequiresSomethingIsNotSentWithoutItToAnOlderGibson)
+    {
+        // A Gibson from before capabilities: four or five fields; it does not know six (nor, here, the rest).
+        TestSupport::TempDir home;
+        TestSupport::InstallFakeSsh();
+        Identity server, client;
+        ASSERT_TRUE(server.LoadOrCreate(home / "server"));
+        ASSERT_TRUE(client.LoadOrCreate(home / "client"));
+        const uint16_t port = TestSupport::NextSshPort();
+        std::mutex mutex;
+        std::vector<Fields> seen;
+        Listener listener;
+        ASSERT_TRUE(listener.Start(server, [&](Channel& channel, const std::string&) {
+            Fields request;
+            while (channel.ReadFrame(request))
+            {
+                {
+                    std::lock_guard lock(mutex);
+                    seen.push_back(request);
+                }
+                channel.WriteFrame({"ERR", "unknown request"});
+            }
+        }, TestSupport::SocketFor(port)));
+        GenStartOutcome started;
+        GenOutcome ran;
+        std::atomic<bool> done{false};
+        std::thread caller([&] {
+            std::string error;
+            if (auto channel = std::unique_ptr<Channel>(Channel::Connect("127.0.0.1", port, "", client, server.Fingerprint(), error)))
+            {
+                GenRequest request{"render", "{}", 0, {"gpu"}};
+                request.required = {"blender"};
+                started = GenJob(*channel).Start(request, {});
+                home.MakeFolder("out");
+                ran = GenJob(*channel).Run(request, {}, home / "out", {});
+            }
+            done = true;
+        });
+        ASSERT_EVENTUALLY([&] { return done.load(); });
+        caller.join();
+        listener.Stop();
+        EXPECT_FALSE(started.ok);
+        EXPECT_EQ(started.error, OlderThanCapabilities);
+        EXPECT_FALSE(started.needsDropped);
+        EXPECT_FALSE(ran.done);
+        EXPECT_EQ(ran.error, OlderThanCapabilities);
+        // Asked once each, never again without what it requires.
+        std::lock_guard lock(mutex);
+        ASSERT_EQ(seen.size(), 2u);
+        EXPECT_EQ(seen[0], (Fields{"GENSTART", HexEncode("render"), HexEncode("{}"), "0", "gpu", "blender"}));
+        EXPECT_EQ(seen[1][0], "GEN");
+    }
+
+    TEST(Service, ChangedCapabilitiesCountAtOnceWithoutARestart)
+    {
+        // As gibson.conf says them now (Config::GenCapabilitiesReader in Gibson): changed while it runs.
+        auto offered = std::make_shared<std::pair<std::mutex, GenCapabilities>>();
+        offered->second = {{"blender", "Blender 5.3"}};
+        const auto base = Generator(2, std::map<std::string, int>{});
+        PairedPair pair([&](ShareSettings& settings, TestSupport::TempDir& home) {
+            base(settings, home);
+            // What it was started with; the reader wins.
+            settings.genLimits.capabilities = {{"stale", "read at start"}};
+            settings.genCapabilities = [offered] {
+                std::lock_guard lock(offered->first);
+                return offered->second;
+            };
+        });
+        ASSERT_TRUE(pair.Pair());
+        const auto start = [&](const std::vector<std::string>& required) {
+            GenStartOutcome outcome;
+            EXPECT_TRUE(OnConnection(pair.a, pair.b, [&](Channel& channel) {
+                GenRequest request{"job", "{}", 0};
+                request.required = required;
+                outcome = GenJob(channel).Start(request, {});
+            }));
+            return outcome;
+        };
+        EXPECT_NE(Status(pair.a, pair.b).json.find("\"capabilities\":{\"blender\":\"Blender 5.3\"}"), std::string::npos);
+        EXPECT_EQ(start({"comfyui-qwen-image"}).error, "That computer does not offer comfyui-qwen-image; it offers: blender.");
+
+        {
+            std::lock_guard lock(offered->first);
+            offered->second = {{"comfyui-qwen-image", "ComfyUI 0.44"}};
+        }
+        // Status, caps and jobs all see the new set at once.
+        EXPECT_NE(Status(pair.a, pair.b).json.find("\"capabilities\":{\"comfyui-qwen-image\":\"ComfyUI 0.44\"}"), std::string::npos);
+        Fields reply;
+        ASSERT_TRUE(OnConnection(pair.a, pair.b, [&](Channel& channel) { channel.WriteFrame({"GENCAPS"}) && channel.ReadFrame(reply); }));
+        EXPECT_NE(ParseGenCapsReply(reply).value_or("").find("\"capabilities\":{\"comfyui-qwen-image\":\"ComfyUI 0.44\"}"), std::string::npos);
+        const GenStartOutcome comfy = start({"comfyui-qwen-image"});
+        EXPECT_TRUE(comfy.ok) << comfy.error;
+        EXPECT_EQ(start({"blender"}).error, "That computer does not offer blender; it offers: comfyui-qwen-image.");
+        GenOutcome attached;
+        ASSERT_TRUE(OnConnection(pair.a, pair.b, [&](Channel& channel) {
+            GenRequest request{"image", "{}", 0};
+            request.required = {"blender"};
+            attached = GenJob(channel).Run(request, {}, pair.a.home / "out", {});
+        }));
+        EXPECT_EQ(attached.error, "That computer does not offer blender; it offers: comfyui-qwen-image.");
+        ASSERT_TRUE(WaitForState(pair.a, pair.b, comfy.id, "done"));
     }
 }

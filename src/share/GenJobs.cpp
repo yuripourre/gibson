@@ -873,10 +873,22 @@ namespace Gibson
         m_changed.notify_all();
     }
 
+    GenLimits GenJobs::Limits() const
+    {
+        GenLimits limits = m_settings.limits;
+        if (m_settings.capabilities)
+        {
+            limits.capabilities = m_settings.capabilities();
+        }
+        return limits;
+    }
+
     std::string GenJobs::SlotsJson() const
     {
+        // Read before the lock: it may read gibson.conf.
+        const GenLimits limits = Limits();
         std::lock_guard lock(m_mutex);
-        return GenSlotsJson(m_settings.limits, Held(), LineNeeds());
+        return GenSlotsJson(limits, Held(), LineNeeds());
     }
 
     std::string GenJobs::SlotsText() const

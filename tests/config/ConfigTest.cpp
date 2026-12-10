@@ -4,6 +4,8 @@
 
 #include <gtest/gtest.h>
 
+#include <unistd.h>
+
 namespace Gibson
 {
     namespace
@@ -318,5 +320,62 @@ namespace Gibson
         EXPECT_EQ(odd.genJobs, 1);
         EXPECT_EQ(odd.genResources, (std::map<std::string, int>{{"vram-24g", 2}}));
         EXPECT_EQ(Config::Parse("[gibson]\ngen-jobs=500\n", Defaults(), "/h").genJobs, 64);
+    }
+
+    TEST(Config, CapabilitiesAreReadAgainWhenGibsonConfChanges)
+    {
+        using Capabilities = std::map<std::string, std::string>;
+        TestSupport::TempDir home;
+        const std::string path = home / "gibson.conf";
+        const auto capabilities = Config::GenCapabilitiesReader(path);
+        // No file yet: nothing offered.
+        EXPECT_TRUE(capabilities().empty());
+        home.MakeFile("gibson.conf", "[gibson]\ngenerate=true\n[gen-capabilities]\nBlender = Blender 5.3\n");
+        EXPECT_EQ(capabilities(), (Capabilities{{"blender", "Blender 5.3"}}));
+        EXPECT_EQ(capabilities(), (Capabilities{{"blender", "Blender 5.3"}}));
+        // A job on this computer rewrites it: the next call has the new set, by the same rules.
+        home.MakeFile("gibson.conf", "[gibson]\ngenerate=true\n[gen-capabilities]\ncomfyui-qwen-image = ComfyUI 0.44  \nbad/name = x\nlong = " +
+                                         std::string(300, 'b') + "\n");
+        const Capabilities now = capabilities();
+        ASSERT_EQ(now.size(), 2u);
+        EXPECT_EQ(now.at("comfyui-qwen-image"), "ComfyUI 0.44");
+        EXPECT_EQ(now.at("long").size(), 256u);
+        // Half written: what it offered stays until the file reads again.
+        home.MakeFile("gibson.conf", "[gen-capabilities\nblender = Blender");
+        EXPECT_EQ(capabilities(), now);
+        home.MakeFile("gibson.conf", "[gen-capabilities]\n");
+        EXPECT_TRUE(capabilities().empty());
+        // Gone: nothing offered.
+        home.MakeFile("gibson.conf", "[gen-capabilities]\nblender = Blender 5.3\n");
+        EXPECT_EQ(capabilities().size(), 1u);
+        unlink(path.c_str());
+        EXPECT_TRUE(capabilities().empty());
+    }
+
+    TEST(Config, CapabilitiesSayWhatThisComputerOffersAJob)
+    {
+        EXPECT_TRUE(Config::Parse("", Defaults(), "/h").genCapabilities.empty());
+        const Config set = Config::Parse("[gen-capabilities]\n"
+                                         "comfyui-qwen-image = ComfyUI 0.44, Qwen-Image 2.1 int8, http://127.0.0.1:8188\n"
+                                         "Hunyuan3D-Paint = Hunyuan3D-2 shape and paint (CUDA), state clay-i23d\n"
+                                         "strata-vision = openai:qwen36-35b-a3b@http://{host}:8080/v1\n"
+                                         "blender = Blender 5.3; C:\\Blender\\5.3   \n"
+                                         "plain =\n",
+            Defaults(), "/h");
+        // Names folded; the text as written (no escapes read, no list split on ";"), trimmed.
+        EXPECT_EQ(set.genCapabilities, (std::map<std::string, std::string>{
+                                            {"blender", "Blender 5.3; C:\\Blender\\5.3"},
+                                            {"comfyui-qwen-image", "ComfyUI 0.44, Qwen-Image 2.1 int8, http://127.0.0.1:8188"},
+                                            {"hunyuan3d-paint", "Hunyuan3D-2 shape and paint (CUDA), state clay-i23d"},
+                                            {"plain", ""},
+                                            {"strata-vision", "openai:qwen36-35b-a3b@http://{host}:8080/v1"},
+                                        }));
+        // Bad names are left out; a long text is cut at a character boundary.
+        const std::string longText = std::string(255, 'a') + "\xc3\xa9" + "tail";
+        const Config odd = Config::Parse("[gen-capabilities]\nbad/name = x\n-dash = x\n" + std::string(33, 'n') + " = x\nlong = " + longText + "\n",
+            Defaults(), "/h");
+        ASSERT_EQ(odd.genCapabilities.size(), 1u);
+        EXPECT_EQ(odd.genCapabilities.at("long"), std::string(255, 'a'));
+        EXPECT_EQ(Config::Parse("[gen-capabilities]\nlong = " + std::string(300, 'b') + "\n", Defaults(), "/h").genCapabilities.at("long").size(), 256u);
     }
 }

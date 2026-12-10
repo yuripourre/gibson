@@ -7,11 +7,13 @@
     gibson-run --peer Hunyuan --detach -c 'python3 inputs/train.py' --input train.py --state lifter --needs gpu
     gibson-run --peer Hunyuan --attach k3x9a0b2c4d1 --out results/
     gibson-run --peer auto --needs gpu -c 'python3 inputs/train.py' --input train.py
+    gibson-run --peer auto --requires blender -c 'blender -b inputs/scene.blend -a' --input scene.blend
     gibson-run --peer chubby --wait --needs gpu -c 'python3 inputs/train.py' --input train.py --out results/
 
 Options:
   --peer NAME         the computer (name or the start of its fingerprint; `gibson-gen peers` lists them), or auto:
-                      the paired computer with room for the job now (else the shortest line), said on stderr
+                      the paired computer that offers all the job requires, with room for it now (else the shortest
+                      line), said on stderr
   -- ARGV...          the command, run as is in the job folder
   -c TEXT             a bash script instead (`bash -lc`: PATH, conda, nvm as in a terminal there)
   --script FILE       a bash script from a file instead
@@ -21,6 +23,9 @@ Options:
   --needs NAME        what the job takes there, one slot of each (repeatable: --needs gpu --needs cpu); a computer
                       with gen-jobs above 1 runs jobs side by side while their needs fit its [gen-resources]; a job
                       that names nothing needs cpu
+  --requires NAME     a capability the computer must offer ([gen-capabilities] in its gibson.conf; repeatable): it
+                      takes no slot, and a computer that does not offer it refuses the job (exit 70);
+                      `gibson-gen offers` lists who offers what
   --out DIR           where out/ comes back (default ./gibson-out/<label>)
   --label TEXT        shown in the other computer's notification (default: the command)
   --detach            send it as a detached job and return at once, printing its id: it runs there even when this
@@ -93,6 +98,7 @@ def main(argv: list[str]) -> int:
     peer = label = state = script = out = None
     inputs: list[str] = []
     needs: list[str] = []
+    required: list[str] = []
     env: dict[str, str] = {}
     command: list[str] | None = None
     detach = wait = False
@@ -132,12 +138,16 @@ def main(argv: list[str]) -> int:
             env[name] = val
         elif arg == "--state":
             state = value
-        elif arg == "--needs":
+        elif arg in ("--needs", "--requires"):
+            names = needs if arg == "--needs" else required
+            what = "resource" if arg == "--needs" else "capability"
             for name in re.split(r"[,\s]+", value.strip().lower()):
                 if not re.match(r"^[a-z0-9][a-z0-9._-]{0,31}$", name):
-                    return fail(f"--needs {value}: resource names are 1-32 of a-z, 0-9, dot, dash, underscore")
-                if name not in needs:
-                    needs.append(name)
+                    return fail(f"{arg} {value}: {what} names are 1-32 of a-z, 0-9, dot, dash, underscore")
+                if name not in names:
+                    names.append(name)
+            if len(names) > 8:
+                return fail(f"{arg}: 8 {what} names at most")
         elif arg == "--out":
             out = value
         elif arg == "--label":
@@ -152,7 +162,8 @@ def main(argv: list[str]) -> int:
         return fail("--peer is required (gibson-gen peers lists them)")
     existing = attach_id or fetch_id
     if existing:
-        if attach_id and fetch_id or detach or wait or command is not None or script is not None or inputs or env or state or label or needs:
+        job_options = command is not None or script is not None or inputs or env or state or label or needs or required
+        if attach_id and fetch_id or detach or wait or job_options:
             return fail("--attach and --fetch take a job's id, --peer and --out only")
         if not re.match(r"^[0-9a-z]{8,32}$", existing):
             return fail(f"{existing} is not a job id (gibson-gen jobs --peer {peer} lists them)")
@@ -174,6 +185,9 @@ def main(argv: list[str]) -> int:
     if needs:
         # Gibson reads it (an older Gibson ignores it and runs one job at a time).
         spec["needs"] = sorted(needs)
+    if required:
+        # Gibson refuses the job where one is not offered; gibson-gen reads it to pick and check the computer.
+        spec["requires"] = sorted(required)
     slug = re.sub(r"[^A-Za-z0-9._-]+", "-", label).strip("-")[:40] or "job"
     out_dir = Path(out or Path("gibson-out") / f"{slug}-{time.strftime('%Y%m%d-%H%M%S')}")
     with tempfile.TemporaryDirectory(prefix="gibson-run-") as tmp:

@@ -86,6 +86,9 @@ namespace Gibson
         std::string genFolder;
         // What may run at once (gen-jobs, [gen-resources]; GenSlots.h).
         GenLimits genLimits;
+        // What this computer offers, read again each time it is wanted ([gen-capabilities];
+        // GenSettings::capabilities); empty: genLimits.capabilities.
+        std::function<GenCapabilities()> genCapabilities;
         // Where detached jobs are kept until fetched (~/.cache/gibson/jobs); empty: no detached jobs.
         std::string genJobsFolder;
         // The socket programs of this user ask for the paired computers on

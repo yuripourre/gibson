@@ -128,6 +128,8 @@ namespace Gibson
         m_settings.genTimeoutSeconds = m_config.genTimeout;
         m_settings.genLimits.jobs = m_config.genJobs;
         m_settings.genLimits.resources = m_config.genResources;
+        m_settings.genLimits.capabilities = m_config.genCapabilities;
+        m_settings.genCapabilities = Config::GenCapabilitiesReader();
         m_settings.hosts = [] { return Config::LoadHosts(); };
         m_settings.sshPort = static_cast<uint16_t>(m_config.sshPort);
 

@@ -182,6 +182,29 @@ class GibsonRunTest(unittest.TestCase):
             self.assertEqual(bad.returncode, 64)
             self.assertIn("resource names", bad.stderr)
 
+    def test_requirements_go_into_the_spec_apart_from_needs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            env = self.fake_gen(root)
+            done = subprocess.run(
+                [sys.executable, str(SCRIPTS / "gibson-run"), "--peer", "auto", "--detach", "--requires", "Blender",
+                 "--requires", "comfyui-qwen-image,blender", "--needs", "gpu", "--", "blender", "-b"],
+                capture_output=True, text=True, env=env,
+            )
+            self.assertEqual(done.returncode, 0, done.stderr)
+            spec = json.loads((root / "sent-spec.json").read_text())
+            self.assertEqual(spec["requires"], ["blender", "comfyui-qwen-image"])
+            self.assertEqual(spec["needs"], ["gpu"])
+            bad = subprocess.run([sys.executable, str(SCRIPTS / "gibson-run"), "--peer", "x", "--requires", "a b/c", "--", "true"],
+                                 capture_output=True, text=True, env=env)
+            self.assertEqual(bad.returncode, 64)
+            self.assertIn("capability names", bad.stderr)
+            many = [arg for i in range(9) for arg in ("--requires", f"c{i}")]
+            self.assertEqual(subprocess.run([sys.executable, str(SCRIPTS / "gibson-run"), "--peer", "x", *many, "--", "true"],
+                                            capture_output=True, text=True, env=env).returncode, 64)
+            self.assertEqual(subprocess.run([sys.executable, str(SCRIPTS / "gibson-run"), "--peer", "x", "--fetch", "k3x9a0b2c4d1",
+                                             "--requires", "blender"], capture_output=True, text=True, env=env).returncode, 64)
+
     def test_attach_follows_then_fetches_and_fetch_only_fetches(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

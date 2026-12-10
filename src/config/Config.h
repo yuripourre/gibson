@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include <map>
 #include <optional>
 #include <string>
@@ -51,6 +52,11 @@ namespace Gibson
     //   [gen-resources]            slots per resource a job may need (`--needs gpu`); a job
     //   gpu=1                      that names none needs `cpu`; one not listed is bounded only
     //   cpu=2                      by gen-jobs; 0 refuses the jobs that need it
+    //
+    //   [gen-capabilities]         what this computer offers a job (`--requires blender`), and
+    //   blender=Blender 5.3        what and which version: names as for resources, the text
+    //                              free (at most 256 bytes); a job requiring one not listed is refused;
+    //                              read again while Gibson runs, when the file changed (GenCapabilitiesReader)
     //
     //   [icons]
     //   claude=~/.local/share/gibson/icons/claude.svg   a picture for a command or an app
@@ -107,12 +113,21 @@ namespace Gibson
         // resource they may need ([gen-resources]; names folded to lower case).
         int genJobs{1};
         std::map<std::string, int> genResources;
+        // What jobs may require here ([gen-capabilities]; names folded to lower
+        // case), each with what it is: "ComfyUI 0.44, Qwen-Image 2.1 int8".
+        std::map<std::string, std::string> genCapabilities;
         // A picture for a command name or a desktop id that has none of its own.
         std::map<std::string, std::string> icons;
 
         static Config Load();
         // Only hosts=, read again each time (cheap: the share service asks every round).
         static std::vector<std::string> LoadHosts();
+        // Only [gen-capabilities], as a reader to call each time they are wanted: it
+        // reads gibson.conf (`path`, or the user's) again and parses it only when its
+        // text changed, so a running Gibson offers what the file says now and warns
+        // of a bad entry once per change. Thread-safe.
+        static std::function<std::map<std::string, std::string>()> GenCapabilitiesReader();
+        static std::function<std::map<std::string, std::string>()> GenCapabilitiesReader(std::string path);
         // "a, b;c  d" as its entries, trimmed, each once.
         static std::vector<std::string> ParseHosts(const std::string& text);
         // gibson.conf's text with hosts= set to `hosts` (removed when empty), the rest kept.

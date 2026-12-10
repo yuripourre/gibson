@@ -23,6 +23,13 @@
 // job is offered first. The cost: a slot an older job has claimed may stay
 // empty while that job waits for something else (a GPU+CPU job waiting for
 // the GPU keeps one CPU slot back from the CPU jobs behind it).
+//
+// What a computer offers is another matter: its capabilities ([gen-capabilities]
+// in gibson.conf, `name = what and which version`), such as a ComfyUI with a
+// model or a Blender. A job may require some (`--requires comfyui-qwen-image`,
+// repeatable, or `"requires"` in its spec.json, as with needs): it takes no
+// slot for them, it is only refused where one is not offered. Capability names
+// follow the resource rules.
 
 #include <map>
 #include <optional>
@@ -40,6 +47,10 @@ namespace Gibson
     // At most this many jobs at once, whatever gen-jobs says, and resources listed.
     inline constexpr int MaxGenJobsAtOnce = 64;
     inline constexpr size_t MaxGenResources = 16;
+    // Capabilities a computer offers, a job requires, and how long each one's text may be.
+    inline constexpr size_t MaxGenCapabilities = 32;
+    inline constexpr size_t MaxGenRequires = 8;
+    inline constexpr size_t MaxGenCapabilityTextBytes = 256;
 
     // A resource's name: 1-32 of [a-z0-9._-], starting with a letter or digit.
     bool ValidGenResource(std::string_view name);
@@ -56,16 +67,23 @@ namespace Gibson
     // strings. Empty when it has none (or the spec is not a JSON object: that is
     // the worker's business); nullopt and why when "needs" is there but bad.
     std::optional<std::vector<std::string>> GenSpecNeeds(std::string_view spec, std::string& error);
+    // The same for its top-level "requires" (capabilities, at most MaxGenRequires).
+    std::optional<std::vector<std::string>> GenSpecRequires(std::string_view spec, std::string& error);
     // spec.json's top-level "worker", when it is a worker name; empty otherwise.
     std::string GenSpecWorker(std::string_view spec);
 
-    // What runs here at once.
+    // What a computer offers: capability name to what it is ("Blender 5.3").
+    using GenCapabilities = std::map<std::string, std::string>;
+
+    // What runs here at once, and what it offers.
     struct GenLimits
     {
         // Jobs at once, attached and detached together (gen-jobs; at least 1).
         int jobs{1};
         // Slots per resource ([gen-resources]); a resource not listed: only `jobs` bounds it.
         std::map<std::string, int> resources;
+        // [gen-capabilities]: what a job may require here.
+        GenCapabilities capabilities;
 
         // Its limit; nullopt: none set.
         std::optional<int> LimitOf(const std::string& resource) const;
@@ -73,6 +91,15 @@ namespace Gibson
     };
     // Why a job needing `needs` can never run here (a resource set to 0); empty when it can.
     std::string GenNeedsRefusal(const GenLimits& limits, const std::vector<std::string>& needs);
+
+    // Why a job requiring `required` cannot run on `who` ("That computer"), which
+    // offers `offered`: "That computer does not offer blender; it offers: comfyui,
+    // strata-vision." Empty when it offers them all.
+    std::string GenRequiresRefusal(const GenCapabilities& offered, const std::vector<std::string>& required, const std::string& who = "That computer");
+    // "blender, comfyui-qwen-image", or "nothing".
+    std::string GenCapabilityNames(const GenCapabilities& offered);
+    // {"blender":"Blender 5.3",...}, each text made safe to show and cut to MaxGenCapabilityTextBytes.
+    std::string GenCapabilitiesJson(const GenCapabilities& offered);
 
     // The slots a running job holds: per resource it needs, which one (0, 1...).
     using GenSlotMap = std::map<std::string, int>;
@@ -101,7 +128,8 @@ namespace Gibson
 
     // What is taken and free here now, as GENCAPS and GENSTATUS put it under
     // "slots": {"jobs":{"limit","running","free"},"resources":{"<name>":{"limit"
-    // (null: none set),"used","free" (null: no limit)}},"default":"cpu","queued"}.
+    // (null: none set),"used","free" (null: no limit)}},"default":"cpu","queued",
+    // "capabilities":{"<name>":"<text>"}} ({} when it offers none; an older Gibson leaves it out).
     // "free" is what a job sent now could take: the slots the waiting jobs claim are not free.
     std::string GenSlotsJson(const GenLimits& limits, const std::vector<GenSlotMap>& running, const std::vector<std::vector<std::string>>& line);
     // The same for people: "2 of 3 jobs · cpu 1 of 2 · gpu 1 of 1".

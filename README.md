@@ -591,6 +591,7 @@ computer's, and runs what you send it:
 
 ```sh
 gibson-run --peer auto --needs gpu -c 'python3 inputs/train.py' --input train.py   # wherever a GPU is free now
+gibson-run --peer auto --requires blender -c 'blender -b inputs/s.blend -a' --input s.blend   # wherever Blender is
 gibson-run --peer 'gibson on vps1' -- nproc
 gibson-exec --peer 'gibson on vps1'                                                 # a shell there
 ```
@@ -598,7 +599,10 @@ gibson-exec --peer 'gibson on vps1'                                             
 `--peer auto` (gibson-run, and `gibson-gen run` and `start`) asks every paired
 computer online how busy it is and sends the job where it starts now, the one
 with the most room left first, or else to the shortest line, and says which on
-stderr. A computer that allows none of what the job needs (`gpu=0`) never gets it.
+stderr. Only computers that offer every capability the job requires
+(`--requires`, see Capabilities under Other computers) are asked to take it; a
+computer that allows none of what the job needs (`gpu=0`) never gets it. When
+none online offers what it requires, it exits 70 and says what each one offers.
 
 A computer added by address is reached by your computer, not found by
 beacons: every 30 seconds Gibson logs in to each `hosts=` entry (`host`,
@@ -633,9 +637,10 @@ running here with sharing on: it is how `gibson-gen` finds the others.
 
 ```sh
 gibson-gen peers [--json]                 # paired computers: name, fingerprint, online, address and port
+gibson-gen offers [--json]                # those online: address, capabilities and free slots now
 gibson-gen caps --peer studio             # what the worker there can make, as JSON
 gibson-gen status --peer studio [--json]  # what its jobs are doing: progress, time left, last lines
-gibson-gen run --peer studio --spec spec.json --input key.png --out out/ [--label fire-wall-clip] [--needs gpu]
+gibson-gen run --peer studio --spec spec.json --input key.png --out out/ [--label fire-wall-clip] [--needs gpu] [--requires blender]
 ```
 
 `--peer` is a computer's name (or just its user, `yuri` for "Yuri on fedora") or the start of its fingerprint. `run` prints the
@@ -650,7 +655,7 @@ restarting (an update, a crash), and its files wait there until you come for
 them.
 
 ```sh
-gibson-gen start --peer studio --spec spec.json [--input key.png]... [--label text] [--needs gpu]...  # prints the job's id
+gibson-gen start --peer studio --spec spec.json [--input key.png]... [--label text] [--needs gpu]... [--requires blender]...  # prints the job's id
 gibson-gen jobs --peer studio [--json]                     # its detached jobs: waiting, running, ended
 gibson-gen attach --peer studio <id> [--from N]            # its log from line N, live until it ends
 gibson-gen fetch --peer studio <id> --out out/ [--keep]    # its files; removes it there unless --keep
@@ -663,8 +668,11 @@ computers), a detached job waits in line; `start` says where it went
 ("queued, 2nd in line"). An attached `run` never waits: it is refused with
 "Busy with another job." when it would have to. `--needs gpu` (repeatable:
 `--needs gpu --needs cpu`) says what the job takes there; a job that names
-nothing needs `cpu`. `caps` and `status --json` show that computer's limits
-and what is free now under `"slots"`, to pick a computer by. `attach` and `fetch` exit with the job's exit code (70
+nothing needs `cpu`. `--requires blender` (repeatable, or `"requires"` in the
+spec) says what that computer must offer (see Capabilities under Other
+computers); `gibson-gen` asks before sending and refuses, exit 70, when it does
+not. `caps` and `status --json` show that computer's limits, what is free now
+and what it offers under `"slots"`, to pick a computer by. `attach` and `fetch` exit with the job's exit code (70
 when it failed or was cancelled, with why); Ctrl+C in `attach` only stops
 following, and it tells the `--from` to pick up at. Nothing is swept by age:
 a job stays until it is fetched or removed (at most 100 are kept). Any paired
@@ -1049,6 +1057,46 @@ else needs setting up: each one appears as a smaller station pad in front of the
   A computer with an older Gibson runs one job at a time and ignores what jobs
   need, and the newer ones see it that way.
 
+  **Capabilities.** What a computer *offers* a job is said apart from its
+  slots: a ComfyUI with a model, a Hunyuan3D paint, a vision server, a Blender.
+  List them in its `gibson.conf`, one name each with what it is and which
+  version, or a route for a program to use (`{host}` is left as it is, for
+  that program to fill in with the computer's address):
+
+  ```ini
+  [gen-capabilities]
+  comfyui-qwen-image = ComfyUI 0.44, Qwen-Image 2.1 int8, http://127.0.0.1:8188
+  hunyuan3d-paint = Hunyuan3D-2 shape and paint (CUDA), state clay-i23d
+  strata-vision = openai:qwen36-35b-a3b@http://{host}:8080/v1
+  blender = Blender 5.3
+  ```
+
+  Names follow the resource rules (1-32 of a-z, 0-9, dot, dash, underscore,
+  case folded; a bad one is ignored with a warning); the text is yours, read
+  as written, at most 256 bytes. A job says what it requires with
+  `gibson-gen run|start --requires comfyui-qwen-image`, `gibson-run --requires
+  ...` (repeatable) or `"requires": "blender"` / `["a", "b"]` in its
+  `spec.json` (they add up; 8 at most). Unlike `--needs`, a requirement takes
+  no slot: a job may give both (`--requires comfyui-qwen-image --needs gpu`).
+  A computer refuses a job that requires something it does not offer, at once
+  and whoever sent it ("That computer does not offer comfyui-qwen-image; it
+  offers: blender, strata-vision.", exit 70); `gibson-gen` asks first and does
+  not send it. `--peer auto` picks only among the computers online that offer
+  all of it, the idlest first as usual. `gibson-gen offers [--json]` shows, in
+  one call, every paired computer online with its address, what it offers and
+  its free slots now (the same questions `--peer auto` asks), which is what a
+  program reads to fill in `{host}` or pick an idle server. They also show
+  under `"slots"` in `caps` and `status --json` (`"capabilities": {}` when it
+  offers none). A computer with an older Gibson reports no capabilities and
+  never gets a job that requires one; it takes the others as before.
+  Unlike the rest of `gibson.conf`, the list needs no restart: Gibson reads the
+  file again each time a job, `status` or `caps` asks what it offers (it parses
+  it only when its text changed), so the next question after an edit sees the
+  new set. A job on that computer can update it itself (`gibson-run --peer
+  studio -c 'python3 detect_caps.py'` rewriting its `[gen-capabilities]`), and
+  `offers` shows the result at once. A file caught half written keeps the
+  last set until it reads again; a bad entry is warned of once per change.
+
   **Progress.** A worker reports progress with stderr lines
   `PROGRESS <0..1> <message>`, for example `PROGRESS 0.42 step 25000/60000`.
   The computer running the job keeps the latest one and its last 20 log lines:
@@ -1292,6 +1340,9 @@ gen-jobs=1                       # jobs at once, attached and detached together 
 [gen-resources]                  # slots per resource a job may need (--needs); none listed: only gen-jobs bounds them
 gpu=1
 cpu=2                            # a job that names nothing needs cpu; 0 refuses the jobs that need it
+
+[gen-capabilities]               # what this computer offers a job (--requires); see Capabilities
+blender=Blender 5.3              # a name, and what it is and which version (at most 256 bytes)
 ```
 
 `world.ini` is plain text, one `[object N]` group per object (type, name,

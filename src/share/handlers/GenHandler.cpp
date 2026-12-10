@@ -613,6 +613,22 @@ namespace Gibson
         {
             return std::nullopt;
         }
+        const std::optional<std::vector<std::string>> requiredInSpec = GenSpecRequires(request.spec, error);
+        if (!requiredInSpec)
+        {
+            return std::nullopt;
+        }
+        const std::vector<std::string> required = MergeGenNeeds(request.required, *requiredInSpec);
+        if (required.size() > MaxGenRequires)
+        {
+            error = "A job may require " + std::to_string(MaxGenRequires) + " capabilities at most.";
+            return std::nullopt;
+        }
+        error = GenRequiresRefusal(limits.capabilities, required);
+        if (!error.empty())
+        {
+            return std::nullopt;
+        }
         const std::vector<std::string> needs = GenNeedsOrDefault(MergeGenNeeds(request.needs, *inSpec));
         if (needs.size() > MaxGenNeeds)
         {
@@ -679,7 +695,8 @@ namespace Gibson
             channel.WriteFrame({"ERR", error});
             return BulkNext::Continue;
         }
-        const std::optional<std::vector<std::string>> needs = GenJobNeeds(*parsed, settings.limits, error);
+        // With what this computer offers now.
+        const std::optional<std::vector<std::string>> needs = GenJobNeeds(*parsed, session.services.jobs.Limits(), error);
         if (!needs)
         {
             channel.WriteFrame({"ERR", error});

@@ -53,7 +53,8 @@ namespace Gibson
               [this](const GenJobRef& job, const std::string& outcome) { OnGenEnded(job, outcome); },
               [this](const GenJobRef& job, const GenProgress& progress) { OnGenProgress(job, progress); },
               [this](const GenJobRef& job, const std::string& worker) { OnGenWorker(job, worker); },
-              [this](std::vector<GenQueuedJob> line) { OnGenQueue(std::move(line)); }, std::make_shared<GenBoard>(), &m_exec.enabled}
+              [this](std::vector<GenQueuedJob> line) { OnGenQueue(std::move(line)); }, std::make_shared<GenBoard>(), &m_exec.enabled,
+              m_settings.genCapabilities}
         , m_jobs{m_gen, m_settings.genJobsFolder}
         , m_client{m_identity, m_channels, [this](const std::string& fingerprint) { return m_book.UserOf(fingerprint); }}
         , m_book{m_settings.peersFile}

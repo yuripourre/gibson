@@ -27,6 +27,15 @@
 // (that computer runs one job at a time anyway). GENCAPS's caps get the
 // computer's "slots" (GenSlotsJson) added to the worker's JSON object.
 //
+// A job may also require capabilities the computer offers ([gen-capabilities];
+// GenSlots.h): GEN and GENSTART then take a sixth field, <requires>
+// ("blender,comfyui"), with <needs> "-" when the job names none. The server
+// adds the spec's own "requires", and refuses the job at once when it does not
+// offer one of them. A Gibson from before capabilities answers the six-field
+// request with ERR unknown request: the asking end says so and does not send it
+// again without them. gibson-gen does not send it there at all:
+// such a computer reports no "capabilities" under "slots".
+//
 // A worker reports progress with stderr lines `PROGRESS <0..1> <message>`. They
 // travel as LOG lines like any other, and the computer running the job also
 // keeps the latest one (GenJobState) for GENSTATUS, its own notification and
@@ -123,7 +132,12 @@ namespace Gibson
         int inputs{};
         // What it needs (GenSlots.h), as the asking end names it; empty: nothing named.
         std::vector<std::string> needs{};
+        // The capabilities it requires there, as the asking end names them; empty: none.
+        std::vector<std::string> required{};
     };
+    // Why a job that requires capabilities did not go to a Gibson that knows none.
+    inline constexpr const char* OlderThanCapabilities =
+        "That computer's Gibson is older and offers no capabilities, so it cannot take a job that requires one (update it first).";
 
     // A name in a job folder: one plain file name (see ValidFileName: no slash,
     // not empty, no leading dot or control characters, at most 255 bytes).
@@ -663,6 +677,10 @@ namespace Gibson
         // hears it as GIBSON_REMOTE_COMMANDS: gen-dispatch's `run` worker runs the
         // code a job carries, which is a remote command, so it runs only when this is on.
         const std::atomic<bool>* remoteCommands{};
+        // What this computer offers now ([gen-capabilities]), asked each time a
+        // job, GENSTATUS or GENCAPS wants it, so a changed gibson.conf counts at
+        // once (Config::GenCapabilitiesReader); empty: `limits.capabilities` as set.
+        std::function<GenCapabilities()> capabilities{};
     };
 
     // The environment every gen-command gets from Gibson besides the slots: GIBSON_REMOTE_COMMANDS=1 or 0.

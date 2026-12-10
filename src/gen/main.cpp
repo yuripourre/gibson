@@ -166,8 +166,104 @@ namespace
         return 0;
     }
 
-    // How long each computer gets to say how busy it is, for --peer auto.
+    // How long each computer gets to say how busy it is, for --peer auto and offers.
     constexpr int AutoAskSeconds = 6;
+
+    // Every paired computer online, and its room as its GENSTATUS says (none when
+    // it refused, generate being off there, or did not answer), sorted by name.
+    std::vector<GenOffer> AskRooms(const std::vector<ApiPeer>& peers, const Identity& identity)
+    {
+        std::vector<GenOffer> offers;
+        std::mutex mutex;
+        std::vector<std::thread> asking;
+        for (const ApiPeer& peer : peers)
+        {
+            if (!peer.online || peer.address.empty() || peer.port == 0)
+            {
+                continue;
+            }
+            asking.emplace_back([&, peer] {
+                GenOffer offer{peer, std::nullopt, {}};
+                std::string why;
+                std::unique_ptr<Channel> channel(Channel::Connect(peer.address, peer.port, peer.user, identity, peer.fingerprint, why));
+                Fields reply;
+                if (!channel)
+                {
+                    offer.why = "cannot connect: " + why;
+                }
+                else
+                {
+                    channel->SetTimeout(AutoAskSeconds);
+                    if (!channel->WriteFrame({"GENSTATUS"}) || !channel->ReadFrame(reply))
+                    {
+                        offer.why = "did not answer";
+                    }
+                    else
+                    {
+                        // Refused (generate is off there), or an older Gibson with no slots to read.
+                        const std::optional<GenStatusReply> status = ParseGenStatusReply(reply);
+                        offer.room = status ? ParseGenRoom(status->json) : std::nullopt;
+                        if (!offer.room)
+                        {
+                            offer.why = status || IsUnknownRequest(reply) ? "an older Gibson: says nothing of its slots"
+                                                                          : "takes no jobs: " + GenReplyError(reply);
+                        }
+                    }
+                }
+                std::lock_guard lock(mutex);
+                offers.push_back(std::move(offer));
+            });
+        }
+        for (std::thread& thread : asking)
+        {
+            thread.join();
+        }
+        // The same order each time, whoever answered first.
+        std::sort(offers.begin(), offers.end(), [](const GenOffer& a, const GenOffer& b) { return a.peer.name < b.peer.name; });
+        return offers;
+    }
+
+    int Offers(const GenCommandLine& line)
+    {
+        Identity identity;
+        std::string error;
+        if (!LoadIdentity(identity, error))
+        {
+            return CannotRun(error);
+        }
+        std::vector<ApiPeer> peers;
+        if (!AskPeers(ApiSocketPath(), peers, error))
+        {
+            return CannotRun(error);
+        }
+        const std::vector<GenOffer> offers = AskRooms(peers, identity);
+        if (offers.empty() && !line.json)
+        {
+            std::fputs("No paired computer is online (gibson-gen peers lists them).\n", stderr);
+            return 0;
+        }
+        const std::string text = line.json ? OffersJson(offers) : OffersText(offers);
+        std::fputs(text.c_str(), stdout);
+        return 0;
+    }
+
+    // What the job requires: --requires and the spec's "requires" together. False and why when the spec's are bad.
+    bool JobRequires(const GenCommandLine& line, const std::string& spec, std::vector<std::string>& required, std::string& error)
+    {
+        const std::optional<std::vector<std::string>> inSpec = GenSpecRequires(spec, error);
+        if (!inSpec)
+        {
+            error = line.spec + ": " + error;
+            return false;
+        }
+        required = MergeGenNeeds(line.required, *inSpec);
+        if (required.size() > MaxGenRequires)
+        {
+            error = "a job may require " + std::to_string(MaxGenRequires) + " capabilities at most";
+            return false;
+        }
+        return true;
+    }
 
     // --peer auto: the paired computer with room for this job, named in `line.peer`
     // from now on. False and why when none can take it.
@@ -184,58 +280,41 @@ namespace
             return false;
         }
         std::vector<std::string> needs = line.needs;
-        if (needs.empty() && !line.spec.empty())
+        std::vector<std::string> required = line.required;
+        if (!line.spec.empty())
         {
             g_autofree char* spec = nullptr;
             if (g_file_get_contents(line.spec.c_str(), &spec, nullptr, nullptr))
             {
-                needs = SpecNeeds(spec);
+                if (needs.empty())
+                {
+                    needs = SpecNeeds(spec);
+                }
+                if (!JobRequires(line, spec, required, error))
+                {
+                    return false;
+                }
             }
         }
         std::vector<GenCandidate> candidates;
-        std::mutex mutex;
-        std::vector<std::thread> asking;
-        for (const ApiPeer& peer : peers)
+        for (GenOffer& offer : AskRooms(peers, identity))
         {
-            if (!peer.online || peer.address.empty() || peer.port == 0)
+            if (offer.room)
             {
-                continue;
+                candidates.push_back({std::move(offer.peer), std::move(*offer.room)});
             }
-            asking.emplace_back([&, peer] {
-                std::string why;
-                std::unique_ptr<Channel> channel(Channel::Connect(peer.address, peer.port, peer.user, identity, peer.fingerprint, why));
-                if (!channel)
-                {
-                    return;
-                }
-                channel->SetTimeout(AutoAskSeconds);
-                Fields reply;
-                if (!channel->WriteFrame({"GENSTATUS"}) || !channel->ReadFrame(reply))
-                {
-                    return;
-                }
-                // Refused (generate is off there), or an older Gibson with no slots to read.
-                const std::optional<GenStatusReply> status = ParseGenStatusReply(reply);
-                const std::optional<GenRoom> room = status ? ParseGenRoom(status->json) : std::nullopt;
-                if (room)
-                {
-                    std::lock_guard lock(mutex);
-                    candidates.push_back({peer, *room});
-                }
-            });
         }
-        for (std::thread& thread : asking)
-        {
-            thread.join();
-        }
-        // The same order each time, whoever answered first.
-        std::sort(candidates.begin(), candidates.end(), [](const GenCandidate& a, const GenCandidate& b) { return a.peer.name < b.peer.name; });
         if (candidates.empty())
         {
             error = "No paired computer online takes jobs now (it needs generate=true and a gen-command; gibson-gen peers lists the computers).";
             return false;
         }
-        const int chosen = PickPeer(candidates, needs);
+        if (std::none_of(candidates.begin(), candidates.end(), [&](const GenCandidate& candidate) { return OffersAll(candidate.room, required); }))
+        {
+            error = NoOffererText(candidates, required);
+            return false;
+        }
+        const int chosen = PickPeer(candidates, needs, required);
         if (chosen < 0)
         {
             std::string wanted;
@@ -243,7 +322,8 @@ namespace
             {
                 wanted += (wanted.empty() ? "" : ", ") + need;
             }
-            error = "None of the computers online allows what this job needs (" + wanted + ").";
+            error = std::string(required.empty() ? "None of the computers online" : "None of the computers online that offer what it requires") +
+                    " allows what this job needs (" + wanted + ").";
             return false;
         }
         const GenCandidate& pick = candidates[static_cast<size_t>(chosen)];
@@ -253,6 +333,33 @@ namespace
         line.peer = named != nullptr && named->fingerprint == pick.peer.fingerprint ? pick.peer.name : pick.peer.fingerprint;
         std::fprintf(stderr, "gibson-gen: auto: %s (%s)\n", line.peer.c_str(), GenRoomText(pick.room).c_str());
         return true;
+    }
+
+    // Before a job that requires capabilities goes out on `channel`: whether that
+    // computer offers them all, by its GENSTATUS. False and why when it does not,
+    // or says nothing of capabilities (an older Gibson).
+    bool CheckOffers(Channel& channel, const std::string& name, const std::vector<std::string>& required, std::string& error)
+    {
+        if (required.empty())
+        {
+            return true;
+        }
+        Fields reply;
+        if (!channel.WriteFrame({"GENSTATUS"}) || !channel.ReadFrame(reply))
+        {
+            error = "The connection was lost.";
+            return false;
+        }
+        const std::optional<GenStatusReply> status = ParseGenStatusReply(reply);
+        if (!status && !IsUnknownRequest(reply))
+        {
+            error = GenReplyError(reply);
+            return false;
+        }
+        // An older Gibson (no GENSTATUS, or no slots in it) says nothing of capabilities.
+        const std::optional<GenRoom> room = status ? ParseGenRoom(status->json) : std::nullopt;
+        error = OffersRefusal(name, room.value_or(GenRoom{}), required);
+        return error.empty();
     }
 
     // Loads this computer's identity and connects to the peer the line names; null (and why) otherwise.
@@ -280,6 +387,7 @@ namespace
         GenRequest request;
         request.label = line.label.empty() ? DefaultGenLabel(line.spec) : line.label;
         request.needs = line.needs;
+        request.required = line.required;
         g_autofree char* spec = nullptr;
         gsize specSize = 0;
         if (!g_file_get_contents(line.spec.c_str(), &spec, &specSize, nullptr))
@@ -289,8 +397,13 @@ namespace
         request.spec.assign(spec, specSize);
         Identity identity;
         std::string error;
+        std::vector<std::string> required;
+        if (!JobRequires(line, request.spec, required, error))
+        {
+            return CannotRun(error);
+        }
         std::unique_ptr<Channel> channel = Open(line, identity, error);
-        if (!channel)
+        if (!channel || !CheckOffers(*channel, line.peer, required, error))
         {
             return CannotRun(error);
         }
@@ -521,6 +634,7 @@ namespace
         GenRequest request;
         request.label = line.label.empty() ? DefaultGenLabel(line.spec) : line.label;
         request.needs = line.needs;
+        request.required = line.required;
         g_autofree char* spec = nullptr;
         gsize specSize = 0;
         if (!g_file_get_contents(line.spec.c_str(), &spec, &specSize, nullptr))
@@ -528,6 +642,14 @@ namespace
             return finish(CannotRun("cannot read " + line.spec));
         }
         request.spec.assign(spec, specSize);
+        std::vector<std::string> required;
+        {
+            std::string why;
+            if (!JobRequires(line, request.spec, required, why))
+            {
+                return finish(CannotRun(why));
+            }
+        }
         if (g_mkdir_with_parents(line.out.c_str(), 0777) != 0 || !g_file_test(line.out.c_str(), G_FILE_TEST_IS_DIR))
         {
             return finish(CannotRun("cannot make " + line.out));
@@ -539,7 +661,7 @@ namespace
             return finish(CannotRun(error));
         }
         std::unique_ptr<Channel> channel = ConnectTo(line.peer, identity, error);
-        if (!channel)
+        if (!channel || !CheckOffers(*channel, line.peer, required, error))
         {
             return finish(CannotRun(error));
         }
@@ -620,6 +742,8 @@ int main(int argc, char** argv)
     {
     case GenCommandLine::Verb::Peers:
         return Peers(*line);
+    case GenCommandLine::Verb::Offers:
+        return Offers(*line);
     case GenCommandLine::Verb::Caps:
         return Caps(*line);
     case GenCommandLine::Verb::Status:

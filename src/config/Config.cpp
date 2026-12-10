@@ -7,15 +7,20 @@
 
 #include <algorithm>
 #include <iostream>
+#include <memory>
+#include <mutex>
 
 namespace Gibson
 {
     namespace
     {
-        // As the sharing side takes them (GenSlots.h: MaxGenJobsAtOnce, MaxGenResources, ValidGenResource).
+        // As the sharing side takes them (GenSlots.h: MaxGenJobsAtOnce, MaxGenResources, ValidGenResource,
+        // MaxGenCapabilities, MaxGenCapabilityTextBytes).
         constexpr int MaxGenJobsSetting = 64;
         constexpr size_t MaxGenResourcesSetting = 16;
         constexpr size_t MaxResourceNameBytes = 32;
+        constexpr size_t MaxGenCapabilitiesSetting = 32;
+        constexpr size_t MaxCapabilityTextBytes = 256;
 
         bool ValidResourceName(std::string_view name)
         {
@@ -24,6 +29,64 @@ namespace Gibson
                 return false;
             }
             return std::all_of(name.begin(), name.end(), [](char c) { return g_ascii_islower(c) || g_ascii_isdigit(c) || c == '.' || c == '_' || c == '-'; });
+        }
+
+        // A capability's text as it is shown: valid UTF-8, control characters as
+        // spaces, trimmed, cut at a character boundary to MaxCapabilityTextBytes.
+        std::string CapabilityText(const char* raw, bool& cut)
+        {
+            g_autofree char* valid = g_utf8_make_valid(raw, -1);
+            std::string text = valid;
+            for (char& c : text)
+            {
+                if (static_cast<unsigned char>(c) < 0x20 || c == 0x7f)
+                {
+                    c = ' ';
+                }
+            }
+            const size_t start = text.find_first_not_of(' ');
+            const size_t end = text.find_last_not_of(' ');
+            text = start == std::string::npos ? std::string() : text.substr(start, end - start + 1);
+            cut = text.size() > MaxCapabilityTextBytes;
+            if (cut)
+            {
+                const char* begin = text.c_str();
+                const char* stop = g_utf8_find_prev_char(begin, begin + MaxCapabilityTextBytes + 1);
+                text.resize(stop != nullptr ? static_cast<size_t>(stop - begin) : 0);
+            }
+            return text;
+        }
+
+        // [gen-capabilities] of a loaded key file, by the rules in Config.h; bad entries warned of on stderr.
+        std::map<std::string, std::string> GenCapabilitiesOf(GKeyFile* file)
+        {
+            std::map<std::string, std::string> capabilities;
+            // As written (no escapes read): a route like http://{host}:8080/v1 stays as it is.
+            g_auto(GStrv) capabilityKeys = g_key_file_get_keys(file, "gen-capabilities", nullptr, nullptr);
+            for (int i = 0; capabilityKeys != nullptr && capabilityKeys[i] != nullptr; ++i)
+            {
+                g_autofree char* name = g_ascii_strdown(capabilityKeys[i], -1);
+                g_autofree char* raw = g_key_file_get_value(file, "gen-capabilities", capabilityKeys[i], nullptr);
+                if (!ValidResourceName(name) || raw == nullptr)
+                {
+                    std::cerr << "gibson.conf: [gen-capabilities] " << capabilityKeys[i]
+                              << " is not a name (1-32 of a-z, 0-9, dot, dash, underscore); ignored" << std::endl;
+                    continue;
+                }
+                if (capabilities.size() >= MaxGenCapabilitiesSetting && capabilities.count(name) == 0)
+                {
+                    std::cerr << "gibson.conf: [gen-capabilities] lists more than " << MaxGenCapabilitiesSetting << "; " << capabilityKeys[i] << " ignored"
+                              << std::endl;
+                    continue;
+                }
+                bool cut = false;
+                capabilities[name] = CapabilityText(raw, cut);
+                if (cut)
+                {
+                    std::cerr << "gibson.conf: [gen-capabilities] " << capabilityKeys[i] << " is cut to " << MaxCapabilityTextBytes << " bytes" << std::endl;
+                }
+            }
+            return capabilities;
         }
 
         // The first terminal found that runs `-- argv` in a new window.
@@ -103,6 +166,49 @@ namespace Gibson
         }
         g_autofree char* hosts = g_key_file_get_string(file, "gibson", "hosts", nullptr);
         return hosts ? ParseHosts(hosts) : std::vector<std::string>{};
+    }
+
+    std::function<std::map<std::string, std::string>()> Config::GenCapabilitiesReader(std::string path)
+    {
+        struct Last
+        {
+            std::mutex mutex;
+            bool read{};
+            std::string text;
+            std::map<std::string, std::string> capabilities;
+        };
+        auto last = std::make_shared<Last>();
+        return [path = std::move(path), last] {
+            const std::string text = ReadText(path);
+            std::lock_guard lock(last->mutex);
+            if (last->read && text == last->text)
+            {
+                return last->capabilities;
+            }
+            last->read = true;
+            last->text = text;
+            g_autoptr(GKeyFile) file = g_key_file_new();
+            if (text.empty())
+            {
+                last->capabilities.clear();
+            }
+            else if (g_key_file_load_from_data(file, text.c_str(), text.size(), G_KEY_FILE_NONE, nullptr))
+            {
+                last->capabilities = GenCapabilitiesOf(file);
+            }
+            else
+            {
+                // Half written, or a typo: what it offered stays until the file reads again.
+                std::cerr << "gibson.conf: not a key file now; [gen-capabilities] stay as they were" << std::endl;
+            }
+            return last->capabilities;
+        };
+    }
+
+    std::function<std::map<std::string, std::string>()> Config::GenCapabilitiesReader()
+    {
+        g_autofree char* path = g_build_filename(g_get_user_config_dir(), "gibson", "gibson.conf", nullptr);
+        return GenCapabilitiesReader(path);
     }
 
     std::optional<std::string> Config::WithHosts(const std::string& data, const std::vector<std::string>& hosts)
@@ -513,6 +619,7 @@ namespace Gibson
             }
             g_clear_error(&error);
         }
+        config.genCapabilities = GenCapabilitiesOf(file);
         if (g_autofree char* hosts = g_key_file_get_string(file, "gibson", "hosts", nullptr))
         {
             config.hosts = ParseHosts(hosts);

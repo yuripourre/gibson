@@ -207,6 +207,23 @@ namespace Gibson
             EXPECT_TRUE(room);
             return {ApiPeer{name, std::string(64, name[0]), true, "10.0.0.1", 41795}, room.value_or(GenRoom{})};
         }
+
+        GenLimits Offering(int jobs, GenCapabilities capabilities, std::map<std::string, int> resources = {})
+        {
+            GenLimits limits{jobs, std::move(resources)};
+            limits.capabilities = std::move(capabilities);
+            return limits;
+        }
+
+        // As a Gibson from before capabilities writes its status: slots, but no "capabilities" in them.
+        GenCandidate Older(const std::string& name, int jobs)
+        {
+            std::string slots = GenSlotsJson({jobs, {}}, {}, {});
+            slots.erase(slots.find(",\"capabilities\""));
+            const auto room = ParseGenRoom("{\"running\":false,\"slots\":" + slots + "}}");
+            EXPECT_TRUE(room);
+            return {ApiPeer{name, std::string(64, name[0]), true, "10.0.0.9", 41795}, room.value_or(GenRoom{})};
+        }
     }
 
     TEST(GenCli, ReadsTheRoomInAStatus)
@@ -271,5 +288,120 @@ namespace Gibson
         EXPECT_EQ(SpecNeeds("{\"needs\":[\"gpu\",\"cpu\",\"gpu\"],\"run\":{\"script\":\"x\"}}"), (std::vector<std::string>{"cpu", "gpu"}));
         EXPECT_TRUE(SpecNeeds("{\"worker\":\"run\"}").empty());
         EXPECT_TRUE(SpecNeeds("").empty());
+    }
+
+    TEST(GenCli, ReadsWhatAJobRequires)
+    {
+        const auto run = Parse({"run", "--peer", "auto", "--spec", "s.json", "--out", "o", "--requires", "Blender", "--requires", "comfyui-qwen-image,blender",
+            "--needs", "gpu"});
+        ASSERT_TRUE(run);
+        EXPECT_EQ(run->required, (std::vector<std::string>{"blender", "comfyui-qwen-image"}));
+        // Requirements take no slot: needs stay what they were.
+        EXPECT_EQ(run->needs, std::vector<std::string>{"gpu"});
+        EXPECT_TRUE(Parse({"start", "--peer", "studio", "--spec", "s.json"})->required.empty());
+        EXPECT_NE(ErrorOf({"start", "--peer", "studio", "--spec", "s.json", "--requires", "a/b"}).find("capability names"), std::string::npos);
+        EXPECT_EQ(ErrorOf({"start", "--peer", "studio", "--spec", "s.json", "--requires", "a,b,c,d,e,f,g,h", "--requires", "i"}),
+            "a job may require 8 capabilities at most");
+        EXPECT_EQ(ErrorOf({"status", "--peer", "studio", "--requires", "blender"}), "unexpected --requires");
+        EXPECT_NE(GenUsage().find("[--requires capability]..."), std::string::npos);
+
+        const auto offers = Parse({"offers", "--json"});
+        ASSERT_TRUE(offers);
+        EXPECT_EQ(offers->verb, GenCommandLine::Verb::Offers);
+        EXPECT_TRUE(offers->json);
+        EXPECT_FALSE(Parse({"offers"})->json);
+        EXPECT_EQ(ErrorOf({"offers", "--peer", "studio"}), "unexpected --peer");
+        EXPECT_NE(GenUsage().find("gibson-gen offers [--json]"), std::string::npos);
+    }
+
+    TEST(GenCli, ReadsWhatAComputerOffers)
+    {
+        const auto room = ParseGenRoom(StatusWith(Offering(2, {{"blender", "Blender 5.3"}, {"strata-vision", "openai:q@http://{host}:8080/v1"}}), {}));
+        ASSERT_TRUE(room && room->capabilities);
+        EXPECT_EQ(*room->capabilities, (GenCapabilities{{"blender", "Blender 5.3"}, {"strata-vision", "openai:q@http://{host}:8080/v1"}}));
+        // None offered: {}, which is not the same as saying nothing.
+        const auto none = ParseGenRoom(StatusWith({1, {}}, {}));
+        ASSERT_TRUE(none && none->capabilities);
+        EXPECT_TRUE(none->capabilities->empty());
+        EXPECT_FALSE(Older("old", 1).room.capabilities);
+        // Bad names in a status are left out.
+        const auto odd = ParseGenRoom(R"({"slots":{"jobs":{"free":1,"running":0},"capabilities":{"../x":"no","ok":"yes","n":3}}})");
+        ASSERT_TRUE(odd && odd->capabilities);
+        EXPECT_EQ(*odd->capabilities, (GenCapabilities{{"n", ""}, {"ok", "yes"}}));
+    }
+
+    TEST(GenCli, AutoSendsAJobOnlyWhereWhatItRequiresIsOffered)
+    {
+        const std::vector<GenCandidate> computers{
+            // The idlest, but it offers no ComfyUI.
+            Candidate("blender-box", Offering(4, {{"blender", "Blender 5.3"}}), {}),
+            Candidate("comfy-busy", Offering(2, {{"comfyui-qwen-image", "ComfyUI 0.44"}}), {{{"cpu", 0}}}),
+            Candidate("comfy-idle", Offering(2, {{"comfyui-qwen-image", "ComfyUI 0.44"}, {"blender", "Blender 5.3"}}), {}),
+            // An older Gibson says nothing of capabilities: never chosen for a job that requires one.
+            Older("aaa-old", 8),
+        };
+        EXPECT_EQ(PickPeer(computers, {}, {"comfyui-qwen-image"}), 2);
+        EXPECT_EQ(PickPeer(computers, {}, {"comfyui-qwen-image", "blender"}), 2);
+        EXPECT_EQ(PickPeer({computers[0], computers[1], computers[3]}, {}, {"comfyui-qwen-image"}), 1);
+        EXPECT_EQ(PickPeer({computers[0], computers[3]}, {}, {"comfyui-qwen-image"}), -1);
+        EXPECT_EQ(PickPeer({computers[3]}, {}, {"blender"}), -1);
+        // Without requirements the older one, with the most room, is as good as any.
+        EXPECT_EQ(PickPeer(computers, {}, {}), 3);
+        // Requirements and needs together: the one offering it whose GPU is free.
+        const std::vector<GenCandidate> gpus{
+            Candidate("comfy-gpu-busy", Offering(3, {{"comfyui-qwen-image", ""}}, {{"gpu", 1}}), {{{"gpu", 0}}}),
+            Candidate("comfy-gpu-free", Offering(2, {{"comfyui-qwen-image", ""}}, {{"gpu", 1}}), {}),
+            Candidate("gpu-free", Offering(8, {}, {{"gpu", 1}}), {}),
+        };
+        EXPECT_EQ(PickPeer(gpus, {"gpu"}, {"comfyui-qwen-image"}), 1);
+
+        EXPECT_EQ(NoOffererText({computers[0], computers[3]}, {"comfyui-qwen-image", "hunyuan3d-paint"}),
+            "None of the computers online offers comfyui-qwen-image and hunyuan3d-paint. blender-box offers blender. aaa-old says nothing of "
+            "capabilities (an older Gibson).");
+    }
+
+    TEST(GenCli, ANamedComputerThatDoesNotOfferWhatAJobRequiresIsRefusedBeforeSending)
+    {
+        const GenRoom offering = Candidate("studio", Offering(1, {{"blender", "Blender 5.3"}, {"strata-vision", "x"}}), {}).room;
+        EXPECT_TRUE(OffersRefusal("studio", offering, {}).empty());
+        EXPECT_TRUE(OffersRefusal("studio", offering, {"blender"}).empty());
+        EXPECT_EQ(OffersRefusal("studio", offering, {"comfyui-qwen-image"}),
+            "studio does not offer comfyui-qwen-image; it offers: blender, strata-vision.");
+        EXPECT_EQ(OffersRefusal("bare", Candidate("bare", {1, {}}, {}).room, {"blender"}), "bare does not offer blender; it offers: nothing.");
+        EXPECT_EQ(OffersRefusal("old", Older("old", 1).room, {"blender"}),
+            "old's Gibson is older and says nothing of capabilities, so it cannot take a job that requires blender (update it first).");
+        EXPECT_TRUE(OffersRefusal("old", Older("old", 1).room, {}).empty());
+    }
+
+    TEST(GenCli, OffersListsEachComputerWithWhatItOffersAndItsFreeSlots)
+    {
+        const GenCandidate studio = Candidate("studio", Offering(3, {{"comfyui-qwen-image", "ComfyUI 0.44, Qwen-Image 2.1 int8"}, {"blender", "Blender 5.3"}},
+            {{"gpu", 1}}), {{{"gpu", 0}}});
+        const GenCandidate old = Older("old", 1);
+        const std::vector<GenOffer> offers{
+            {studio.peer, studio.room, {}},
+            {old.peer, old.room, {}},
+            {ApiPeer{"quiet", std::string(64, 'q'), true, "10.0.0.3", 22}, std::nullopt, "takes no jobs: Generating is off on that computer."},
+        };
+        EXPECT_EQ(OffersText(offers),
+            "studio  10.0.0.1  2 jobs free · gpu 0 of 1 free\n"
+            "  blender             Blender 5.3\n"
+            "  comfyui-qwen-image  ComfyUI 0.44, Qwen-Image 2.1 int8\n"
+            "\n"
+            "old  10.0.0.9  1 job free\n"
+            "  (an older Gibson: says nothing of what it offers)\n"
+            "\n"
+            "quiet  10.0.0.3  takes no jobs: Generating is off on that computer.\n");
+        EXPECT_EQ(OffersJson(offers),
+            "[\n"
+            "  {\"name\":\"studio\",\"fingerprint\":\"" + std::string(64, 's') + "\",\"address\":\"10.0.0.1\",\"port\":41795,\"user\":\"\","
+            "\"capabilities\":{\"blender\":\"Blender 5.3\",\"comfyui-qwen-image\":\"ComfyUI 0.44, Qwen-Image 2.1 int8\"},"
+            "\"slots\":{\"jobs\":{\"free\":2,\"running\":1},\"queued\":0,\"resources\":{\"gpu\":{\"limit\":1,\"free\":0}}}},\n"
+            "  {\"name\":\"old\",\"fingerprint\":\"" + std::string(64, 'o') + "\",\"address\":\"10.0.0.9\",\"port\":41795,\"user\":\"\","
+            "\"capabilities\":null,\"slots\":{\"jobs\":{\"free\":1,\"running\":0},\"queued\":0,\"resources\":{}}},\n"
+            "  {\"name\":\"quiet\",\"fingerprint\":\"" + std::string(64, 'q') + "\",\"address\":\"10.0.0.3\",\"port\":22,\"user\":\"\","
+            "\"capabilities\":null,\"slots\":null,\"error\":\"takes no jobs: Generating is off on that computer.\"}\n"
+            "]\n");
+        EXPECT_EQ(OffersJson({}), "[]\n");
     }
 }
