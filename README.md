@@ -1203,8 +1203,10 @@ else needs setting up: each one appears as a smaller station pad in front of the
     8080: up 2h · gpu · from strata launch"); `status --json` and `caps` give
     them under `"slots"` as `"services": [{"name", "port", "state" (up,
     starting or down), "needs", "slots", "job", "label", "stop" (whether it
-    has a stop command), "since" (seconds in that state)}]`, and `offers`
-    shows them under each computer.
+    has a stop command), "since" (seconds in that state), "llm"}]`, and
+    `offers` shows them under each computer. With `llm-serve=true` and an
+    `llm-backend` on this computer, the service on that port is the server
+    llm-serve relays to: `"llm": true`, and "llm-serve's backend" in the line.
   - `gibson-gen stop-service --peer studio strata` runs its stop command there,
     as you, in your home folder (at most 2 minutes; the log says who asked),
     prints what it printed and exits with its exit code. One declared without

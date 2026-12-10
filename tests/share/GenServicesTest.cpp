@@ -164,13 +164,20 @@ namespace Gibson
         starting.declaredAt = 190;
         EXPECT_EQ(GenServicesJson({strata, starting}, 200),
             "[{\"name\":\"strata\",\"port\":8080,\"state\":\"up\",\"needs\":[\"gpu\"],\"slots\":{\"gpu\":0},\"job\":\"k3x9a0b2c4d1\","
-            "\"label\":\"strata launch\",\"stop\":true,\"since\":90},{\"name\":\"ollama\",\"port\":11434,\"state\":\"starting\",\"needs\":[],"
-            "\"slots\":{},\"job\":\"k3x9a0b2c4d2\",\"label\":\"\",\"stop\":false,\"since\":10}]");
+            "\"label\":\"strata launch\",\"stop\":true,\"since\":90,\"llm\":false},{\"name\":\"ollama\",\"port\":11434,\"state\":\"starting\",\"needs\":[],"
+            "\"slots\":{},\"job\":\"k3x9a0b2c4d2\",\"label\":\"\",\"stop\":false,\"since\":10,\"llm\":false}]");
         EXPECT_EQ(GenServicesJson({}, 200), "[]");
         EXPECT_EQ(GenServicesText({strata, starting}, 200),
             "Service strata on port 8080: up " + std::string("1m") + " · gpu · from strata launch\nService ollama on port 11434: starting " +
                 std::string("10s"));
         EXPECT_EQ(GenServicesText({}, 200), "");
+        // The one on llm-backend's port (llm-serve relays to it here) says so.
+        const std::string llm = GenServicesJson({strata, starting}, 200, 8080);
+        EXPECT_NE(llm.find("\"name\":\"strata\",\"port\":8080,"), std::string::npos);
+        EXPECT_NE(llm.find("\"since\":90,\"llm\":true}"), std::string::npos) << llm;
+        EXPECT_NE(llm.find("\"since\":10,\"llm\":false}"), std::string::npos) << llm;
+        EXPECT_EQ(GenServicesText({strata}, 200, 8080), "Service strata on port 8080: up 1m · gpu · llm-serve's backend · from strata launch");
+        EXPECT_EQ(GenServicesText({strata}, 200, 11434), "Service strata on port 8080: up 1m · gpu · from strata launch");
     }
 
     TEST(GenServices, WhatAServiceHoldsIsTakenFromTheJobsButIsNoJob)

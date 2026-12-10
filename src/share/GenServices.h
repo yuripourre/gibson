@@ -98,10 +98,12 @@ namespace Gibson
 
     // GENSTATUS and GENCAPS give them under "slots": [{"name","port","state","needs":[...],
     // "slots":{"gpu":0} ({} while its job holds them),"job","label","stop" (whether it
-    // can be stopped),"since" (seconds in that state)}].
-    std::string GenServicesJson(const std::vector<GenServiceRecord>& services, double now);
-    // For people, a line each: "Service strata on port 8080: up 2h · gpu · from strata launch".
-    std::string GenServicesText(const std::vector<GenServiceRecord>& services, double now);
+    // can be stopped),"since" (seconds in that state),"llm" (its port is `llmPort`:
+    // the server llm-serve relays to here; 0: llm-serve is off or its backend is elsewhere)}].
+    std::string GenServicesJson(const std::vector<GenServiceRecord>& services, double now, int llmPort = 0);
+    // For people, a line each: "Service strata on port 8080: up 2h · gpu · from strata launch",
+    // with " · llm-serve's backend" for the one on `llmPort`.
+    std::string GenServicesText(const std::vector<GenServiceRecord>& services, double now, int llmPort = 0);
 
     // GENSTOPSERVICE <name>: reply OK <exit-code> <output-hex>, or ERR <why>.
     Fields EncodeGenStopServiceRequest(const std::string& name);

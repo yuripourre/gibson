@@ -288,7 +288,7 @@ namespace Gibson
         return services;
     }
 
-    std::string GenServicesJson(const std::vector<GenServiceRecord>& services, double now)
+    std::string GenServicesJson(const std::vector<GenServiceRecord>& services, double now, int llmPort)
     {
         std::string out = "[";
         for (size_t i = 0; i < services.size(); ++i)
@@ -302,12 +302,13 @@ namespace Gibson
             out += std::string(i ? "," : "") + "{\"name\":" + JsonString(record.service.name) + ",\"port\":" + std::to_string(record.service.port) +
                    ",\"state\":" + JsonString(GenServiceState(record)) + ",\"needs\":" + NamesJson(record.service.needs) + ",\"slots\":" + slots + "}" +
                    ",\"job\":" + JsonString(record.job) + ",\"label\":" + JsonString(record.label) +
-                   ",\"stop\":" + (record.service.stop.empty() ? "false" : "true") + ",\"since\":" + Number(std::round(Since(record, now))) + "}";
+                   ",\"stop\":" + (record.service.stop.empty() ? "false" : "true") + ",\"since\":" + Number(std::round(Since(record, now))) +
+                   ",\"llm\":" + (llmPort > 0 && record.service.port == llmPort ? "true" : "false") + "}";
         }
         return out + "]";
     }
 
-    std::string GenServicesText(const std::vector<GenServiceRecord>& services, double now)
+    std::string GenServicesText(const std::vector<GenServiceRecord>& services, double now, int llmPort)
     {
         std::string text;
         for (const GenServiceRecord& record : services)
@@ -318,6 +319,10 @@ namespace Gibson
             if (!record.service.needs.empty())
             {
                 text += " · " + JoinGenNeeds(record.service.needs);
+            }
+            if (llmPort > 0 && record.service.port == llmPort)
+            {
+                text += " · llm-serve's backend";
             }
             if (!record.label.empty())
             {

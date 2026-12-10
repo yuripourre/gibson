@@ -692,6 +692,9 @@ namespace Gibson
         GenServiceTimes serviceTimes{};
         // The services kept here changed: one declared, taking its slots over, up or dropped (any thread).
         std::function<void()> servicesChanged{};
+        // The local port llm-serve relays requests to (llm-backend on this computer), so a
+        // service on it is shown as that backend; 0: llm-serve is off or its backend is elsewhere.
+        int llmPort{};
     };
 
     // The environment every gen-command gets from Gibson besides the slots: GIBSON_REMOTE_COMMANDS=1 or 0.

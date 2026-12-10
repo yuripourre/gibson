@@ -946,7 +946,7 @@ namespace Gibson
         std::lock_guard lock(m_mutex);
         std::string json = GenSlotsJson(limits, Held(), LineNeeds(), ServiceSlots());
         // The services, last in the object (an older reader skips them).
-        json.insert(json.size() - 1, ",\"services\":" + GenServicesJson(m_services, Now()));
+        json.insert(json.size() - 1, ",\"services\":" + GenServicesJson(m_services, Now(), m_settings.llmPort));
         return json;
     }
 

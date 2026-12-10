@@ -758,7 +758,7 @@ namespace Gibson
             view.slotsText = session.services.jobs.SlotsText();
         }
         const double now = Now();
-        view.servicesText = GenServicesText(session.services.jobs.Services(), now);
+        view.servicesText = GenServicesText(session.services.jobs.Services(), now, settings.llmPort);
         session.channel.WriteFrame(EncodeGenStatusReply({GenStatusJson(view, now), GenStatusText(view, now)}));
         return BulkNext::Continue;
     }

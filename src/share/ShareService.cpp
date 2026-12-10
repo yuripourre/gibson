@@ -15,6 +15,14 @@ namespace Gibson
 {
     namespace
     {
+        // llm-backend's port when llm-serve relays to a server on this computer (a service a job may declare); else 0.
+        int LocalLlmPort(const ShareSettings& settings)
+        {
+            const std::optional<LlmBackendAddress> backend = settings.llmServe ? ParseLlmBackend(settings.llmBackend) : std::nullopt;
+            const bool local = backend && (backend->host == "127.0.0.1" || backend->host == "localhost" || backend->host == "::1" || backend->host == "[::1]");
+            return local ? backend->port : 0;
+        }
+
         constexpr unsigned GoodbyeFlushMs = 400;
         constexpr unsigned GoodbyePollMs = 20;
         constexpr int MaxUnpairedPerAddress = 1;
@@ -54,7 +62,8 @@ namespace Gibson
               [this](const GenJobRef& job, const GenProgress& progress) { OnGenProgress(job, progress); },
               [this](const GenJobRef& job, const std::string& worker) { OnGenWorker(job, worker); },
               [this](std::vector<GenQueuedJob> line) { OnGenQueue(std::move(line)); }, std::make_shared<GenBoard>(), &m_exec.enabled,
-              m_settings.genCapabilities, m_settings.genServiceTimes, [this] { m_pool.Post([this] { LocalGenChanged(true); }); }}
+              m_settings.genCapabilities, m_settings.genServiceTimes, [this] { m_pool.Post([this] { LocalGenChanged(true); }); },
+              LocalLlmPort(m_settings)}
         , m_jobs{m_gen, m_settings.genJobsFolder}
         , m_client{m_identity, m_channels, [this](const std::string& fingerprint) { return m_book.UserOf(fingerprint); }}
         , m_book{m_settings.peersFile}
