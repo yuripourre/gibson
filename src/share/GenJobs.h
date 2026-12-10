@@ -21,6 +21,10 @@
 // A job an older Gibson took in says nothing of what it needs: it is taken to
 // need every resource with a limit, so it runs alone as it would have there.
 //
+// Services its jobs declare (SERVICE lines; GenServices.h) are kept here too,
+// in <jobs>/services.jsonl, beside the jobs: they hold slots as jobs do, and a
+// thread of their own tries their ports.
+//
 // Thread-safe: handlers call it from their connections' threads. A thread of
 // its own starts the jobs that fit, and each running job has a follower thread
 // that launches it, follows its log (feeding its GenJobState on the board and
@@ -59,6 +63,17 @@ namespace Gibson
         // the board) and the slots it holds, or nullopt. EndAttached frees them.
         std::optional<std::string> BeginAttached(const std::vector<std::string>& needs, GenSlotMap& slots);
         void EndAttached(const std::string& key);
+
+        // A job here (`key`: a detached job's id or an attached job's board key)
+        // declared a service: it replaces one of that name, and holds the slots
+        // it needs once that job has ended (GenServices.h). Ignored (and said in
+        // the log) while detached jobs are off, or MaxGenServices are kept.
+        void DeclareService(const std::string& key, const GenServiceDeclaration& service, const std::string& peer, const std::string& label);
+        // The services kept here, in the order they were declared.
+        std::vector<GenServiceRecord> Services() const;
+        std::optional<GenServiceRecord> FindService(const std::string& name) const;
+        // The slots of `resource` services hold (their jobs ended), which no job may take.
+        int ServiceHeld(const std::string& resource) const;
 
         // What may run here, with what it offers now (GenSettings::capabilities).
         GenLimits Limits() const;
@@ -113,6 +128,8 @@ namespace Gibson
 
         void Run();
         void Scan();
+        // Tries the services' ports until Stop().
+        void Watch();
         // A follower: launches the job when it is new, then supervises it.
         void Follow(const std::string& id, bool launch);
         bool Launch(const std::string& id);
@@ -127,6 +144,16 @@ namespace Gibson
         std::vector<std::vector<std::string>> LineNeeds() const;
         // The slots every running job (detached and attached) holds.
         std::vector<GenSlotMap> Held() const;
+        // The slots the services whose job has ended hold; and those with the jobs'.
+        std::vector<GenSlotMap> ServiceSlots() const;
+        std::vector<GenSlotMap> AllHeld() const;
+        bool JobRuns(const std::string& key) const;
+        // The job `key` ended, holding `slots`: the services it declared take theirs over.
+        // Whether any did.
+        bool HandOver(const std::string& key, const GenSlotMap& slots);
+        void TellServices() const;
+        void SaveServices() const;
+        std::string ServicesPath() const;
         int PositionOf(const std::string& id) const;
         int CountQueued() const;
         // Starts every waiting job that fits now (GenSlots.h); how many did.
@@ -142,8 +169,10 @@ namespace Gibson
         uint64_t m_nextSeq{1};
         // Attached jobs running, by their board key: the slots each holds.
         std::map<std::string, GenSlotMap> m_attached;
+        std::vector<GenServiceRecord> m_services;
         bool m_stop{};
         std::thread m_thread;
+        std::thread m_watch;
         // A follower per running detached job; the ones that are done, to be joined.
         std::map<std::string, std::thread> m_followers;
         std::vector<std::string> m_followersDone;

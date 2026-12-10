@@ -495,16 +495,19 @@ namespace Gibson
     }
 
     std::vector<size_t> PickGenStarts(const GenLimits& limits, const std::vector<GenSlotMap>& running,
-        const std::vector<std::vector<std::string>>& line)
+        const std::vector<std::vector<std::string>>& line, const std::vector<GenSlotMap>& services)
     {
         int jobs = static_cast<int>(running.size());
         std::map<std::string, int> used;
         std::map<std::string, int> claimed;
-        for (const GenSlotMap& job : running)
+        for (const std::vector<GenSlotMap>* holders : {&running, &services})
         {
-            for (const auto& [resource, slot] : job)
+            for (const GenSlotMap& holder : *holders)
             {
-                ++used[resource];
+                for (const auto& [resource, slot] : holder)
+                {
+                    ++used[resource];
+                }
             }
         }
         const int total = std::clamp(limits.jobs, 1, MaxGenJobsAtOnce);
@@ -547,11 +550,11 @@ namespace Gibson
     }
 
     bool GenFitsBehind(const GenLimits& limits, const std::vector<GenSlotMap>& running, const std::vector<std::vector<std::string>>& line,
-        const std::vector<std::string>& needs)
+        const std::vector<std::string>& needs, const std::vector<GenSlotMap>& services)
     {
         std::vector<std::vector<std::string>> behind = line;
         behind.push_back(needs);
-        const std::vector<size_t> picks = PickGenStarts(limits, running, behind);
+        const std::vector<size_t> picks = PickGenStarts(limits, running, behind, services);
         return !picks.empty() && picks.back() == line.size();
     }
 
@@ -587,8 +590,11 @@ namespace Gibson
         return {{"GIBSON_NEEDS", needs}, {"GIBSON_SLOTS", held}};
     }
 
-    std::string GenSlotsJson(const GenLimits& limits, const std::vector<GenSlotMap>& running, const std::vector<std::vector<std::string>>& line)
+    std::string GenSlotsJson(const GenLimits& limits, const std::vector<GenSlotMap>& running, const std::vector<std::vector<std::string>>& line,
+        const std::vector<GenSlotMap>& services)
     {
+        std::vector<GenSlotMap> holders = running;
+        holders.insert(holders.end(), services.begin(), services.end());
         const int total = std::clamp(limits.jobs, 1, MaxGenJobsAtOnce);
         const int jobs = static_cast<int>(running.size());
         std::map<std::string, int> claimed;
@@ -605,9 +611,9 @@ namespace Gibson
         {
             names.insert(resource);
         }
-        for (const GenSlotMap& job : running)
+        for (const GenSlotMap& holder : holders)
         {
-            for (const auto& [resource, slot] : job)
+            for (const auto& [resource, slot] : holder)
             {
                 names.insert(resource);
             }
@@ -618,7 +624,7 @@ namespace Gibson
         for (const std::string& name : names)
         {
             const std::optional<int> limit = limits.LimitOf(name);
-            const int used = Used(running, name);
+            const int used = Used(holders, name);
             out += (first ? "" : ",") + JsonString(name) + ":{\"limit\":" + (limit ? Number(*limit) : std::string("null")) + ",\"used\":" + Number(used) +
                    ",\"free\":" + (limit ? Number(std::max(0, *limit - used - claimed[name])) : std::string("null")) + "}";
             first = false;
@@ -628,13 +634,15 @@ namespace Gibson
         return out;
     }
 
-    std::string GenSlotsText(const GenLimits& limits, const std::vector<GenSlotMap>& running)
+    std::string GenSlotsText(const GenLimits& limits, const std::vector<GenSlotMap>& running, const std::vector<GenSlotMap>& services)
     {
+        std::vector<GenSlotMap> holders = running;
+        holders.insert(holders.end(), services.begin(), services.end());
         const int total = std::clamp(limits.jobs, 1, MaxGenJobsAtOnce);
         std::string text = std::to_string(running.size()) + " of " + std::to_string(total) + (total == 1 ? " job" : " jobs");
         for (const auto& [resource, limit] : limits.resources)
         {
-            text += " · " + resource + " " + std::to_string(Used(running, resource)) + " of " + std::to_string(limit);
+            text += " · " + resource + " " + std::to_string(Used(holders, resource)) + " of " + std::to_string(limit);
         }
         return text;
     }

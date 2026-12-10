@@ -83,7 +83,8 @@ namespace Gibson
         {
             static const std::pair<const char*, GenCommandLine::Verb> More[] = {{"run", GenCommandLine::Verb::Run},
                 {"start", GenCommandLine::Verb::Start}, {"jobs", GenCommandLine::Verb::Jobs}, {"attach", GenCommandLine::Verb::Attach},
-                {"fetch", GenCommandLine::Verb::Fetch}, {"cancel", GenCommandLine::Verb::Cancel}, {"remove", GenCommandLine::Verb::Remove}};
+                {"fetch", GenCommandLine::Verb::Fetch}, {"cancel", GenCommandLine::Verb::Cancel}, {"remove", GenCommandLine::Verb::Remove},
+                {"stop-service", GenCommandLine::Verb::StopService}};
             const auto found = std::find_if(std::begin(More), std::end(More), [&](const auto& verb) { return args[0] == verb.first; });
             if (found == std::end(More))
             {
@@ -111,6 +112,17 @@ namespace Gibson
             if (option == "--keep" && fetch)
             {
                 line.keep = true;
+                continue;
+            }
+            if (verb == Verb::StopService && option.rfind("-", 0) != 0)
+            {
+                const std::optional<std::vector<std::string>> name = ParseGenNeeds(option);
+                if (!line.service.empty() || !name || name->size() != 1)
+                {
+                    error = line.service.empty() ? option + " is not a service name (gibson-gen status lists them)" : "unexpected " + option;
+                    return std::nullopt;
+                }
+                line.service = name->front();
                 continue;
             }
             if (takesId && option.rfind("-", 0) != 0)
@@ -230,6 +242,11 @@ namespace Gibson
             error = "fetch needs --out";
             return std::nullopt;
         }
+        if (verb == Verb::StopService && line.service.empty())
+        {
+            error = "stop-service needs a service name (gibson-gen status lists them)";
+            return std::nullopt;
+        }
         return line;
     }
 
@@ -248,6 +265,7 @@ namespace Gibson
                "       gibson-gen fetch --peer <name> <id> --out <dir> [--keep]\n"
                "       gibson-gen cancel --peer <name> <id>\n"
                "       gibson-gen remove --peer <name> <id>\n"
+               "       gibson-gen stop-service --peer <name> <service>\n"
                "\n"
                "Runs asset generation jobs on a paired computer that has generate=true and a gen-command in its\n"
                "gibson.conf. <name> is a computer's name (or its user part) or the start of its fingerprint. `run` exits with the\n"
@@ -274,7 +292,11 @@ namespace Gibson
                "until fetched. `jobs` lists them; `attach` follows one's log from line N (Ctrl+C only stops\n"
                "following) and exits with its exit code when it ends; `fetch` writes its files into --out, exits\n"
                "with its exit code and removes it there (unless --keep); `cancel` stops it (its files stay);\n"
-               "`remove` drops one that has ended. Any paired computer may do these to any job.\n";
+               "`remove` drops one that has ended. Any paired computer may do these to any job.\n"
+               "\n"
+               "A job may leave a service running there (a SERVICE line: see the README); `status` lists them while\n"
+               "their ports answer, and they hold the slots they need. `stop-service` runs one's stop command there\n"
+               "and exits with its exit code; the service is gone from `status` once its port stops answering.\n";
     }
 
     const ApiPeer* FindPeer(const std::vector<ApiPeer>& peers, const std::string& query, std::string& error)
@@ -605,6 +627,40 @@ namespace Gibson
                 room.capabilities = std::move(capabilities);
             }
         }
+        if (const Json* services = Member(slots, "services"))
+        {
+            if (const auto* list = std::get_if<std::vector<std::shared_ptr<Json>>>(&services->value))
+            {
+                for (const std::shared_ptr<Json>& item : *list)
+                {
+                    const Json* name = Member(item.get(), "name");
+                    const std::string* text = name ? std::get_if<std::string>(&name->value) : nullptr;
+                    if (text == nullptr || !ValidGenResource(*text) || room.services.size() >= MaxGenServices)
+                    {
+                        continue;
+                    }
+                    GenRoom::Service service;
+                    service.name = *text;
+                    service.port = Whole(Member(item.get(), "port")).value_or(0);
+                    const Json* state = Member(item.get(), "state");
+                    const std::string* said = state ? std::get_if<std::string>(&state->value) : nullptr;
+                    service.state = said && (*said == "up" || *said == "starting" || *said == "down") ? *said : "?";
+                    const Json* needs = Member(item.get(), "needs");
+                    if (const auto* names = needs ? std::get_if<std::vector<std::shared_ptr<Json>>>(&needs->value) : nullptr)
+                    {
+                        for (const std::shared_ptr<Json>& need : *names)
+                        {
+                            const std::string* resource = need ? std::get_if<std::string>(&need->value) : nullptr;
+                            if (resource && ValidGenResource(*resource) && service.needs.size() < MaxGenNeeds)
+                            {
+                                service.needs.push_back(*resource);
+                            }
+                        }
+                    }
+                    room.services.push_back(std::move(service));
+                }
+            }
+        }
         return room;
     }
 
@@ -713,6 +769,11 @@ namespace Gibson
                 continue;
             }
             text += GenRoomText(*offer.room) + "\n";
+            for (const GenRoom::Service& service : offer.room->services)
+            {
+                text += "  service " + service.name + " on port " + std::to_string(service.port) + ": " + service.state +
+                        (service.needs.empty() ? std::string() : " · " + JoinGenNeeds(service.needs)) + "\n";
+            }
             if (!offer.room->capabilities)
             {
                 text += "  (an older Gibson: says nothing of what it offers)\n";
@@ -772,7 +833,19 @@ namespace Gibson
                 json += (first ? "" : ",") + JsonString(name) + ":{\"limit\":" + number(resource.limit) + ",\"free\":" + number(resource.free) + "}";
                 first = false;
             }
-            json += "}}}";
+            json += "},\"services\":[";
+            for (size_t s = 0; s < room.services.size(); ++s)
+            {
+                const GenRoom::Service& service = room.services[s];
+                json += std::string(s ? "," : "") + "{\"name\":" + JsonString(service.name) + ",\"port\":" + std::to_string(service.port) +
+                        ",\"state\":" + JsonString(service.state) + ",\"needs\":[";
+                for (size_t n = 0; n < service.needs.size(); ++n)
+                {
+                    json += (n ? "," : "") + JsonString(service.needs[n]);
+                }
+                json += "]}";
+            }
+            json += "]}}";
         }
         return json + (offers.empty() ? "]\n" : "\n]\n");
     }

@@ -55,6 +55,10 @@ namespace Gibson
         constexpr const char* StatusFile = "status";
         constexpr const char* CancelledFile = "cancelled";
         constexpr const char* TimedOutFile = "timed-out";
+        // Beside the job folders (not a job id, so Scan passes it by).
+        constexpr const char* ServicesFile = "services.jsonl";
+        // How long one try of a service's port may take.
+        constexpr int PortTryMs = 1000;
 
         constexpr const char* CannotStart = "Cannot start the generator on that computer.";
         constexpr const char* StoppedHere = "Stopped by that computer's user.";
@@ -402,8 +406,29 @@ namespace Gibson
             return;
         }
         Scan();
+        {
+            // Services declared before Gibson went: their ports are tried again; a job
+            // that ended meanwhile hands its slots over.
+            std::lock_guard lock(m_mutex);
+            g_autofree char* contents = nullptr;
+            gsize length = 0;
+            if (g_file_get_contents(ServicesPath().c_str(), &contents, &length, nullptr))
+            {
+                m_services = ParseGenServices(std::string_view(contents, length));
+            }
+            for (GenServiceRecord& record : m_services)
+            {
+                record.downSince = 0;
+                if (record.pending && !JobRuns(record.job))
+                {
+                    HandOver(record.job, {});
+                }
+            }
+            SaveServices();
+        }
         TellQueue();
         m_thread = std::thread([this] { Run(); });
+        m_watch = std::thread([this] { Watch(); });
     }
 
     void GenJobs::Stop()
@@ -416,6 +441,10 @@ namespace Gibson
         if (m_thread.joinable())
         {
             m_thread.join();
+        }
+        if (m_watch.joinable())
+        {
+            m_watch.join();
         }
     }
 
@@ -680,6 +709,16 @@ namespace Gibson
         auto line = [&](std::string text) {
             const std::optional<std::string> named = ParseGenWorkerLine(text);
             const std::optional<GenProgress> progress = state.Line(text);
+            // A service it left running; read back after a restart, the same one again changes nothing.
+            std::string bad;
+            if (const std::optional<GenServiceDeclaration> service = ParseGenServiceLine(text, bad))
+            {
+                DeclareService(id, *service, job.peer, job.label);
+            }
+            else if (!bad.empty() && !quiet)
+            {
+                std::cout << "gen: " << job.label << ": " << bad << std::endl;
+            }
             if (quiet)
             {
                 lastWorker = named ? named : lastWorker;
@@ -789,6 +828,7 @@ namespace Gibson
         const GenJobSnapshot snapshot = state ? state->Snapshot() : GenJobSnapshot{};
         const bool ours = snapshot.running;
         GenJobRecord job;
+        bool servicesTook = false;
         {
             std::lock_guard lock(m_mutex);
             const auto found = m_jobs.find(id);
@@ -802,7 +842,9 @@ namespace Gibson
             entry.record.outcome = end.outcome;
             entry.record.endedAt = Now();
             entry.record.pid = 0;
+            const GenSlotMap held = entry.record.slots;
             entry.record.slots.clear();
+            servicesTook = HandOver(id, held);
             if (ours)
             {
                 entry.record.worker = snapshot.worker;
@@ -814,6 +856,10 @@ namespace Gibson
             job = entry.record;
         }
         m_changed.notify_all();
+        if (servicesTook)
+        {
+            TellServices();
+        }
         if (ours)
         {
             m_settings.board->End(id, end.outcome, Now());
@@ -853,12 +899,11 @@ namespace Gibson
     std::optional<std::string> GenJobs::BeginAttached(const std::vector<std::string>& needs, GenSlotMap& slots)
     {
         std::lock_guard lock(m_mutex);
-        const std::vector<GenSlotMap> held = Held();
-        if (m_stop || !GenFitsBehind(m_settings.limits, held, LineNeeds(), needs))
+        if (m_stop || !GenFitsBehind(m_settings.limits, Held(), LineNeeds(), needs, ServiceSlots()))
         {
             return std::nullopt;
         }
-        slots = TakeGenSlots(held, needs);
+        slots = TakeGenSlots(AllHeld(), needs);
         const std::string key = m_settings.board->NewAttachedKey();
         m_attached[key] = slots;
         return key;
@@ -866,11 +911,22 @@ namespace Gibson
 
     void GenJobs::EndAttached(const std::string& key)
     {
+        bool servicesTook = false;
         {
             std::lock_guard lock(m_mutex);
-            m_attached.erase(key);
+            const auto found = m_attached.find(key);
+            if (found != m_attached.end())
+            {
+                const GenSlotMap held = found->second;
+                m_attached.erase(found);
+                servicesTook = HandOver(key, held);
+            }
         }
         m_changed.notify_all();
+        if (servicesTook)
+        {
+            TellServices();
+        }
     }
 
     GenLimits GenJobs::Limits() const
@@ -888,13 +944,147 @@ namespace Gibson
         // Read before the lock: it may read gibson.conf.
         const GenLimits limits = Limits();
         std::lock_guard lock(m_mutex);
-        return GenSlotsJson(limits, Held(), LineNeeds());
+        std::string json = GenSlotsJson(limits, Held(), LineNeeds(), ServiceSlots());
+        // The services, last in the object (an older reader skips them).
+        json.insert(json.size() - 1, ",\"services\":" + GenServicesJson(m_services, Now()));
+        return json;
     }
 
     std::string GenJobs::SlotsText() const
     {
         std::lock_guard lock(m_mutex);
-        return GenSlotsText(m_settings.limits, Held());
+        return GenSlotsText(m_settings.limits, Held(), ServiceSlots());
+    }
+
+    void GenJobs::DeclareService(const std::string& key, const GenServiceDeclaration& service, const std::string& peer, const std::string& label)
+    {
+        {
+            std::lock_guard lock(m_mutex);
+            if (m_folder.empty())
+            {
+                std::cout << "gen: " << label << " declared service " << service.name << ", but detached jobs are off here: not kept" << std::endl;
+                return;
+            }
+            const auto same = std::find_if(m_services.begin(), m_services.end(), [&](const GenServiceRecord& record) { return record.service.name == service.name; });
+            // The same again (a job's log read back after a restart): nothing changes.
+            if (same != m_services.end() && same->service == service && same->job == key)
+            {
+                return;
+            }
+            if (same == m_services.end() && m_services.size() >= MaxGenServices)
+            {
+                std::cout << "gen: " << label << " declared service " << service.name << ", but " << MaxGenServices << " are kept already: ignored"
+                          << std::endl;
+                return;
+            }
+            if (same != m_services.end())
+            {
+                m_services.erase(same);
+            }
+            GenServiceRecord record;
+            record.service = service;
+            record.job = key;
+            record.peer = peer;
+            record.label = label;
+            record.declaredAt = Now();
+            record.pending = JobRuns(key);
+            // A service that names nothing holds nothing (TakeGenSlots would give it the default resource).
+            if (!record.pending && !service.needs.empty())
+            {
+                record.slots = TakeGenSlots(AllHeld(), service.needs);
+            }
+            m_services.push_back(std::move(record));
+            SaveServices();
+            std::cout << "gen: " << label << " declared service " << service.name << " on port " << service.port
+                      << (service.needs.empty() ? std::string() : ", holding " + JoinGenNeeds(service.needs)) << std::endl;
+        }
+        m_changed.notify_all();
+        TellServices();
+    }
+
+    std::vector<GenServiceRecord> GenJobs::Services() const
+    {
+        std::lock_guard lock(m_mutex);
+        return m_services;
+    }
+
+    std::optional<GenServiceRecord> GenJobs::FindService(const std::string& name) const
+    {
+        std::lock_guard lock(m_mutex);
+        for (const GenServiceRecord& record : m_services)
+        {
+            if (record.service.name == name)
+            {
+                return record;
+            }
+        }
+        return std::nullopt;
+    }
+
+    void GenJobs::Watch()
+    {
+        const GenServiceTimes times = m_settings.serviceTimes;
+        std::unique_lock lock(m_mutex);
+        while (!m_stop)
+        {
+            // The ports, tried without the lock (each try may take a while).
+            std::vector<std::pair<std::string, int>> ports;
+            for (const GenServiceRecord& record : m_services)
+            {
+                ports.emplace_back(record.service.name, record.service.port);
+            }
+            lock.unlock();
+            std::map<std::pair<std::string, int>, bool> answering;
+            for (const auto& tried : ports)
+            {
+                answering[tried] = GenPortAnswers(tried.second, PortTryMs);
+            }
+            lock.lock();
+            const double now = Now();
+            bool changed = false;
+            bool freed = false;
+            for (auto record = m_services.begin(); record != m_services.end();)
+            {
+                const auto tried = answering.find({record->service.name, record->service.port});
+                if (tried == answering.end())
+                {
+                    // Declared (or declared again) while the ports were tried: next time.
+                    ++record;
+                    continue;
+                }
+                const GenServiceRecord before = *record;
+                const GenServiceFate fate = CheckGenService(*record, tried->second, now, times);
+                if (fate == GenServiceFate::Keep)
+                {
+                    changed = changed || record->upAt != before.upAt;
+                    ++record;
+                    continue;
+                }
+                std::cout << "gen: service " << record->service.name << " (port " << record->service.port << ") "
+                          << (fate == GenServiceFate::Gone ? "stopped answering" : "never answered") << "; dropped"
+                          << (record->slots.empty() ? std::string() : ", its " + EncodeGenSlots(record->slots) + " freed") << std::endl;
+                freed = freed || !record->slots.empty();
+                record = m_services.erase(record);
+                changed = true;
+            }
+            if (changed)
+            {
+                SaveServices();
+            }
+            if (freed)
+            {
+                // The jobs waiting for what it held.
+                m_changed.notify_all();
+            }
+            if (changed)
+            {
+                lock.unlock();
+                TellServices();
+                lock.lock();
+            }
+            const auto next = std::chrono::steady_clock::now() + std::chrono::milliseconds(times.checkMs);
+            m_changed.wait_until(lock, next, [&] { return m_stop; });
+        }
     }
 
     std::optional<std::string> GenJobs::Create(const std::string& peer, const GenRequest& request, std::string& error)
@@ -1163,6 +1353,109 @@ namespace Gibson
         return held;
     }
 
+    std::vector<GenSlotMap> GenJobs::ServiceSlots() const
+    {
+        std::vector<GenSlotMap> held;
+        for (const GenServiceRecord& record : m_services)
+        {
+            if (!record.pending && !record.slots.empty())
+            {
+                held.push_back(record.slots);
+            }
+        }
+        return held;
+    }
+
+    std::vector<GenSlotMap> GenJobs::AllHeld() const
+    {
+        std::vector<GenSlotMap> held = Held();
+        const std::vector<GenSlotMap> services = ServiceSlots();
+        held.insert(held.end(), services.begin(), services.end());
+        return held;
+    }
+
+    bool GenJobs::JobRuns(const std::string& key) const
+    {
+        if (m_attached.count(key) > 0)
+        {
+            return true;
+        }
+        const auto found = m_jobs.find(key);
+        return found != m_jobs.end() && found->second.record.phase == GenJobPhase::Running;
+    }
+
+    bool GenJobs::HandOver(const std::string& key, const GenSlotMap& slots)
+    {
+        bool changed = false;
+        for (GenServiceRecord& record : m_services)
+        {
+            if (!record.pending || record.job != key)
+            {
+                continue;
+            }
+            // The slot the job held of a resource it names, when no one holds it now; else the lowest free one.
+            // One that names nothing holds nothing.
+            const std::vector<GenSlotMap> held = AllHeld();
+            GenSlotMap taken = record.service.needs.empty() ? GenSlotMap{} : TakeGenSlots(held, record.service.needs);
+            for (auto& [resource, slot] : taken)
+            {
+                const auto had = slots.find(resource);
+                const bool free = had != slots.end() && std::none_of(held.begin(), held.end(), [&](const GenSlotMap& other) {
+                    const auto at = other.find(resource);
+                    return at != other.end() && at->second == had->second;
+                });
+                if (free)
+                {
+                    slot = had->second;
+                }
+            }
+            record.slots = taken;
+            record.pending = false;
+            changed = true;
+        }
+        if (changed)
+        {
+            SaveServices();
+        }
+        return changed;
+    }
+
+    void GenJobs::TellServices() const
+    {
+        if (m_settings.servicesChanged)
+        {
+            m_settings.servicesChanged();
+        }
+    }
+
+    int GenJobs::ServiceHeld(const std::string& resource) const
+    {
+        std::lock_guard lock(m_mutex);
+        int held = 0;
+        for (const GenSlotMap& slots : ServiceSlots())
+        {
+            held += static_cast<int>(slots.count(resource));
+        }
+        return held;
+    }
+
+    void GenJobs::SaveServices() const
+    {
+        if (m_folder.empty())
+        {
+            return;
+        }
+        if (!WriteFile(ServicesPath(), EncodeGenServices(m_services)))
+        {
+            std::cerr << "gen: cannot write " << ServicesPath() << std::endl;
+        }
+    }
+
+    std::string GenJobs::ServicesPath() const
+    {
+        return m_folder + "/" + ServicesFile;
+    }
+
     std::vector<std::vector<std::string>> GenJobs::LineNeeds() const
     {
         std::vector<const GenJobRecord*> line;
@@ -1190,12 +1483,12 @@ namespace Gibson
         {
             needs.push_back(entry->record.needs);
         }
-        const std::vector<size_t> picks = PickGenStarts(m_settings.limits, Held(), needs);
+        const std::vector<size_t> picks = PickGenStarts(m_settings.limits, Held(), needs, ServiceSlots());
         for (const size_t pick : picks)
         {
             Entry& entry = *line[pick];
             // Taken one after the other, so each gets a slot the one before did not.
-            entry.record.slots = TakeGenSlots(Held(), entry.record.needs);
+            entry.record.slots = TakeGenSlots(AllHeld(), entry.record.needs);
             Promote(entry);
         }
         return static_cast<int>(picks.size());

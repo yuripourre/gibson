@@ -1,6 +1,10 @@
 #include "ServiceFixture.h"
 #include "GenFixture.h"
 
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+
 namespace Gibson
 {
     TEST(Service, AJobRunsOnThePairedComputerAndItsFilesComeBack)
@@ -28,7 +32,7 @@ namespace Gibson
         ASSERT_TRUE(OnConnection(pair.a, pair.b, [&](Channel& channel) { channel.WriteFrame({"GENCAPS"}) && channel.ReadFrame(reply); }));
         // With what is free here, added to the worker's own object.
         EXPECT_EQ(ParseGenCapsReply(reply), std::string("{\"worker\":\"fake\",\"kinds\":[\"image\"],\"slots\":{\"jobs\":{\"limit\":1,\"running\":0,"
-                                                        "\"free\":1},\"resources\":{},\"default\":\"cpu\",\"queued\":0,\"capabilities\":{}}}"));
+                                                        "\"free\":1},\"resources\":{},\"default\":\"cpu\",\"queued\":0,\"capabilities\":{},\"services\":[]}}"));
     }
 
     TEST(Service, AFailedJobStillSendsWhatItWroteThenItsExitCode)
@@ -155,7 +159,7 @@ namespace Gibson
 
         const auto before = ParseGenStatusReply(idle);
         ASSERT_TRUE(before);
-        EXPECT_EQ(before->json, "{\"running\":false,\"slots\":{\"jobs\":{\"limit\":1,\"running\":0,\"free\":1},\"resources\":{},\"default\":\"cpu\",\"queued\":0,\"capabilities\":{}}}");
+        EXPECT_EQ(before->json, "{\"running\":false,\"slots\":{\"jobs\":{\"limit\":1,\"running\":0,\"free\":1},\"resources\":{},\"default\":\"cpu\",\"queued\":0,\"capabilities\":{},\"services\":[]}}");
         EXPECT_EQ(before->text, "Idle");
         const auto status = ParseGenStatusReply(during);
         ASSERT_TRUE(status) << (during.empty() ? "" : during[0]);
@@ -838,7 +842,7 @@ namespace Gibson
         ASSERT_TRUE(WaitForState(pair.a, pair.b, render.id, "done"));
 
         // Status and caps say what it offers, under the slots.
-        const std::string offered = "\"capabilities\":{\"blender\":\"Blender 5.3\",\"strata-vision\":\"openai:q@http://{host}:8080/v1\"}}";
+        const std::string offered = "\"capabilities\":{\"blender\":\"Blender 5.3\",\"strata-vision\":\"openai:q@http://{host}:8080/v1\"},\"services\":[]}";
         EXPECT_NE(Status(pair.a, pair.b).json.find(offered), std::string::npos);
         Fields reply;
         ASSERT_TRUE(OnConnection(pair.a, pair.b, [&](Channel& channel) { channel.WriteFrame({"GENCAPS"}) && channel.ReadFrame(reply); }));
@@ -946,5 +950,228 @@ namespace Gibson
         }));
         EXPECT_EQ(attached.error, "That computer does not offer blender; it offers: comfyui-qwen-image.");
         ASSERT_TRUE(WaitForState(pair.a, pair.b, comfy.id, "done"));
+    }
+
+    // Services jobs leave running: declared by a SERVICE line, kept by their port, holding their slots, stopped on request.
+    namespace
+    {
+        // A server's port: something listening on 127.0.0.1, on a port the system picked.
+        struct Port
+        {
+            Port()
+            {
+                fd = socket(AF_INET, SOCK_STREAM, 0);
+                sockaddr_in address{};
+                address.sin_family = AF_INET;
+                address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+                socklen_t size = sizeof(address);
+                if (fd >= 0 && bind(fd, reinterpret_cast<sockaddr*>(&address), size) == 0 && listen(fd, 8) == 0 &&
+                    getsockname(fd, reinterpret_cast<sockaddr*>(&address), &size) == 0)
+                {
+                    number = ntohs(address.sin_port);
+                }
+            }
+            ~Port() { Close(); }
+            // The server goes away.
+            void Close()
+            {
+                if (fd >= 0)
+                {
+                    close(fd);
+                    fd = -1;
+                }
+            }
+            std::string Text() const { return std::to_string(number); }
+            int fd{-1};
+            int number{};
+        };
+
+        // b runs two jobs at once and has one GPU; its services are tried every 0.1 s, may take
+        // `start` seconds to answer and are gone half a second after they stop.
+        std::function<void(ShareSettings&, TestSupport::TempDir&)> ServiceHost(double start = 60)
+        {
+            const auto base = Generator(2, std::map<std::string, int>{{"gpu", 1}});
+            return [=](ShareSettings& settings, TestSupport::TempDir& home) {
+                base(settings, home);
+                settings.genServiceTimes = {start, 0.5, 100};
+            };
+        }
+
+        std::string StatusJson(PairedPair& pair)
+        {
+            return Status(pair.a, pair.b).json;
+        }
+
+        bool Lists(PairedPair& pair, const std::string& text)
+        {
+            return StatusJson(pair).find(text) != std::string::npos;
+        }
+
+        constexpr const char* GpuTaken = "\"gpu\":{\"limit\":1,\"used\":1,\"free\":0}";
+        constexpr const char* GpuFree = "\"gpu\":{\"limit\":1,\"used\":0,\"free\":1}";
+
+        // The GPU slots this computer's own figures show (violet when free).
+        int OwnGpuSlots(const Machine& machine)
+        {
+            for (const PeerView& view : machine.peers)
+            {
+                if (view.self)
+                {
+                    return view.gen.gpuSlots;
+                }
+            }
+            return -1;
+        }
+
+        std::optional<int> StopService(PairedPair& pair, const std::string& name, std::string& output, std::string& error)
+        {
+            std::optional<int> code;
+            EXPECT_TRUE(OnConnection(pair.a, pair.b, [&](Channel& channel) { code = StopGenService(channel, name, output, error); }));
+            return code;
+        }
+    }
+
+    TEST(Service, AServiceAJobLeftRunningHoldsItsSlotsWhileItsPortAnswers)
+    {
+        Port server;
+        ASSERT_GT(server.number, 0);
+        PairedPair pair(ServiceHost());
+        ASSERT_TRUE(pair.Pair());
+        // `strata launch`: starts the server and ends.
+        const GenStartOutcome launch = StartJob(pair.a, pair.b, "strata launch", "{\"service\":\"strata " + server.Text() + " needs=gpu\"}");
+        ASSERT_TRUE(launch.ok) << launch.error;
+        ASSERT_TRUE(WaitForState(pair.a, pair.b, launch.id, "done"));
+
+        // It is shown, up, and holds the GPU: no job runs, yet the GPU is taken.
+        ASSERT_EVENTUALLY([&] { return Lists(pair, "\"state\":\"up\""); });
+        const GenStatusReply status = Status(pair.a, pair.b);
+        EXPECT_NE(status.json.find(GpuTaken), std::string::npos) << status.json;
+        EXPECT_NE(status.json.find("\"jobs\":{\"limit\":2,\"running\":0,\"free\":2}"), std::string::npos) << status.json;
+        EXPECT_NE(status.json.find("\"services\":[{\"name\":\"strata\",\"port\":" + server.Text() + ",\"state\":\"up\",\"needs\":[\"gpu\"],\"slots\":{\"gpu\":0},"
+                                   "\"job\":\"" + launch.id + "\",\"label\":\"strata launch\",\"stop\":false,"),
+            std::string::npos)
+            << status.json;
+        EXPECT_NE(status.text.find("Service strata on port " + server.Text() + ": up"), std::string::npos) << status.text;
+        // GENCAPS says the same, so --peer auto sees the GPU taken.
+        Fields caps;
+        ASSERT_TRUE(OnConnection(pair.a, pair.b, [&](Channel& channel) { channel.WriteFrame({"GENCAPS"}) && channel.ReadFrame(caps); }));
+        EXPECT_NE(ParseGenCapsReply(caps).value_or("").find(GpuTaken), std::string::npos);
+        // Its figures have no free GPU slot.
+        ASSERT_EVENTUALLY([&] { return OwnGpuSlots(pair.b) == 0; });
+
+        // A GPU job waits for it; a CPU job beside it runs; a GPU job that cannot wait is refused.
+        const GenStartOutcome train = StartJob(pair.a, pair.b, "train", "{}", {}, {"gpu"});
+        const GenStartOutcome plain = StartJob(pair.a, pair.b, "plain", "{}", {}, {"cpu"});
+        ASSERT_TRUE(train.ok && plain.ok);
+        ASSERT_TRUE(WaitForState(pair.a, pair.b, plain.id, "done"));
+        EXPECT_EQ(StateIn(ListJobs(pair.a, pair.b).json, train.id), "queued");
+        GenOutcome attached;
+        ASSERT_TRUE(OnConnection(pair.a, pair.b, [&](Channel& channel) {
+            pair.a.home.MakeFolder("out");
+            attached = GenJob(channel).Run({"render", "{}", 0, {"gpu"}}, {}, pair.a.home / "out", {});
+        }));
+        EXPECT_FALSE(attached.done);
+        EXPECT_EQ(attached.error, "Busy with another job.");
+
+        // The server stops: after the grace the service is gone, and the GPU job runs.
+        server.Close();
+        ASSERT_TRUE(WaitForState(pair.a, pair.b, train.id, "done"));
+        EXPECT_FALSE(Lists(pair, "strata"));
+        EXPECT_TRUE(Lists(pair, GpuFree));
+        EXPECT_EQ(Contents(pair.b.home / "jobs/services.jsonl"), "");
+        ASSERT_EVENTUALLY([&] { return OwnGpuSlots(pair.b) == 1; });
+    }
+
+    TEST(Service, AServiceThatNeverAnswersIsDroppedAndItsSlotsFreed)
+    {
+        // A port nothing listens on.
+        Port gone;
+        gone.Close();
+        PairedPair pair(ServiceHost(1.5));
+        ASSERT_TRUE(pair.Pair());
+        const GenStartOutcome launch = StartJob(pair.a, pair.b, "launch", "{\"service\":\"never " + gone.Text() + " needs=gpu\"}");
+        ASSERT_TRUE(launch.ok) << launch.error;
+        ASSERT_TRUE(WaitForState(pair.a, pair.b, launch.id, "done"));
+        // Starting: it holds the GPU while it may still come up.
+        const std::string starting = StatusJson(pair);
+        EXPECT_NE(starting.find("\"name\":\"never\",\"port\":" + gone.Text() + ",\"state\":\"starting\""), std::string::npos) << starting;
+        EXPECT_NE(starting.find(GpuTaken), std::string::npos) << starting;
+        ASSERT_EVENTUALLY([&] { return !Lists(pair, "never"); });
+        EXPECT_TRUE(Lists(pair, GpuFree));
+    }
+
+    TEST(Service, ServicesOutliveGibsonAndTheirPortsAreTriedAgainWhenItStarts)
+    {
+        Port server;
+        PairedPair pair(ServiceHost());
+        ASSERT_TRUE(pair.Pair());
+        const GenStartOutcome launch = StartJob(pair.a, pair.b, "launch", "{\"service\":\"strata " + server.Text() + " needs=gpu stop=true\"}");
+        ASSERT_TRUE(launch.ok) << launch.error;
+        ASSERT_TRUE(WaitForState(pair.a, pair.b, launch.id, "done"));
+        ASSERT_EVENTUALLY([&] { return Lists(pair, "\"state\":\"up\""); });
+
+        // Gibson goes away and comes back; the server ran on.
+        pair.b.service.reset();
+        ASSERT_TRUE(pair.b.Restart());
+        const std::string again = StatusJson(pair);
+        EXPECT_NE(again.find("\"name\":\"strata\",\"port\":" + server.Text()), std::string::npos) << again;
+        EXPECT_NE(again.find(GpuTaken), std::string::npos) << again;
+        EXPECT_NE(again.find("\"stop\":true"), std::string::npos) << again;
+        ASSERT_EVENTUALLY([&] { return Lists(pair, "\"state\":\"up\""); });
+        // A GPU job still waits for it.
+        const GenStartOutcome train = StartJob(pair.a, pair.b, "train", "{}", {}, {"gpu"});
+        ASSERT_TRUE(train.ok);
+        TestSupport::RunUntil([] { return false; }, 500);
+        EXPECT_EQ(StateIn(ListJobs(pair.a, pair.b).json, train.id), "queued");
+
+        // Away again, and the server stops meanwhile: it is let go once Gibson is back.
+        pair.b.service.reset();
+        server.Close();
+        ASSERT_TRUE(pair.b.Restart());
+        ASSERT_TRUE(WaitForState(pair.a, pair.b, train.id, "done"));
+        EXPECT_FALSE(Lists(pair, "strata"));
+    }
+
+    TEST(Service, StopServiceRunsItsStopCommandThere)
+    {
+        Port server;
+        PairedPair pair(ServiceHost());
+        ASSERT_TRUE(pair.Pair());
+        const std::string stopped = pair.b.home / "stopped";
+        // An attached job declares it as a detached one does, and the caller sees the line too.
+        const JobResult first = RunJob(pair, "{\"service\":\"llm " + server.Text() + " stop=touch " + stopped + "; echo bye; exit 4\"}");
+        ASSERT_TRUE(first.outcome.done) << first.outcome.error;
+        EXPECT_NE(std::find(first.log.begin(), first.log.end(), "SERVICE llm " + server.Text() + " stop=touch " + stopped + "; echo bye; exit 4"),
+            first.log.end());
+        ASSERT_EVENTUALLY([&] { return Lists(pair, "\"name\":\"llm\""); });
+        // It names nothing it needs, so it holds nothing (not the default cpu a job would).
+        ASSERT_EVENTUALLY([&] { return Lists(pair, "\"name\":\"llm\",\"port\":" + server.Text() + ",\"state\":\"up\",\"needs\":[],\"slots\":{}"); });
+
+        std::string output;
+        std::string error;
+        EXPECT_EQ(StopService(pair, "llm", output, error), 4) << error;
+        EXPECT_EQ(output, "bye");
+        EXPECT_TRUE(g_file_test(stopped.c_str(), G_FILE_TEST_EXISTS));
+        // It stays listed until its port stops answering.
+        EXPECT_TRUE(Lists(pair, "\"name\":\"llm\""));
+
+        // Declared again: it replaces the one before (one llm, the new stop command).
+        const JobResult second = RunJob(pair, "{\"service\":\"llm " + server.Text() + " stop=echo second\"}");
+        ASSERT_TRUE(second.outcome.done) << second.outcome.error;
+        ASSERT_EVENTUALLY([&] {
+            std::string said;
+            std::string why;
+            return StopService(pair, "llm", said, why) == 0 && said == "second";
+        });
+        const std::string json = StatusJson(pair);
+        EXPECT_EQ(json.find("\"name\":\"llm\""), json.rfind("\"name\":\"llm\"")) << json;
+
+        // One declared without a stop command, and one never declared, say so.
+        ASSERT_TRUE(RunJob(pair, "{\"service\":\"plain " + server.Text() + "\"}").outcome.done);
+        ASSERT_EVENTUALLY([&] { return Lists(pair, "\"name\":\"plain\""); });
+        EXPECT_FALSE(StopService(pair, "plain", output, error));
+        EXPECT_EQ(error, "Service plain was declared without a stop command (stop=...), so it cannot be stopped from here.");
+        EXPECT_FALSE(StopService(pair, "nothing", output, error));
+        EXPECT_EQ(error, "That computer keeps no service called nothing (gibson-gen status lists them).");
     }
 }

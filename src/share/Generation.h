@@ -89,6 +89,7 @@
 // Fields past the ones listed are ignored, so later versions can add some.
 
 #include "Channel.h"
+#include "GenServices.h"
 #include "GenSlots.h"
 #include "Peer.h"
 #include "Wire.h"
@@ -587,6 +588,8 @@ namespace Gibson
         // GenSlotsJson and GenSlotsText; empty: left out.
         std::string slotsJson;
         std::string slotsText;
+        // GenServicesText: a line each, after the jobs (empty: none).
+        std::string servicesText;
         // Jobs it may run at once: past one, the text says how many run.
         int limit{1};
     };
@@ -600,7 +603,8 @@ namespace Gibson
     std::string GenStatusJson(const GenStatusView& status, double now);
     // The same for people: "lifter-v3 for laptop: 42% · step 25000/60000 ·
     // running 12m, about 16m left" and the last log lines, for each running
-    // job (after a line of how many run, when it may run several), or "Idle (last: ...)".
+    // job (after a line of how many run, when it may run several), or "Idle (last: ...)";
+    // then a line for each service kept there.
     std::string GenStatusText(const GenStatusView& status, double now);
     // The same for one job (or none, with its last* fields).
     std::string GenStatusJson(const GenJobSnapshot& job, const std::string& peerName, double now);
@@ -619,6 +623,9 @@ namespace Gibson
     bool AskGenJobs(Channel& channel, GenStatusReply& reply, std::string& error);
     std::optional<GenJobPhase> CancelGenJob(Channel& channel, const std::string& id, std::string& error);
     bool RemoveGenJob(Channel& channel, const std::string& id, std::string& error);
+    // GENSTOPSERVICE: its stop command's exit code and what it printed; nullopt and why
+    // (no such service, none to run, an older Gibson).
+    std::optional<int> StopGenService(Channel& channel, const std::string& name, std::string& output, std::string& error);
     // The caller-facing text of an ERR reply: an older Gibson's "unknown request" said plainly.
     std::string GenReplyError(const Fields& reply);
 
@@ -681,6 +688,10 @@ namespace Gibson
         // job, GENSTATUS or GENCAPS wants it, so a changed gibson.conf counts at
         // once (Config::GenCapabilitiesReader); empty: `limits.capabilities` as set.
         std::function<GenCapabilities()> capabilities{};
+        // How long a declared service may take to answer and to answer again, and how often its port is tried (GenServices.h).
+        GenServiceTimes serviceTimes{};
+        // The services kept here changed: one declared, taking its slots over, up or dropped (any thread).
+        std::function<void()> servicesChanged{};
     };
 
     // The environment every gen-command gets from Gibson besides the slots: GIBSON_REMOTE_COMMANDS=1 or 0.

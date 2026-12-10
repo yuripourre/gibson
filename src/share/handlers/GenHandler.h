@@ -4,6 +4,7 @@
 // free), a job run by it for a paired computer (in a job folder of its own
 // that is gone afterwards), and what the jobs here are doing (each one's
 // GenJobState on the GenBoard, fed by its worker's PROGRESS lines).
+// GENSTOPSERVICE stops a service a job declared (GenServices.h).
 
 #include "BulkRouter.h"
 #include "Generation.h"
@@ -25,6 +26,25 @@ namespace Gibson
     // exported to it (GenCommandEnvironment).
     std::optional<std::string> RunGenVerb(const std::string& command, const std::string& verb, int seconds, size_t maxBytes, std::string& why,
         const std::function<bool()>& stop = {}, const std::vector<std::pair<std::string, std::string>>& environment = {});
+
+    // How long a service's stop command may take.
+    constexpr int GenStopTimeoutSeconds = 120;
+
+    // Runs `command` in the user's login shell in the home folder (a service's
+    // stop=): its exit code, with the end of what it printed on stdout and stderr
+    // (at most `maxBytes`) in `output`; nullopt and `why` when it could not start
+    // or ran past `seconds` (it is stopped then).
+    std::optional<int> RunGenCommand(const std::string& command, int seconds, size_t maxBytes, std::string& output, std::string& why);
+
+    // GENSTOPSERVICE <name>: runs that service's stop command here (GenServices.h);
+    // OK <exit-code> <output-hex>, or ERR <why> (no such service, no stop command).
+    class GenStopServiceHandler : public BulkHandler
+    {
+    public:
+        std::string_view Verb() const override { return "GENSTOPSERVICE"; }
+        size_t FieldCount() const override { return 2; }
+        BulkNext Handle(BulkSession& session, const Fields& request) override;
+    };
 
     class GenCapsHandler : public BulkHandler
     {

@@ -14,7 +14,8 @@ namespace Gibson
         // touching <home>/alive until stopped; with "hold":"<name>" it adds the
         // name to <home>/order, writes the slots Gibson gave it to
         // <home>/slots-<name> and waits for <home>/release-<name> first; with
-        // "nested" it also writes out/fits/run1/fit.json.
+        // "nested" it also writes out/fits/run1/fit.json; with "service":"<rest>" it
+        // prints the line SERVICE <rest>, as a job that left a server running would.
         constexpr const char* FakeWorker = R"(#!/bin/sh
 case "$1" in
 caps) printf '{"worker":"fake","kinds":["image"]}\n'; exit 0 ;;
@@ -26,6 +27,8 @@ job="$2"
 printf '%s' "$job" > HOME/last-job
 echo "WORKER fake" >&2
 echo "PROGRESS 0.5 halfway" >&2
+service=$(grep -o '"service":"[^"]*' "$job/spec.json" | cut -d'"' -f4)
+if [ -n "$service" ]; then echo "SERVICE $service" >&2; fi
 hold=$(grep -o '"hold":"[a-z0-9]*' "$job/spec.json" | cut -d'"' -f4)
 if [ -n "$hold" ]; then
   echo "$hold" >> HOME/order

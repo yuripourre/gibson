@@ -90,6 +90,8 @@ namespace Gibson
         // What this computer offers, read again each time it is wanted ([gen-capabilities];
         // GenSettings::capabilities); empty: genLimits.capabilities.
         std::function<GenCapabilities()> genCapabilities;
+        // How long a declared service may take to answer (the defaults; shorter in tests).
+        GenServiceTimes genServiceTimes;
         // Where detached jobs are kept until fetched (~/.cache/gibson/jobs); empty: no detached jobs.
         std::string genJobsFolder;
         // Whether paired computers may use the language model server here (the
@@ -265,6 +267,8 @@ namespace Gibson
         // This computer's job changed: tell watchers, and redraw our own figures
         // (at once for a start, an end or a new worker; otherwise at most every GenRedrawSeconds).
         void LocalGenChanged(bool now);
+        // The GPU slots jobs may take here: [gen-resources] gpu less those services hold (the figures' violet ones).
+        int GenGpuSlots() const;
         // Asks `<gen-command> workers` again unless the answer is fresh (or one is on its way).
         void RefreshLocalWorkers();
         // The paired computers, for the local socket (its thread): asked of the main loop.

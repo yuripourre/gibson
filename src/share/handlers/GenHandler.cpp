@@ -3,6 +3,7 @@
 #include "CommandLaunch.h"
 #include "Generation.h"
 #include "Names.h"
+#include "RemoteExec.h"
 #include "ShareClock.h"
 
 #ifndef _WIN32
@@ -26,6 +27,7 @@
 #include <atomic>
 #include <cerrno>
 #include <chrono>
+#include <iostream>
 #include <thread>
 #include <vector>
 
@@ -606,6 +608,83 @@ namespace Gibson
         return answer;
     }
 
+    std::optional<int> RunGenCommand(const std::string& command, int seconds, size_t maxBytes, std::string& output, std::string& why)
+    {
+        output.clear();
+        why.clear();
+        // In a group of its own, so an `exit` in it ends only it (not the login shell, which would say "logout").
+#ifdef _WIN32
+        const std::string grouped = "& {\n" + command + "\n}";
+#else
+        const std::string grouped = "(\n" + command + "\n)";
+#endif
+        Worker worker;
+        if (!worker.Start(GenWorkerArgv(Shell(), GenWorkerScript(grouped, "", "")), g_get_home_dir(), true))
+        {
+            why = "Cannot start it on that computer.";
+            return std::nullopt;
+        }
+        // Both streams, keeping the end.
+        auto keep = [&](std::string_view bytes) {
+            output.append(bytes);
+            if (output.size() > maxBytes)
+            {
+                output.erase(0, output.size() - maxBytes);
+            }
+            return true;
+        };
+        int status = 0;
+        const Ending ending = Drive(worker, seconds, [] { return false; }, keep, keep, status);
+        while (!output.empty() && g_ascii_isspace(output.back()))
+        {
+            output.pop_back();
+        }
+        if (ending != Ending::Exited)
+        {
+            why = "It did not end within " + std::to_string(seconds) + " s, so it was stopped.";
+            return std::nullopt;
+        }
+        return status;
+    }
+
+    BulkNext GenStopServiceHandler::Handle(BulkSession& session, const Fields& request)
+    {
+        Channel& channel = session.channel;
+        const std::optional<std::string> name = ParseGenStopServiceRequest(request);
+        if (!name)
+        {
+            return channel.WriteFrame({"ERR", "bad request"}) ? BulkNext::Continue : BulkNext::End;
+        }
+        const std::optional<GenServiceRecord> service = session.services.jobs.FindService(*name);
+        if (!service)
+        {
+            return channel.WriteFrame({"ERR", "That computer keeps no service called " + *name + " (gibson-gen status lists them)."}) ? BulkNext::Continue
+                                                                                                                                 : BulkNext::End;
+        }
+        if (service->service.stop.empty())
+        {
+            return channel.WriteFrame({"ERR", "Service " + *name + " was declared without a stop command (stop=...), so it cannot be stopped from here."})
+                       ? BulkNext::Continue
+                       : BulkNext::End;
+        }
+        const std::string who = session.services.book.NameOf(session.peer);
+        std::cout << "gen: stopping service " << *name << " for " << who << ": " << service->service.stop << std::endl;
+        // Its stop command may take a while (a server saving its state); the keepalive ends dead links.
+        channel.SetIdleForever();
+        std::string output;
+        std::string why;
+        const std::optional<int> code = RunGenCommand(service->service.stop, GenStopTimeoutSeconds, MaxGenReasonBytes, output, why);
+        if (!code)
+        {
+            std::cout << "gen: stopping service " << *name << ": " << why << std::endl;
+            return channel.WriteFrame({"ERR", why}) ? BulkNext::Continue : BulkNext::End;
+        }
+        std::cout << "gen: stopping service " << *name << ": exit " << *code << (output.empty() ? std::string() : ": " + SanitizeText(output, MaxGenStatusLineBytes))
+                  << std::endl;
+        // It stays listed until its port stops answering (GenJobs::Watch).
+        return channel.WriteFrame({"OK", std::to_string(*code), HexEncode(output)}) ? BulkNext::Continue : BulkNext::End;
+    }
+
     std::optional<std::vector<std::string>> GenJobNeeds(const GenRequest& request, const GenLimits& limits, std::string& error)
     {
         const std::optional<std::vector<std::string>> inSpec = GenSpecNeeds(request.spec, error);
@@ -679,6 +758,7 @@ namespace Gibson
             view.slotsText = session.services.jobs.SlotsText();
         }
         const double now = Now();
+        view.servicesText = GenServicesText(session.services.jobs.Services(), now);
         session.channel.WriteFrame(EncodeGenStatusReply({GenStatusJson(view, now), GenStatusText(view, now)}));
         return BulkNext::Continue;
     }
@@ -784,6 +864,16 @@ namespace Gibson
             if (const std::optional<GenProgress> progress = state->Line(line); progress && settings.progressed)
             {
                 settings.progressed(ref, *progress);
+            }
+            // A service it leaves running (GenServices.h); passed on as any line, so the caller sees it too.
+            std::string bad;
+            if (const std::optional<GenServiceDeclaration> service = ParseGenServiceLine(line, bad))
+            {
+                session.services.jobs.DeclareService(*key, *service, session.peer, parsed->label);
+            }
+            else if (!bad.empty())
+            {
+                std::cout << "gen: " << parsed->label << ": " << bad << std::endl;
             }
             GenFrame frame;
             frame.kind = GenFrame::Kind::Log;

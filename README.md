@@ -667,6 +667,7 @@ gibson-gen attach --peer studio <id> [--from N]            # its log from line N
 gibson-gen fetch --peer studio <id> --out out/ [--keep]    # its files; removes it there unless --keep
 gibson-gen cancel --peer studio <id>                       # out of the line, or stopped (its files stay)
 gibson-gen remove --peer studio <id>                       # an ended job and its files, gone
+gibson-gen stop-service --peer studio <service>            # runs the stop command of a service a job left running there
 ```
 
 When that computer has no room for it (see Several jobs at once under Other
@@ -685,7 +686,9 @@ a job stays until it is fetched or removed (at most 100 are kept). Any paired
 computer may list, follow, fetch, cancel or remove any job there. An older
 Gibson there answers "does not know detached jobs yet (update it first)". One
 from before several jobs could run side by side takes jobs as before, one at
-a time, and leaves out `--needs` (`gibson-gen` says so).
+a time, and leaves out `--needs` (`gibson-gen` says so). A job may also leave
+a server running there when it ends (see Services under Other computers):
+`status` lists it, and `stop-service` stops it.
 
 ### Language models across your computers
 
@@ -1169,6 +1172,51 @@ else needs setting up: each one appears as a smaller station pad in front of the
   - A detached job does all of this like an attached one, also when Gibson
     picks it up again after a restart.
 
+  **Services.** A job may start a server that runs on in the background
+  (`strata launch` starts a model server and returns) and end; the job is
+  then gone from the list, as any finished job is. It tells Gibson what it
+  left running with a stderr line, anywhere in its output:
+
+  ```
+  SERVICE <name> <port> [needs=gpu,...] [stop=<command>]
+  ```
+
+  for example `SERVICE strata 8080 needs=gpu stop=strata stop`. `<name>`
+  follows the resource rules (1-32 of `a-z 0-9 . - _`), `<port>` is the TCP
+  port it serves on, `needs` what it holds while it serves, and `stop=` takes
+  the rest of the line: a command to run in your login shell to stop it. A line,
+  not a spec field, because only the job knows the port once its server has
+  started (it may have picked a free one). From then on Gibson knows the
+  service by its port, not by a job:
+
+  - It tries `127.0.0.1:<port>` every 3 seconds. A service is "starting" until
+    the port answers and "up" while it does. One that stops answering for 15
+    seconds is dropped (a restart in between does not lose it), and so is one
+    that never answers within 10 minutes of being declared; the log says so.
+  - While it is kept it holds the slots it needs, as a running job would: with
+    `needs=gpu` the GPU counts as used, so GPU jobs wait (an attached one is
+    refused), `--peer auto --needs gpu` goes elsewhere, and the figures show one
+    free GPU slot fewer. It is no job: it does not count against `gen-jobs`.
+    While the job that declared it still runs, the job holds them; when the
+    job ends they pass to the service (the same GPU slot, under `GIBSON_SLOTS`).
+  - `gibson-gen status --peer studio` lists each one ("Service strata on port
+    8080: up 2h · gpu · from strata launch"); `status --json` and `caps` give
+    them under `"slots"` as `"services": [{"name", "port", "state" (up,
+    starting or down), "needs", "slots", "job", "label", "stop" (whether it
+    has a stop command), "since" (seconds in that state)}]`, and `offers`
+    shows them under each computer.
+  - `gibson-gen stop-service --peer studio strata` runs its stop command there,
+    as you, in your home folder (at most 2 minutes; the log says who asked),
+    prints what it printed and exits with its exit code. One declared without
+    `stop=` says so. The service stays listed until its port stops answering.
+  - Declaring a name again replaces it. They are kept in
+    `~/.cache/gibson/jobs/services.jsonl`, so they survive Gibson restarting:
+    their ports are tried again when it starts. At most 16 are kept.
+
+  Older Gibsons pass the line on as any other log line and keep nothing, and
+  older readers of `status --json` ignore `"services"`. A computer with
+  detached jobs off (no jobs folder) keeps no services.
+
   **Worker figures.** A computer's jobs stand as little workers in hard
   hats with a plus on the front (`data/icons/workers/figure/figure.ini`): on a paired
   computer's island (toward the front left), and in front of your own pad
@@ -1251,7 +1299,7 @@ set the model on your CPU prism (`SETPRISM`); the mesh of the model shown there
 with `generate=true`, running the worker on the jobs they send (verbs `GEN`,
 `GENSTART` and `GENCAPS`) and listing, following, fetching, cancelling and
 removing the detached ones (`GENSTATUS`, `GENJOBS`, `GENATTACH`, `GENFETCH`,
-`GENCANCEL`, `GENREMOVE`). Leave them off unless you trust every paired computer. On this
+`GENCANCEL`, `GENREMOVE`), and stopping the services jobs left running (`GENSTOPSERVICE`). Leave them off unless you trust every paired computer. On this
 computer, programs of yours can ask the running Gibson who is paired over
 `$XDG_RUNTIME_DIR/gibson/api.sock` (only you can open it; it answers `PEERS`
 and nothing else; the keys never leave their files). There is no port of

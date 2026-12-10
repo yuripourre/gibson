@@ -109,13 +109,14 @@ namespace Gibson
 
     // Which jobs of `line` (each one's needs, in line order) start now beside
     // the `running` ones (the slots each holds), by the rule at the top: their
-    // places in `line`, in order.
+    // places in `line`, in order. `services` (GenServices.h) hold slots of the
+    // resources as running jobs do, but are not jobs: gen-jobs does not count them.
     std::vector<size_t> PickGenStarts(const GenLimits& limits, const std::vector<GenSlotMap>& running,
-        const std::vector<std::vector<std::string>>& line);
+        const std::vector<std::vector<std::string>>& line, const std::vector<GenSlotMap>& services = {});
     // Whether a job needing `needs` would start now if it went behind every job
     // of `line` (an attached job, which never waits: it starts or is refused).
     bool GenFitsBehind(const GenLimits& limits, const std::vector<GenSlotMap>& running, const std::vector<std::vector<std::string>>& line,
-        const std::vector<std::string>& needs);
+        const std::vector<std::string>& needs, const std::vector<GenSlotMap>& services = {});
     // The slots a job needing `needs` takes beside `running`: the lowest free one of each.
     GenSlotMap TakeGenSlots(const std::vector<GenSlotMap>& running, const std::vector<std::string>& needs);
 
@@ -131,7 +132,9 @@ namespace Gibson
     // (null: none set),"used","free" (null: no limit)}},"default":"cpu","queued",
     // "capabilities":{"<name>":"<text>"}} ({} when it offers none; an older Gibson leaves it out).
     // "free" is what a job sent now could take: the slots the waiting jobs claim are not free.
-    std::string GenSlotsJson(const GenLimits& limits, const std::vector<GenSlotMap>& running, const std::vector<std::vector<std::string>>& line);
+    // A resource's "used" counts the slots `services` hold too; "jobs" counts jobs only.
+    std::string GenSlotsJson(const GenLimits& limits, const std::vector<GenSlotMap>& running, const std::vector<std::vector<std::string>>& line,
+        const std::vector<GenSlotMap>& services = {});
     // The same for people: "2 of 3 jobs · cpu 1 of 2 · gpu 1 of 1".
-    std::string GenSlotsText(const GenLimits& limits, const std::vector<GenSlotMap>& running);
+    std::string GenSlotsText(const GenLimits& limits, const std::vector<GenSlotMap>& running, const std::vector<GenSlotMap>& services = {});
 }

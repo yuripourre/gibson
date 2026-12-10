@@ -13,10 +13,12 @@
 //   gibson-gen fetch --peer <name> <id> --out <dir> [--keep]
 //   gibson-gen cancel --peer <name> <id>
 //   gibson-gen remove --peer <name> <id>
+//   gibson-gen stop-service --peer <name> <service>
 //
 // For run and start, `--peer auto` sends the job to the paired computer with room for it (PickPeer)
 // among those that offer every capability it requires.
 
+#include "GenServices.h"
 #include "GenSlots.h"
 #include "LocalApi.h"
 
@@ -51,6 +53,8 @@ namespace Gibson
             Fetch,
             Cancel,
             Remove,
+            // A service a job declared there (GenServices.h).
+            StopService,
             Help,
         };
         Verb verb{Verb::Help};
@@ -67,6 +71,8 @@ namespace Gibson
         std::vector<std::string> required;
         // A detached job (attach, fetch, cancel, remove).
         std::string id;
+        // stop-service: the service's name.
+        std::string service;
         // attach: the first log line to show (0: from the start).
         uint64_t from{};
         // fetch: leave the job there afterwards.
@@ -106,6 +112,17 @@ namespace Gibson
         // What it offers ([gen-capabilities]); nullopt: its Gibson says nothing of
         // capabilities (it is older), so it takes no job that requires one.
         std::optional<GenCapabilities> capabilities;
+        // The services jobs left running there (GenServices.h); their slots are already in `resources`.
+        struct Service
+        {
+            std::string name;
+            int port{};
+            // up, starting or down.
+            std::string state;
+            std::vector<std::string> needs;
+            bool operator==(const Service&) const = default;
+        };
+        std::vector<Service> services;
         bool operator==(const GenRoom&) const = default;
     };
     // Nullopt when there are no slots in it (an older Gibson) or it is not JSON.

@@ -118,6 +118,7 @@ if(NOT WIN32)
         share/LinkRegistryTest.cpp
         share/TransportTest.cpp
         share/GenerationTest.cpp
+        share/GenServicesTest.cpp
         share/LocalApiTest.cpp
         share/ServicePairingTest.cpp
         share/ServiceFilesTest.cpp
