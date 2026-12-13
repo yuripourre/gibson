@@ -1332,7 +1332,7 @@ nothing to install on that device.
   `SameSite=Strict`, and no other site may frame the page.
 - "New terminal" on the page starts your login shell (`$SHELL -l`, in your home folder) in a new
   tmux session (`gibson-cmd-web-…`) and opens it. It stays in the list until you `exit` it,
-  so you can leave it and come back. Back, the page's arrow or the browser's own, returns to the list.
+  so you can leave it and come back. The Home tab, or the browser's Back, returns to the list.
 - While it is on, a tech well (a tube of stone around a glowing shaft) stands at the front right of
   this computer's pad. Hover it for the address; click it for a window with a QR code that a
   phone scans to open the page already signed in (the PIN rides after a `#`, which the page
@@ -1340,11 +1340,16 @@ nothing to install on that device.
 - Paired computers learn the port (a `WEBPORT` control frame, like `PORTNAMES`: older Gibsons
   ignore it), so right-clicking a door of a computer that serves terminals offers "Open
   Terminals in Browser", which opens its page; type the PIN shown on that computer.
-- Terminal windows you opened yourself are listed under "Other terminal windows (view only)":
-  tap one for a live picture of it (JPEG, up to 2000 px, about 4 a second while someone looks;
-  nothing is captured when nobody does). Only windows of terminal apps are offered, never other
-  windows. While it is captured, GNOME shows its screen-sharing indicator. You cannot type there
-  or copy text: only commands run from Gibson are in tmux and can be typed into.
+- The first page lists this computer and the paired ones, with CPU, memory, GPUs, disks, and
+  generation slots (jobs at once, and GPU slots). Terminal windows you opened yourself fill the
+  rest of the page as live pictures (JPEG, up to 2000 px; about 4 a second while someone looks at
+  one, about once a second for the grid; nothing is captured when nobody does). Tap a picture for
+  a larger view. Only windows of terminal apps are offered, never other windows. While it is
+  captured, GNOME shows its screen-sharing indicator. You cannot type there or copy text: only
+  commands run from Gibson are in tmux and can be typed into. Tabs along the top start with Home
+  (peers, terminals and window pictures); generation jobs on those computers follow. Pick a job
+  for its progress and, on this computer's own job, the last log lines. With the page turned
+  sideways (and wide enough) the chosen job's detail sits beside the windows.
 - Only commands started by Gibson with this on can be mirrored. Terminals you opened
   yourself, or commands started before the setting, cannot: tmux has to hold them.
 - If the phone times out while the PC is fine, the phone's browser probably lacks permission

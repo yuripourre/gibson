@@ -8,11 +8,6 @@
 <link rel="stylesheet" href="/assets/app.css">
 </head>
 <body>
-<header>
-  <button id="back" hidden>&larr;</button>
-  <h1 id="title">Gibson terminals</h1>
-  <span id="state"></span>
-</header>
 <main>
   <form id="login" hidden>
     <p>Enter the PIN shown in Gibson on this computer.</p>
@@ -20,13 +15,31 @@
     <button type="submit">Open</button>
     <p id="loginError" role="alert"></p>
   </form>
+  <div id="chrome" hidden>
+    <div id="jobtabs" role="tablist" aria-label="Home and jobs"></div>
+    <span id="state"></span>
+  </div>
   <div id="home" hidden>
-    <h2>Type in these</h2>
-    <button id="newTerm">+ New terminal</button>
-    <p id="newError" role="alert" hidden></p>
-    <ul id="sessions"></ul>
-    <h2>Other terminal windows <small>(view only)</small></h2>
-    <ul id="windows"></ul>
+    <div id="homebody">
+      <div id="homeleft">
+        <h2>Computers</h2>
+        <ul id="peers"></ul>
+        <h2>Type in these</h2>
+        <button id="newTerm">+ New terminal</button>
+        <p id="newError" role="alert" hidden></p>
+        <ul id="sessions"></ul>
+      </div>
+      <div id="homeright">
+        <section id="jobpanel">
+          <h2 id="jobtitle">Generation jobs</h2>
+          <p id="jobmeta"></p>
+          <p id="jobmessage"></p>
+          <pre id="joblog"></pre>
+        </section>
+        <h2>Other terminal windows <small>(view only)</small></h2>
+        <div id="windows"></div>
+      </div>
+    </div>
   </div>
   <section id="winview" hidden>
     <div id="shotbox"><img id="shot" alt="Terminal window" hidden><p id="shotWait">Opening the window&hellip;</p></div>

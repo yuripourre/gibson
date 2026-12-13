@@ -7,7 +7,9 @@
 #ifndef _WIN32
 #include "WebCertificate.h"
 #include "Qr.h"
+#include "parts/PeerText.h"
 #include "WebAuth.h"
+#include "WebPeers.h"
 #include "WebServer.h"
 #include "WebWindows.h"
 
@@ -49,6 +51,7 @@ namespace Gibson
     void WebTerminals::Register(ActionRegistry&) {}
     bool WebTerminals::ShowQr() { return false; }
     void WebTerminals::SetWindows(const std::vector<OpenWindow>&) {}
+    void WebTerminals::SetPeers(const std::vector<PeerView>&) {}
     bool WebTerminals::Enable(bool) { return false; }
     void WebTerminals::Disable() {}
 #else
@@ -95,6 +98,66 @@ namespace Gibson
             const size_t cut = fingerprint.find(':', half);
             return cut == std::string::npos ? fingerprint : fingerprint.substr(0, cut + 1) + "\n" + fingerprint.substr(cut + 1);
         }
+
+        WebPeerJob JobFrom(const PeerGenJob& job)
+        {
+            WebPeerJob item;
+            item.id = job.id;
+            item.label = job.label;
+            item.running = job.running;
+            item.progress = job.progress;
+            item.message = job.message;
+            item.elapsed = job.elapsed;
+            item.worker = job.worker;
+            item.gpu = job.gpu;
+            item.lines = job.lines;
+            return item;
+        }
+
+        std::vector<WebPeerInfo> BoardFrom(const std::vector<PeerView>& views)
+        {
+            std::vector<WebPeerInfo> board;
+            for (const PeerView& peer : views)
+            {
+                if (!peer.self && !peer.paired)
+                {
+                    continue;
+                }
+                WebPeerInfo info;
+                info.fingerprint = peer.fingerprint;
+                info.name = peer.name;
+                info.state = PeerStateText(peer);
+                info.self = peer.self;
+                info.statsKnown = peer.stats.known;
+                if (peer.stats.known)
+                {
+                    info.cpuPercent = peer.stats.cpuPercent;
+                    info.cores = peer.stats.cores;
+                    info.memUsed = peer.stats.memUsed;
+                    info.memTotal = peer.stats.memTotal;
+                    for (const VideoMemory& gpu : peer.stats.gpus)
+                    {
+                        info.gpus.push_back({gpu.name, gpu.used, gpu.total, gpu.shared});
+                    }
+                    for (const PeerDisk& disk : peer.stats.disks)
+                    {
+                        info.disks.push_back({disk.name, disk.used, disk.total});
+                    }
+                }
+                info.jobsLimit = peer.gen.limit;
+                info.gpuSlots = peer.gen.gpuSlots;
+                for (const PeerGenJob* job : RunningGenJobs(peer))
+                {
+                    info.jobs.push_back(JobFrom(*job));
+                }
+                for (const PeerQueuedJob& waiting : peer.gen.line)
+                {
+                    info.waiting.push_back({waiting.id, waiting.label, waiting.gpu, waiting.core});
+                }
+                board.push_back(std::move(info));
+            }
+            return board;
+        }
     }
 
     WebTerminals::WebTerminals(AppContext& app)
@@ -118,6 +181,15 @@ namespace Gibson
         if (m_windows)
         {
             m_windows->SetWindows(windows);
+        }
+    }
+
+    void WebTerminals::SetPeers(const std::vector<PeerView>& peers)
+    {
+        m_lastPeers = peers;
+        if (m_server)
+        {
+            m_server->SetPeersJson(WebPeersJson(BoardFrom(peers)));
         }
     }
 
@@ -304,8 +376,9 @@ namespace Gibson
         }
         // From now on commands run in tmux, so there is something to attach to.
         m_app.commands.SetTmux(true);
-        // The windows may have been listed already, before this was on.
+        // The windows and peers may have been listed already, before this was on.
         m_windows->SetWindows(m_lastWindows);
+        m_server->SetPeersJson(WebPeersJson(BoardFrom(m_lastPeers)));
 
         std::string where;
         for (const std::string& address : LanAddresses())

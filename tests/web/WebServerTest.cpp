@@ -144,5 +144,23 @@ namespace Gibson
         EXPECT_EQ(Curl({"-H", "Origin: " + https, "--data", "pin=12345678", https + "/api/login"}).status, 200);
         // Without the cookie nothing is listed.
         EXPECT_EQ(Curl({https + "/api/sessions"}).status, 401);
+        EXPECT_EQ(Curl({https + "/api/peers"}).status, 401);
+    }
+
+    TEST(WebServer, ServesPublishedPeersOnceLoggedIn)
+    {
+        Served served;
+        ASSERT_NE(served.port, 0);
+        const std::string https = "https://" + served.base;
+        g_autofree char* cookieFile = g_build_filename(g_get_tmp_dir(), "gibson-web-test-cookies", nullptr);
+        EXPECT_EQ(Curl({"--data", "pin=1234-5678", "-c", cookieFile, https + "/api/login"}).status, 200);
+        const Reply empty = Curl({"-b", cookieFile, https + "/api/peers"});
+        EXPECT_EQ(empty.status, 200);
+        EXPECT_EQ(empty.body, "{\"peers\":[]}");
+        served.server.SetPeersJson("{\"peers\":[{\"name\":\"studio\"}]}");
+        const Reply board = Curl({"-b", cookieFile, https + "/api/peers"});
+        EXPECT_EQ(board.status, 200);
+        EXPECT_EQ(board.body, "{\"peers\":[{\"name\":\"studio\"}]}");
+        g_remove(cookieFile);
     }
 }

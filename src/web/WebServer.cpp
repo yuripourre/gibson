@@ -378,6 +378,12 @@ namespace Gibson
         return port;
     }
 
+    void WebServer::SetPeersJson(std::string json)
+    {
+        std::lock_guard lock{m_peersMutex};
+        m_peersJson = json.empty() ? "{\"peers\":[]}" : std::move(json);
+    }
+
     void WebServer::Stop()
     {
         if (!m_service)
@@ -585,6 +591,21 @@ namespace Gibson
                 return;
             }
             reply(200, "application/json", ListSessionsJson());
+            return;
+        }
+        if (request->path == "/api/peers")
+        {
+            if (!IsLoggedIn(m_auth, *request))
+            {
+                reply(401, "application/json", "{}");
+                return;
+            }
+            std::string body;
+            {
+                std::lock_guard lock{m_peersMutex};
+                body = m_peersJson;
+            }
+            reply(200, "application/json", body);
             return;
         }
         if (request->path == "/api/windows" || request->path == "/api/window")

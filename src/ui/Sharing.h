@@ -51,13 +51,7 @@ namespace Gibson
         // The other computers running Gibson, as last told.
         const PeerDirectory& Directory() const { return m_directory; }
         // Tells the paired computers where this one serves browser terminals (0: nowhere).
-        void SetWebPort(uint16_t port)
-        {
-            if (m_host.Service())
-            {
-                m_host.Service()->SetLocalWebPort(port);
-            }
-        }
+        void SetWebPort(uint16_t port);
 
         // This computer's numbers, from the system monitor.
         void OnSnapshot(const SystemSnapshot& snapshot);
@@ -115,6 +109,7 @@ namespace Gibson
 
     private:
         void OnPeers(std::vector<PeerView> peers);
+        void PublishWeb();
         // Hands the service the commands marked as shared.
         void PushSharedCommands();
         // Paints a still of the drop on that computer's screen.
@@ -153,5 +148,6 @@ namespace Gibson
         HostActions m_hostActions;
         // What this computer tells the ones watching it.
         SelfStatsFeed m_stats;
+        PeerStats m_selfStats;
     };
 }

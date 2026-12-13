@@ -49,6 +49,8 @@ namespace Gibson
         // Where the terminal windows' pictures come from (null: none are offered). Set
         // before Start; it must outlive the server.
         void SetWindowFeed(WebWindowFeed* feed) { m_feed = feed; }
+        // The computers and jobs shown on the home page. Empty until the app publishes.
+        void SetPeersJson(std::string json);
 
     private:
         static gboolean OnRun(GThreadedSocketService* service, GSocketConnection* connection, GObject* source, gpointer data);
@@ -58,6 +60,8 @@ namespace Gibson
 
         WebAuth& m_auth;
         WebWindowFeed* m_feed{};
+        std::mutex m_peersMutex;
+        std::string m_peersJson{"{\"peers\":[]}"};
         GTlsCertificate* m_certificate{};
         GSocketService* m_service{};
         uint16_t m_port{};

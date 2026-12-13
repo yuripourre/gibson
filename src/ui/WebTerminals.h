@@ -4,6 +4,7 @@
 #include "actions/ActionRegistry.h"
 
 #include "OpenWindows.h"
+#include "Peer.h"
 
 #include <memory>
 #include <vector>
@@ -38,6 +39,8 @@ namespace Gibson
         bool ShowQr();
         // The desktop's open windows, from the shell: the page lists the terminals among them (view only).
         void SetWindows(const std::vector<OpenWindow>& windows);
+        // The computers around, for the home page (this one and the paired ones).
+        void SetPeers(const std::vector<PeerView>& peers);
         // toggle-web-terminals and show-web-qr.
         void Register(ActionRegistry& actions);
 
@@ -51,6 +54,7 @@ namespace Gibson
         std::unique_ptr<WebServer> m_server;
         std::unique_ptr<WebWindows> m_windows;
         std::vector<OpenWindow> m_lastWindows;
+        std::vector<PeerView> m_lastPeers;
         // What a phone needs, while it is on: the addresses, and the page's address with the PIN.
         std::string m_where;
         std::string m_qrUrl;

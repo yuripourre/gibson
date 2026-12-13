@@ -1,5 +1,6 @@
 #include "Sharing.h"
 
+#include "WebTerminals.h"
 #include "FrameLoop.h"
 #include "LiveMarks.h"
 #include "Navigator.h"
@@ -91,15 +92,41 @@ namespace Gibson
         OnPeers(m_host.Service()->Peers());
     }
 
-    void Sharing::OnSnapshot(const SystemSnapshot& snapshot)
+    void Sharing::PublishWeb()
     {
-        ShareService* service = m_host.Service();
-        if (!service)
+        if (!m_app.web)
         {
             return;
         }
-        // In low power mode the interfaces are neither read nor told.
-        m_stats.Publish(*service, snapshot, m_app.services, !m_app.config.lowPower);
+        std::vector<PeerView> peers = m_directory.All();
+        for (PeerView& peer : peers)
+        {
+            if (peer.self && m_selfStats.known)
+            {
+                peer.stats = m_selfStats;
+            }
+        }
+        m_app.web->SetPeers(peers);
+    }
+
+    void Sharing::SetWebPort(uint16_t port)
+    {
+        if (m_host.Service())
+        {
+            m_host.Service()->SetLocalWebPort(port);
+        }
+        PublishWeb();
+    }
+
+    void Sharing::OnSnapshot(const SystemSnapshot& snapshot)
+    {
+        m_selfStats = StatsFromSnapshot(snapshot);
+        if (ShareService* service = m_host.Service())
+        {
+            // In low power mode the interfaces are neither read nor told.
+            m_stats.Publish(*service, snapshot, m_app.services, !m_app.config.lowPower);
+        }
+        PublishWeb();
     }
 
     void Sharing::PushSharedCommands()
@@ -175,6 +202,7 @@ namespace Gibson
         m_directory.Set(peers);
         m_prisms.OnPeers(peers);
         m_app.landscape.SetPeers(std::move(peers));
+        PublishWeb();
         m_app.frames->Ambient();
     }
 

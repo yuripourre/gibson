@@ -46,6 +46,7 @@ if(NOT WIN32 AND NOT GIBSON_HEADLESS)
         web/TmuxTest.cpp
         web/WebAuthTest.cpp
         web/WebSocketTest.cpp
+        web/WebPeersTest.cpp
         web/WebServerTest.cpp
         web/WebStreamTest.cpp
         web/WebWindowFeedTest.cpp

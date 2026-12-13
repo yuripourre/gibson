@@ -27,6 +27,7 @@ gibson_package(web
         Tmux.cpp
         WebAssetsFind.cpp
         WebAuth.cpp
+        WebPeers.cpp
         WebServer.cpp
         WebSocket.cpp
         WebStream.cpp
