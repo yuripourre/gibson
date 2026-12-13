@@ -512,8 +512,18 @@ function close() {
 
 function setCtrl(on) { ctrl = on; $("ctrl").setAttribute("aria-pressed", String(on)); }
 
-window.addEventListener("resize", () => { if (fit) fit.fit(); });
-if (window.visualViewport) window.visualViewport.addEventListener("resize", () => { if (fit) fit.fit(); });
+function pinShell() {
+  const vv = window.visualViewport;
+  if (!vv) return;
+  document.documentElement.style.setProperty("--app-top", vv.offsetTop + "px");
+  document.documentElement.style.setProperty("--app-height", vv.height + "px");
+}
+pinShell();
+window.addEventListener("resize", () => { pinShell(); if (fit) fit.fit(); });
+if (window.visualViewport) {
+  window.visualViewport.addEventListener("resize", () => { pinShell(); if (fit) fit.fit(); });
+  window.visualViewport.addEventListener("scroll", pinShell);
+}
 window.addEventListener("popstate", () => { if (!$("screen").hidden || !$("winview").hidden) leave(); });
 $("newTerm").onclick = newTerminal;
 $("peers").addEventListener("pointerdown", (e) => {
