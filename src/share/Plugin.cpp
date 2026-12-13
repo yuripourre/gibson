@@ -128,6 +128,7 @@ namespace Gibson
                 host.AddVerb(std::make_unique<GenFetchHandler>(), off);
                 host.AddVerb(std::make_unique<GenCancelHandler>(), off);
                 host.AddVerb(std::make_unique<GenRemoveHandler>(), off);
+                host.AddVerb(std::make_unique<GenStopServiceHandler>(), off);
             }
         };
     }

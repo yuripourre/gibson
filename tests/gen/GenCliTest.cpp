@@ -396,12 +396,71 @@ namespace Gibson
             "[\n"
             "  {\"name\":\"studio\",\"fingerprint\":\"" + std::string(64, 's') + "\",\"address\":\"10.0.0.1\",\"port\":41795,\"user\":\"\","
             "\"capabilities\":{\"blender\":\"Blender 5.3\",\"comfyui-qwen-image\":\"ComfyUI 0.44, Qwen-Image 2.1 int8\"},"
-            "\"slots\":{\"jobs\":{\"free\":2,\"running\":1},\"queued\":0,\"resources\":{\"gpu\":{\"limit\":1,\"free\":0}}}},\n"
+            "\"slots\":{\"jobs\":{\"free\":2,\"running\":1},\"queued\":0,\"resources\":{\"gpu\":{\"limit\":1,\"free\":0}},\"services\":[]}},\n"
             "  {\"name\":\"old\",\"fingerprint\":\"" + std::string(64, 'o') + "\",\"address\":\"10.0.0.9\",\"port\":41795,\"user\":\"\","
-            "\"capabilities\":null,\"slots\":{\"jobs\":{\"free\":1,\"running\":0},\"queued\":0,\"resources\":{}}},\n"
+            "\"capabilities\":null,\"slots\":{\"jobs\":{\"free\":1,\"running\":0},\"queued\":0,\"resources\":{},\"services\":[]}},\n"
             "  {\"name\":\"quiet\",\"fingerprint\":\"" + std::string(64, 'q') + "\",\"address\":\"10.0.0.3\",\"port\":22,\"user\":\"\","
             "\"capabilities\":null,\"slots\":null,\"error\":\"takes no jobs: Generating is off on that computer.\"}\n"
             "]\n");
         EXPECT_EQ(OffersJson({}), "[]\n");
+    }
+
+    TEST(GenCli, ReadsAndShowsTheServicesAComputerKeeps)
+    {
+        GenServiceRecord strata;
+        strata.service = {"strata", 8080, {"gpu"}, "strata stop"};
+        strata.slots = {{"gpu", 0}};
+        strata.declaredAt = 100;
+        strata.upAt = 110;
+        GenServiceRecord starting;
+        starting.service = {"ollama", 11434, {}, ""};
+        starting.declaredAt = 190;
+        // As GenJobs writes the slots: the services last, their slots counted in the resources.
+        std::string slots = GenSlotsJson({2, {{"gpu", 1}}}, {}, {}, {strata.slots});
+        slots.insert(slots.size() - 1, ",\"services\":" + GenServicesJson({strata, starting}, 200));
+        const auto room = ParseGenRoom("{\"running\":false,\"slots\":" + slots + "}");
+        ASSERT_TRUE(room);
+        EXPECT_EQ(room->jobsFree, 2);
+        EXPECT_EQ(room->resources.at("gpu").free, 0);
+        ASSERT_EQ(room->services.size(), 2u);
+        EXPECT_EQ(room->services[0], (GenRoom::Service{"strata", 8080, "up", {"gpu"}}));
+        EXPECT_EQ(room->services[1], (GenRoom::Service{"ollama", 11434, "starting", {}}));
+        // Read as an older gibson-gen reads it, the room is the same but for the services it does not know.
+        GenRoom without = *room;
+        without.services.clear();
+        std::string older = slots;
+        older.erase(older.find(",\"services\""), older.size() - 1 - older.find(",\"services\""));
+        EXPECT_EQ(ParseGenRoom("{\"running\":false,\"slots\":" + older + "}"), without);
+        // A GPU job goes where the GPU is free, not where a service holds it; a CPU job may go there.
+        const std::vector<GenCandidate> both{{ApiPeer{"studio", std::string(64, 's'), true, "10.0.0.1", 41795}, *room},
+            Candidate("laptop", {1, {{"gpu", 1}}}, {})};
+        EXPECT_EQ(PickPeer(both, {"gpu"}), 1);
+        EXPECT_EQ(PickPeer(both, {"cpu"}), 0);
+
+        const std::vector<GenOffer> offers{{ApiPeer{"studio", std::string(64, 's'), true, "10.0.0.1", 41795}, room, {}}};
+        EXPECT_EQ(OffersText(offers),
+            "studio  10.0.0.1  2 jobs free · gpu 0 of 1 free\n"
+            "  service strata on port 8080: up · gpu\n"
+            "  service ollama on port 11434: starting\n"
+            "  (offers nothing: [gen-capabilities] in its gibson.conf)\n");
+        EXPECT_NE(OffersJson(offers).find("\"services\":[{\"name\":\"strata\",\"port\":8080,\"state\":\"up\",\"needs\":[\"gpu\"]},"
+                                          "{\"name\":\"ollama\",\"port\":11434,\"state\":\"starting\",\"needs\":[]}]"),
+            std::string::npos)
+            << OffersJson(offers);
+    }
+
+    TEST(GenCli, StopServiceNamesOneServiceOnOneComputer)
+    {
+        std::string error;
+        const auto line = ParseGenCommandLine({"stop-service", "--peer", "studio", "Strata"}, error);
+        ASSERT_TRUE(line) << error;
+        EXPECT_EQ(line->verb, GenCommandLine::Verb::StopService);
+        EXPECT_EQ(line->peer, "studio");
+        EXPECT_EQ(line->service, "strata");
+        EXPECT_EQ(ErrorOf({"stop-service", "--peer", "studio"}), "stop-service needs a service name (gibson-gen status lists them)");
+        EXPECT_EQ(ErrorOf({"stop-service", "strata"}), "--peer is needed");
+        EXPECT_EQ(ErrorOf({"stop-service", "--peer", "studio", "a/b"}), "a/b is not a service name (gibson-gen status lists them)");
+        EXPECT_EQ(ErrorOf({"stop-service", "--peer", "studio", "a", "b"}), "unexpected b");
+        EXPECT_NE(GenUsage().find("gibson-gen stop-service --peer <name> <service>"), std::string::npos);
     }
 }

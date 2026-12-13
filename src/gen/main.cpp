@@ -574,6 +574,32 @@ namespace
         return 0;
     }
 
+    int StopService(const GenCommandLine& line)
+    {
+        Identity identity;
+        std::string error;
+        std::unique_ptr<Channel> channel = Open(line, identity, error);
+        if (!channel)
+        {
+            return CannotRun(error);
+        }
+        // Its stop command may take a while.
+        channel->SetIdleForever();
+        std::string output;
+        const std::optional<int> code = StopGenService(*channel, line.service, output, error);
+        if (!code)
+        {
+            return CannotRun(error);
+        }
+        if (!output.empty())
+        {
+            std::fputs(output.c_str(), stdout);
+            std::fputc('\n', stdout);
+        }
+        std::fprintf(stderr, "gibson-gen: %s's stop command exited with %d\n", line.service.c_str(), *code);
+        return *code;
+    }
+
 #ifndef _WIN32
     int Run(const GenCommandLine& line, const sigset_t& signals)
 #else
@@ -770,6 +796,8 @@ int main(int argc, char** argv)
         return Cancel(*line);
     case GenCommandLine::Verb::Remove:
         return Remove(*line);
+    case GenCommandLine::Verb::StopService:
+        return StopService(*line);
     case GenCommandLine::Verb::Help:
         std::fputs(GenUsage().c_str(), stdout);
         return 0;

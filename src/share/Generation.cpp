@@ -1431,35 +1431,41 @@ namespace Gibson
             }
             return out;
         }
+
+        std::string JobsText(const GenStatusView& status, double now)
+        {
+            const GenJobSnapshot& last = status.last;
+            if (status.running.empty())
+            {
+                std::string text = status.queued > 0 ? "Idle, " + std::to_string(status.queued) + " queued" : "Idle";
+                if (!last.lastLabel.empty())
+                {
+                    text += " (last: " + last.lastLabel + ", " + last.lastOutcome + ", " + FormatDuration(std::max(0.0, now - last.lastEndedAt)) + " ago)";
+                }
+                return text;
+            }
+            // One job on a computer that runs one at a time reads as it always has.
+            if (status.limit <= 1 && status.running.size() == 1)
+            {
+                return StatusLine(status.running.front(), NameAt(status, 0), now, status.queued);
+            }
+            std::string text = "Running " + (status.slotsText.empty() ? std::to_string(status.running.size()) + " jobs" : status.slotsText);
+            if (status.queued > 0)
+            {
+                text += " · " + std::to_string(status.queued) + " queued";
+            }
+            for (size_t i = 0; i < status.running.size(); ++i)
+            {
+                text += "\n" + StatusLine(status.running[i], NameAt(status, i), now, 0);
+            }
+            return text;
+        }
     }
 
     std::string GenStatusText(const GenStatusView& status, double now)
     {
-        const GenJobSnapshot& last = status.last;
-        if (status.running.empty())
-        {
-            std::string text = status.queued > 0 ? "Idle, " + std::to_string(status.queued) + " queued" : "Idle";
-            if (!last.lastLabel.empty())
-            {
-                text += " (last: " + last.lastLabel + ", " + last.lastOutcome + ", " + FormatDuration(std::max(0.0, now - last.lastEndedAt)) + " ago)";
-            }
-            return text;
-        }
-        // One job on a computer that runs one at a time reads as it always has.
-        if (status.limit <= 1 && status.running.size() == 1)
-        {
-            return StatusLine(status.running.front(), NameAt(status, 0), now, status.queued);
-        }
-        std::string text = "Running " + (status.slotsText.empty() ? std::to_string(status.running.size()) + " jobs" : status.slotsText);
-        if (status.queued > 0)
-        {
-            text += " · " + std::to_string(status.queued) + " queued";
-        }
-        for (size_t i = 0; i < status.running.size(); ++i)
-        {
-            text += "\n" + StatusLine(status.running[i], NameAt(status, i), now, 0);
-        }
-        return text;
+        const std::string jobs = JobsText(status, now);
+        return status.servicesText.empty() ? jobs : jobs + "\n" + status.servicesText;
     }
 
     std::string GenStatusJson(const GenJobSnapshot& job, const std::string& peerName, double now)
@@ -2273,5 +2279,35 @@ namespace Gibson
             return false;
         }
         return true;
+    }
+
+    std::optional<int> StopGenService(Channel& channel, const std::string& name, std::string& output, std::string& error)
+    {
+        Fields answer;
+        if (!channel.WriteFrame(EncodeGenStopServiceRequest(name)) || !channel.ReadFrame(answer))
+        {
+            error = Lost;
+            return std::nullopt;
+        }
+        if (IsUnknownRequest(answer))
+        {
+            error = "That computer's Gibson does not know services yet (update it first).";
+            return std::nullopt;
+        }
+        if (answer.size() != 3 || answer[0] != "OK")
+        {
+            error = GenReplyError(answer);
+            return std::nullopt;
+        }
+        int code = 0;
+        const auto [end, ec] = std::from_chars(answer[1].data(), answer[1].data() + answer[1].size(), code);
+        const std::optional<std::string> printed = HexDecode(answer[2]);
+        if (ec != std::errc{} || end != answer[1].data() + answer[1].size() || !printed)
+        {
+            error = NotUnderstood;
+            return std::nullopt;
+        }
+        output = *printed;
+        return code;
     }
 }
