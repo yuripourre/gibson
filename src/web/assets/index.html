@@ -19,28 +19,54 @@
     <div id="jobtabs" role="tablist" aria-label="Home and jobs"></div>
     <span id="state"></span>
   </div>
-  <div id="home" hidden>
-    <div id="homebody">
-      <div id="homeleft">
-        <h2>Computers</h2>
-        <ul id="peers"></ul>
-        <h2>Type in these</h2>
-        <button id="newTerm">+ New terminal</button>
-        <p id="newError" role="alert" hidden></p>
-        <ul id="sessions"></ul>
-      </div>
-      <div id="homeright">
-        <section id="jobpanel">
-          <h2 id="jobtitle">Generation jobs</h2>
-          <p id="jobmeta"></p>
-          <p id="jobmessage"></p>
-          <pre id="joblog"></pre>
-        </section>
-        <h2>Other terminal windows <small>(view only)</small></h2>
-        <div id="windows"></div>
-      </div>
+  <div id="home" hidden data-pane="home">
+    <div id="dash" class="pane">
+      <h2>Computers</h2>
+      <ul id="peers"></ul>
+      <h2 id="windows-heading">Other terminal windows <small>(view only)</small></h2>
+      <div id="windows"></div>
+    </div>
+    <div id="term-pane" class="pane">
+      <h2>Terminals</h2>
+      <button id="newTerm">+ New terminal</button>
+      <p id="newError" role="alert" hidden></p>
+      <ul id="sessions"></ul>
+    </div>
+    <div id="jobs-pane" class="pane">
+      <section id="jobpanel">
+        <h2 id="jobtitle">Jobs</h2>
+        <p id="jobmeta"></p>
+        <p id="jobmessage"></p>
+        <pre id="joblog"></pre>
+      </section>
+    </div>
+    <div id="settings-pane" class="pane">
+      <h2>Settings</h2>
+      <p>Browser terminals are turned on from Gibson on this computer. The PIN is in the dialog and in the runtime file.</p>
     </div>
   </div>
+  <nav id="dock" hidden>
+    <button type="button" data-pane="home" aria-current="page">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-5v-6H10v6H5a1 1 0 0 1-1-1z"/></svg>
+      Home
+    </button>
+    <button type="button" data-pane="nodes">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="7" height="7" rx="1.5"/><rect x="14" y="4" width="7" height="7" rx="1.5"/><rect x="3" y="13" width="7" height="7" rx="1.5"/><rect x="14" y="13" width="7" height="7" rx="1.5"/></svg>
+      Nodes
+    </button>
+    <button type="button" data-pane="term">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4zM8 9l3 3-3 3M13 15h4"/></svg>
+      Terminals
+    </button>
+    <button type="button" data-pane="jobs">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
+      Jobs
+    </button>
+    <button type="button" data-pane="settings">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 3.5v2.2M12 18.3v2.2M4.9 6.5l1.6 1.6M17.5 16.9l1.6 1.6M3.5 12h2.2M18.3 12h2.2M4.9 17.5l1.6-1.6M17.5 7.1l1.6-1.6"/></svg>
+      Settings
+    </button>
+  </nav>
   <section id="winview" hidden>
     <div id="shotbox"><img id="shot" alt="Terminal window" hidden><p id="shotWait">Opening the window&hellip;</p></div>
     <div id="winbar"><button id="fit" aria-pressed="true">Fit</button><span>View only: to type here, run the command from Gibson.</span></div>

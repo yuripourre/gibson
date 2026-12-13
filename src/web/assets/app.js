@@ -8,10 +8,53 @@ let selectedJobKey = HomeTabKey;
 let lastPeers = [];
 let extraTab = null;
 const previews = new Map();
+const peerOpen = {};
 
 function show(name) {
   for (const v of views) $(v).hidden = v !== name;
   $("chrome").hidden = name === "login";
+  $("dock").hidden = name === "login" || name === "screen" || name === "winview";
+}
+
+function setPane(name) {
+  $("home").dataset.pane = name;
+  document.querySelectorAll("#dock button").forEach((b) => {
+    if (b.dataset.pane === name) b.setAttribute("aria-current", "page");
+    else b.removeAttribute("aria-current");
+  });
+}
+
+function el(tag, cls, text) {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (text != null) n.textContent = text;
+  return n;
+}
+
+function usedPct(used, total) {
+  return total > 0 ? Math.min(100, Math.round((used / total) * 100)) : 0;
+}
+
+function bar(pct, kind) {
+  const wrap = el("div", "bar");
+  const fill = el("span", kind);
+  fill.style.width = pct + "%";
+  wrap.appendChild(fill);
+  return wrap;
+}
+
+function peerOnline(peer) {
+  const s = peer.state || "";
+  return peer.self || s === "Online" || s === "Connecting";
+}
+
+function statusText(peer) {
+  const s = peer.state || "";
+  if (peer.self || s === "Online") return "Online";
+  if (s === "(not reachable)") return "Not reachable";
+  if (s === "(turned off)") return "Turned off";
+  if (s === "(heard, but ssh cannot log in)") return "Cannot log in";
+  return s.replace(/^\(|\)$/g, "");
 }
 
 function formatSize(bytes) {
@@ -65,81 +108,114 @@ function collectJobs(peers) {
   return list;
 }
 
-function fillPeers(peers) {
-  const ul = $("peers");
-  ul.textContent = "";
-  if (!peers.length) {
-    const li = document.createElement("li");
-    li.className = "none";
-    li.textContent = "No paired computers yet.";
-    ul.appendChild(li);
-    return;
-  }
-  for (const peer of peers) {
-    const li = document.createElement("li");
-    const head = document.createElement("div");
-    const name = document.createElement("span");
-    name.className = "name";
-    name.textContent = peer.name || "Computer";
-    const state = document.createElement("span");
-    state.className = "state";
-    state.textContent = peer.state || "";
-    head.appendChild(name);
-    head.appendChild(state);
-    li.appendChild(head);
-    const gauges = document.createElement("div");
-    gauges.className = "gauges";
-    if (peer.statsKnown) {
-      let cpu = "CPU " + peer.cpu + "%";
-      if (peer.cores > 0) cpu += " of " + peer.cores + " cores";
-      gauges.appendChild(Object.assign(document.createElement("span"), { textContent: cpu }));
-      gauges.appendChild(Object.assign(document.createElement("span"), {
-        textContent: "Memory " + formatSize(peer.memUsed) + " of " + formatSize(peer.memTotal),
-      }));
-      (peer.gpus || []).forEach((gpu, i) => {
-        gauges.appendChild(Object.assign(document.createElement("span"), {
-          textContent: gpuTitle(peer.gpus, i) + " " + formatSize(gpu.used) + " of " + formatSize(gpu.total) + (gpu.shared ? " shared" : ""),
-        }));
-      });
-      (peer.disks || []).forEach((disk) => {
-        gauges.appendChild(Object.assign(document.createElement("span"), {
-          textContent: disk.name + " " + formatSize(disk.used) + " of " + formatSize(disk.total),
-        }));
-      });
-    }
+function fillPeerDetails(details, peer) {
+  details.textContent = "";
+  if (peer.statsKnown || peer.jobsLimit > 0) {
+    const cpu = el("div", "block");
+    cpu.appendChild(el("h3", "", "Processor & workload"));
+    const cpuRow = el("div", "metric");
+    cpuRow.appendChild(el("span", "label", peer.cores > 0 ? "CPU (" + peer.cores + " cores)" : "CPU"));
+    cpuRow.appendChild(el("span", "value", peer.statsKnown ? peer.cpu + "% Load" : "—"));
+    cpu.appendChild(cpuRow);
+    if (peer.statsKnown) cpu.appendChild(bar(peer.cpu, "load"));
     if (peer.jobsLimit > 0) {
-      gauges.appendChild(Object.assign(document.createElement("span"), {
-        textContent: "jobs " + peer.jobsRunning + " of " + peer.jobsLimit,
-      }));
+      const jobsRow = el("div", "metric jobs");
+      jobsRow.appendChild(el("span", "label", "Jobs"));
+      jobsRow.appendChild(el("span", "value", peer.jobsRunning + " of " + peer.jobsLimit));
+      cpu.appendChild(jobsRow);
     }
-    if (peer.gpuSlots > 0) {
-      gauges.appendChild(Object.assign(document.createElement("span"), {
-        textContent: "gpu " + peer.gpuUsed + " of " + peer.gpuSlots,
-      }));
-    }
-    if (gauges.childNodes.length) li.appendChild(gauges);
-    const jobs = [...(peer.jobs || []), ...(peer.waiting || []).map((w) => ({ ...w, waiting: true }))];
-    if (jobs.length) {
-      const list = document.createElement("ul");
-      list.className = "peer-jobs narrow-only";
-      for (const job of jobs) {
-        const item = document.createElement("li");
-        const pct = !job.waiting && job.progress != null ? " " + Math.round(job.progress * 100) + "%" : "";
-        item.textContent = (job.waiting ? "waiting · " : "") + job.label + pct;
-        list.appendChild(item);
-      }
-      li.appendChild(list);
-    }
-    ul.appendChild(li);
+    details.appendChild(cpu);
+  }
+  if (!peer.statsKnown) return;
+  const mem = el("div", "block");
+  mem.appendChild(el("h3", "", "Memory"));
+  const memPct = usedPct(peer.memUsed, peer.memTotal);
+  const memRow = el("div", "metric");
+  memRow.appendChild(el("span", "label", "System Memory"));
+  memRow.appendChild(el("span", "value", formatSize(peer.memUsed) + " / " + formatSize(peer.memTotal) + " used (" + memPct + "%)"));
+  mem.appendChild(memRow);
+  mem.appendChild(bar(memPct, "mem"));
+  details.appendChild(mem);
+  if ((peer.gpus || []).length) {
+    const gpus = el("div", "block");
+    gpus.appendChild(el("h3", "", "Graphics / GPU"));
+    peer.gpus.forEach((gpu, i) => {
+      const pct = usedPct(gpu.used, gpu.total);
+      const row = el("div", "gpu");
+      row.appendChild(el("span", "", gpuTitle(peer.gpus, i)));
+      row.appendChild(el("span", "kind", formatSize(gpu.used) + " / " + formatSize(gpu.total) + (gpu.shared ? " Shared" : " VRAM")));
+      gpus.appendChild(row);
+      gpus.appendChild(bar(pct, pct >= 70 ? "hot" : "vram"));
+    });
+    details.appendChild(gpus);
+  }
+  if ((peer.disks || []).length) {
+    const disks = el("div", "block");
+    disks.appendChild(el("h3", "", "Storage"));
+    peer.disks.forEach((disk) => {
+      const pct = usedPct(disk.used, disk.total);
+      const row = el("div", "disk-row");
+      row.appendChild(el("span", "path", disk.name));
+      row.appendChild(el("span", "", formatSize(disk.used) + " / " + formatSize(disk.total) + (pct >= 90 ? " (" + pct + "% full)" : " (" + pct + "%)")));
+      disks.appendChild(row);
+      disks.appendChild(bar(pct, pct >= 70 ? "hot" : "ok"));
+    });
+    details.appendChild(disks);
   }
 }
 
-function addTab(tabs, label, selected, onClick) {
+function fillPeers(peers) {
+  const ul = $("peers");
+  if (!peers.length) {
+    ul.textContent = "";
+    ul.appendChild(el("li", "none", "No paired computers yet."));
+    return;
+  }
+  ul.querySelectorAll("li.none").forEach((n) => n.remove());
+  const seen = new Set();
+  for (const peer of peers) {
+    const online = peerOnline(peer);
+    const key = peer.fingerprint || peer.name || "";
+    seen.add(key);
+    if (peerOpen[key] === undefined) peerOpen[key] = online;
+    const open = peerOpen[key];
+    let li = ul.querySelector('li[data-peer="' + key.replace(/"/g, "") + '"]');
+    if (!li) {
+      li = el("li", "card");
+      li.dataset.peer = key;
+      const head = document.createElement("button");
+      head.type = "button";
+      head.className = "head";
+      head.dataset.togglePeer = key;
+      li.appendChild(head);
+      li.appendChild(el("div", "details"));
+      ul.appendChild(li);
+    }
+    li.classList.toggle("compact", !open);
+    const head = li.querySelector(".head");
+    head.setAttribute("aria-expanded", String(open));
+    head.textContent = "";
+    const titles = el("div", "titles");
+    titles.appendChild(el("span", "name", peer.name || "Computer"));
+    const badge = el("span", "badge " + (online ? "up" : "down") + (peer.self ? " self" : ""));
+    badge.appendChild(document.createTextNode(peer.self ? "This computer" : statusText(peer)));
+    badge.appendChild(el("span", "lamp " + (online ? "up" : "down")));
+    titles.appendChild(badge);
+    head.appendChild(titles);
+    fillPeerDetails(li.querySelector(".details"), peer);
+  }
+  for (const li of [...ul.querySelectorAll("li.card")]) {
+    if (!seen.has(li.dataset.peer)) li.remove();
+  }
+}
+
+function addTab(tabs, label, selected, onClick, live) {
   const b = document.createElement("button");
   b.type = "button";
   b.setAttribute("role", "tab");
   b.setAttribute("aria-selected", String(selected));
-  b.textContent = label;
+  if (live) b.appendChild(el("span", "dot"));
+  b.appendChild(document.createTextNode(label));
   b.onclick = onClick;
   tabs.appendChild(b);
 }
@@ -156,23 +232,25 @@ function fillJobTabs(peers) {
   addTab(tabs, "Home", selectedJobKey === HomeTabKey && !extraTab, () => {
     extraTab = null;
     selectedJobKey = HomeTabKey;
+    setPane("home");
     if (!$("home").hidden) fillJobTabs(lastPeers);
     else leave();
   });
   for (const item of jobs) {
-    const pct = !item.waiting && item.job.progress != null ? " " + Math.round(item.job.progress * 100) + "%" : "";
-    const label = (item.peer.name || "Computer") + " · " + item.job.label + (item.waiting ? " (waiting)" : pct);
+    const pct = !item.waiting && item.job.progress != null ? Math.round(item.job.progress * 100) + "%" : "";
+    const msg = !item.waiting && item.job.message ? " - " + item.job.message : "";
+    const label = item.job.label + " on " + (item.peer.name || "computer") + msg + (pct ? " " + pct : "") + (item.waiting ? " (waiting)" : "");
     addTab(tabs, label, !extraTab && item.key === selectedJobKey, () => {
       extraTab = null;
       selectedJobKey = item.key;
+      setPane("jobs");
       if (!$("home").hidden) fillJobTabs(lastPeers);
       else leave();
-    });
+    }, !item.waiting);
   }
   if (extraTab) {
     addTab(tabs, extraTab.label, true, () => {});
   }
-  $("home").classList.toggle("job-open", !extraTab && selectedJobKey !== HomeTabKey);
   const selected = jobs.find((j) => j.key === selectedJobKey);
   if (!selected || extraTab || selectedJobKey === HomeTabKey) {
     $("jobtitle").textContent = "Generation jobs";
@@ -249,16 +327,15 @@ function fillWindows(wins) {
   for (const w of wins) {
     const id = String(w.id);
     const b = document.createElement("button");
+    const chrome = el("span", "chrome");
+    chrome.appendChild(el("i", ""));
+    chrome.appendChild(el("i", ""));
+    chrome.appendChild(el("i", ""));
+    chrome.appendChild(document.createTextNode(w.title || "Terminal"));
     const img = document.createElement("img");
     img.alt = w.title || "Terminal";
-    const caption = document.createElement("span");
-    caption.className = "caption";
-    caption.appendChild(document.createTextNode(w.title || "Terminal"));
-    const small = document.createElement("small");
-    small.textContent = w.app;
-    caption.appendChild(small);
+    b.appendChild(chrome);
     b.appendChild(img);
-    b.appendChild(caption);
     b.onclick = () => openWindow(w.id, w.title || "Terminal");
     box.appendChild(b);
     const old = previews.get(id);
@@ -308,6 +385,8 @@ async function loadSessions() {
     ul.appendChild(li);
   }
   show("home");
+  if (!$("home").dataset.pane) setPane("home");
+  else setPane($("home").dataset.pane);
   clearTimeout(timer);
   timer = setTimeout(() => { if (!$("home").hidden) loadSessions().catch(() => {}); }, 3000);
 }
@@ -324,6 +403,8 @@ function enter(view) {
 
 function leave() {
   extraTab = null;
+  selectedJobKey = HomeTabKey;
+  setPane("home");
   close();
   $("state").textContent = "";
   loadSessions().catch(() => { $("state").textContent = "offline"; });
@@ -435,6 +516,30 @@ window.addEventListener("resize", () => { if (fit) fit.fit(); });
 if (window.visualViewport) window.visualViewport.addEventListener("resize", () => { if (fit) fit.fit(); });
 window.addEventListener("popstate", () => { if (!$("screen").hidden || !$("winview").hidden) leave(); });
 $("newTerm").onclick = newTerminal;
+$("peers").addEventListener("pointerdown", (e) => {
+  const head = e.target.closest("[data-toggle-peer]");
+  if (!head || !$("peers").contains(head)) return;
+  e.preventDefault();
+  const key = head.dataset.togglePeer;
+  peerOpen[key] = !peerOpen[key];
+  const li = head.closest("li");
+  li.classList.toggle("compact", !peerOpen[key]);
+  head.setAttribute("aria-expanded", String(peerOpen[key]));
+});
+document.querySelectorAll("#dock button").forEach((b) => {
+  b.onclick = () => {
+    const pane = b.dataset.pane;
+    if (pane === "jobs") {
+      const jobs = collectJobs(lastPeers);
+      if (jobs.length && selectedJobKey === HomeTabKey) selectedJobKey = jobs[0].key;
+    } else if (pane === "home" || pane === "nodes") {
+      selectedJobKey = HomeTabKey;
+      extraTab = null;
+    }
+    setPane(pane);
+    fillJobTabs(lastPeers);
+  };
+});
 $("fit").onclick = () => {
   const full = $("shotbox").classList.toggle("full");
   $("fit").setAttribute("aria-pressed", String(!full));
