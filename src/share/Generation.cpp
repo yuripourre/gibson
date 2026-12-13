@@ -50,6 +50,7 @@ namespace Gibson
         constexpr const char* PartialSuffix = ".partial";
         constexpr const char* Lost = "The connection was lost.";
         constexpr const char* Cancelled = "Cancelled.";
+        const std::string InputsTooBig = "The inputs are too big (" + std::to_string(MaxGenInputBytes >> 30) + " GB at most).";
 
         // A whole non-negative number, nothing else; nullopt otherwise.
         std::optional<uint64_t> WholeNumber(const std::string& text)
@@ -332,7 +333,8 @@ namespace Gibson
             const std::optional<std::string> name = HexDecode(fields[1]);
             const std::optional<uint64_t> size = WholeNumber(fields[2]);
             // Inputs check for a plain name themselves (ReceiveGenInputs).
-            if (!name || !ValidGenOutputName(*name) || !size || *size > MaxGenOutputBytes)
+            // Each direction holds its files to its own total (ReceiveGenInputs, the outputs' reader).
+            if (!name || !ValidGenOutputName(*name) || !size || *size > MaxGenFileBytes)
             {
                 return std::nullopt;
             }
@@ -560,7 +562,7 @@ namespace Gibson
             total += frame->size;
             if (total > MaxGenInputBytes)
             {
-                why = "The inputs are too big (2 GB at most).";
+                why = InputsTooBig;
                 return false;
             }
             std::string error;
@@ -939,7 +941,7 @@ namespace Gibson
             close(fd);
             if (!ok)
             {
-                error = m_cancel ? Cancelled : total > MaxGenInputBytes ? "The inputs are too big (2 GB at most)." : Lost;
+                error = m_cancel ? Cancelled : total > MaxGenInputBytes ? InputsTooBig : Lost;
                 // Half a file was promised: the stream cannot go on, and dropping it stops the job there.
                 m_channel.Close();
                 return false;

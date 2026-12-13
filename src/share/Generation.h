@@ -114,8 +114,11 @@ namespace Gibson
     constexpr size_t MaxGenLabelBytes = 128;
     constexpr size_t MaxGenLogLineBytes = 8 * 1024;
     constexpr size_t MaxGenReasonBytes = 4 * 1024;
-    constexpr uint64_t MaxGenInputBytes = 2ull * 1024 * 1024 * 1024;
+    // A job's inputs in all (a model's weights travel with it: Sapiens 1B is 4.7 GB).
+    constexpr uint64_t MaxGenInputBytes = 32ull * 1024 * 1024 * 1024;
     constexpr uint64_t MaxGenOutputBytes = 8ull * 1024 * 1024 * 1024;
+    // One file either way: the larger of the two, so a single input can take all its room.
+    constexpr uint64_t MaxGenFileBytes = MaxGenInputBytes > MaxGenOutputBytes ? MaxGenInputBytes : MaxGenOutputBytes;
     // Files each way, so a listing or a loop of tiny files stays bounded.
     constexpr int MaxGenFiles = 256;
     constexpr int DefaultGenTimeoutSeconds = 3600;
@@ -184,7 +187,7 @@ namespace Gibson
     };
 
     Fields EncodeGenFrame(const GenFrame& frame);
-    // Nullopt for anything else, a bad name, or a size past MaxGenOutputBytes.
+    // Nullopt for anything else, a bad name, or a size past MaxGenFileBytes.
     // Log lines and reasons are made safe to show.
     std::optional<GenFrame> ParseGenFrame(const Fields& fields);
 

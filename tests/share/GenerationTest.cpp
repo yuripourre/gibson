@@ -209,7 +209,12 @@ namespace Gibson
         EXPECT_FALSE(ParseGenFrame({"FILE", HexEncode("a/.hidden"), "1"}));
         EXPECT_FALSE(ParseGenFrame({"FILE", HexEncode(""), "1"}));
         EXPECT_FALSE(ParseGenFrame({"FILE", HexEncode("ok.png"), "-1"}));
-        EXPECT_FALSE(ParseGenFrame({"FILE", HexEncode("ok.png"), std::to_string(MaxGenOutputBytes + 1)}));
+        EXPECT_FALSE(ParseGenFrame({"FILE", HexEncode("ok.png"), std::to_string(MaxGenFileBytes + 1)}));
+        // An input past the outputs' total (a model's weights) is still one frame.
+        const std::optional<GenFrame> big = ParseGenFrame({"FILE", HexEncode("weights.pt2"), std::to_string(MaxGenOutputBytes + 1)});
+        ASSERT_TRUE(big);
+        EXPECT_EQ(big->size, MaxGenOutputBytes + 1);
+        static_assert(MaxGenInputBytes >= 32ull << 30, "inputs take a large model's weights");
         EXPECT_FALSE(ParseGenFrame({"FILE", HexEncode("ok.png")}));
         EXPECT_FALSE(ParseGenFrame({"DONE", "256"}));
         EXPECT_FALSE(ParseGenFrame({"DONE", "x"}));
