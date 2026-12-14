@@ -115,13 +115,14 @@ button[aria-pressed="true"] { background: var(--accent); color: #000; }
 #peers .metric .value { color: var(--dim); font-size: 13px; }
 #peers .metric.jobs { font-size: 12px; margin-top: 10px; }
 #peers .metric.jobs .label, #peers .metric.jobs .value { font-size: 12px; }
-#peers .bar { height: 6px; border-radius: 99px; background: #2a3140; overflow: hidden; }
-#peers .bar span { display: block; height: 100%; border-radius: 99px; }
-#peers .bar .load { background: var(--orange); }
-#peers .bar .mem { background: var(--blue); }
-#peers .bar .hot { background: var(--orange); }
-#peers .bar .ok { background: #4a6278; }
-#peers .bar .vram { background: #7b8cff; }
+.bar { height: 6px; border-radius: 99px; background: #2a3140; overflow: hidden; }
+.bar span { display: block; height: 100%; border-radius: 99px; }
+.bar .load { background: var(--orange); }
+.bar .mem { background: var(--blue); }
+.bar .hot { background: var(--orange); }
+.bar .ok { background: #4a6278; }
+.bar .vram { background: #7b8cff; }
+.bar .indeterminate { background: linear-gradient(90deg, #4a6278, var(--orange), #4a6278); background-size: 200% 100%; width: 35% !important; }
 #peers .gpu, #peers .disk-row {
   display: flex; justify-content: space-between; gap: 8px; font-size: 13px; margin: 8px 0 4px;
 }
@@ -141,7 +142,38 @@ button[aria-pressed="true"] { background: var(--accent); color: #000; }
 #windows .chrome i { width: 8px; height: 8px; border-radius: 50%; background: #3a4150; }
 #windows img { width: 100%; flex: 1; min-height: 80px; object-fit: cover; background: #000; }
 
-#jobpanel { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 14px; }
+#jobboard { display: flex; flex-direction: column; gap: 12px; }
+#jobboard .none { color: var(--dim); font-size: 14px; margin: 0; padding: 8px 0; }
+#jobboard .peer-jobs-card {
+  background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 14px;
+}
+#jobboard .peer-head {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 4px;
+}
+#jobboard .peer-head .name { font-weight: 700; font-size: 16px; }
+#jobboard .peer-head .counts { color: var(--dim); font-size: 12px; margin-left: auto; }
+#jobboard .peer-head .badge {
+  font-size: 11px; font-weight: 600; border-radius: 999px; padding: 3px 8px;
+  border: 1px solid #355a80; color: var(--accent); background: #1a2a3c;
+}
+#jobboard h3 {
+  margin: 12px 0 8px; font-size: 11px; letter-spacing: .06em; text-transform: uppercase;
+  color: var(--dim); font-weight: 700;
+}
+#jobboard .job-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+#jobboard .job-btn {
+  width: 100%; text-align: left; background: var(--inner); border: 1px solid transparent;
+  border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px;
+}
+#jobboard .job.selected .job-btn { border-color: var(--accent); }
+#jobboard .job-top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+#jobboard .job-top .label { font-weight: 600; font-size: 14px; }
+#jobboard .job-top .pct { color: var(--dim); font-size: 12px; flex: 0 0 auto; }
+#jobboard .job-msg { color: var(--dim); font-size: 12px; }
+#jobboard .job-meta { color: var(--dim); font-size: 11px; }
+#jobboard .job.waiting .job-top .label { color: var(--dim); font-weight: 500; }
+
+#jobpanel { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 14px; margin-top: 12px; }
 #jobpanel h2 { margin: 0 0 8px; text-transform: none; letter-spacing: 0; font-size: 18px; color: var(--fg); }
 #jobmeta, #jobmessage { margin: 0 0 6px; color: var(--dim); font-size: 14px; }
 #joblog { margin: 0; font: 12px ui-monospace, monospace; color: var(--fg); white-space: pre-wrap; max-height: 40vh; overflow: auto; }

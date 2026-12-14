@@ -108,6 +108,84 @@ function collectJobs(peers) {
   return list;
 }
 
+function jobProgressPct(job, waiting) {
+  if (waiting || job.progress == null || job.progress < 0) return null;
+  return Math.min(100, Math.max(0, Math.round(job.progress * 100)));
+}
+
+function fillJobBoard(peers) {
+  const board = $("jobboard");
+  board.textContent = "";
+  let any = false;
+  for (const peer of peers) {
+    const active = peer.jobs || [];
+    const queue = peer.waiting || [];
+    if (!active.length && !queue.length) continue;
+    any = true;
+    const card = el("section", "peer-jobs-card");
+    const head = el("div", "peer-head");
+    head.appendChild(el("span", "name", peer.name || "Computer"));
+    if (peer.self) head.appendChild(el("span", "badge self", "This computer"));
+    const counts = [];
+    if (active.length) counts.push(active.length + " active");
+    if (queue.length) counts.push(queue.length + " queued");
+    head.appendChild(el("span", "counts", counts.join(" · ")));
+    card.appendChild(head);
+    if (active.length) {
+      card.appendChild(el("h3", "", "Active"));
+      const list = el("ul", "job-list");
+      for (const job of active) {
+        list.appendChild(jobRow(peer, job, false));
+      }
+      card.appendChild(list);
+    }
+    if (queue.length) {
+      card.appendChild(el("h3", "", "Queue"));
+      const list = el("ul", "job-list");
+      for (const waiting of queue) {
+        list.appendChild(jobRow(peer, waiting, true));
+      }
+      card.appendChild(list);
+    }
+    board.appendChild(card);
+  }
+  if (!any) board.appendChild(el("p", "none", "No jobs running or waiting."));
+}
+
+function jobRow(peer, job, waiting) {
+  const key = jobKey(peer, waiting ? null : job, waiting ? job : null);
+  const li = document.createElement("li");
+  li.className = "job" + (waiting ? " waiting" : " active") + (key === selectedJobKey ? " selected" : "");
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "job-btn";
+  btn.dataset.jobKey = key;
+  const top = el("div", "job-top");
+  top.appendChild(el("span", "label", job.label || "Job"));
+  const pct = jobProgressPct(job, waiting);
+  const right = waiting ? "Queued" : (pct != null ? pct + "%" : (job.message || "Working"));
+  top.appendChild(el("span", "pct", right));
+  btn.appendChild(top);
+  if (!waiting && job.message && pct != null) btn.appendChild(el("div", "job-msg", job.message));
+  const kind = waiting ? "ok" : (pct == null ? "indeterminate" : (pct >= 70 ? "hot" : "load"));
+  btn.appendChild(bar(pct == null ? (waiting ? 0 : 15) : pct, kind));
+  if (!waiting && job.elapsed) btn.appendChild(el("div", "job-meta", formatDuration(job.elapsed) + (job.worker ? " · " + job.worker : "") + (job.gpu ? " · gpu" : "")));
+  else if (waiting && (job.gpu || job.core)) {
+    const needs = [];
+    if (job.gpu) needs.push("gpu");
+    if (job.core) needs.push("core");
+    btn.appendChild(el("div", "job-meta", needs.join(" · ")));
+  }
+  btn.onclick = () => {
+    extraTab = null;
+    selectedJobKey = key;
+    setPane("jobs");
+    fillJobTabs(lastPeers);
+  };
+  li.appendChild(btn);
+  return li;
+}
+
 function fillPeerDetails(details, peer) {
   details.textContent = "";
   if (peer.statsKnown || peer.jobsLimit > 0) {
@@ -251,14 +329,18 @@ function fillJobTabs(peers) {
   if (extraTab) {
     addTab(tabs, extraTab.label, true, () => {});
   }
+  fillJobBoard(peers);
   const selected = jobs.find((j) => j.key === selectedJobKey);
+  const panel = $("jobpanel");
   if (!selected || extraTab || selectedJobKey === HomeTabKey) {
-    $("jobtitle").textContent = "Generation jobs";
-    $("jobmeta").textContent = jobs.length ? "Pick a tab." : "None running or waiting.";
+    panel.hidden = true;
+    $("jobtitle").textContent = "Job";
+    $("jobmeta").textContent = "";
     $("jobmessage").textContent = "";
     $("joblog").textContent = "";
     return;
   }
+  panel.hidden = false;
   $("jobtitle").textContent = selected.job.label;
   const bits = [selected.peer.name];
   if (selected.waiting) bits.push("waiting");
@@ -539,10 +621,7 @@ $("peers").addEventListener("pointerdown", (e) => {
 document.querySelectorAll("#dock button").forEach((b) => {
   b.onclick = () => {
     const pane = b.dataset.pane;
-    if (pane === "jobs") {
-      const jobs = collectJobs(lastPeers);
-      if (jobs.length && selectedJobKey === HomeTabKey) selectedJobKey = jobs[0].key;
-    } else if (pane === "home" || pane === "nodes") {
+    if (pane === "home" || pane === "nodes") {
       selectedJobKey = HomeTabKey;
       extraTab = null;
     }

@@ -1417,9 +1417,10 @@ nothing to install on that device.
   a larger view. Only windows of terminal apps are offered, never other windows. While it is
   captured, GNOME shows its screen-sharing indicator. You cannot type there or copy text: only
   commands run from Gibson are in tmux and can be typed into. Tabs along the top start with Home
-  (peers, terminals and window pictures); generation jobs on those computers follow. Pick a job
-  for its progress and, on this computer's own job, the last log lines. With the page turned
-  sideways (and wide enough) the chosen job's detail sits beside the windows.
+  (peers, terminals and window pictures); generation jobs on those computers follow as tabs.
+  The Jobs page lists every job by computer, active above the queue, each with a progress bar;
+  tap one for its detail and, on this computer's own job, the last log lines. With the page
+  turned sideways (and wide enough) the chosen job's detail sits beside the windows.
 - Only commands started by Gibson with this on can be mirrored. Terminals you opened
   yourself, or commands started before the setting, cannot: tmux has to hold them.
 - If the phone times out while the PC is fine, the phone's browser probably lacks permission
