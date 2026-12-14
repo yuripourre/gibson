@@ -1047,6 +1047,16 @@ else needs setting up: each one appears as a smaller station pad in front of the
     terminal.
   - The job's stderr streams back to you, and its exit code is
     `gibson-run`'s.
+  - `out/result.json` says where the time went, under `"timings"`:
+    `gen-dispatch` adds the run's (`started`, `ended`, `seconds`, `exit`, and
+    `stages`, each `{name, started, seconds}`: a stage starts with a
+    `PROGRESS` line whose message, up to its first word with a digit,
+    differs from the one before, so `reseed 171/400` is in `reseed`), and
+    `gibson-run` this end's under `"caller"` (`upload`, `queue` in line there,
+    `run`, `follow`, `fetch`, in seconds; null when not seen). Neither
+    replaces a `timings` the job wrote itself. `--timings` also says it in a
+    line at the end: `queue 3m12s · upload 4s · run 2m31s (start 20s, fit
+    1m40s, reseed 25s, polish 6s) · fetch 2s · total 5m49s`.
 
   Project workers go in `~/.config/gibson/gen-workers.ini`, beside `run`:
 

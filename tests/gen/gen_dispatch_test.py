@@ -7,7 +7,9 @@ import subprocess
 import sys
 import tempfile
 import textwrap
+import time
 import unittest
+from datetime import datetime
 from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "gen-dispatch"
@@ -172,7 +174,80 @@ class GenDispatchTest(unittest.TestCase):
 
     def test_run_keeps_a_result_the_job_wrote(self):
         _, result, _ = self.run_job({"run": {"script": 'echo \'{"mine": true}\' > out/result.json'}})
+        self.assertEqual(result.pop("timings")["exit"], 0)
         self.assertEqual(result, {"mine": True})
+
+    # --- timings ---
+
+    def test_run_times_the_job_and_each_progress_stage(self):
+        script = (
+            "echo 'PROGRESS 0.1 start' >&2; sleep 0.4; "
+            "echo 'PROGRESS 0.2 fit 1/10' >&2; echo 'not progress' >&2; echo 'PROGRESS 0.3 fit 5/10'; sleep 0.6; "
+            "echo 'PROGRESS 0.8 S: reseed 3/9' >&2; echo 'PROGRESS 0.85' >&2; sleep 0.2; "
+            "echo 'PROGRESS 0.9 polish' >&2; exit 3"
+        )
+        done, result, _ = self.run_job({"run": {"script": script}})
+        self.assertEqual(done.returncode, 3)
+        timings = result["timings"]
+        self.assertEqual(timings["exit"], 3)
+        self.assertEqual([s["name"] for s in timings["stages"]], ["start", "fit", "S: reseed", "polish"])
+        seconds = [s["seconds"] for s in timings["stages"]]
+        self.assertGreaterEqual(seconds[0], 0.35)
+        self.assertGreaterEqual(seconds[1], 0.55)
+        self.assertGreaterEqual(seconds[2], 0.15)
+        self.assertLess(sum(seconds), timings["seconds"] + 1e-3)
+        self.assertGreaterEqual(timings["seconds"], 1.2)
+        started = datetime.fromisoformat(timings["started"])
+        ended = datetime.fromisoformat(timings["ended"])
+        self.assertAlmostEqual((ended - started).total_seconds(), timings["seconds"], delta=0.01)
+        for stage in timings["stages"]:
+            self.assertTrue(started <= datetime.fromisoformat(stage["started"]) <= ended, stage)
+        # The generated result keeps what it always had.
+        self.assertEqual(result["exitCode"], 3)
+        self.assertEqual(result["files"], [])
+
+    def test_output_passes_through_byte_for_byte(self):
+        sent = "a\nPROGRESS 0.5 fit 1/2\r\nb\rc\n\u00e9t\u00e9\nno newline at the end"
+        folder = self.job({"worker": "run", "run": {"argv": [sys.executable, "-c", f"import sys; sys.stderr.write({sent!r})"]}})
+        env = dict(os.environ, GEN_DISPATCH_CONFIG=str(self.config), GEN_DISPATCH_STATE=str(self.root / "state"), GIBSON_REMOTE_COMMANDS="1")
+        done = subprocess.run([sys.executable, str(SCRIPT), "run", str(folder)], capture_output=True, env=env)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertTrue(done.stderr.endswith(b"\n" + sent.encode()), done.stderr)
+        result = json.loads((folder / "out" / "result.json").read_text())
+        self.assertEqual([s["name"] for s in result["timings"]["stages"]], ["fit"])
+
+    def test_a_result_with_timings_of_its_own_or_no_json_is_left_alone(self):
+        _, result, _ = self.run_job({"run": {"script": 'echo \'{"timings": "mine"}\' > out/result.json'}})
+        self.assertEqual(result, {"timings": "mine"})
+        folder = self.job({"worker": "run", "run": {"script": "printf 'not json' > out/result.json"}})
+        self.dispatch("run", str(folder))
+        self.assertEqual((folder / "out" / "result.json").read_text(), "not json")
+
+    def test_a_refused_job_is_timed_too(self):
+        done, result, _ = self.run_job({"run": {"argv": []}})
+        self.assertEqual(done.returncode, 2)
+        self.assertEqual(result["timings"]["exit"], 2)
+        self.assertEqual(result["timings"]["stages"], [])
+
+    @unittest.skipIf(os.name == "nt", "the tee is a thread there")
+    def test_a_server_left_running_keeps_its_stderr(self):
+        # A job that starts a server and ends: the server's later lines still come through, and the job ends at once.
+        folder = self.job({"worker": "run", "run": {"argv": ["sh", "-c", "(sleep 3; echo late >&2) & echo 'PROGRESS 0.5 serve' >&2"]}})
+        env = dict(os.environ, GEN_DISPATCH_CONFIG=str(self.config), GEN_DISPATCH_STATE=str(self.root / "state"), GIBSON_REMOTE_COMMANDS="1")
+        log = self.root / "log"
+        began = time.monotonic()
+        with open(log, "wb") as err:
+            done = subprocess.run([sys.executable, str(SCRIPT), "run", str(folder)], stdout=subprocess.DEVNULL, stderr=err, env=env)
+        self.assertEqual(done.returncode, 0)
+        self.assertLess(time.monotonic() - began, 2.9)
+        self.assertNotIn(b"\nlate\n", log.read_bytes())
+        result = json.loads((folder / "out" / "result.json").read_text())
+        self.assertEqual([s["name"] for s in result["timings"]["stages"]], ["serve"])
+        for _ in range(100):
+            if b"\nlate\n" in log.read_bytes():
+                break
+            time.sleep(0.1)
+        self.assertIn(b"\nlate\n", log.read_bytes())
 
     def test_run_refuses_bad_specs(self):
         for spec, why in (
@@ -231,6 +306,22 @@ def load_dispatch():
     module = module_from_spec(spec_from_loader("gen_dispatch", loader))
     loader.exec_module(module)
     return module
+
+
+class ProgressStageTest(unittest.TestCase):
+    def test_a_stage_is_the_message_up_to_its_first_word_with_a_digit(self):
+        stage = load_dispatch().progress_stage
+        self.assertEqual(stage("PROGRESS 0.42 reseed 171/400"), "reseed")
+        self.assertEqual(stage("PROGRESS 0.42 step 25000/60000 loss 0.31"), "step")
+        self.assertEqual(stage("PROGRESS 1 starting poses\r\n"), "starting poses")
+        self.assertEqual(stage("PROGRESS 0.5 S: fit 300/1500"), "S: fit")
+        self.assertEqual(stage("PROGRESS 0.5 25000/60000 steps"), "steps")
+        # No stage named: it stays in the one it was in.
+        self.assertIsNone(stage("PROGRESS 0.5"))
+        self.assertIsNone(stage("PROGRESS 0.5 3/9"))
+        # Not a PROGRESS line as Gibson reads one.
+        for line in ("progress 0.5 fit", " PROGRESS 0.5 fit", "PROGRESS x fit", "PROGRESS nan fit", "PROGRESS  fit", "PROGRESS"):
+            self.assertIsNone(stage(line), line)
 
 
 class GpuProbeTest(unittest.TestCase):

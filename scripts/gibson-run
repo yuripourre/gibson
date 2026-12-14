@@ -9,6 +9,7 @@
     gibson-run --peer auto --needs gpu -c 'python3 inputs/train.py' --input train.py
     gibson-run --peer auto --requires blender -c 'blender -b inputs/scene.blend -a' --input scene.blend
     gibson-run --peer chubby --wait --needs gpu -c 'python3 inputs/train.py' --input train.py --out results/
+    gibson-run --peer chubby --wait --timings -c 'python3 inputs/fit.py' --input fit.py --out results/
 
 Options:
   --peer NAME         the computer (name or the start of its fingerprint; `gibson-gen peers` lists them), or auto:
@@ -37,9 +38,16 @@ Options:
   --attach ID         follow a detached job's log until it ends, then fetch its files into --out (Ctrl+C only
                       stops following; the job goes on)
   --fetch ID          fetch a detached job's files into --out (it must have ended); it is removed there
+  --timings           say where the time went, in one line on stderr at the end:
+                      `gibson-run: timings: queue 3m12s · upload 4s · run 2m31s (start 20s, fit 1m40s) · fetch 2s · total 5m49s`
 
 Without --detach or --wait, a busy computer refuses the job at once ("Busy with another job.", exit 70). The job's stderr streams here; files it writes into out/ ($GIBSON_OUT), subfolders included, come back, with
-out/result.json. Exit code: the job's, or gibson-gen's (70: could not run, 64: bad arguments). Ctrl+C cancels it there (but not a detached one: use
+out/result.json. That result.json has gen-dispatch's `timings` (the run and its PROGRESS stages; see gen-dispatch), and
+this end's under `timings.caller`: {"mode" (attached, wait, attach or fetch), "peer", "job" (null attached),
+"started", "ended" (ISO 8601, UTC), "seconds" (all of it, here), "upload" (sending the inputs; attached: until the
+job's first line), "queue" (in line there, on its clock; 0 attached), "run" (there), "follow" (following the log),
+"fetch" (the files coming back; attached: the time left after the upload and the run)}, each null when not seen; a
+result.json that is no JSON object, or has a `timings.caller`, is left alone. Exit code: the job's, or gibson-gen's (70: could not run, 64: bad arguments). Ctrl+C cancels it there (but not a detached one: use
 `gibson-gen cancel`). `gibson-gen jobs --peer NAME` lists detached jobs. Only paired computers with generation on
 (`make install` there) accept jobs. GIBSON_GEN names another gibson-gen.
 """
@@ -54,6 +62,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 
@@ -74,24 +83,188 @@ def call(args: list[str], **kwargs) -> subprocess.CompletedProcess | None:
         return None
 
 
-def fetch(peer: str, job: str, out_dir: Path) -> int:
+class Timings:
+    """What this end sees of a job's time, for result.json's `timings.caller` and --timings: each step's seconds (None:
+    not seen), timed here except `queue` and `run`, which the peer's job listing gives on its own clock."""
+
+    def __init__(self, mode: str, peer: str) -> None:
+        self.mode, self.peer, self.job = mode, peer, None
+        self.started_wall, self.started = time.time(), time.monotonic()
+        self.steps: dict[str, float | None] = {"upload": None, "queue": None, "run": None, "follow": None, "fetch": None}
+
+    def timed(self, step: str, since: float) -> None:
+        self.steps[step] = round(time.monotonic() - since, 3)
+
+    def caller(self) -> dict:
+        ended = time.time()
+        return {
+            "mode": self.mode,
+            "peer": self.peer,
+            "job": self.job,
+            "started": iso(self.started_wall),
+            "ended": iso(ended),
+            "seconds": round(time.monotonic() - self.started, 3),
+            **self.steps,
+        }
+
+
+def iso(when: float) -> str:
+    return datetime.fromtimestamp(when, timezone.utc).isoformat(timespec="milliseconds")
+
+
+def listed_times(peer: str, job: str) -> tuple[float | None, float | None]:
+    """The job's time in line and its run (seconds) from `gibson-gen jobs --json` there: (None, None) when not listed."""
+    try:
+        done = subprocess.run([gen_command(), "jobs", "--peer", peer, "--json"], stdin=subprocess.DEVNULL,
+                              capture_output=True, text=True, timeout=60)
+        jobs = json.loads(done.stdout).get("jobs", []) if done.returncode == 0 else []
+    except (OSError, subprocess.TimeoutExpired, ValueError, AttributeError):
+        return None, None
+    for row in jobs if isinstance(jobs, list) else []:
+        if not isinstance(row, dict) or row.get("id") != job:
+            continue
+        sent, ran, ended = (row.get(key) for key in ("sent", "ran", "ended"))
+        if not all(isinstance(v, (int, float)) for v in (sent, ran)):
+            return None, None
+        # All seconds ago or long on that computer's clock: the line is from its arrival to its start.
+        queue = sent - ran - (ended if isinstance(ended, (int, float)) else 0)
+        return round(max(0.0, queue), 3), round(ran, 3)
+    return None, None
+
+
+def fetch(peer: str, job: str, out_dir: Path, timings: Timings) -> int:
+    if timings.steps["run"] is None:
+        timings.steps["queue"], timings.steps["run"] = listed_times(peer, job)
+    since = time.monotonic()
     done = call([gen_command(), "fetch", "--peer", peer, job, "--out", str(out_dir)])
     if done is None:
         return 70
+    timings.timed("fetch", since)
     print(f"gibson-run: exit {done.returncode}, output in {out_dir}", file=sys.stderr)
     return done.returncode
 
 
-def attach(peer: str, job: str, out_dir: Path) -> int:
+def attach(peer: str, job: str, out_dir: Path, timings: Timings) -> int:
     # Ctrl+C reaches gibson-gen, which stops following (the job goes on there) and says how to pick up again.
     signal.signal(signal.SIGINT, signal.SIG_IGN)
+    since = time.monotonic()
     done = call([gen_command(), "attach", "--peer", peer, job])
     if done is None:
         return 70
+    timings.timed("follow", since)
     if done.returncode in (64, 130):
         return done.returncode
-    # It ended, however it went: what it left comes back.
-    return fetch(peer, job, out_dir)
+    # It ended, however it went: what it left comes back. Its times there first: fetching removes it.
+    return fetch(peer, job, out_dir, timings)
+
+
+def run_attached(args: list[str], timings: Timings) -> int | None:
+    """`gibson-gen run`, its stderr passed through byte for byte; the job's first line (gen-dispatch's) ends the upload.
+    None: no gibson-gen."""
+    try:
+        child = subprocess.Popen(args, stderr=subprocess.PIPE)
+    except FileNotFoundError:
+        print(f"gibson-run: {args[0]} not found (make install in gibson)", file=sys.stderr)
+        return None
+    # Ctrl+C reaches gibson-gen too, which cancels the job there and waits for it to stop: wait with it.
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+    pending = b""
+    source = child.stderr.fileno()
+    writable = True
+    while True:
+        try:
+            data = os.read(source, 65536)
+        except InterruptedError:
+            continue
+        if not data:
+            break
+        try:
+            view = memoryview(data)
+            while view and writable:
+                view = view[os.write(2, view):]
+        except OSError:
+            writable = False  # nowhere to say it: keep reading, so gibson-gen is not held up
+        if timings.steps["upload"] is None:
+            lines = (pending + data).split(b"\n")
+            pending = lines.pop()[:256]
+            if any(line.startswith(b"gen-dispatch: ") for line in lines):
+                timings.timed("upload", timings.started)
+    child.stderr.close()
+    return child.wait()
+
+
+def merge_timings(out_dir: Path, timings: Timings) -> dict | None:
+    """result.json as fetched, with this end's times added under `timings.caller` (left alone when it is no JSON
+    object, or its `timings` is not an object or has a `caller` already). None: no result.json to read."""
+    path = out_dir / "result.json"
+    try:
+        result = json.loads(path.read_text())
+    except (OSError, UnicodeDecodeError, ValueError):
+        return None
+    if not isinstance(result, dict):
+        return None
+    peer_side = result.setdefault("timings", {})
+    if not isinstance(peer_side, dict) or "caller" in peer_side:
+        return result
+    steps = timings.steps
+    seconds = peer_side.get("seconds")
+    if isinstance(seconds, (int, float)):
+        if steps["run"] is None:
+            steps["run"] = seconds
+        if timings.mode == "attached" and steps["upload"] is not None:
+            # One connection did it all: what the upload and the run leave of it is the files coming back.
+            steps["fetch"] = round(max(0.0, time.monotonic() - timings.started - steps["upload"] - seconds), 3)
+        if timings.mode in ("wait", "attach") and steps["queue"] is None and steps["follow"] is not None:
+            steps["queue"] = round(max(0.0, steps["follow"] - seconds), 3)
+    peer_side["caller"] = timings.caller()
+    try:
+        path.write_text(json.dumps(result, indent=2))
+    except OSError:
+        pass
+    return result
+
+
+def span(seconds: float) -> str:
+    if seconds < 10:
+        return f"{seconds:.1f}s"
+    whole = round(seconds)
+    if whole < 60:
+        return f"{whole}s"
+    minutes, rest = divmod(whole, 60)
+    if minutes < 60:
+        return f"{minutes}m{rest:02d}s"
+    hours, minutes = divmod(minutes, 60)
+    return f"{hours}h{minutes:02d}m"
+
+
+def summary(timings: Timings, result: dict | None) -> str:
+    """One line: "queue 3m12s · upload 4s · run 2m31s (start 20s, fit 1m40s, reseed 25s) · fetch 2s · total 6m"."""
+    steps = timings.steps
+    peer_side = result.get("timings") if isinstance(result, dict) else None
+    peer_side = peer_side if isinstance(peer_side, dict) else {}
+    # An attached job never waits in line (a busy computer refuses it): its queue of 0 says nothing.
+    shown = ("queue", "upload") if timings.mode != "attached" else ("upload",)
+    parts = [f"{step} {span(steps[step])}" for step in shown if steps[step] is not None]
+    if steps["run"] is not None:
+        # A stage met again later (a grouped fit's) counts once, with its time summed, where it first came.
+        totals: dict[str, float] = {}
+        for stage in peer_side.get("stages") or []:
+            if isinstance(stage, dict) and isinstance(stage.get("seconds"), (int, float)):
+                name = str(stage.get("name"))
+                totals[name] = totals.get(name, 0.0) + stage["seconds"]
+        within = f" ({', '.join(f'{name} {span(t)}' for name, t in totals.items())})" if totals else ""
+        parts.append(f"run {span(steps['run'])}{within}")
+    if steps["fetch"] is not None:
+        parts.append(f"fetch {span(steps['fetch'])}")
+    parts.append(f"total {span(time.monotonic() - timings.started)}")
+    return " · ".join(parts)
+
+
+def finish(code: int, out_dir: Path | None, timings: Timings, show: bool) -> int:
+    result = merge_timings(out_dir, timings) if out_dir is not None else None
+    if show:
+        print(f"gibson-run: timings: {summary(timings, result)}", file=sys.stderr)
+    return code
 
 
 def main(argv: list[str]) -> int:
@@ -101,7 +274,7 @@ def main(argv: list[str]) -> int:
     required: list[str] = []
     env: dict[str, str] = {}
     command: list[str] | None = None
-    detach = wait = False
+    detach = wait = show_timings = False
     attach_id = fetch_id = None
     i = 0
     while i < len(argv):
@@ -112,6 +285,10 @@ def main(argv: list[str]) -> int:
         if arg in ("-h", "--help"):
             print(__doc__.strip())
             return 0
+        if arg == "--timings":
+            show_timings = True
+            i += 1
+            continue
         if arg in ("--detach", "--wait"):
             detach = detach or arg == "--detach"
             wait = wait or arg == "--wait"
@@ -168,7 +345,10 @@ def main(argv: list[str]) -> int:
         if not re.match(r"^[0-9a-z]{8,32}$", existing):
             return fail(f"{existing} is not a job id (gibson-gen jobs --peer {peer} lists them)")
         out_dir = Path(out or Path("gibson-out") / existing)
-        return attach(peer, existing, out_dir) if attach_id else fetch(peer, existing, out_dir)
+        timings = Timings("attach" if attach_id else "fetch", peer)
+        timings.job = existing
+        code = attach(peer, existing, out_dir, timings) if attach_id else fetch(peer, existing, out_dir, timings)
+        return finish(code, out_dir, timings, show_timings)
     if detach and wait:
         return fail("--detach returns at once and --wait follows the job to its end: one of them")
     if detach and out:
@@ -194,6 +374,7 @@ def main(argv: list[str]) -> int:
         spec_path = Path(tmp) / "spec.json"
         spec_path.write_text(json.dumps(spec, indent=2))
         if detach or wait:
+            timings = Timings("wait" if wait else "detach", peer)
             args = [gen_command(), "start", "--peer", peer, "--spec", str(spec_path), "--label", label]
             for path in inputs:
                 args += ["--input", path]
@@ -201,6 +382,7 @@ def main(argv: list[str]) -> int:
             done = call(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
             if done is None:
                 return 70
+            timings.timed("upload", timings.started)
             sys.stderr.write(done.stderr)
             if peer == "auto":
                 # Where --peer auto sent it, for following it later.
@@ -209,28 +391,26 @@ def main(argv: list[str]) -> int:
             job = done.stdout.strip()
             if done.returncode != 0 or not job:
                 return done.returncode or 70
+            timings.peer, timings.job = peer, job
             if wait:
                 # It waits its turn there; follow it to its end and bring its files back, as an attached run does.
                 print(f"gibson-run: job {job} on {peer}; waiting for it (Ctrl+C stops waiting; `gibson-run --peer {peer} --attach {job}` picks it up again)", file=sys.stderr)
-                return attach(peer, job, out_dir)
+                return finish(attach(peer, job, out_dir, timings), out_dir, timings, show_timings)
             print(job)
             print(f"gibson-run: follow it and get its files with `gibson-run --peer {peer} --attach {job}`,", file=sys.stderr)
             print(f"            or only the files once it ended with `gibson-run --peer {peer} --fetch {job}`.", file=sys.stderr)
-            return 0
+            return finish(0, None, timings, show_timings)
         args = [gen_command(), "run", "--peer", peer, "--spec", str(spec_path)]
         args += ["--out", str(out_dir), "--label", label]
         for path in inputs:
             args += ["--input", path]
-        try:
-            child = subprocess.Popen(args)
-        except FileNotFoundError:
-            print(f"gibson-run: {args[0]} not found (make install in gibson)", file=sys.stderr)
+        timings = Timings("attached", peer)
+        timings.steps["queue"] = 0.0  # a busy computer refuses an attached job: it never waits in line
+        code = run_attached(args, timings)
+        if code is None:
             return 70
-        # Ctrl+C reaches gibson-gen too, which cancels the job there and waits for it to stop: wait with it.
-        signal.signal(signal.SIGINT, signal.SIG_IGN)
-        code = child.wait()
     print(f"gibson-run: exit {code}, output in {out_dir}", file=sys.stderr)
-    return code
+    return finish(code, out_dir, timings, show_timings)
 
 
 if __name__ == "__main__":

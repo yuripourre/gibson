@@ -3,6 +3,7 @@
 
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -112,7 +113,7 @@ class GibsonRunTest(unittest.TestCase):
             done = subprocess.run(
                 [sys.executable, str(SCRIPTS / "gibson-run"), "--peer", "x", "--input", str(root / "data.txt"),
                  "--env", "N=5", "--state", "s1", "--out", str(root / "back"),
-                 "-c", 'cat inputs/data.txt > out/got.txt; echo "$N" >> out/got.txt; exit 3'],
+                 "--timings", "-c", 'cat inputs/data.txt > out/got.txt; echo "$N" >> out/got.txt; echo "PROGRESS 0.5 fit 1/2" >&2; exit 3'],
                 capture_output=True,
                 text=True,
                 env=env,
@@ -123,7 +124,17 @@ class GibsonRunTest(unittest.TestCase):
             self.assertEqual(spec["worker"], "run")
             self.assertEqual(spec["env"], {"N": "5"})
             self.assertEqual(spec["state"], "s1")
-            self.assertEqual(json.loads((root / "back" / "result.json").read_text())["exitCode"], 3)
+            result = json.loads((root / "back" / "result.json").read_text())
+            self.assertEqual(result["exitCode"], 3)
+            # The run there and its stages (gen-dispatch's), with this end's view of it.
+            timings = result["timings"]
+            self.assertEqual(([s["name"] for s in timings["stages"]], timings["exit"]), (["fit"], 3))
+            caller = timings["caller"]
+            self.assertEqual((caller["mode"], caller["queue"], caller["run"]), ("attached", 0.0, timings["seconds"]))
+            self.assertIsInstance(caller["upload"], float)
+            self.assertIsInstance(caller["fetch"], float)
+            self.assertIn("PROGRESS 0.5 fit 1/2\n", done.stderr)
+            self.assertRegex(done.stderr, r"\ngibson-run: timings: upload \S+ · run \S+ \(fit \S+\) · fetch \S+ · total \S+\n$")
 
     def fake_gen(self, root: Path) -> dict:
         """A gibson-gen that logs its arguments; start prints an id, attach and fetch say the job exited 3."""
@@ -136,7 +147,11 @@ class GibsonRunTest(unittest.TestCase):
             'case "$verb" in\n'
             f'start) cp "$spec" {root / "sent-spec.json"}; echo k3x9a0b2c4d1; echo "gibson-gen: queued, 2nd in line" >&2; exit 0;;\n'
             'attach) echo "a log line" >&2; exit 3;;\n'
-            'fetch) mkdir -p "$out"; echo made > "$out/got.txt"; exit 3;;\n'
+            # Seconds ago or long, on that computer's clock: sent 100 s ago, ran 30 s, ended 5 s ago (65 s in line).
+            """jobs) echo '{"attached":false,"jobs":[{"id":"zz","sent":1},{"id":"k3x9a0b2c4d1","sent":100,"ran":30,"ended":5}]}'; exit 0;;\n"""
+            'fetch) mkdir -p "$out"; echo made > "$out/got.txt"\n'
+            """  echo '{"exitCode":3,"timings":{"seconds":29.5,"exit":3,"stages":[{"name":"start","seconds":4},"""
+            """{"name":"S: fit","seconds":100},{"name":"polish","seconds":6},{"name":"S: fit","seconds":20}]}}' > "$out/result.json"; exit 3;;\n"""
             "esac\nexit 64\n"
         )
         fake.chmod(0o755)
@@ -214,14 +229,68 @@ class GibsonRunTest(unittest.TestCase):
             self.assertEqual(done.returncode, 3, done.stderr)
             self.assertIn("a log line", done.stderr)
             self.assertEqual((root / "back" / "got.txt").read_text(), "made\n")
+            # Its times there are read before fetching removes it.
             self.assertEqual(
                 self.calls(root),
-                ["attach --peer x k3x9a0b2c4d1", f"fetch --peer x k3x9a0b2c4d1 --out {root / 'back'}"],
+                ["attach --peer x k3x9a0b2c4d1", "jobs --peer x --json", f"fetch --peer x k3x9a0b2c4d1 --out {root / 'back'}"],
             )
             (root / "calls").unlink()
             done = run("--peer", "x", "--fetch", "k3x9a0b2c4d1", "--out", str(root / "again"))
             self.assertEqual(done.returncode, 3, done.stderr)
-            self.assertEqual(self.calls(root), [f"fetch --peer x k3x9a0b2c4d1 --out {root / 'again'}"])
+            self.assertEqual(self.calls(root), ["jobs --peer x --json", f"fetch --peer x k3x9a0b2c4d1 --out {root / 'again'}"])
+            caller = json.loads((root / "again" / "result.json").read_text())["timings"]["caller"]
+            self.assertEqual((caller["mode"], caller["queue"], caller["run"], caller["follow"]), ("fetch", 65, 30, None))
+
+    def test_wait_times_the_upload_the_line_the_run_and_the_fetch(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            env = self.fake_gen(root)
+            done = subprocess.run(
+                [sys.executable, str(SCRIPTS / "gibson-run"), "--peer", "x", "--wait", "--timings", "--out", str(root / "back"),
+                 "-c", "python3 inputs/fit.py"],
+                capture_output=True, text=True, env=env,
+            )
+            self.assertEqual(done.returncode, 3, done.stderr)
+            result = json.loads((root / "back" / "result.json").read_text())
+            # The job's own keys and the dispatcher's timings stay; this end's go under "caller".
+            self.assertEqual(result["exitCode"], 3)
+            self.assertEqual(result["timings"]["seconds"], 29.5)
+            caller = result["timings"]["caller"]
+            self.assertEqual((caller["mode"], caller["peer"], caller["job"]), ("wait", "x", "k3x9a0b2c4d1"))
+            self.assertEqual((caller["queue"], caller["run"]), (65, 30))
+            for step in ("upload", "follow", "fetch", "seconds"):
+                self.assertIsInstance(caller[step], float, step)
+            self.assertLessEqual(caller["upload"] + caller["follow"] + caller["fetch"], caller["seconds"])
+            self.assertIn("T", caller["started"])
+            [line] = [line for line in done.stderr.splitlines() if line.startswith("gibson-run: timings: ")]
+            # A stage met again counts once, its times summed, where it first came.
+            self.assertRegex(
+                line,
+                r"^gibson-run: timings: queue 1m05s · upload \d+\.\ds · run 30s \(start 4\.0s, S: fit 2m00s, polish 6\.0s\)"
+                r" · fetch \d+\.\ds · total \d+\.\ds$",
+            )
+            # Without --timings, nothing more is said; result.json gets them all the same.
+            quiet = subprocess.run(
+                [sys.executable, str(SCRIPTS / "gibson-run"), "--peer", "x", "--wait", "--out", str(root / "quiet"), "--", "true"],
+                capture_output=True, text=True, env=env,
+            )
+            self.assertNotIn("timings", quiet.stderr)
+            self.assertIn("caller", json.loads((root / "quiet" / "result.json").read_text())["timings"])
+
+    def test_a_result_with_a_caller_or_no_json_is_left_alone(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            env = self.fake_gen(root)
+            fake = root / "gibson-gen"
+            fake.write_text(fake.read_text().replace('"timings":{', '"timings":{"caller":"mine",'))
+            run = lambda out: subprocess.run([sys.executable, str(SCRIPTS / "gibson-run"), "--peer", "x", "--fetch", "k3x9a0b2c4d1",  # noqa: E731
+                                              "--out", str(root / out), "--timings"], capture_output=True, text=True, env=env)
+            done = run("back")
+            self.assertEqual(json.loads((root / "back" / "result.json").read_text())["timings"]["caller"], "mine")
+            self.assertIn("gibson-run: timings: queue 1m05s · run 30s", done.stderr)
+            fake.write_text(re.sub(r"(?ms)^fetch\).*?;;$", """fetch) mkdir -p "$out"; echo 'not json' > "$out/result.json"; exit 3;;""", fake.read_text()))
+            run("again")
+            self.assertEqual((root / "again" / "result.json").read_text(), "not json\n")
 
     def test_detached_options_that_do_not_go_together(self):
         run = lambda *a: subprocess.run([sys.executable, str(SCRIPTS / "gibson-run"), *a], capture_output=True, text=True)  # noqa: E731

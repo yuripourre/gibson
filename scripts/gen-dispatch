@@ -18,6 +18,13 @@ The built-in `run` worker runs the code the job carries, in the job folder:
   job ends), so a long job can checkpoint there and a job sent again picks up where it stopped.
 - Its stdout and stderr both stream back to the caller. Its exit code is the job's. If it writes no
   out/result.json, one is written listing out/'s files (with their subfolders).
+- Timings: out/result.json gets `"timings": {"started", "ended" (ISO 8601, UTC), "seconds", "stages": [{"name",
+  "started", "seconds"}], "exit"}`, added to the one the job wrote (left as it is when it has a `timings` of its own
+  or is no JSON object). A stage starts with a `PROGRESS <0..1> <message>` line whose stage differs from the one
+  before; its stage is the message up to its first word with a digit in it (`PROGRESS 0.42 reseed 171/400`: reseed;
+  none up front, the message's words without digits; a message with none stays in the stage it was in), and it
+  lasts until the next one, the last until the job ends. The output goes through a tee for this, unchanged; a
+  server the job leaves running keeps the tee as its reader after the job ends (it waits 2 s for it at most).
 - Only while remote commands are on here (Allow Remote Commands, `remote-commands=true`): the code a job carries is
   a remote command, so `generate=true` alone does not let paired computers run it. Gibson says which in
   GIBSON_REMOTE_COMMANDS (1 or 0) each time it runs this script; without it (an older Gibson, or by hand), `run`
@@ -58,6 +65,7 @@ from __future__ import annotations
 
 import configparser
 import json
+import math
 import os
 import re
 import shutil
@@ -65,7 +73,10 @@ import signal
 import socket
 import subprocess
 import sys
+import tempfile
+import time
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
 from pathlib import Path
 
 VERSION = "2"
@@ -329,33 +340,239 @@ def run_command(spec: dict, folder: Path) -> tuple[list[str], dict[str, str]]:
 def run_builtin(spec: dict, folder: Path) -> int:
     out = folder / "out"
     out.mkdir(exist_ok=True)
+    clock = Clock()
     try:
         argv, env = run_command(spec, folder)
     except JobError as error:
         print(f"gen-dispatch: {error}", file=sys.stderr)
-        write_result(out, 2, str(error))
+        write_result(out, 2, str(error), clock.timings(2, []))
         return 2
     # One line, so a script does not fill the job's last log lines (GENSTATUS keeps 20).
     script = spec["run"].get("script")
     kind = "a PowerShell script" if os.name == "nt" else "a bash script"
     what = f"{kind} ({len(script.splitlines())} lines)" if script is not None else " ".join(argv)
     print(f"gen-dispatch: run {flat(what)[:200]}", file=sys.stderr)
+    sys.stdout.flush()
     sys.stderr.flush()
+    # Gibson forwards stderr and discards stdout: the job's stdout and stderr both go to our stderr, so both come
+    # back, through a tee that notes when each PROGRESS stage starts (None: straight through, no stages).
+    tee = Tee.start()
     try:
-        # Gibson forwards stderr and discards stdout: the job's stdout goes to stderr, so both come back.
-        child = subprocess.Popen(argv, cwd=folder, env=env, stdin=subprocess.DEVNULL, stdout=sys.stderr)
+        child = subprocess.Popen(argv, cwd=folder, env=env, stdin=subprocess.DEVNULL,
+                                 stdout=tee.fd if tee else sys.stderr, stderr=tee.fd if tee else None)
     except OSError as error:
+        if tee:
+            tee.close_writer()
+            tee.wait()
         print(f"gen-dispatch: cannot start {argv[0]}: {error}", file=sys.stderr)
-        write_result(out, 127, str(error))
+        write_result(out, 127, str(error), clock.timings(127, []))
         return 127
+    if tee:
+        tee.close_writer()
     # Gibson stops a job by signalling its process group, which the child is in; pass SIGTERM on in case it is not.
     signal.signal(signal.SIGTERM, lambda *_: child.terminate())
     code = child.wait()
     if code < 0:
         code = 128 - code
-    if not (out / "result.json").exists():
-        write_result(out, code, None)
+    clock.stop()
+    stages = tee.wait() if tee else []
+    finish_result(out, code, None, clock.timings(code, stages))
     return code
+
+
+# A worker's progress line, as Gibson reads it (ParseGenProgressLine): `PROGRESS <0..1> <message>`.
+PROGRESS_LINE = re.compile(r"^PROGRESS (\S+)(?: (.*))?$")
+# How long the tee may go on after the job ends (a server it started in the background keeps its stderr open).
+DRAIN_S = 2.0
+
+
+def progress_stage(line: str) -> str | None:
+    """The stage a PROGRESS line is in: its message up to the first word with a digit in it ("reseed 171/400":
+    reseed; "S: fit 300/1500": "S: fit"; none up front, the message's words without digits). None for any other
+    line, and for a PROGRESS line whose message names no stage (it stays in the stage it was in)."""
+    found = PROGRESS_LINE.match(line.strip("\r\n"))
+    if not found:
+        return None
+    try:
+        if not math.isfinite(float(found.group(1))):
+            return None
+    except ValueError:
+        return None
+    words = (found.group(2) or "").split()
+    lead = []
+    for word in words:
+        if any(c.isdigit() for c in word):
+            break
+        lead.append(word)
+    name = " ".join(lead or [w for w in words if not any(c.isdigit() for c in w)])
+    return name[:80] or None
+
+
+class StageLog:
+    """Reads the job's output as it passes and notes (time, stage) whenever a PROGRESS line's stage changes."""
+
+    def __init__(self, record) -> None:
+        self.record = record  # record(seconds_since_epoch, name)
+        self.pending = b""
+        self.current: str | None = None
+
+    def feed(self, data: bytes) -> None:
+        lines = re.split(rb"[\r\n]", self.pending + data)
+        # Only a line's start matters; a long one without a break is cut, not kept whole.
+        self.pending = lines.pop()[:4096]
+        for raw in lines:
+            if not raw.startswith(b"PROGRESS "):
+                continue
+            name = progress_stage(raw[:4096].decode("utf-8", "replace"))
+            if name is not None and name != self.current:
+                self.current = name
+                self.record(time.time(), name)
+
+
+def forward(source: int, log: StageLog) -> None:
+    """Everything from `source` to our stderr as it comes, byte for byte, until every writer has closed it."""
+    writable = True
+    while True:
+        try:
+            data = os.read(source, 65536)
+        except InterruptedError:
+            continue
+        except OSError:
+            return
+        if not data:
+            return
+        if writable:
+            try:
+                view = memoryview(data)
+                while view:
+                    view = view[os.write(2, view):]
+            except OSError:
+                # The reader went away: keep draining, so the job is not stopped by a full pipe.
+                writable = False
+        try:
+            log.feed(data)
+        except Exception:  # a parsing slip must never cost the job its output
+            pass
+
+
+class Tee:
+    """A pipe the job writes to, forwarded to our stderr by a forked process (a thread on Windows) that notes each
+    PROGRESS stage's start in a file. A process, so that a server the job leaves running keeps a reader for its
+    stderr after we exit, as when it wrote to Gibson's directly."""
+
+    def __init__(self, read_fd: int, write_fd: int, events: Path) -> None:
+        self.fd = write_fd
+        self.read_fd = read_fd
+        self.events = events
+        self.pid = 0
+        self.thread = None
+
+    @classmethod
+    def start(cls) -> "Tee | None":
+        try:
+            handle, name = tempfile.mkstemp(prefix="gen-dispatch-stages-")
+            os.close(handle)
+            read_fd, write_fd = os.pipe()
+        except OSError:
+            return None
+        tee = cls(read_fd, write_fd, Path(name))
+        if not hasattr(os, "fork"):
+            import threading
+
+            log = StageLog(tee.append_event)
+            tee.thread = threading.Thread(target=forward, args=(read_fd, log), daemon=True)
+            tee.thread.start()
+            return tee
+        try:
+            pid = os.fork()
+        except OSError:
+            os.close(read_fd)
+            os.close(write_fd)
+            tee.events.unlink(missing_ok=True)
+            return None
+        if pid == 0:  # the tee
+            try:
+                os.close(write_fd)
+                # Only the job's stderr is held open as it was (its stdout went there too), never Gibson's stdout.
+                null = os.open(os.devnull, os.O_RDWR)
+                os.dup2(null, 0)
+                os.dup2(null, 1)
+                os.close(null)
+                # The job's last words still come through when it is stopped; the tee ends when they are out.
+                for number in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+                    signal.signal(number, signal.SIG_IGN)
+                forward(read_fd, StageLog(tee.append_event))
+            finally:
+                os._exit(0)
+        os.close(read_fd)
+        tee.pid = pid
+        return tee
+
+    def append_event(self, when: float, name: str) -> None:
+        try:
+            with open(self.events, "a", encoding="utf-8") as events:
+                events.write(f"{when!r}\t{flat(name)}\n")
+        except OSError:
+            pass
+
+    def close_writer(self) -> None:
+        if self.fd >= 0:
+            os.close(self.fd)
+            self.fd = -1
+
+    def wait(self) -> list[tuple[float, str]]:
+        """The stages seen, once the job's output is all through (or DRAIN_S after, when something holds it open)."""
+        deadline = time.monotonic() + DRAIN_S
+        if self.thread is not None:
+            self.thread.join(DRAIN_S)
+        while self.pid:
+            try:
+                done, _ = os.waitpid(self.pid, os.WNOHANG)
+            except ChildProcessError:
+                break
+            if done or time.monotonic() >= deadline:
+                break
+            time.sleep(0.02)
+        stages: list[tuple[float, str]] = []
+        try:
+            for line in self.events.read_text(encoding="utf-8").splitlines():
+                when, _, name = line.partition("\t")
+                stages.append((float(when), name))
+        except (OSError, ValueError):
+            pass
+        self.events.unlink(missing_ok=True)
+        return stages
+
+
+def iso(when: float) -> str:
+    return datetime.fromtimestamp(when, timezone.utc).isoformat(timespec="milliseconds")
+
+
+class Clock:
+    """The job's wall-clock start and end, and its stages, as result.json's `timings`."""
+
+    def __init__(self) -> None:
+        self.started = time.time()
+        self.ended: float | None = None
+
+    def stop(self) -> None:
+        self.ended = time.time()
+
+    def timings(self, code: int, stages: list[tuple[float, str]]) -> dict:
+        ended = self.ended if self.ended is not None else time.time()
+        # A last line can reach the tee a moment after the job is seen to end: it counts, at the end.
+        kept = [(min(max(when, self.started), ended), name) for when, name in stages if when <= ended + DRAIN_S]
+        rows = []
+        for i, (when, name) in enumerate(kept):
+            until = kept[i + 1][0] if i + 1 < len(kept) else ended
+            rows.append({"name": name, "started": iso(when), "seconds": round(max(0.0, until - when), 3)})
+        return {
+            "started": iso(self.started),
+            "ended": iso(ended),
+            "seconds": round(max(0.0, ended - self.started), 3),
+            "stages": rows,
+            "exit": code,
+        }
 
 
 def output_files(out: Path, depth: int = 0):
@@ -370,12 +587,30 @@ def output_files(out: Path, depth: int = 0):
             yield path.relative_to(path.parents[depth]).as_posix()
 
 
-def write_result(out: Path, code: int, error: str | None) -> None:
+def write_result(out: Path, code: int, error: str | None, timings: dict | None = None) -> None:
     files = sorted(output_files(out))
     result = {"version": 1, "worker": RUN, "exitCode": code, "files": [{"name": n, "role": "file"} for n in files]}
     if error:
         result["error"] = error
+    if timings is not None:
+        result["timings"] = timings
     (out / "result.json").write_text(json.dumps(result, indent=2))
+
+
+def finish_result(out: Path, code: int, error: str | None, timings: dict) -> None:
+    """out/result.json with `timings`: the one the job wrote, with them added (unless it has a `timings` of its own,
+    or is no JSON object: then it is left as it is), or one listing out/'s files."""
+    path = out / "result.json"
+    if not path.exists():
+        write_result(out, code, error, timings)
+        return
+    try:
+        result = json.loads(path.read_text())
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return
+    if isinstance(result, dict) and "timings" not in result:
+        result["timings"] = timings
+        path.write_text(json.dumps(result, indent=2))
 
 
 def run(folder: str) -> int:
