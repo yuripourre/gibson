@@ -25,6 +25,14 @@ The built-in `run` worker runs the code the job carries, in the job folder:
   none up front, the message's words without digits; a message with none stays in the stage it was in), and it
   lasts until the next one, the last until the job ends. The output goes through a tee for this, unchanged; a
   server the job leaves running keeps the tee as its reader after the job ends (it waits 2 s for it at most).
+- Resources (Linux): `timings.resources` says what the job used, sampled every GEN_DISPATCH_SAMPLE_S seconds (5; 0
+  turns it off) by a thread of this script, which only waits for the job otherwise: `cpu` (% of one core, its
+  processes: the mean exact, from getrusage, the peak sampled), `cpuSeconds`, `rssMiB` (its processes' resident
+  memory), `machineCpu` (% of all `cores`, everything on the computer), `availableMiB` (the least memory left), `gpus`
+  (each card's `busy` % and `memMiB`, the whole card's: from amdgpu's sysfs files, or one `nvidia-smi -l` left
+  running), each {mean, peak}; the same per stage under `stages`; and `overhead` (the sampler's and nvidia-smi's CPU:
+  `cpuSeconds`, `share` of one core over the run, `perSampleMs`). A sample reads only the job's processes (walked
+  down from it through /proc/<pid>/task/<tid>/children): under 1 ms each, about 0.01% of a core at 5 s.
 - Only while remote commands are on here (Allow Remote Commands, `remote-commands=true`): the code a job carries is
   a remote command, so `generate=true` alone does not let paired computers run it. Gibson says which in
   GIBSON_REMOTE_COMMANDS (1 or 0) each time it runs this script; without it (an older Gibson, or by hand), `run`
@@ -369,14 +377,24 @@ def run_builtin(spec: dict, folder: Path) -> int:
         return 127
     if tee:
         tee.close_writer()
+    sampler = Sampler.start(child.pid)
     # Gibson stops a job by signalling its process group, which the child is in; pass SIGTERM on in case it is not.
     signal.signal(signal.SIGTERM, lambda *_: child.terminate())
     code = child.wait()
+    if sampler is not None:
+        sampler.job_ended()
     if code < 0:
         code = 128 - code
     clock.stop()
     stages = tee.wait() if tee else []
-    finish_result(out, code, None, clock.timings(code, stages))
+    timings = clock.timings(code, stages)
+    if sampler is not None:
+        sampler.stop()
+        try:
+            timings["resources"] = sampler.summary(timings["stages"], timings["seconds"])
+        except Exception as error:  # a sampler never costs a job its result
+            print(f"gen-dispatch: resources: {error}", file=sys.stderr)
+    finish_result(out, code, None, timings)
     return code
 
 
@@ -573,6 +591,315 @@ class Clock:
             "stages": rows,
             "exit": code,
         }
+
+
+SAMPLE_S = 5.0  # GEN_DISPATCH_SAMPLE_S: seconds between resource samples (0: none)
+SAMPLE_MIN_S = 1.0
+
+
+def sample_seconds() -> float:
+    try:
+        value = float(os.environ.get("GEN_DISPATCH_SAMPLE_S", SAMPLE_S))
+    except ValueError:
+        return SAMPLE_S
+    return 0.0 if value <= 0 else max(SAMPLE_MIN_S, value)
+
+
+def read_text(path: Path | str) -> str | None:
+    try:
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            return handle.read()
+    except OSError:
+        return None
+
+
+def proc_stat(pid: int) -> tuple[int, int, int, int] | None:
+    """(ppid, utime + stime + cutime + cstime in clock ticks, rss in pages, pgid) from /proc/<pid>/stat."""
+    text = read_text(f"/proc/{pid}/stat")
+    if not text:
+        return None
+    rest = text[text.rfind(")") + 2 :].split()  # the command may hold spaces and parentheses
+    try:
+        return int(rest[1]), sum(int(v) for v in rest[11:15]), int(rest[21]), int(rest[2])
+    except (IndexError, ValueError):
+        return None
+
+
+class Sampler:
+    """What a job uses, sampled every GEN_DISPATCH_SAMPLE_S (5 s) by a thread of gen-dispatch, which only waits for
+    the job otherwise: the CPU time and resident memory of the job's processes (its process tree, from /proc), the
+    computer's CPU and available memory (/proc/stat, /proc/meminfo), and each GPU's busy share and memory (amdgpu's
+    sysfs files; NVIDIA's from one `nvidia-smi -l` left running, never one started per sample). It costs a few
+    milliseconds of one core a sample; what it and nvidia-smi spent is reported under `overhead`. Linux only: elsewhere
+    it records nothing."""
+
+    def __init__(self, pid: int, interval: float) -> None:
+        import threading
+
+        self.pid = pid
+        self.interval = interval
+        self.tick = os.sysconf("SC_CLK_TCK") if hasattr(os, "sysconf") else 100
+        self.page = os.sysconf("SC_PAGE_SIZE") if hasattr(os, "sysconf") else 4096
+        self.cores = os.cpu_count() or 1
+        self.rows: list[dict] = []  # one per sample: t, cpu (% of one core), rss (MiB), machine (%), avail (MiB), gpus
+        self.prev: tuple[float, float, tuple[int, int] | None] | None = None
+        self.gpu_names: dict[str, str] = {}
+        self.nvidia: dict[str, tuple[float, float]] = {}
+        self.smi: subprocess.Popen | None = None
+        self.smi_ticks = 0
+        self.thread_cpu = 0.0
+        self.job_cpu: float | None = None
+        self.base = self.children_cpu()
+        self.stopped = threading.Event()
+        self.thread = threading.Thread(target=self.loop, daemon=True)
+        self.amd = self.amd_cards()
+        if shutil.which("nvidia-smi"):
+            self.start_smi()
+
+    @classmethod
+    def start(cls, pid: int) -> "Sampler | None":
+        interval = sample_seconds()
+        if not interval or not Path("/proc/self/stat").exists():
+            return None
+        sampler = cls(pid, interval)
+        sampler.thread.start()
+        return sampler
+
+    def amd_cards(self) -> list[tuple[str, Path]]:
+        cards = []
+        for card in sorted(drm_root().glob("card[0-9]*")):
+            device = card / "device"
+            if "-" in card.name or not (device / "gpu_busy_percent").exists():
+                continue
+            if (read_text(device / "vendor") or "").strip() != "0x1002":
+                continue
+            cards.append((card.name.removeprefix("card"), device))
+        return cards
+
+    def start_smi(self) -> None:
+        import threading
+
+        query = "--query-gpu=index,name,utilization.gpu,memory.used"
+        try:
+            self.smi = subprocess.Popen(
+                ["nvidia-smi", query, "--format=csv,noheader,nounits", "-l", str(max(1, round(self.interval)))],
+                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, text=True,
+            )
+        except OSError:
+            self.smi = None
+            return
+
+        def read() -> None:
+            for line in self.smi.stdout:
+                parts = [p.strip() for p in line.split(",")]
+                if len(parts) == 4:
+                    try:
+                        self.nvidia[parts[0]] = (float(parts[2]), float(parts[3]))
+                        self.gpu_names[parts[0]] = parts[1]
+                    except ValueError:
+                        pass
+
+        threading.Thread(target=read, daemon=True).start()
+
+    def tree(self) -> tuple[int, int]:
+        """The job's processes' CPU ticks and resident pages. Each counts its reaped children's time (cutime, cstime), so
+        a process that ended is still in the sum, through its parent. Walked down from the job through each thread's
+        `children` file, so only the job's processes are read; a kernel without those files gets a scan of /proc."""
+        live: dict[int, tuple[int, int, int, int]] = {}
+        todo = [self.pid]
+        walked = True
+        while todo:
+            pid = todo.pop()
+            if pid in live:
+                continue
+            found = proc_stat(pid)
+            if not found:
+                continue
+            live[pid] = found
+            try:
+                tasks = os.listdir(f"/proc/{pid}/task")
+            except OSError:
+                continue
+            for tid in tasks:
+                text = read_text(f"/proc/{pid}/task/{tid}/children")
+                if text is None:
+                    walked = False
+                    break
+                todo.extend(int(c) for c in text.split())
+            if not walked:
+                break
+        if not walked:
+            live = self.scan()
+        return sum(t for _, t, _, _ in live.values()), sum(r for _, _, r, _ in live.values())
+
+    def scan(self) -> dict[int, tuple[int, int, int, int]]:
+        children: dict[int, list[int]] = {}
+        stats: dict[int, tuple[int, int, int, int]] = {}
+        for entry in os.scandir("/proc"):
+            if entry.name.isdigit():
+                found = proc_stat(int(entry.name))
+                if found:
+                    stats[int(entry.name)] = found
+                    children.setdefault(found[0], []).append(int(entry.name))
+        live, todo = {}, [self.pid]
+        while todo:
+            pid = todo.pop()
+            if pid in stats and pid not in live:
+                live[pid] = stats[pid]
+                todo.extend(children.get(pid, []))
+        return live
+
+    def machine(self) -> tuple[int, int] | None:
+        line = (read_text("/proc/stat") or "").split("\n", 1)[0].split()
+        if len(line) < 6 or line[0] != "cpu":
+            return None
+        values = [int(v) for v in line[1:]]
+        return sum(values), values[3] + values[4]  # all, idle + iowait
+
+    def sample(self) -> None:
+        now = time.time()
+        ticks, pages = self.tree()
+        total = ticks
+        cpu_all = self.machine()
+        row: dict = {"t": now, "rss": pages * self.page / (1 << 20)}
+        if self.prev is not None:
+            then, then_ticks, then_all = self.prev
+            if now > then:
+                row["cpu"] = max(0.0, (total - then_ticks) / self.tick / (now - then) * 100)
+            if cpu_all and then_all and cpu_all[0] > then_all[0]:
+                busy = (cpu_all[0] - then_all[0]) - (cpu_all[1] - then_all[1])
+                row["machine"] = max(0.0, busy / (cpu_all[0] - then_all[0]) * 100)
+        self.prev = (now, total, cpu_all)
+        for line in (read_text("/proc/meminfo") or "").splitlines():
+            if line.startswith("MemAvailable:"):
+                row["avail"] = int(line.split()[1]) / 1024
+        gpus = {}
+        for index, device in self.amd:
+            busy, used = read_text(device / "gpu_busy_percent"), read_text(device / "mem_info_vram_used")
+            try:
+                gpus[f"amd{index}"] = (float(busy), int(used) / (1 << 20))
+            except (TypeError, ValueError):
+                pass
+        for index, (busy, used) in self.nvidia.items():
+            gpus[index] = (busy, used)
+        row["gpus"] = gpus
+        self.rows.append(row)
+
+    def loop(self) -> None:
+        start = time.thread_time()
+        try:
+            self.sample()
+            while not self.stopped.wait(self.interval):
+                self.sample()
+        except Exception:  # a sampler never stops a job
+            pass
+        finally:
+            self.thread_cpu = time.thread_time() - start
+
+    @staticmethod
+    def children_cpu() -> float:
+        import resource
+
+        used = resource.getrusage(resource.RUSAGE_CHILDREN)
+        return used.ru_utime + used.ru_stime
+
+    def job_ended(self) -> None:
+        """Right after the job is reaped: its whole CPU time, exact (its processes reaped, or reaped by it)."""
+        self.job_cpu = self.children_cpu() - self.base
+
+    def stop(self) -> None:
+        self.stopped.set()
+        self.thread.join(5)
+        if self.smi is not None:
+            found = proc_stat(self.smi.pid)
+            self.smi_ticks = found[1] if found else 0
+            self.smi.terminate()
+            try:
+                self.smi.wait(2)
+            except subprocess.TimeoutExpired:
+                self.smi.kill()
+
+    @staticmethod
+    def stats(values: list[float], digits: int = 1) -> dict | None:
+        return {"mean": round(sum(values) / len(values), digits), "peak": round(max(values), digits)} if values else None
+
+    def summary(self, stages: list[dict], seconds: float) -> dict:
+        """result.json's timings.resources: over the run and per stage. A sample's CPU is the rate over the interval
+        before it, so a stage takes each such interval by how much of it falls inside the stage; memory and GPUs are
+        read at an instant, so a stage takes the samples inside it (else the first after it starts)."""
+        rows = self.rows
+
+        def rate(key: str, begin: float, end: float) -> dict | None:
+            total = weight = 0.0
+            peak = None
+            previous = None
+            for row in rows:
+                if previous is not None and key in row:
+                    overlap = min(row["t"], end) - max(previous, begin)
+                    if overlap > 0:
+                        total += row[key] * overlap
+                        weight += overlap
+                        peak = row[key] if peak is None else max(peak, row[key])
+                previous = row["t"]
+            return {"mean": round(total / weight, 1), "peak": round(peak, 1)} if weight > 0 else None
+
+        def at(begin: float, end: float) -> list[dict]:
+            inside = [r for r in rows if begin <= r["t"] <= end]
+            return inside or [r for r in rows if r["t"] >= begin][:1]
+
+        def of(begin: float, end: float) -> dict:
+            out = {}
+            cpu = rate("cpu", begin, end)
+            if cpu:
+                out["cpu"] = cpu  # % of one core, the job's processes
+            machine = rate("machine", begin, end)
+            if machine:
+                out["machineCpu"] = machine  # % of all cores, everything on the computer
+            points = at(begin, end)
+            rss = self.stats([r["rss"] for r in points], 0)
+            if rss:
+                out["rssMiB"] = rss
+            gpus: dict[str, tuple[list, list]] = {}
+            for row in points:
+                for index, (busy, used) in row.get("gpus", {}).items():
+                    gpus.setdefault(index, ([], []))
+                    gpus[index][0].append(busy)
+                    gpus[index][1].append(used)
+            if gpus:  # the whole card's: another job on it shows too
+                out["gpus"] = [{"index": index, **({"name": self.gpu_names[index]} if index in self.gpu_names else {}),
+                                "busy": self.stats(b), "memMiB": self.stats(m, 0)} for index, (b, m) in gpus.items()]
+            return out
+
+        first = rows[0]["t"] if rows else 0.0
+        result = {"interval": self.interval, "samples": len(rows), "cores": self.cores, **of(first - 1e-6, first + seconds)}
+        if self.job_cpu is not None:
+            # exact, unlike the samples: all the CPU time the job's processes took, and its mean over the run
+            result["cpuSeconds"] = round(self.job_cpu, 3)
+            if seconds > 0:
+                mean = round(self.job_cpu / seconds * 100, 1)
+                peak = max(result.get("cpu", {}).get("peak", mean), mean)
+                result["cpu"] = {"mean": mean, "peak": peak}
+        avail = [r["avail"] for r in rows if "avail" in r]
+        if avail:
+            result["availableMiB"] = {"min": round(min(avail))}
+        per_stage = []
+        for stage in stages:
+            try:
+                begin = datetime.fromisoformat(stage["started"]).timestamp()
+            except (KeyError, ValueError):
+                continue
+            found = of(begin, begin + stage["seconds"])
+            if found:
+                per_stage.append({"name": stage["name"], **found})
+        if per_stage:
+            result["stages"] = per_stage
+        spent = self.thread_cpu + self.smi_ticks / self.tick
+        result["overhead"] = {
+            "cpuSeconds": round(spent, 3),  # the sampler's thread and nvidia-smi, together
+            "share": round(spent / seconds, 5) if seconds > 0 else 0.0,  # of one core, over the run
+            "perSampleMs": round(self.thread_cpu / max(len(rows), 1) * 1000, 2),
+        }
+        return result
 
 
 def output_files(out: Path, depth: int = 0):

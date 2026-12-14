@@ -1056,7 +1056,16 @@ else needs setting up: each one appears as a smaller station pad in front of the
     `run`, `follow`, `fetch`, in seconds; null when not seen). Neither
     replaces a `timings` the job wrote itself. `--timings` also says it in a
     line at the end: `queue 3m12s · upload 4s · run 2m31s (start 20s, fit
-    1m40s, reseed 25s, polish 6s) · fetch 2s · total 5m49s`.
+    1m40s, reseed 25s, polish 6s) · cpu 182% · gpu 63% · mem 3.1 GiB ·
+    fetch 2s · total 5m49s`.
+  - `timings.resources` says what the job used (Linux): its processes' CPU
+    (% of one core, the mean exact) and resident memory, the computer's CPU
+    and free memory, each GPU's busy share and memory (the whole card's),
+    over the run and per stage, sampled every 5 s
+    (`GEN_DISPATCH_SAMPLE_S`, 0 for none) by `gen-dispatch` while it waits
+    for the job. A sample reads only the job's processes (under 1 ms); NVIDIA
+    cards are read by one `nvidia-smi -l` left running. Its cost is in
+    `resources.overhead`: about 0.01% of a core at 5 s.
 
   Project workers go in `~/.config/gibson/gen-workers.ini`, beside `run`:
 

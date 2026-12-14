@@ -39,7 +39,8 @@ Options:
                       stops following; the job goes on)
   --fetch ID          fetch a detached job's files into --out (it must have ended); it is removed there
   --timings           say where the time went, in one line on stderr at the end:
-                      `gibson-run: timings: queue 3m12s · upload 4s · run 2m31s (start 20s, fit 1m40s) · fetch 2s · total 5m49s`
+                      `gibson-run: timings: queue 3m12s · upload 4s · run 2m31s (start 20s, fit 1m40s) · cpu 182% · gpu 63%
+                      · mem 3.1 GiB · fetch 2s · total 5m49s` (what it used: gen-dispatch's sampled `resources`)
 
 Without --detach or --wait, a busy computer refuses the job at once ("Busy with another job.", exit 70). The job's stderr streams here; files it writes into out/ ($GIBSON_OUT), subfolders included, come back, with
 out/result.json. That result.json has gen-dispatch's `timings` (the run and its PROGRESS stages; see gen-dispatch), and
@@ -237,6 +238,24 @@ def span(seconds: float) -> str:
     return f"{hours}h{minutes:02d}m"
 
 
+def used(resources: object) -> list[str]:
+    """What the job used, from gen-dispatch's sampled `resources`: "cpu 182%" (of one core, its mean over the run),
+    "gpu 63%" (each card's mean busy share; the whole card's), "mem 3.1 GiB" (the job's peak resident memory)."""
+    if not isinstance(resources, dict):
+        return []
+    out = []
+    cpu = resources.get("cpu")
+    if isinstance(cpu, dict) and isinstance(cpu.get("mean"), (int, float)):
+        out.append(f"cpu {cpu['mean']:.0f}%")
+    busy = [g["busy"]["mean"] for g in resources.get("gpus") or [] if isinstance(g, dict) and isinstance(g.get("busy"), dict)]
+    if busy:
+        out.append("gpu " + "/".join(f"{b:.0f}%" for b in busy))
+    rss = resources.get("rssMiB")
+    if isinstance(rss, dict) and isinstance(rss.get("peak"), (int, float)):
+        out.append(f"mem {rss['peak'] / 1024:.1f} GiB" if rss["peak"] >= 1024 else f"mem {rss['peak']:.0f} MiB")
+    return out
+
+
 def summary(timings: Timings, result: dict | None) -> str:
     """One line: "queue 3m12s · upload 4s · run 2m31s (start 20s, fit 1m40s, reseed 25s) · fetch 2s · total 6m"."""
     steps = timings.steps
@@ -254,6 +273,7 @@ def summary(timings: Timings, result: dict | None) -> str:
                 totals[name] = totals.get(name, 0.0) + stage["seconds"]
         within = f" ({', '.join(f'{name} {span(t)}' for name, t in totals.items())})" if totals else ""
         parts.append(f"run {span(steps['run'])}{within}")
+        parts.extend(used(peer_side.get("resources")))
     if steps["fetch"] is not None:
         parts.append(f"fetch {span(steps['fetch'])}")
     parts.append(f"total {span(time.monotonic() - timings.started)}")

@@ -134,7 +134,7 @@ class GibsonRunTest(unittest.TestCase):
             self.assertIsInstance(caller["upload"], float)
             self.assertIsInstance(caller["fetch"], float)
             self.assertIn("PROGRESS 0.5 fit 1/2\n", done.stderr)
-            self.assertRegex(done.stderr, r"\ngibson-run: timings: upload \S+ · run \S+ \(fit \S+\) · fetch \S+ · total \S+\n$")
+            self.assertRegex(done.stderr, r"\ngibson-run: timings: upload \S+ · run \S+ \(fit \S+\)(?: · (?:cpu|gpu) \S+)*(?: · mem \S+ \S+)? · fetch \S+ · total \S+\n$")
 
     def fake_gen(self, root: Path) -> dict:
         """A gibson-gen that logs its arguments; start prints an id, attach and fetch say the job exited 3."""
@@ -276,6 +276,17 @@ class GibsonRunTest(unittest.TestCase):
             )
             self.assertNotIn("timings", quiet.stderr)
             self.assertIn("caller", json.loads((root / "quiet" / "result.json").read_text())["timings"])
+
+    def test_timings_say_what_the_job_used(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            env = self.fake_gen(root)
+            fake = root / "gibson-gen"
+            sampled = '"resources":{"cpu":{"mean":181.6,"peak":390},"rssMiB":{"mean":2900,"peak":3174},"gpus":[{"index":"0","busy":{"mean":63.2,"peak":99}}]},'
+            fake.write_text(fake.read_text().replace('"timings":{', '"timings":{' + sampled))
+            done = subprocess.run([sys.executable, str(SCRIPTS / "gibson-run"), "--peer", "x", "--fetch", "k3x9a0b2c4d1",
+                                   "--out", str(root / "back"), "--timings"], capture_output=True, text=True, env=env)
+            self.assertIn("· cpu 182% · gpu 63% · mem 3.1 GiB · fetch", done.stderr)
 
     def test_a_result_with_a_caller_or_no_json_is_left_alone(self):
         with tempfile.TemporaryDirectory() as tmp:

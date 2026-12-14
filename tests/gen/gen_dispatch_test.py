@@ -9,6 +9,7 @@ import tempfile
 import textwrap
 import time
 import unittest
+import unittest.mock
 from datetime import datetime
 from pathlib import Path
 
@@ -205,6 +206,34 @@ class GenDispatchTest(unittest.TestCase):
         # The generated result keeps what it always had.
         self.assertEqual(result["exitCode"], 3)
         self.assertEqual(result["files"], [])
+
+    @unittest.skipUnless(Path("/proc/self/stat").exists(), "the sampler reads /proc")
+    def test_run_samples_the_jobs_resources_per_stage_at_a_small_cost(self):
+        # an idle stage, then a grandchild burning one core: the sampler must find it through the process tree
+        burn = "import time\nend = time.time() + 2.2\nwhile time.time() < end: pass\n"
+        script = (
+            "echo 'PROGRESS 0.1 idle' >&2; sleep 1.6; "
+            "echo 'PROGRESS 0.5 burn' >&2; python3 inputs/burn.py; exit 0"
+        )
+        with unittest.mock.patch.dict(os.environ, {"GEN_DISPATCH_SAMPLE_S": "1"}):
+            done, result, _ = self.run_job({"run": {"script": script}}, inputs={"burn.py": burn})
+        self.assertEqual(done.returncode, 0, done.stderr)
+        res = result["timings"]["resources"]
+        self.assertEqual(res["interval"], 1.0)
+        self.assertGreaterEqual(res["samples"], 3)
+        self.assertGreaterEqual(res["cpuSeconds"], 1.8)  # exact: the grandchild's 2.2 s, reaped through bash
+        self.assertGreater(res["rssMiB"]["peak"], 1)
+        stages = {s["name"]: s for s in res["stages"]}
+        self.assertLess(stages["idle"]["cpu"]["mean"], 30)
+        self.assertGreater(stages["burn"]["cpu"]["mean"], 60)
+        self.assertLess(res["overhead"]["share"], 0.01)  # under 1% of one core over the run
+        self.assertIn("machineCpu", res)
+
+    def test_sampling_is_off_at_zero(self):
+        with unittest.mock.patch.dict(os.environ, {"GEN_DISPATCH_SAMPLE_S": "0"}):
+            done, result, _ = self.run_job({"run": {"script": "echo 'PROGRESS 0.5 fit' >&2; sleep 0.2"}})
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertNotIn("resources", result["timings"])
 
     def test_output_passes_through_byte_for_byte(self):
         sent = "a\nPROGRESS 0.5 fit 1/2\r\nb\rc\n\u00e9t\u00e9\nno newline at the end"
