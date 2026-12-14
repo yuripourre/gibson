@@ -31,6 +31,9 @@ namespace Gibson
         constexpr int MaxRows = 200;
         // __Host-: the browser keeps it to this exact origin, over https only.
         constexpr const char* CookieName = "__Host-gibson_web";
+        // Long enough that a phone can close the browser and come back without a new PIN
+        // while Gibson is still serving. Restarting Gibson makes a new PIN and drops tokens.
+        constexpr int CookieMaxAgeSeconds = 30 * 24 * 60 * 60;
 
         int64_t NowSeconds()
         {
@@ -541,7 +544,8 @@ namespace Gibson
             {
             case LoginResult::Ok:
                 reply(200, "application/json", "{}",
-                    {{"Set-Cookie", std::string(CookieName) + "=" + token + "; Path=/; Secure; HttpOnly; SameSite=Strict"}});
+                    {{"Set-Cookie", std::string(CookieName) + "=" + token + "; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=" +
+                        std::to_string(CookieMaxAgeSeconds)}});
                 break;
             case LoginResult::Locked:
                 std::cerr << "web terminals: too many wrong PINs from " << address << std::endl;

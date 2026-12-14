@@ -136,7 +136,7 @@ namespace Gibson
         const Reply ok = Curl({"--data", "pin=1234-5678", https + "/api/login"});
         EXPECT_EQ(ok.status, 200);
         EXPECT_NE(ok.headers.find("Set-Cookie: __Host-gibson_web="), std::string::npos) << ok.headers;
-        EXPECT_NE(ok.headers.find("; Secure; HttpOnly; SameSite=Strict"), std::string::npos) << ok.headers;
+        EXPECT_NE(ok.headers.find("; Secure; HttpOnly; SameSite=Strict; Max-Age="), std::string::npos) << ok.headers;
 
         // Another site's page, or the page's own origin over plain http, is turned away.
         EXPECT_EQ(Curl({"-H", "Origin: https://evil.example", "--data", "pin=12345678", https + "/api/login"}).status, 400);

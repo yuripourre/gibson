@@ -1378,8 +1378,9 @@ nothing to install on that device.
   `~/.local/share/gibson/web-identity/`, apart from the pairing identity), so the browser warns
   about it the first time. Accept it only if the SHA-256 fingerprint the browser shows (in the
   certificate's details) matches the one in Gibson's dialog, QR window and `web-terminals.txt`;
-  after that the browser remembers it. The session cookie is `__Host-`, `Secure`, `HttpOnly` and
-  `SameSite=Strict`, and no other site may frame the page.
+  after that the browser remembers it. The login cookie is `__Host-`, `Secure`, `HttpOnly`,
+  `SameSite=Strict` and lasts 30 days (so a phone can close the browser and come back without a
+  new PIN while Gibson is still on); no other site may frame the page.
 - "New terminal" on the page starts your login shell (`$SHELL -l`, in your home folder) in a new
   tmux session (`gibson-cmd-web-…`) and opens it. It stays in the list until you `exit` it,
   so you can leave it and come back. The Home tab, or the browser's Back, returns to the list.
@@ -1408,9 +1409,9 @@ nothing to install on that device.
 - **This is a shell as you, on your network.** The page is plain HTTP, so anyone who can
   watch the traffic on your network can read the PIN and the screen; use it on a network
   you trust. Wrong PINs are limited (5 per address, 20 in all, per 5 minutes), the login
-  cookie is `HttpOnly` and `SameSite=Strict`, the WebSocket requires a matching
+  cookie is `HttpOnly`, `SameSite=Strict` and lasts 30 days, the WebSocket requires a matching
   `Origin`, and only `gibson-cmd-*` sessions can be attached. The PIN changes at every
-  start. If a firewall blocks the port, open it (for firewalld:
+  start (tokens from before that start are gone). If a firewall blocks the port, open it (for firewalld:
   `sudo firewall-cmd --add-port=47616/tcp`).
 
 ## Configuration
