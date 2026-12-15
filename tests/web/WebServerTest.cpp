@@ -163,4 +163,44 @@ namespace Gibson
         EXPECT_EQ(board.body, "{\"peers\":[{\"name\":\"studio\"}]}");
         g_remove(cookieFile);
     }
+
+    TEST(WebServer, FileBrowseNeedsLoginAndAKnownPeer)
+    {
+        Served served;
+        ASSERT_NE(served.port, 0);
+        const std::string https = "https://" + served.base;
+        const std::string peer(64, 'a');
+        EXPECT_EQ(Curl({https + "/api/files?peer=" + peer + "&path=/"}).status, 401);
+        EXPECT_EQ(Curl({https + "/api/file?peer=" + peer + "&path=/etc/hosts"}).status, 401);
+
+        g_autofree char* cookieFile = g_build_filename(g_get_tmp_dir(), "gibson-web-files-cookies", nullptr);
+        EXPECT_EQ(Curl({"--data", "pin=1234-5678", "-c", cookieFile, https + "/api/login"}).status, 200);
+        // No browse hooks yet: 404.
+        EXPECT_EQ(Curl({"-b", cookieFile, https + "/api/files?peer=" + peer + "&path=/"}).status, 404);
+
+        bool listed = false;
+        served.server.SetFileBrowse(
+            [&](const std::string& fingerprint, const std::string& path, std::string& json, std::string& error) {
+                if (fingerprint != peer)
+                {
+                    error = "not found";
+                    return false;
+                }
+                listed = path == "/";
+                json = "{\"path\":\"/\",\"name\":\"studio\",\"entries\":[]}";
+                return true;
+            },
+            [&](const std::string&, const std::string&, std::string&, std::string&, std::string& error) {
+                error = "not found";
+                return false;
+            });
+        const Reply files = Curl({"-b", cookieFile, https + "/api/files?peer=" + peer + "&path=/"});
+        EXPECT_EQ(files.status, 200);
+        EXPECT_TRUE(listed);
+        EXPECT_NE(files.body.find("\"entries\":[]"), std::string::npos);
+        EXPECT_EQ(Curl({"-b", cookieFile, https + "/api/files?peer=nothex&path=/"}).status, 404);
+        EXPECT_EQ(Curl({"-b", cookieFile, https + "/api/files?peer=" + std::string(64, 'g') + "&path=/"}).status, 404);
+        EXPECT_EQ(Curl({"-b", cookieFile, https + "/api/file?peer=" + peer + "&path=/etc/hosts"}).status, 404);
+        g_remove(cookieFile);
+    }
 }

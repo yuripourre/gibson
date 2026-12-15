@@ -193,6 +193,59 @@ namespace Gibson
             }
             return text;
         }
+
+        std::vector<std::string> SshBaseArguments(const SshPeer& target)
+        {
+            std::vector<std::string> argv = SshCommand();
+            // Keys only (a login that needs a password has nobody to ask), and the host keys
+            // ssh already knows: nothing here makes a computer trusted that ssh would not.
+            for (const std::string& option :
+                {std::string("-T"), std::string("-a"), std::string("-x"), std::string("-o"), std::string("BatchMode=yes"), std::string("-o"),
+                    // This connection carries Gibson's bridge and nothing else: whatever the user's ssh config
+                    // says about forwards, an agent, a command to run locally or a shared connection stays off it.
+                    std::string("ClearAllForwardings=yes"), std::string("-o"), std::string("ForwardAgent=no"), std::string("-o"),
+                    std::string("PermitLocalCommand=no"), std::string("-o"), std::string("ControlMaster=no"), std::string("-o"),
+                    std::string("ControlPath=none"), std::string("-o"),
+                    "ConnectTimeout=" + std::to_string(ConnectTimeoutSeconds), std::string("-o"),
+                    "ServerAliveInterval=" + std::to_string(AliveIntervalSeconds), std::string("-o"),
+                    "ServerAliveCountMax=" + std::to_string(AliveCount), std::string("-o"), std::string("LogLevel=ERROR"), std::string("-p"),
+                    std::to_string(target.port == 0 ? 22 : target.port)})
+            {
+                argv.push_back(option);
+            }
+            if (!target.user.empty())
+            {
+                argv.push_back("-l");
+                argv.push_back(target.user);
+            }
+            return argv;
+        }
+
+        std::unique_ptr<SshTransport> StartArgv(const std::vector<std::string>& argv, std::string& error)
+        {
+#ifndef _WIN32
+            // Writing to ssh after it ended must fail, not end this program.
+            static std::once_flag once;
+            std::call_once(once, [] { signal(SIGPIPE, SIG_IGN); });
+#endif
+            std::vector<char*> raw;
+            for (const std::string& word : argv)
+            {
+                raw.push_back(const_cast<char*>(word.c_str()));
+            }
+            raw.push_back(nullptr);
+            GPid pid{};
+            gint in = -1, out = -1, err = -1;
+            g_autoptr(GError) failure = nullptr;
+            if (!g_spawn_async_with_pipes(nullptr, raw.data(), nullptr,
+                    static_cast<GSpawnFlags>(G_SPAWN_SEARCH_PATH | G_SPAWN_DO_NOT_REAP_CHILD | G_SPAWN_CLOEXEC_PIPES), nullptr, nullptr, &pid, &in, &out,
+                    &err, &failure))
+            {
+                error = "cannot run " + argv.front() + (failure ? ": " + std::string(failure->message) : std::string());
+                return nullptr;
+            }
+            return std::make_unique<Ssh>(pid, in, out, err);
+        }
     }
 
     std::unique_ptr<Transport> MakeLocalTransport(int fd)
@@ -225,58 +278,32 @@ namespace Gibson
 
     std::vector<std::string> SshArguments(const SshPeer& target)
     {
-        std::vector<std::string> argv = SshCommand();
-        // Keys only (a login that needs a password has nobody to ask), and the host keys
-        // ssh already knows: nothing here makes a computer trusted that ssh would not.
-        for (const std::string& option :
-            {std::string("-T"), std::string("-a"), std::string("-x"), std::string("-o"), std::string("BatchMode=yes"), std::string("-o"),
-                // This connection carries Gibson's bridge and nothing else: whatever the user's ssh config
-                // says about forwards, an agent, a command to run locally or a shared connection stays off it.
-                std::string("ClearAllForwardings=yes"), std::string("-o"), std::string("ForwardAgent=no"), std::string("-o"),
-                std::string("PermitLocalCommand=no"), std::string("-o"), std::string("ControlMaster=no"), std::string("-o"),
-                std::string("ControlPath=none"), std::string("-o"),
-                "ConnectTimeout=" + std::to_string(ConnectTimeoutSeconds), std::string("-o"),
-                "ServerAliveInterval=" + std::to_string(AliveIntervalSeconds), std::string("-o"),
-                "ServerAliveCountMax=" + std::to_string(AliveCount), std::string("-o"), std::string("LogLevel=ERROR"), std::string("-p"),
-                std::to_string(target.port == 0 ? 22 : target.port)})
-        {
-            argv.push_back(option);
-        }
-        if (!target.user.empty())
-        {
-            argv.push_back("-l");
-            argv.push_back(target.user);
-        }
+        std::vector<std::string> argv = SshBaseArguments(target);
         argv.push_back("--");
         argv.push_back(target.address);
         argv.push_back(RemoteBridgeCommand());
         return argv;
     }
 
+    std::vector<std::string> SshSftpArguments(const SshPeer& target)
+    {
+        std::vector<std::string> argv = SshBaseArguments(target);
+        // -s asks for a subsystem; "sftp" is the remote word after the address.
+        argv.push_back("-s");
+        argv.push_back("--");
+        argv.push_back(target.address);
+        argv.push_back("sftp");
+        return argv;
+    }
+
     std::unique_ptr<SshTransport> SshTransport::Start(const SshPeer& target, std::string& error)
     {
-#ifndef _WIN32
-        // Writing to ssh after it ended must fail, not end this program.
-        static std::once_flag once;
-        std::call_once(once, [] { signal(SIGPIPE, SIG_IGN); });
-#endif
-        const std::vector<std::string> argv = SshArguments(target);
-        std::vector<char*> raw;
-        for (const std::string& word : argv)
-        {
-            raw.push_back(const_cast<char*>(word.c_str()));
-        }
-        raw.push_back(nullptr);
-        GPid pid{};
-        gint in = -1, out = -1, err = -1;
-        g_autoptr(GError) failure = nullptr;
-        if (!g_spawn_async_with_pipes(nullptr, raw.data(), nullptr, static_cast<GSpawnFlags>(G_SPAWN_SEARCH_PATH | G_SPAWN_DO_NOT_REAP_CHILD | G_SPAWN_CLOEXEC_PIPES),
-                nullptr, nullptr, &pid, &in, &out, &err, &failure))
-        {
-            error = "cannot run " + argv.front() + (failure ? ": " + std::string(failure->message) : std::string());
-            return nullptr;
-        }
-        return std::make_unique<Ssh>(pid, in, out, err);
+        return StartArgv(SshArguments(target), error);
+    }
+
+    std::unique_ptr<SshTransport> SshTransport::StartSftp(const SshPeer& target, std::string& error)
+    {
+        return StartArgv(SshSftpArguments(target), error);
     }
 
     std::string DescribeSshFailure(const std::string& said, const SshPeer& target)

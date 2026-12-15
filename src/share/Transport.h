@@ -45,6 +45,9 @@ namespace Gibson
     std::string RemoteBridgeCommand();
     // ssh's whole command line for `target`.
     std::vector<std::string> SshArguments(const SshPeer& target);
+    // Same options as SshArguments, but the remote end is the SFTP subsystem (`-s` … `sftp`),
+    // not gibson-attach: for browsing a computer's whole filesystem.
+    std::vector<std::string> SshSftpArguments(const SshPeer& target);
 
     // Starts ssh; null (and `error`) when it cannot be run. Reading the first bytes
     // tells whether it logged in: `Diagnose` gives ssh's own words after it failed.
@@ -53,6 +56,8 @@ namespace Gibson
     public:
         // `diagnose` is called by whoever sees the connection fail: ssh's last words.
         static std::unique_ptr<SshTransport> Start(const SshPeer& target, std::string& error);
+        // Like Start, for the SFTP subsystem (SshSftpArguments).
+        static std::unique_ptr<SshTransport> StartSftp(const SshPeer& target, std::string& error);
         // Ends the child and returns what it said on its error output (made fit to show).
         virtual std::string Diagnose() = 0;
     };

@@ -1,19 +1,22 @@
 "use strict";
 const $ = (id) => document.getElementById(id);
-const views = ["login", "home", "screen", "winview"];
+const views = ["login", "home", "screen", "winview", "files"];
 const HomePreviewMs = 1000;
 const HomeTabKey = "home";
 let term = null, fit = null, socket = null, ctrl = false, timer = null, shotTimer = null, shotUrl = null, shotSeq = "0", shotId = null;
 let selectedJobKey = HomeTabKey;
 let lastPeers = [];
 let extraTab = null;
+let filesPeer = null;
+let filesPath = "/";
+let filesName = "";
 const previews = new Map();
 const peerOpen = {};
 
 function show(name) {
   for (const v of views) $(v).hidden = v !== name;
   $("chrome").hidden = name === "login";
-  $("dock").hidden = name === "login" || name === "screen" || name === "winview";
+  $("dock").hidden = name === "login" || name === "screen" || name === "winview" || name === "files";
 }
 
 function setPane(name) {
@@ -186,8 +189,119 @@ function jobRow(peer, job, waiting) {
   return li;
 }
 
+function joinPath(base, name) {
+  if (!base || base === "/") return "/" + name;
+  return base.replace(/\/+$/, "") + "/" + name;
+}
+
+function pathParts(path) {
+  const clean = (path || "/").replace(/\/+/g, "/");
+  if (clean === "/") return [{ label: "/", path: "/" }];
+  const parts = [{ label: "/", path: "/" }];
+  let cur = "";
+  for (const segment of clean.split("/").filter(Boolean)) {
+    cur += "/" + segment;
+    parts.push({ label: segment, path: cur });
+  }
+  return parts;
+}
+
+function fillFilesCrumb(path) {
+  const nav = $("filesCrumb");
+  nav.textContent = "";
+  const parts = pathParts(path);
+  parts.forEach((part, i) => {
+    if (i > 0) nav.appendChild(el("span", "sep", "/"));
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = part.label;
+    b.onclick = () => loadFiles(filesPeer, part.path, filesName);
+    nav.appendChild(b);
+  });
+}
+
+async function loadFiles(peer, path, name) {
+  filesPeer = peer;
+  filesPath = path || "/";
+  filesName = name || filesName || "Computer";
+  $("filesTitle").textContent = filesName;
+  $("filesError").hidden = true;
+  $("filesError").textContent = "";
+  fillFilesCrumb(filesPath);
+  const list = $("filesList");
+  list.textContent = "";
+  list.appendChild(el("li", "none", "Loading…"));
+  try {
+    const reply = await fetch("/api/files?peer=" + encodeURIComponent(peer) + "&path=" + encodeURIComponent(filesPath), {
+      credentials: "same-origin",
+    });
+    const text = await reply.text();
+    if (!reply.ok) {
+      list.textContent = "";
+      $("filesError").hidden = false;
+      $("filesError").textContent = text || "Cannot list that folder.";
+      return;
+    }
+    const data = JSON.parse(text);
+    if (data.name) {
+      filesName = data.name;
+      $("filesTitle").textContent = filesName;
+    }
+    if (data.path) {
+      filesPath = data.path;
+      fillFilesCrumb(filesPath);
+    }
+    list.textContent = "";
+    const entries = data.entries || [];
+    if (!entries.length) {
+      list.appendChild(el("li", "none", "Empty folder."));
+      return;
+    }
+    for (const entry of entries) {
+      const li = el("li", entry.directory ? "dir" : "file");
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.appendChild(el("span", "name", entry.name));
+      btn.appendChild(el("span", "meta", entry.directory ? "folder" : formatSize(entry.size || 0)));
+      const next = joinPath(filesPath, entry.name);
+      if (entry.directory) {
+        btn.onclick = () => loadFiles(filesPeer, next, filesName);
+      } else {
+        btn.onclick = () => {
+          window.location.href = "/api/file?peer=" + encodeURIComponent(filesPeer) + "&path=" + encodeURIComponent(next);
+        };
+      }
+      li.appendChild(btn);
+      list.appendChild(li);
+    }
+  } catch (err) {
+    list.textContent = "";
+    $("filesError").hidden = false;
+    $("filesError").textContent = "Cannot list that folder.";
+  }
+}
+
+function openFiles(peer) {
+  if (!peer || peer.self || !peer.fingerprint || !peerOnline(peer)) return;
+  enter("files");
+  show("files");
+  loadFiles(peer.fingerprint, "/", peer.name || "Computer");
+}
+
 function fillPeerDetails(details, peer) {
   details.textContent = "";
+  if (!peer.self && peerOnline(peer) && peer.fingerprint) {
+    const actions = el("div", "block");
+    const browse = document.createElement("button");
+    browse.type = "button";
+    browse.textContent = "Browse files";
+    browse.onclick = (e) => {
+      e.stopPropagation();
+      openFiles(peer);
+    };
+    actions.appendChild(browse);
+    details.appendChild(actions);
+  }
   if (peer.statsKnown || peer.jobsLimit > 0) {
     const cpu = el("div", "block");
     cpu.appendChild(el("h3", "", "Processor & workload"));
@@ -606,9 +720,13 @@ if (window.visualViewport) {
   window.visualViewport.addEventListener("resize", () => { pinShell(); if (fit) fit.fit(); });
   window.visualViewport.addEventListener("scroll", pinShell);
 }
-window.addEventListener("popstate", () => { if (!$("screen").hidden || !$("winview").hidden) leave(); });
+window.addEventListener("popstate", () => {
+  if (!$("screen").hidden || !$("winview").hidden || !$("files").hidden) leave();
+});
+$("filesBack").onclick = () => history.back();
 $("newTerm").onclick = newTerminal;
 $("peers").addEventListener("pointerdown", (e) => {
+  if (e.target.closest("button") && !e.target.closest("[data-toggle-peer]")) return;
   const head = e.target.closest("[data-toggle-peer]");
   if (!head || !$("peers").contains(head)) return;
   e.preventDefault();

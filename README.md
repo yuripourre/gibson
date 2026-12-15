@@ -1414,7 +1414,10 @@ nothing to install on that device.
   ignore it), so right-clicking a door of a computer that serves terminals offers "Open
   Terminals in Browser", which opens its page; type the PIN shown on that computer.
 - The first page lists this computer and the paired ones, with CPU, memory, GPUs, disks, and
-  generation slots (jobs at once, and GPU slots). Terminal windows you opened yourself fill the
+  generation slots (jobs at once, and GPU slots). On a paired computer that is online, Browse
+  files opens that computer's filesystem over SFTP as the same login Gibson uses (the root of
+  the disk, not only the shared folder); Gibson's own room through the door still shows only
+  the share. Terminal windows you opened yourself fill the
   rest of the page as live pictures (JPEG, up to 2000 px; about 4 a second while someone looks at
   one, about once a second for the grid; nothing is captured when nobody does). Tap a picture for
   a larger view. Only windows of terminal apps are offered, never other windows. While it is
@@ -1429,13 +1432,13 @@ nothing to install on that device.
 - If the phone times out while the PC is fine, the phone's browser probably lacks permission
   to reach local addresses: allow **Local Network** (iPhone: Settings → Privacy & Security →
   Local Network) or **Nearby devices** (Android: the browser's Permissions) for it.
-- **This is a shell as you, on your network.** The page is plain HTTP, so anyone who can
-  watch the traffic on your network can read the PIN and the screen; use it on a network
-  you trust. Wrong PINs are limited (5 per address, 20 in all, per 5 minutes), the login
-  cookie is `HttpOnly`, `SameSite=Strict` and lasts 30 days, the WebSocket requires a matching
-  `Origin`, and only `gibson-cmd-*` sessions can be attached. The PIN changes at every
-  start (tokens from before that start are gone). If a firewall blocks the port, open it (for firewalld:
-  `sudo firewall-cmd --add-port=47616/tcp`).
+- **This is a shell as you, on your network.** The page is https only; use it on a network
+  you trust. Anyone with the PIN (or the 30-day cookie) can type as you on this computer and
+  read files on paired computers as those SSH logins. Wrong PINs are limited (5 per address,
+  20 in all, per 5 minutes), the login cookie is `HttpOnly`, `SameSite=Strict` and lasts 30 days,
+  the WebSocket requires a matching `Origin`, and only `gibson-cmd-*` sessions can be attached.
+  The PIN changes at every start (tokens from before that start are gone). If a firewall blocks
+  the port, open it (for firewalld: `sudo firewall-cmd --add-port=47616/tcp`).
 
 ## Configuration
 

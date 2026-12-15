@@ -57,6 +57,7 @@ gibson_package(share
         ShareSetup.cpp
         ShareClient.cpp
         ShareFolderWatch.cpp
+        SftpClient.cpp
         ${GIBSON_SHARE_FS}
         ShareService.cpp
         ${GIBSON_SHARE_WIN}

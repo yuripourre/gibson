@@ -8,10 +8,13 @@
 #include "WebCertificate.h"
 #include "Qr.h"
 #include "parts/PeerText.h"
+#include "LocalApi.h"
+#include "SftpClient.h"
 #include "WebAuth.h"
 #include "WebPeers.h"
 #include "WebServer.h"
 #include "WebWindows.h"
+#include "Wire.h"
 
 #include <glib/gstdio.h>
 #include <arpa/inet.h>
@@ -52,6 +55,8 @@ namespace Gibson
     bool WebTerminals::ShowQr() { return false; }
     void WebTerminals::SetWindows(const std::vector<OpenWindow>&) {}
     void WebTerminals::SetPeers(const std::vector<PeerView>&) {}
+    void WebTerminals::RefreshDials(const std::vector<PeerView>&) {}
+    void WebTerminals::InstallFileBrowse() {}
     bool WebTerminals::Enable(bool) { return false; }
     void WebTerminals::Disable() {}
 #else
@@ -187,10 +192,103 @@ namespace Gibson
     void WebTerminals::SetPeers(const std::vector<PeerView>& peers)
     {
         m_lastPeers = peers;
+        RefreshDials(peers);
         if (m_server)
         {
             m_server->SetPeersJson(WebPeersJson(BoardFrom(peers)));
         }
+    }
+
+    void WebTerminals::RefreshDials(const std::vector<PeerView>& peers)
+    {
+        std::map<std::string, PeerDial> dials;
+        for (const PeerView& peer : peers)
+        {
+            if (peer.self || !peer.paired || !Reachable(peer) || peer.address.empty() || peer.port == 0 || !ValidDialAddress(peer.address))
+            {
+                continue;
+            }
+            if (!peer.user.empty() && !ValidSshAccount(peer.user))
+            {
+                continue;
+            }
+            dials[peer.fingerprint] = PeerDial{peer.address, peer.port, peer.user, peer.name};
+        }
+        std::lock_guard lock(m_dialsMutex);
+        m_dials = std::move(dials);
+    }
+
+    void WebTerminals::InstallFileBrowse()
+    {
+        if (!m_server)
+        {
+            return;
+        }
+        m_server->SetFileBrowse(
+            [this](const std::string& fingerprint, const std::string& path, std::string& json, std::string& error) {
+                PeerDial dial;
+                {
+                    std::lock_guard lock(m_dialsMutex);
+                    const auto it = m_dials.find(fingerprint);
+                    if (it == m_dials.end())
+                    {
+                        error = "not found";
+                        return false;
+                    }
+                    dial = it->second;
+                }
+                std::vector<SftpEntry> entries;
+                if (!SftpList({dial.address, dial.port, dial.user}, path, entries, error))
+                {
+                    return false;
+                }
+                std::string normalized;
+                std::string pathError;
+                if (!NormalizeSftpPath(path, normalized, pathError))
+                {
+                    error = pathError;
+                    return false;
+                }
+                std::string list;
+                for (const SftpEntry& entry : entries)
+                {
+                    list += (list.empty() ? "" : ",");
+                    list += "{\"name\":" + JsonString(entry.name);
+                    list += ",\"directory\":" + std::string(entry.directory ? "true" : "false");
+                    list += ",\"size\":" + std::to_string(entry.size);
+                    list += ",\"mtime\":" + std::to_string(static_cast<long long>(entry.mtime));
+                    list += "}";
+                }
+                json = "{\"path\":" + JsonString(normalized) + ",\"name\":" + JsonString(dial.name) + ",\"entries\":[" + list + "]}";
+                return true;
+            },
+            [this](const std::string& fingerprint, const std::string& path, std::string& bytes, std::string& filename, std::string& error) {
+                PeerDial dial;
+                {
+                    std::lock_guard lock(m_dialsMutex);
+                    const auto it = m_dials.find(fingerprint);
+                    if (it == m_dials.end())
+                    {
+                        error = "not found";
+                        return false;
+                    }
+                    dial = it->second;
+                }
+                if (!SftpRead({dial.address, dial.port, dial.user}, path, bytes, error))
+                {
+                    return false;
+                }
+                std::string normalized;
+                std::string pathError;
+                if (!NormalizeSftpPath(path, normalized, pathError))
+                {
+                    error = pathError;
+                    return false;
+                }
+                const size_t slash = normalized.rfind('/');
+                filename = slash == std::string::npos || slash + 1 >= normalized.size() ? "file" : normalized.substr(slash + 1);
+                return true;
+            });
     }
 
     bool WebTerminals::Active() const
@@ -263,7 +361,7 @@ namespace Gibson
         gtk_box_append(GTK_BOX(box), details);
         GtkWidget* warning = gtk_label_new(
             "The browser warns about the certificate the first time: it is this computer's own.\nAccept it only if its SHA-256 "
-            "fingerprint matches the one above.\nAnyone on the network with the PIN can type as you.");
+            "fingerprint matches the one above.\nAnyone on the network with the PIN can type as you and read paired computers' files.");
         gtk_label_set_justify(GTK_LABEL(warning), GTK_JUSTIFY_CENTER);
         gtk_widget_add_css_class(warning, "dim-label");
         gtk_box_append(GTK_BOX(box), warning);
@@ -366,6 +464,7 @@ namespace Gibson
         m_server->SetCertificate(identity.Certificate());
         m_windows = std::make_unique<WebWindows>();
         m_server->SetWindowFeed(m_windows.get());
+        InstallFileBrowse();
         const uint16_t port = m_server->Start(static_cast<uint16_t>(m_app.config.webPort));
         if (port == 0)
         {
@@ -378,6 +477,7 @@ namespace Gibson
         m_app.commands.SetTmux(true);
         // The windows and peers may have been listed already, before this was on.
         m_windows->SetWindows(m_lastWindows);
+        RefreshDials(m_lastPeers);
         m_server->SetPeersJson(WebPeersJson(BoardFrom(m_lastPeers)));
 
         std::string where;
@@ -421,7 +521,8 @@ namespace Gibson
             // Turned on from the menu: the one time the PIN is shown on screen.
             ShowAlert(m_app.window ? m_app.window->Gtk() : nullptr, "Terminals in the browser",
                 "Open this address on a computer or phone on the same network and enter the PIN:\n\n" + body +
-                    "\n\nOnly commands started from now on can be seen there. Anyone on the network who learns the PIN can type as you.",
+                    "\n\nOnly commands started from now on can be seen there. Anyone on the network who learns the PIN can type as you "
+                    "and browse files on paired computers (as those logins).",
                 {"OK"}, nullptr, [](int) {});
         }
         // At startup nothing is shown: the address and PIN are in the log and the runtime file.

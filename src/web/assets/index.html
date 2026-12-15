@@ -46,7 +46,7 @@
     </div>
     <div id="settings-pane" class="pane">
       <h2>Settings</h2>
-      <p>Browser terminals are turned on from Gibson on this computer. The PIN is in the dialog and in the runtime file.</p>
+      <p>Browser terminals are turned on from Gibson on this computer. The PIN is in the dialog and in the runtime file. Anyone with the PIN can type as you here and browse files on paired computers.</p>
     </div>
   </div>
   <nav id="dock" hidden>
@@ -74,6 +74,15 @@
   <section id="winview" hidden>
     <div id="shotbox"><img id="shot" alt="Terminal window" hidden><p id="shotWait">Opening the window&hellip;</p></div>
     <div id="winbar"><button id="fit" aria-pressed="true">Fit</button><span>View only: to type here, run the command from Gibson.</span></div>
+  </section>
+  <section id="files" hidden>
+    <div id="filesbar">
+      <button type="button" id="filesBack">Back</button>
+      <div id="filesTitle">Files</div>
+    </div>
+    <nav id="filesCrumb" aria-label="Path"></nav>
+    <p id="filesError" role="alert" hidden></p>
+    <ul id="filesList"></ul>
   </section>
   <section id="screen" hidden>
     <div id="term"></div>

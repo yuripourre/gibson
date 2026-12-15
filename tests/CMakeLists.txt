@@ -128,7 +128,8 @@ if(NOT WIN32)
         share/ServiceLlmTest.cpp
         share/ServiceGenJobsTest.cpp
         share/ServiceLocalTest.cpp
-        share/ShareFsTest.cpp)
+        share/ShareFsTest.cpp
+        share/SftpClientTest.cpp)
 endif()
 gibson_tests(share ${GIBSON_SHARE_TESTS})
 if(NOT WIN32)

@@ -387,6 +387,13 @@ namespace Gibson
         m_peersJson = json.empty() ? "{\"peers\":[]}" : std::move(json);
     }
 
+    void WebServer::SetFileBrowse(WebFileListFn list, WebFileFetchFn fetch)
+    {
+        std::lock_guard lock{m_filesMutex};
+        m_listFiles = std::move(list);
+        m_fetchFile = std::move(fetch);
+    }
+
     void WebServer::Stop()
     {
         if (!m_service)
@@ -610,6 +617,69 @@ namespace Gibson
                 body = m_peersJson;
             }
             reply(200, "application/json", body);
+            return;
+        }
+        if (request->path == "/api/files" || request->path == "/api/file")
+        {
+            if (!IsLoggedIn(m_auth, *request))
+            {
+                reply(401, "application/json", "{}");
+                return;
+            }
+            WebFileListFn list;
+            WebFileFetchFn fetch;
+            {
+                std::lock_guard lock{m_filesMutex};
+                list = m_listFiles;
+                fetch = m_fetchFile;
+            }
+            if (!list || !fetch)
+            {
+                reply(404, "text/plain", "not found");
+                return;
+            }
+            const std::string peer = request->query.count("peer") ? request->query.at("peer") : "";
+            const std::string path = request->query.count("path") ? request->query.at("path") : "/";
+            // Fingerprints are 64 lowercase hex; nothing else is dialled.
+            if (peer.size() != 64 || peer.find_first_not_of("0123456789abcdef") != std::string::npos)
+            {
+                reply(404, "text/plain", "not found");
+                return;
+            }
+            if (request->path == "/api/files")
+            {
+                std::string json;
+                std::string error;
+                if (!list(peer, path, json, error))
+                {
+                    reply(error == "not found" ? 404 : 502, "text/plain", error.empty() ? "cannot list" : error);
+                    return;
+                }
+                reply(200, "application/json", json);
+                return;
+            }
+            std::string bytes;
+            std::string filename;
+            std::string error;
+            if (!fetch(peer, path, bytes, filename, error))
+            {
+                reply(error == "not found" ? 404 : 502, "text/plain", error.empty() ? "cannot read" : error);
+                return;
+            }
+            std::string safeName;
+            for (const char c : filename)
+            {
+                if (c == '"' || c == '\\' || c == '\r' || c == '\n')
+                {
+                    continue;
+                }
+                safeName.push_back(c);
+            }
+            if (safeName.empty())
+            {
+                safeName = "file";
+            }
+            reply(200, "application/octet-stream", bytes, {{"Content-Disposition", "attachment; filename=\"" + safeName + "\""}});
             return;
         }
         if (request->path == "/api/windows" || request->path == "/api/window")

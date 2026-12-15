@@ -12,6 +12,7 @@
 
 #include <atomic>
 #include <condition_variable>
+#include <functional>
 #include <map>
 #include <mutex>
 #include <string>
@@ -27,6 +28,12 @@ namespace Gibson
     // addresses (fc00::/7), and the IPv4-mapped forms of those. The server listens on
     // every interface, so a global address (public IPv6 above all) is refused here.
     bool OnLocalNetwork(const std::string& address);
+
+    // List a folder on a paired computer: fills `json` on success, or `error` on failure.
+    using WebFileListFn = std::function<bool(const std::string& fingerprint, const std::string& path, std::string& json, std::string& error)>;
+    // Read a file: fills `bytes` and `filename` on success, or `error` on failure.
+    using WebFileFetchFn =
+        std::function<bool(const std::string& fingerprint, const std::string& path, std::string& bytes, std::string& filename, std::string& error)>;
 
     class WebServer
     {
@@ -51,6 +58,9 @@ namespace Gibson
         void SetWindowFeed(WebWindowFeed* feed) { m_feed = feed; }
         // The computers and jobs shown on the home page. Empty until the app publishes.
         void SetPeersJson(std::string json);
+        // How the page lists and downloads files on a paired computer (null: those routes 404).
+        // The hooks resolve a fingerprint to a dial target; they never take a host from the URL.
+        void SetFileBrowse(WebFileListFn list, WebFileFetchFn fetch);
 
     private:
         static gboolean OnRun(GThreadedSocketService* service, GSocketConnection* connection, GObject* source, gpointer data);
@@ -62,6 +72,9 @@ namespace Gibson
         WebWindowFeed* m_feed{};
         std::mutex m_peersMutex;
         std::string m_peersJson{"{\"peers\":[]}"};
+        std::mutex m_filesMutex;
+        WebFileListFn m_listFiles;
+        WebFileFetchFn m_fetchFile;
         GTlsCertificate* m_certificate{};
         GSocketService* m_service{};
         uint16_t m_port{};
