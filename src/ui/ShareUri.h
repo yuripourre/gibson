@@ -2,6 +2,7 @@
 
 // The address of a place on another computer: gibson://<fingerprint>/<path>.
 
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <vector>
@@ -60,6 +61,11 @@ namespace Gibson
     bool IsShowUri(const std::string& uri);
     std::optional<std::string> ParseShowUri(const std::string& uri);
     std::string MakeShowUri(const std::string& fingerprint);
+
+    // The root of a computer in the file manager over SFTP: sftp://[user@]host[:port]/.
+    // Empty when the address or port is missing. Port 22 is left out; an address
+    // with a colon is wrapped in []. A missing user lets ssh pick its own.
+    std::string SftpRootUri(const std::string& address, uint16_t port, const std::string& user);
 
     // The path's segments, decoded.
     std::vector<std::string> ShareSegments(const std::string& path);

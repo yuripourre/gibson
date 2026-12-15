@@ -112,4 +112,16 @@ namespace Gibson
         EXPECT_FALSE(ParseShowUri(MakeShareUri(Print, {})));
         EXPECT_FALSE(IsShowUri("gibson://" + Print));
     }
+
+    TEST(SftpRootUri, OpensTheComputersRootInTheFileManager)
+    {
+        EXPECT_EQ(SftpRootUri("192.0.2.10", 22, "yuri"), "sftp://yuri@192.0.2.10/");
+        EXPECT_EQ(SftpRootUri("studio.local", 2222, "yuri"), "sftp://yuri@studio.local:2222/");
+        EXPECT_EQ(SftpRootUri("2001:db8::1", 22, "yuri"), "sftp://yuri@[2001:db8::1]/");
+        EXPECT_EQ(SftpRootUri("192.0.2.10", 22, {}), "sftp://192.0.2.10/");
+        EXPECT_TRUE(SftpRootUri("", 22, "yuri").empty());
+        EXPECT_TRUE(SftpRootUri("192.0.2.10", 0, "yuri").empty());
+        EXPECT_TRUE(SftpRootUri("-bad", 22, "yuri").empty());
+        EXPECT_TRUE(SftpRootUri("192.0.2.10", 22, "-root").empty());
+    }
 }

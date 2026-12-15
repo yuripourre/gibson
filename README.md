@@ -931,7 +931,10 @@ else needs setting up: each one appears as a smaller station pad in front of the
   to fly into that computer's shared folder, `~/Public` by default. Open a file
   and it is fetched to a cache and opened; right-click a file for Save to My
   Public. Nothing on the other computer can be renamed, trashed or added to
-  your world.
+  your world. Right-click its door or the floor of its room for Open in Files:
+  the desktop's file manager opens that computer over SFTP at the root of its
+  filesystem (everything that account can read); Gibson's room still shows only
+  the shared folder.
 - **Send.** Drop files or folders from Files onto a door, or anywhere in
   another computer's room. They arrive in `Received/<your name>/` in the
   other's shared folder (it is told with a notification), never over something

@@ -98,6 +98,8 @@ namespace Gibson
         void OpenRemote(const std::string& uri) { m_remote.OpenRemote(uri); }
         void SaveToPublic(const std::string& uri) { m_remote.SaveToPublic(uri); }
         std::string PeerName(const std::string& fingerprint) const { return m_directory.NameOf(fingerprint); }
+        // Null when there is no such computer.
+        const PeerView* FindPeer(const std::string& fingerprint) const { return m_directory.Find(fingerprint); }
         bool IsSelf(const std::string& fingerprint) const { return m_host.IsSelf(fingerprint); }
         std::string OwnShareUri() const { return m_host.OwnShareUri(); }
         const std::vector<PeerView>& Peers() const { return m_directory.All(); }

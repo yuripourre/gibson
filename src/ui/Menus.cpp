@@ -92,11 +92,20 @@ namespace Gibson
         Menu menu;
         if (context.reachable)
         {
-            menu.push_back({{"_Open", "peer-open"}, {"Open _Terminal There", "peer-terminal"}, {"_Update Gibson There", "peer-update"}});
+            MenuSection open{{"_Open", "peer-open"}};
+#ifndef _WIN32
+            if (context.files)
+            {
+                open.push_back({"Open in _Files", "show-in-files"});
+            }
+#endif
+            open.push_back({"Open _Terminal There", "peer-terminal"});
             if (context.web)
             {
-                menu.back().insert(menu.back().begin() + 2, {"Open Terminals in _Browser", "peer-web"});
+                open.push_back({"Open Terminals in _Browser", "peer-web"});
             }
+            open.push_back({"_Update Gibson There", "peer-update"});
+            menu.push_back(std::move(open));
             MenuSection prism;
             prism.push_back({"Set _Model on Its Prism…", "peer-cpu-model-set"});
             if (context.prismModel)
@@ -241,9 +250,15 @@ namespace Gibson
         return menu;
     }
 
-    Menu RemoteFloorMenu(bool canGoUp)
+    Menu RemoteFloorMenu(bool canGoUp, bool files)
     {
         MenuSection section;
+#ifndef _WIN32
+        if (files)
+        {
+            section.push_back({"Open in _Files", "show-in-files"});
+        }
+#endif
         if (canGoUp)
         {
             section.push_back({"_Up", "up"});

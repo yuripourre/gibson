@@ -230,4 +230,39 @@ namespace Gibson
         const size_t slash = ref->path.rfind(Slash);
         return MakeShareUri(ref->fingerprint, slash == std::string::npos ? std::string() : ref->path.substr(0, slash));
     }
+
+    std::string SftpRootUri(const std::string& address, uint16_t port, const std::string& user)
+    {
+        if (address.empty() || port == 0 || !ValidDialAddress(address))
+        {
+            return {};
+        }
+        std::string uri = "sftp://";
+        if (!user.empty())
+        {
+            if (!ValidSshAccount(user))
+            {
+                return {};
+            }
+            uri += Encode(user);
+            uri += '@';
+        }
+        if (address.find(':') != std::string::npos)
+        {
+            uri += '[';
+            uri += address;
+            uri += ']';
+        }
+        else
+        {
+            uri += address;
+        }
+        if (port != SshPort)
+        {
+            uri += ':';
+            uri += std::to_string(port);
+        }
+        uri += '/';
+        return uri;
+    }
 }

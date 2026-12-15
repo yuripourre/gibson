@@ -6,12 +6,14 @@
 #include "Navigator.h"
 #include "Clipboard.h"
 #include "NameDialog.h"
+#include "Peer.h"
 #include "ShareUri.h"
 #include "Sharing.h"
 #include "WorldActions.h"
 #include "WorldEntries.h"
 #include "WorldEntries.h"
 
+#include <gio/gio.h>
 #include <iostream>
 
 namespace Gibson
@@ -196,15 +198,44 @@ namespace Gibson
     void FileActions::ShowInFiles(const std::string& uri, bool open)
     {
         const std::string target = uri.empty() ? m_app.navigator->Stack().back().uri : uri;
-        if (IsShareUri(target) || target == WorldUri || g_str_has_prefix(target.c_str(), CommandScheme) || g_str_has_prefix(target.c_str(), UnassignedScheme))
+        if (target == WorldUri || g_str_has_prefix(target.c_str(), CommandScheme) || g_str_has_prefix(target.c_str(), UnassignedScheme))
         {
             return;
         }
-        m_app.fs.fileOps.ShowInFileManager(target, open, [](const std::string& error) {
-            if (!error.empty())
+        std::string show = target;
+        if (IsShareUri(target))
+        {
+#ifdef _WIN32
+            return;
+#else
+            // Another computer: the root of its filesystem in the file manager over SFTP.
+            // This computer's own door stays a local folder (Open Shared Folder).
+            const auto ref = ParseShareUri(target);
+            const PeerView* peer = ref && m_app.sharing ? m_app.sharing->FindPeer(ref->fingerprint) : nullptr;
+            if (peer == nullptr || peer->self || !peer->paired || !Reachable(*peer))
             {
-                std::cerr << "show in files failed: " << error << std::endl;
+                return;
             }
+            show = SftpRootUri(peer->address, peer->port, peer->user);
+            if (show.empty())
+            {
+                return;
+            }
+            open = true;
+#endif
+        }
+        m_app.fs.fileOps.ShowInFileManager(show, open, [show](const std::string& error) {
+            if (error.empty())
+            {
+                return;
+            }
+            if (g_str_has_prefix(show.c_str(), "sftp://"))
+            {
+                // FileManager1 missing or refusing: open the mount with the default handler.
+                g_app_info_launch_default_for_uri_async(show.c_str(), nullptr, nullptr, nullptr, nullptr);
+                return;
+            }
+            std::cerr << "show in files failed: " << error << std::endl;
         });
     }
 

@@ -41,6 +41,16 @@ namespace Gibson
         // One wearing a model on its prism can have it taken off.
         EXPECT_EQ(Actions(DoorMenu({false, true, true, false, true})),
             (std::vector<std::string>{"peer-open", "peer-terminal", "peer-update", "peer-cpu-model-set", "peer-cpu-model-clear", "peer-scan", "peer-forget"}));
+#ifndef _WIN32
+        // A reachable paired computer with an address opens in the file manager.
+        EXPECT_EQ(Actions(DoorMenu({false, true, true, false, false, false, true})),
+            (std::vector<std::string>{"peer-open", "show-in-files", "peer-terminal", "peer-update", "peer-cpu-model-set", "peer-scan", "peer-forget"}));
+#endif
+        // This computer's door stays its shared folder only; an unreachable one offers nothing of the kind.
+        const auto selfDoor = Actions(DoorMenu({true, true, true, false, false, false, true}));
+        const auto awayDoor = Actions(DoorMenu({false, true, false, false, false, false, true}));
+        EXPECT_EQ(std::count(selfDoor.begin(), selfDoor.end(), "show-in-files"), 0);
+        EXPECT_EQ(std::count(awayDoor.begin(), awayDoor.end(), "show-in-files"), 0);
     }
 
     TEST(DoorMenu, AComputerAddedByAddressIsRemovedRatherThanForgotten)
@@ -89,6 +99,9 @@ namespace Gibson
         EXPECT_EQ(Actions(RemoteEntryMenu(false)), (std::vector<std::string>{"open", "save-to-public"}));
         EXPECT_EQ(Actions(RemoteEntryMenu(true)), (std::vector<std::string>{"open"}));
         EXPECT_EQ(Actions(RemoteFloorMenu(true)), (std::vector<std::string>{"up", "refresh"}));
+#ifndef _WIN32
+        EXPECT_EQ(Actions(RemoteFloorMenu(true, true)), (std::vector<std::string>{"show-in-files", "up", "refresh"}));
+#endif
     }
 
     TEST(FloorMenu, RemoteCommandsToggleOnlyWithSharing)

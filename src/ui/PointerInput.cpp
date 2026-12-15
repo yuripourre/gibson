@@ -236,7 +236,8 @@ namespace Gibson
             {
                 return;
             }
-            menu = DoorMenu({peer->self, peer->paired, Reachable(*peer), peer->webPort != 0, !peer->prismModel.empty(), !peer->host.empty()});
+            menu = DoorMenu({peer->self, peer->paired, Reachable(*peer), peer->webPort != 0, !peer->prismModel.empty(), !peer->host.empty(),
+                !peer->address.empty() && peer->port != 0});
         }
         else if (index >= 0)
         {
@@ -265,7 +266,15 @@ namespace Gibson
         else if (IsShareUri(m_app.navigator->Stack().back().uri))
         {
             m_app.menuUri = m_app.navigator->Stack().back().uri;
-            menu = RemoteFloorMenu(m_app.navigator->Stack().size() > 1);
+            bool files = false;
+#ifndef _WIN32
+            if (const auto ref = ParseShareUri(m_app.menuUri))
+            {
+                const PeerView* peer = m_app.sharing ? m_app.sharing->FindPeer(ref->fingerprint) : nullptr;
+                files = peer && !peer->self && peer->paired && Reachable(*peer) && !peer->address.empty() && peer->port != 0;
+            }
+#endif
+            menu = RemoteFloorMenu(m_app.navigator->Stack().size() > 1, files);
         }
         else
         {

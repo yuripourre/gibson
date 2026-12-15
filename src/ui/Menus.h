@@ -57,6 +57,8 @@ namespace Gibson
         bool prismModel{};
         // It was added by address (Add Computer…): removing it also stops reaching for it.
         bool added{};
+        // Its address is known, so the file manager can open it over SFTP (Open in Files).
+        bool files{};
     };
     // A paired computer in reach can also be given a model for its CPU prism
     // (peer-cpu-model-set; it must allow remote commands), or have it taken off.
@@ -111,7 +113,8 @@ namespace Gibson
     Menu RemoteCommandMenu();
 
     // Inside another computer's folder: files can be opened or kept, nothing is changed there.
-    Menu RemoteFloorMenu(bool canGoUp);
+    // `files` offers Open in Files (the whole computer in the file manager over SFTP).
+    Menu RemoteFloorMenu(bool canGoUp, bool files = false);
     Menu RemoteEntryMenu(bool directory);
 
     // Adds its sections to an entry's menu, after its format's view made it.
