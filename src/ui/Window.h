@@ -64,6 +64,8 @@ namespace Gibson
         void ShowCard(const std::string& title, const std::string& detail, double x, double y);
         void HideCard();
         void SetDark(bool dark);
+        // Named cursor on the scene ("grab", "grabbing", …); empty restores the default.
+        void SetCursor(const std::string& name);
 
         // A windowed Gibson fills the screen. The desktop ignores both.
         void EnterFullscreen();
@@ -89,6 +91,7 @@ namespace Gibson
         int m_pixelWidth{}, m_pixelHeight{};
         double m_dragX{}, m_dragY{};
         int m_dragButton{};
+        std::string m_cursor;
 #ifdef _WIN32
         std::unique_ptr<WinDesktop> m_desktop;
 #endif

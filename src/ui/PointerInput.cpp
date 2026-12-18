@@ -35,20 +35,28 @@ namespace Gibson
 
     void PointerInput::OnMotion(double x, double y)
     {
-        if (m_app.navigator->Busy() || m_drag.Holding())
+        if (m_drag.Holding())
         {
+            m_drag.UpdateCursor(x, y);
+            return;
+        }
+        if (m_app.navigator->Busy())
+        {
+            m_drag.ClearCursor();
             return;
         }
         const Ray ray = m_app.frames->RayAt(x, y);
         const int index = m_app.scene.PickEntry(ray);
         m_app.highlights->SetHover(index);
         m_app.highlights->SetLandHover(index < 0 && (m_app.navigator->InWorld() || m_app.scene.HasBrowsePad()) ? m_app.landscape.Pick(ray) : std::nullopt);
+        m_drag.UpdateCursor(x, y);
     }
 
     void PointerInput::OnLeave()
     {
         m_app.highlights->SetHover(-1);
         m_app.highlights->SetLandHover(std::nullopt);
+        m_drag.ClearCursor();
     }
 
     void PointerInput::OnClick(double x, double y)

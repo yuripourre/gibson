@@ -25,6 +25,9 @@ namespace Gibson
         void End();
         // The release that ends a move must not also count as a click.
         bool JustMoved() const { return m_moved; }
+        // Open hand over something that can be moved; closed hand from the press.
+        void UpdateCursor(double x, double y) const;
+        void ClearCursor() const;
 
     private:
         AppContext& m_app;

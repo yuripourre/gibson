@@ -456,4 +456,14 @@ namespace Gibson
         gtk_widget_remove_css_class(m_card, dark ? "light" : "dark");
         gtk_widget_add_css_class(m_card, dark ? "dark" : "light");
     }
+
+    void Window::SetCursor(const std::string& name)
+    {
+        if (name == m_cursor)
+        {
+            return;
+        }
+        m_cursor = name;
+        gtk_widget_set_cursor_from_name(m_area, name.empty() ? nullptr : name.c_str());
+    }
 }

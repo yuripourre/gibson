@@ -7,6 +7,7 @@
 #include "Navigator.h"
 #include "ShareUri.h"
 #include "Sharing.h"
+#include "Window.h"
 #include "WorldEntries.h"
 
 #include <glib.h>
@@ -19,6 +20,62 @@ namespace Gibson
     {
         // Pointer travel (logical pixels) before pressing an object becomes moving it.
         constexpr double MoveThreshold = 5;
+        constexpr const char* GrabCursor = "grab";
+        constexpr const char* GrabbingCursor = "grabbing";
+
+        bool DraggableEntryAt(AppContext& app, const Ray& ray)
+        {
+            const int index = app.scene.PickEntry(ray);
+            if (index < 0 || !app.scene.PickFloor(ray) || !app.formats.Draggable(app.scene.Entries()[static_cast<size_t>(index)]))
+            {
+                return false;
+            }
+            const Entry& entry = app.scene.Entries()[static_cast<size_t>(index)];
+            if (IsRunUri(entry.uri))
+            {
+                return false;
+            }
+            const bool worldObject = !entry.id.empty();
+            const bool padEntry = app.scene.IsPadEntry(index);
+            return (worldObject || padEntry) && LayoutItemFor(app.scene.GetLayout(), index) != nullptr;
+        }
+
+        bool DraggableIslandAt(AppContext& app, const Ray& ray)
+        {
+            if (app.sharing == nullptr || !app.scene.PickFloor(ray))
+            {
+                return false;
+            }
+            const auto pick = app.landscape.Pick(ray);
+            if (!pick || pick->uri.empty() || IsRunUri(pick->uri) || IsWorkerUri(pick->uri) || IsJobUri(pick->uri) || IsShowUri(pick->uri))
+            {
+                return false;
+            }
+            const auto ref = ParseShareUri(pick->uri);
+            return ref && ref->path.empty() && !app.sharing->IsSelf(ref->fingerprint) && app.landscape.IslandOf(ref->fingerprint).has_value();
+        }
+    }
+
+    void ObjectDrag::UpdateCursor(double x, double y) const
+    {
+        // Closed hand from the press; open hand only while hovering something movable.
+        if (Holding())
+        {
+            m_app.window->SetCursor(GrabbingCursor);
+            return;
+        }
+        if (m_app.navigator->Busy() || m_app.camera.Walking())
+        {
+            m_app.window->SetCursor({});
+            return;
+        }
+        const Ray ray = m_app.frames->RayAt(x, y);
+        m_app.window->SetCursor(DraggableEntryAt(m_app, ray) || DraggableIslandAt(m_app, ray) ? GrabCursor : std::string{});
+    }
+
+    void ObjectDrag::ClearCursor() const
+    {
+        m_app.window->SetCursor({});
     }
 
     std::string ObjectDrag::RunDoorAt(double x, double y) const
@@ -93,8 +150,9 @@ namespace Gibson
         m_snapZ = island->z;
         m_offsetX = island->x - floor->x;
         m_offsetZ = island->z - floor->z;
-        m_startX = x;
-        m_startY = y;
+        m_startX = m_lastX = x;
+        m_startY = m_lastY = y;
+        m_app.window->SetCursor(GrabbingCursor);
         return true;
     }
 
@@ -134,7 +192,11 @@ namespace Gibson
             }
             m_app.landscape.EndIslandDrag();
             m_app.frames->Invalidate();
-            g_idle_add_once([](gpointer data) { static_cast<ObjectDrag*>(data)->m_moved = false; }, this);
+            g_idle_add_once([](gpointer data) {
+                auto* self = static_cast<ObjectDrag*>(data);
+                self->m_moved = false;
+                self->UpdateCursor(self->m_lastX, self->m_lastY);
+            }, this);
         }
         else
         {
@@ -142,6 +204,10 @@ namespace Gibson
             m_moved = false;
         }
         m_island.clear();
+        if (!m_moved)
+        {
+            UpdateCursor(m_lastX, m_lastY);
+        }
     }
 
     bool ObjectDrag::Begin(int button, double x, double y)
@@ -176,8 +242,9 @@ namespace Gibson
                         m_snapZ = item->z;
                         m_offsetX = item->x - floor->x;
                         m_offsetZ = item->z - floor->z;
-                        m_startX = x;
-                        m_startY = y;
+                        m_startX = m_lastX = x;
+                        m_startY = m_lastY = y;
+                        m_app.window->SetCursor(GrabbingCursor);
                         return true;
                     }
                 }
@@ -228,6 +295,13 @@ namespace Gibson
             EndIsland();
             return;
         }
+        const auto finishMoved = [this] {
+            g_idle_add_once([](gpointer data) {
+                auto* self = static_cast<ObjectDrag*>(data);
+                self->m_moved = false;
+                self->UpdateCursor(self->m_lastX, self->m_lastY);
+            }, this);
+        };
         if (m_index >= 0 && m_moved && !m_runDoor.empty())
         {
             // Dropped on a door: the command goes there, and stays where it was.
@@ -238,7 +312,7 @@ namespace Gibson
             m_app.marks->UpdateMarks();
             m_app.frames->Invalidate();
             m_app.sharing->RunOn(fingerprint, id);
-            g_idle_add_once([](gpointer data) { static_cast<ObjectDrag*>(data)->m_moved = false; }, this);
+            finishMoved();
         }
         else if (m_index >= 0 && m_moved)
         {
@@ -286,11 +360,12 @@ namespace Gibson
                 m_app.marks->UpdateMarks();
                 m_app.frames->Invalidate();
             }
-            g_idle_add_once([](gpointer data) { static_cast<ObjectDrag*>(data)->m_moved = false; }, this);
+            finishMoved();
         }
         else
         {
             m_moved = false;
+            UpdateCursor(m_lastX, m_lastY);
         }
         m_index = -1;
         m_padDrag = false;
