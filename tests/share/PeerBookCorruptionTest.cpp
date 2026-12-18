@@ -102,6 +102,9 @@ namespace Gibson
         peer.address = "10.0.0.2";
         peer.user = "me";
         peer.port = 2200;
+        peer.hasIsland = true;
+        peer.islandX = -4.5f;
+        peer.islandZ = 12.25f;
         book.Pair(peer);
         book.Block(std::string(PeerIdChars, 'd'));
         ASSERT_TRUE(book.Save());
@@ -110,10 +113,36 @@ namespace Gibson
         ASSERT_EQ(again.Paired().size(), 1u);
         EXPECT_EQ(again.Paired()[0].port, 2200);
         EXPECT_EQ(again.Paired()[0].user, "me");
+        EXPECT_TRUE(again.Paired()[0].hasIsland);
+        EXPECT_FLOAT_EQ(again.Paired()[0].islandX, -4.5f);
+        EXPECT_FLOAT_EQ(again.Paired()[0].islandZ, 12.25f);
         EXPECT_TRUE(again.IsBlocked(std::string(PeerIdChars, 'd')));
         GStatBuf info;
         ASSERT_EQ(g_stat((dir / "peers.ini").c_str(), &info), 0);
         EXPECT_EQ(info.st_mode & 0777, 0600u);
+    }
+
+    TEST(PeerBookCorruption, PairWithoutAPlaceKeepsTheIsland)
+    {
+        PeerBook book("/nonexistent/peers.ini");
+        KnownPeer peer;
+        peer.fingerprint = Id;
+        peer.name = "desk";
+        peer.address = "10.0.0.2";
+        peer.hasIsland = true;
+        peer.islandX = 3.0f;
+        peer.islandZ = 8.0f;
+        book.Pair(peer);
+        KnownPeer again;
+        again.fingerprint = Id;
+        again.name = "desk";
+        again.address = "10.0.0.3";
+        book.Pair(again);
+        ASSERT_EQ(book.Paired().size(), 1u);
+        EXPECT_EQ(book.Paired()[0].address, "10.0.0.3");
+        EXPECT_TRUE(book.Paired()[0].hasIsland);
+        EXPECT_FLOAT_EQ(book.Paired()[0].islandX, 3.0f);
+        EXPECT_FLOAT_EQ(book.Paired()[0].islandZ, 8.0f);
     }
 }
 

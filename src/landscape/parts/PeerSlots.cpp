@@ -49,4 +49,19 @@ namespace Gibson
         const auto found = std::find_if(m_peers.begin(), m_peers.end(), [&](const PeerView& p) { return p.fingerprint == m_slots[slot]; });
         return found == m_peers.end() ? nullptr : &*found;
     }
+
+    bool PeerSlots::Place(const std::string& fingerprint, float x, float z)
+    {
+        for (PeerView& peer : m_peers)
+        {
+            if (!peer.self && peer.fingerprint == fingerprint)
+            {
+                peer.hasIsland = true;
+                peer.islandX = x;
+                peer.islandZ = z;
+                return true;
+            }
+        }
+        return false;
+    }
 }

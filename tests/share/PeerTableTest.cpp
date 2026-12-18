@@ -315,4 +315,24 @@ namespace Gibson
         table.Tick(1000);
         EXPECT_EQ(StateOf(table, High), PeerState::Unreachable);
     }
+
+    TEST(PeerTable, AnIslandPlaceIsRememberedAndShown)
+    {
+        PeerTable table = PairedTable();
+        ASSERT_TRUE(table.SetIslandPlace(High, -3.5f, 9.0f));
+        const std::vector<KnownPeer> known = table.Known();
+        ASSERT_EQ(known.size(), 1u);
+        EXPECT_TRUE(known[0].hasIsland);
+        EXPECT_FLOAT_EQ(known[0].islandX, -3.5f);
+        EXPECT_FLOAT_EQ(known[0].islandZ, 9.0f);
+        const std::vector<PeerView> views = table.Views();
+        ASSERT_FALSE(views.empty());
+        EXPECT_TRUE(views[0].hasIsland);
+        EXPECT_FLOAT_EQ(views[0].islandX, -3.5f);
+        EXPECT_FLOAT_EQ(views[0].islandZ, 9.0f);
+        // Remember without a place keeps the one already set.
+        table.Remember({High, "ana", "192.168.1.100", 1}, 1);
+        EXPECT_TRUE(table.Views()[0].hasIsland);
+        EXPECT_FLOAT_EQ(table.Views()[0].islandX, -3.5f);
+    }
 }

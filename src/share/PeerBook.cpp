@@ -59,6 +59,12 @@ namespace Gibson
                 const gint port = g_key_file_get_integer(file, group.c_str(), "port", nullptr);
                 peer.port = port > 0 && port < 65536 ? static_cast<uint16_t>(port) : 0;
                 peer.lastSeen = g_key_file_get_double(file, group.c_str(), "last-seen", nullptr);
+                if (g_key_file_has_key(file, group.c_str(), "island-x", nullptr) && g_key_file_has_key(file, group.c_str(), "island-z", nullptr))
+                {
+                    peer.hasIsland = true;
+                    peer.islandX = static_cast<float>(g_key_file_get_double(file, group.c_str(), "island-x", nullptr));
+                    peer.islandZ = static_cast<float>(g_key_file_get_double(file, group.c_str(), "island-z", nullptr));
+                }
                 m_paired.push_back(std::move(peer));
             }
             else if (group == BlockedGroup)
@@ -93,6 +99,11 @@ namespace Gibson
                 g_key_file_set_integer(file, group.c_str(), "port", peer.port);
             }
             g_key_file_set_double(file, group.c_str(), "last-seen", peer.lastSeen);
+            if (peer.hasIsland)
+            {
+                g_key_file_set_double(file, group.c_str(), "island-x", peer.islandX);
+                g_key_file_set_double(file, group.c_str(), "island-z", peer.islandZ);
+            }
         }
         for (const std::string& fingerprint : m_blocked)
         {
@@ -127,7 +138,17 @@ namespace Gibson
         {
             if (existing.fingerprint == peer.fingerprint)
             {
+                // A fresh pair without a place keeps where the island already stood.
+                const bool keepIsland = existing.hasIsland && !peer.hasIsland;
+                const float islandX = existing.islandX;
+                const float islandZ = existing.islandZ;
                 existing = peer;
+                if (keepIsland)
+                {
+                    existing.hasIsland = true;
+                    existing.islandX = islandX;
+                    existing.islandZ = islandZ;
+                }
                 return;
             }
         }
@@ -166,8 +187,29 @@ namespace Gibson
                         existing.port = fresh.port;
                     }
                     existing.lastSeen = std::max(existing.lastSeen, fresh.lastSeen);
+                    if (fresh.hasIsland)
+                    {
+                        existing.hasIsland = true;
+                        existing.islandX = fresh.islandX;
+                        existing.islandZ = fresh.islandZ;
+                    }
                 }
             }
         }
+    }
+
+    bool PeerBook::SetIslandPlace(const std::string& fingerprint, float x, float z)
+    {
+        for (KnownPeer& peer : m_paired)
+        {
+            if (peer.fingerprint == fingerprint)
+            {
+                peer.hasIsland = true;
+                peer.islandX = x;
+                peer.islandZ = z;
+                return true;
+            }
+        }
+        return false;
     }
 }

@@ -38,6 +38,10 @@ namespace Gibson
         std::string user;
         // The port its ssh listens on (0: not known yet, so it cannot be dialed until it is heard).
         uint16_t port{};
+        // Where its island stands in the landscape (false: the default row place).
+        bool hasIsland{};
+        float islandX{};
+        float islandZ{};
     };
 
     class PeerTable
@@ -89,6 +93,8 @@ namespace Gibson
         std::string NameOf(const std::string& fingerprint) const;
         // The peers to remember in peers.ini.
         std::vector<KnownPeer> Known() const;
+        // Where its island stands; remembered for paired computers.
+        bool SetIslandPlace(const std::string& fingerprint, float x, float z);
 
         // Doors in order: paired (by name), then unpaired (by name). Names that
         // clash gain a short fingerprint. Does not include this machine.
@@ -115,6 +121,9 @@ namespace Gibson
             double nextDial{};
             double backoff{};
             PeerStats stats;
+            bool hasIsland{};
+            float islandX{};
+            float islandZ{};
         };
 
         Peer& Touch(const std::string& fingerprint);

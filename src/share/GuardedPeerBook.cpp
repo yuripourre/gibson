@@ -82,4 +82,15 @@ namespace Gibson
         m_book.Update(known);
         m_book.Save();
     }
+
+    bool GuardedPeerBook::SetIslandPlace(const std::string& fingerprint, float x, float z)
+    {
+        std::lock_guard lock(m_mutex);
+        if (!m_book.SetIslandPlace(fingerprint, x, z))
+        {
+            return false;
+        }
+        m_book.Save();
+        return true;
+    }
 }

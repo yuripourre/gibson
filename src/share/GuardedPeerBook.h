@@ -36,6 +36,8 @@ namespace Gibson
         void Block(const std::string& fingerprint);
         // Writes the addresses and times the table learned.
         void SaveWith(const std::vector<KnownPeer>& known);
+        // Where a paired computer's island stands; saved at once.
+        bool SetIslandPlace(const std::string& fingerprint, float x, float z);
 
     private:
         mutable std::mutex m_mutex;

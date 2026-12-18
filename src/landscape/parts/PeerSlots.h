@@ -24,6 +24,8 @@ namespace Gibson
         const std::vector<PeerView>& Peers() const { return m_peers; }
         // The computer at a place; null when the place is free (or past the end).
         const PeerView* At(size_t slot) const;
+        // Where that computer's island stands (false when it has no place here).
+        bool Place(const std::string& fingerprint, float x, float z);
 
     private:
         std::vector<PeerView> m_peers;

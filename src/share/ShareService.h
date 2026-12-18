@@ -203,6 +203,8 @@ namespace Gibson
         void Pair(const std::string& fingerprint, std::function<void(const PairProgress&)> progress);
         void Forget(const std::string& fingerprint);
         void Block(const std::string& fingerprint);
+        // Where its island stands in the landscape; remembered when paired.
+        void SetIslandPlace(const std::string& fingerprint, float x, float z);
 
         void List(const std::string& fingerprint, const std::string& relative, std::function<void(RemoteListing)> done);
         // Downloads into the cache; `done` gets the local path or an error.

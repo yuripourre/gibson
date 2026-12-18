@@ -33,6 +33,8 @@ namespace Gibson
         void Block(const std::string& fingerprint);
         // Replaces what is known about paired peers (addresses, times) from the table.
         void Update(const std::vector<KnownPeer>& known);
+        // Where a paired computer's island stands in the landscape.
+        bool SetIslandPlace(const std::string& fingerprint, float x, float z);
 
         std::string Serialize() const;
         void Parse(const std::string& data);

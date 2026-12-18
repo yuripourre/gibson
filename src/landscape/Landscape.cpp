@@ -188,6 +188,33 @@ namespace Gibson
         m_dirty = true;
     }
 
+    std::optional<Vec3> Landscape::IslandOf(const std::string& fingerprint) const
+    {
+        return m_peersPart->IslandOf(fingerprint, m_context.district);
+    }
+
+    bool Landscape::BeginIslandDrag(const std::string& fingerprint)
+    {
+        if (!m_peersPart->BeginIslandDrag(fingerprint, m_context.district))
+        {
+            return false;
+        }
+        m_dirty = true;
+        return true;
+    }
+
+    void Landscape::MoveIslandDrag(float x, float z)
+    {
+        m_peersPart->MoveIslandDrag(x, z);
+        m_dirty = true;
+    }
+
+    void Landscape::EndIslandDrag()
+    {
+        m_peersPart->EndIslandDrag();
+        m_dirty = true;
+    }
+
     void Landscape::SetHoveredWorker(const std::string& uri, float now)
     {
         m_peersPart->SetHoveredWorker(uri, now);

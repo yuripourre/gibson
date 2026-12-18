@@ -89,6 +89,38 @@ namespace Gibson
         }
     }
 
+    TEST(PeersPart, ACustomIslandPlaceMovesTheDoorAndTheBus)
+    {
+        PeerView bob = Peer("b", "Bob", PeerState::Online, true);
+        bob.address = "10.0.0.2";
+        bob.hasIsland = true;
+        bob.islandX = -6.5f;
+        bob.islandZ = 4.0f;
+        PeersPart part;
+        part.Set({Peer("a", "Me", PeerState::Online, true, true), bob});
+        LandContext context = Context();
+        LandGeometry out;
+        part.Build(context, out);
+        const Vec3 center = {bob.islandX, 0, bob.islandZ};
+        const BlockInstance& frame = out.blocks[0];
+        EXPECT_FLOAT_EQ(frame.position[0], center.x);
+        std::vector<FlowInstance> traces;
+        for (const FlowInstance& flow : out.flows)
+        {
+            if (flow.params[1] == static_cast<float>(FlowKind::Trace))
+            {
+                traces.push_back(flow);
+            }
+        }
+        ASSERT_EQ(traces.size(), 3u);
+        EXPECT_FLOAT_EQ(traces[2].segment[2], center.x);
+        EXPECT_FLOAT_EQ(traces[2].segment[3], IslandFrontEdge(center));
+        const auto at = part.IslandOf("b", context.district);
+        ASSERT_TRUE(at.has_value());
+        EXPECT_FLOAT_EQ(at->x, bob.islandX);
+        EXPECT_FLOAT_EQ(at->z, bob.islandZ);
+    }
+
     TEST(PeersPart, ADoorStandsOnItsIslandBehindTheRim)
     {
         PeersPart part;

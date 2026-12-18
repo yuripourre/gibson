@@ -240,6 +240,10 @@ namespace Gibson
         // It will open a picture or a video fullscreen (SHOW). False for an older
         // Gibson, or one with no display, or with remote commands off.
         bool show{};
+        // Where its island stands (false: the default place in the row).
+        bool hasIsland{};
+        float islandX{};
+        float islandZ{};
     };
 
     // Every generation job running on it, the one that has run longest first.

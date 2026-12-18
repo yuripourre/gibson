@@ -90,6 +90,12 @@ namespace Gibson
         void SetLinks(std::vector<LinkMark> links);
         // The computers running Gibson, for the doors.
         void SetPeers(std::vector<PeerView> peers);
+        // Where that computer's island stands (null when it has none).
+        std::optional<Vec3> IslandOf(const std::string& fingerprint) const;
+        // Dragging an island across the floor; End clears the drag hold.
+        bool BeginIslandDrag(const std::string& fingerprint);
+        void MoveIslandDrag(float x, float z);
+        void EndIslandDrag();
         // The pointer is over this worker figure (gibson-worker:// uri), or none: it comes out of its hat.
         void SetHoveredWorker(const std::string& uri, float now);
         // Services and workers wander the scene, or all stand at home.

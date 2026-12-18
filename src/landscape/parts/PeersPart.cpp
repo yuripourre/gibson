@@ -13,6 +13,78 @@
 
 namespace Gibson
 {
+    Vec3 PeersPart::IslandAt(size_t slot, const PeerView& peer, const District& district) const
+    {
+        if (!m_dragFingerprint.empty() && peer.fingerprint == m_dragFingerprint)
+        {
+            return {m_dragX, 0, m_dragZ};
+        }
+        if (peer.hasIsland)
+        {
+            return {peer.islandX, 0, peer.islandZ};
+        }
+        return IslandCenter(district, slot, PeerSlots::MaxDoors);
+    }
+
+    void PeersPart::Set(std::vector<PeerView> peers)
+    {
+        if (!m_dragFingerprint.empty())
+        {
+            for (PeerView& peer : peers)
+            {
+                if (peer.fingerprint == m_dragFingerprint)
+                {
+                    peer.hasIsland = true;
+                    peer.islandX = m_dragX;
+                    peer.islandZ = m_dragZ;
+                }
+            }
+        }
+        m_slots.Set(std::move(peers));
+    }
+
+    std::optional<Vec3> PeersPart::IslandOf(const std::string& fingerprint, const District& district) const
+    {
+        for (size_t slot = 0; slot < m_slots.Slots().size(); ++slot)
+        {
+            const PeerView* peer = m_slots.At(slot);
+            if (peer != nullptr && peer->fingerprint == fingerprint)
+            {
+                return IslandAt(slot, *peer, district);
+            }
+        }
+        return std::nullopt;
+    }
+
+    bool PeersPart::BeginIslandDrag(const std::string& fingerprint, const District& district)
+    {
+        const auto at = IslandOf(fingerprint, district);
+        if (!at)
+        {
+            return false;
+        }
+        m_dragFingerprint = fingerprint;
+        m_dragX = at->x;
+        m_dragZ = at->z;
+        return true;
+    }
+
+    void PeersPart::MoveIslandDrag(float x, float z)
+    {
+        if (m_dragFingerprint.empty())
+        {
+            return;
+        }
+        m_dragX = x;
+        m_dragZ = z;
+        m_slots.Place(m_dragFingerprint, x, z);
+    }
+
+    void PeersPart::EndIslandDrag()
+    {
+        m_dragFingerprint.clear();
+    }
+
     std::map<std::string, Vec3> PeersPart::WireAnchors(const District& district) const
     {
         std::map<std::string, Vec3> anchors;
@@ -21,7 +93,7 @@ namespace Gibson
             const PeerView* peer = m_slots.At(slot);
             if (peer != nullptr && !peer->self && !peer->address.empty())
             {
-                anchors[peer->address] = IslandCenter(district, slot, PeerSlots::MaxDoors);
+                anchors[peer->address] = IslandAt(slot, *peer, district);
             }
         }
         return anchors;
@@ -93,27 +165,32 @@ namespace Gibson
         constexpr float BusAlpha = 0.4f;
         constexpr float BusAwayAlpha = 0.15f;
 
-        // From the back of this computer's pad to the front of the island in
-        // `slot`, in right angles like a board's traces. The farther out an
-        // island, the sooner its trace turns, so no two traces cross.
-        WirePath BusPath(const District& district, size_t slot)
+        // From the back of this computer's pad to the front of `island`, in
+        // right angles like a board's traces. `lane` spreads the starts so
+        // traces leave the pad in parallel; a wider lane turns sooner so
+        // neighbouring traces stay clear of each other.
+        WirePath BusPath(const District& district, const Vec3& island, float lane)
         {
             const float middle = static_cast<float>(PeerSlots::MaxDoors - 1) / 2.0f;
-            const float offset = static_cast<float>(slot) - middle;
-            const Vec3 island = IslandCenter(district, slot, PeerSlots::MaxDoors);
             const Vec3 station = LocalStationCenter(district);
-            const float sx = station.x + offset * BusLanePitch;
+            const float sx = station.x + lane * BusLanePitch;
             const float sz = station.z - LocalScale().padDepth / 2;
             const float ez = IslandFrontEdge(island);
-            const float turn = ez + BusTurnNear + BusTurnSpan * std::fabs(offset) / middle;
+            const float turn = std::max(sz, ez) + BusTurnNear + BusTurnSpan * std::fabs(lane) / middle;
             return {{{sx, 0, sz}, {sx, 0, turn}, {island.x, 0, turn}, {island.x, 0, ez}}};
         }
 
-        void BuildBus(const LandContext& context, size_t slot, bool lit, LandGeometry& out)
+        float LaneOf(size_t slot)
+        {
+            const float middle = static_cast<float>(PeerSlots::MaxDoors - 1) / 2.0f;
+            return static_cast<float>(slot) - middle;
+        }
+
+        void BuildBus(const LandContext& context, const Vec3& island, size_t slot, bool lit, LandGeometry& out)
         {
             const Vec3 color = SignalsFor(context.dark).trace;
             const float alpha = lit ? BusAlpha : BusAwayAlpha;
-            AddPolyline(out, BusPath(context.district, slot).points, BusWidth, FlowKind::Trace, color, alpha);
+            AddPolyline(out, BusPath(context.district, island, LaneOf(slot)).points, BusWidth, FlowKind::Trace, color, alpha);
         }
     }
 
@@ -125,7 +202,7 @@ namespace Gibson
             const PeerView* peer = m_slots.At(slot);
             if (peer != nullptr && !peer->self && !peer->address.empty())
             {
-                paths[peer->address] = BusPath(district, slot);
+                paths[peer->address] = BusPath(district, IslandAt(slot, *peer, district), LaneOf(slot));
             }
         }
         return paths;
@@ -235,8 +312,10 @@ namespace Gibson
             }
             const PeerView& peer = *found;
             const bool lit = Reachable(peer);
-            const Vec3 island = IslandCenter(context.district, slot, PeerSlots::MaxDoors);
-            const std::string target = lit || !peer.paired ? ShareScheme + peer.fingerprint : std::string();
+            const Vec3 island = IslandAt(slot, peer, context.district);
+            // Always addressable so the island can be dragged; OpenDoor still
+            // refuses a paired computer that is out of reach.
+            const std::string target = ShareScheme + peer.fingerprint;
             const std::string detail = PeerDetail(peer, now);
             DoorDrop drop;
             drop.dropping = !m_dropFingerprint.empty() && peer.fingerprint == m_dropFingerprint;
@@ -263,7 +342,7 @@ namespace Gibson
             const float padTop = IslandScale().padHeight;
             BuildWorkers(peer, {island.x + IslandWorkerX, island.z + IslandWorkerZ, IslandWorkerStep, IslandWorkerHeight, padTop, islandPad}, lit,
                 context.now, now, context.dark, out, raised, context.Placer(), context.walkers && context.walkers->Roaming());
-            BuildBus(context, slot, lit, out);
+            BuildBus(context, island, slot, lit, out);
         }
         // This computer's own workers, on its pad, as on the other computers' islands.
         for (const PeerView& peer : m_slots.Peers())

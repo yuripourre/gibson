@@ -367,6 +367,8 @@ namespace Gibson
     void ShareService::OnPaired(const std::string& fingerprint, const std::string& name)
     {
         m_table.MarkPaired(fingerprint, name, Now());
+        // A place set while unpaired (or kept on the table) lands in peers.ini.
+        SaveBook();
         Publish();
         DialTick();
     }
@@ -457,6 +459,7 @@ namespace Gibson
                 m_book.Pair(fingerprint, name, address, Now(), user, port);
                 m_table.Remember({fingerprint, name, address, Now(), user, port}, Now());
                 m_table.MarkPaired(fingerprint, name, Now());
+                SaveBook();
             }
             if (m_table.OnLinkUp(fingerprint, Now(), address))
             {
@@ -1114,6 +1117,16 @@ namespace Gibson
     void ShareService::SaveBook()
     {
         m_book.SaveWith(m_table.Known());
+    }
+
+    void ShareService::SetIslandPlace(const std::string& fingerprint, float x, float z)
+    {
+        if (!m_table.SetIslandPlace(fingerprint, x, z))
+        {
+            return;
+        }
+        m_book.SetIslandPlace(fingerprint, x, z);
+        Publish();
     }
 
     void ShareService::Forget(const std::string& fingerprint)

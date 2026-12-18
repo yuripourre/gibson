@@ -31,6 +31,12 @@ namespace Gibson
         }
         peer.state = PeerState::Looking;
         peer.lookingSince = now;
+        if (known.hasIsland)
+        {
+            peer.hasIsland = true;
+            peer.islandX = known.islandX;
+            peer.islandZ = known.islandZ;
+        }
     }
 
     void PeerTable::MarkPaired(const std::string& fingerprint, const std::string& name, double now)
@@ -348,10 +354,28 @@ namespace Gibson
         {
             if (peer.paired)
             {
-                result.push_back({fingerprint, peer.name, peer.address, peer.lastSeen, peer.user, peer.port});
+                result.push_back(
+                    {fingerprint, peer.name, peer.address, peer.lastSeen, peer.user, peer.port, peer.hasIsland, peer.islandX, peer.islandZ});
             }
         }
         return result;
+    }
+
+    bool PeerTable::SetIslandPlace(const std::string& fingerprint, float x, float z)
+    {
+        if (fingerprint == m_self || !ValidPeerId(fingerprint))
+        {
+            return false;
+        }
+        const auto found = m_peers.find(fingerprint);
+        if (found == m_peers.end())
+        {
+            return false;
+        }
+        found->second.hasIsland = true;
+        found->second.islandX = x;
+        found->second.islandZ = z;
+        return true;
     }
 
     std::vector<PeerView> PeerTable::Views() const
@@ -369,6 +393,9 @@ namespace Gibson
             view.paired = peer.paired;
             view.lastSeen = peer.lastSeen;
             view.stats = peer.stats;
+            view.hasIsland = peer.hasIsland;
+            view.islandX = peer.islandX;
+            view.islandZ = peer.islandZ;
             views.push_back(std::move(view));
         }
         std::stable_sort(views.begin(), views.end(), [](const PeerView& a, const PeerView& b) {

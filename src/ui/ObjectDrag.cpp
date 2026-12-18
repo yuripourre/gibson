@@ -9,6 +9,8 @@
 #include "Sharing.h"
 #include "WorldEntries.h"
 
+#include <glib.h>
+
 #include <cmath>
 
 namespace Gibson
@@ -58,12 +60,97 @@ namespace Gibson
         m_app.frames->Ambient();
     }
 
+    bool ObjectDrag::BeginIsland(double x, double y)
+    {
+        if (m_app.sharing == nullptr)
+        {
+            return false;
+        }
+        const Ray ray = m_app.frames->RayAt(x, y);
+        const auto floor = m_app.scene.PickFloor(ray);
+        const auto pick = m_app.landscape.Pick(ray);
+        if (!floor || !pick || pick->uri.empty())
+        {
+            return false;
+        }
+        // Only the island itself: not a shared command, worker, job or screen.
+        if (IsRunUri(pick->uri) || IsWorkerUri(pick->uri) || IsJobUri(pick->uri) || IsShowUri(pick->uri))
+        {
+            return false;
+        }
+        const auto ref = ParseShareUri(pick->uri);
+        if (!ref || !ref->path.empty() || m_app.sharing->IsSelf(ref->fingerprint))
+        {
+            return false;
+        }
+        const auto island = m_app.landscape.IslandOf(ref->fingerprint);
+        if (!island || !m_app.landscape.BeginIslandDrag(ref->fingerprint))
+        {
+            return false;
+        }
+        m_island = ref->fingerprint;
+        m_snapX = island->x;
+        m_snapZ = island->z;
+        m_offsetX = island->x - floor->x;
+        m_offsetZ = island->z - floor->z;
+        m_startX = x;
+        m_startY = y;
+        return true;
+    }
+
+    void ObjectDrag::MoveIsland(double x, double y)
+    {
+        if (!m_moved && std::hypot(x - m_startX, y - m_startY) < MoveThreshold)
+        {
+            return;
+        }
+        const auto floor = m_app.scene.PickFloor(m_app.frames->RayAt(x, y));
+        if (!floor)
+        {
+            return;
+        }
+        if (!m_moved)
+        {
+            m_app.highlights->CancelCard();
+        }
+        m_moved = true;
+        m_lastX = x;
+        m_lastY = y;
+        m_app.landscape.MoveIslandDrag(floor->x + m_offsetX, floor->z + m_offsetZ);
+        m_app.frames->Invalidate();
+    }
+
+    void ObjectDrag::EndIsland()
+    {
+        if (m_moved)
+        {
+            const auto at = m_app.landscape.IslandOf(m_island);
+            const float placedX = SnapToGrid(at ? at->x : m_snapX);
+            const float placedZ = SnapToGrid(at ? at->z : m_snapZ);
+            m_app.landscape.MoveIslandDrag(placedX, placedZ);
+            if (m_app.sharing != nullptr)
+            {
+                m_app.sharing->MoveIsland(m_island, placedX, placedZ);
+            }
+            m_app.landscape.EndIslandDrag();
+            m_app.frames->Invalidate();
+            g_idle_add_once([](gpointer data) { static_cast<ObjectDrag*>(data)->m_moved = false; }, this);
+        }
+        else
+        {
+            m_app.landscape.EndIslandDrag();
+            m_moved = false;
+        }
+        m_island.clear();
+    }
+
     bool ObjectDrag::Begin(int button, double x, double y)
     {
         m_index = -1;
         m_moved = false;
         m_padDrag = false;
         m_runDoor.clear();
+        m_island.clear();
         if (button != 1 || m_app.navigator->Busy() || m_app.camera.Walking())
         {
             return false;
@@ -71,40 +158,41 @@ namespace Gibson
         const Ray ray = m_app.frames->RayAt(x, y);
         const int index = m_app.scene.PickEntry(ray);
         const auto floor = m_app.scene.PickFloor(ray);
-        if (index < 0 || !floor || !m_app.formats.Draggable(m_app.scene.Entries()[static_cast<size_t>(index)]))
+        if (index >= 0 && floor && m_app.formats.Draggable(m_app.scene.Entries()[static_cast<size_t>(index)]))
         {
-            return false;
+            const Entry& entry = m_app.scene.Entries()[static_cast<size_t>(index)];
+            if (!IsRunUri(entry.uri))
+            {
+                const bool worldObject = !entry.id.empty();
+                const bool padEntry = m_app.scene.IsPadEntry(index);
+                if (worldObject || padEntry)
+                {
+                    const Item* item = LayoutItemFor(m_app.scene.GetLayout(), index);
+                    if (item != nullptr)
+                    {
+                        m_index = index;
+                        m_padDrag = padEntry && !worldObject;
+                        m_snapX = item->x;
+                        m_snapZ = item->z;
+                        m_offsetX = item->x - floor->x;
+                        m_offsetZ = item->z - floor->z;
+                        m_startX = x;
+                        m_startY = y;
+                        return true;
+                    }
+                }
+            }
         }
-        const Entry& entry = m_app.scene.Entries()[static_cast<size_t>(index)];
-        if (IsRunUri(entry.uri))
-        {
-            // Another computer's command is run, never carried off.
-            return false;
-        }
-        const bool worldObject = !entry.id.empty();
-        const bool padEntry = m_app.scene.IsPadEntry(index);
-        if (!worldObject && !padEntry)
-        {
-            return false;
-        }
-        const Item* item = LayoutItemFor(m_app.scene.GetLayout(), index);
-        if (item == nullptr)
-        {
-            return false;
-        }
-        m_index = index;
-        m_padDrag = padEntry && !worldObject;
-        m_snapX = item->x;
-        m_snapZ = item->z;
-        m_offsetX = item->x - floor->x;
-        m_offsetZ = item->z - floor->z;
-        m_startX = x;
-        m_startY = y;
-        return true;
+        return BeginIsland(x, y);
     }
 
     void ObjectDrag::Move(double x, double y)
     {
+        if (!m_island.empty())
+        {
+            MoveIsland(x, y);
+            return;
+        }
         // A little jitter while clicking is still a click.
         if (!m_moved && std::hypot(x - m_startX, y - m_startY) < MoveThreshold)
         {
@@ -135,6 +223,11 @@ namespace Gibson
 
     void ObjectDrag::End()
     {
+        if (!m_island.empty())
+        {
+            EndIsland();
+            return;
+        }
         if (m_index >= 0 && m_moved && !m_runDoor.empty())
         {
             // Dropped on a door: the command goes there, and stays where it was.

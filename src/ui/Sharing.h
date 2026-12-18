@@ -65,6 +65,8 @@ namespace Gibson
         void PairDoor(const std::string& uri) { m_doors.PairDoor(uri); }
         void ForgetDoor(const std::string& uri) { m_doors.ForgetDoor(uri); }
         void BlockDoor(const std::string& uri) { m_doors.BlockDoor(uri); }
+        // Where another computer's island stands; remembered when paired.
+        void MoveIsland(const std::string& fingerprint, float x, float z);
 
         // peer-open, peer-pair, peer-forget, peer-block, peer-terminal, peer-update, save-to-public, run-on-N,
         // worker-stop, worker-log, worker-update.

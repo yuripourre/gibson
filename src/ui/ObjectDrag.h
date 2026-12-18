@@ -6,9 +6,10 @@
 
 namespace Gibson
 {
-    // Moving a world object by dragging it: a press on an object (not the
-    // gateway) picks it up once the pointer has moved a few pixels, it
-    // follows the floor under the pointer, and lands on the grid.
+    // Moving a world object or a peer island by dragging it: a press on an
+    // object (not the gateway) or on another computer's island picks it up once
+    // the pointer has moved a few pixels, it follows the floor under the
+    // pointer, and lands on the grid. An island's place is remembered.
     class ObjectDrag
     {
     public:
@@ -17,9 +18,9 @@ namespace Gibson
         {
         }
 
-        // Whether the press is on an object to move (else it orbits).
+        // Whether the press is on an object or island to move (else it orbits).
         bool Begin(int button, double x, double y);
-        bool Holding() const { return m_index >= 0; }
+        bool Holding() const { return m_index >= 0 || !m_island.empty(); }
         void Move(double x, double y);
         void End();
         // The release that ends a move must not also count as a click.
@@ -36,9 +37,14 @@ namespace Gibson
         double m_lastX{}, m_lastY{};
         // The computer a command is held over: its door glows, and letting go runs it there.
         std::string m_runDoor;
+        // Another computer's island being moved (empty: a world object, or none).
+        std::string m_island;
 
         // The computer whose door is under the pointer, when the held command can run there.
         std::string RunDoorAt(double x, double y) const;
         void ShowRunDoor(const std::string& fingerprint);
+        bool BeginIsland(double x, double y);
+        void MoveIsland(double x, double y);
+        void EndIsland();
     };
 }

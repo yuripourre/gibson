@@ -47,6 +47,14 @@ namespace Gibson
         m_host.Stop();
     }
 
+    void Sharing::MoveIsland(const std::string& fingerprint, float x, float z)
+    {
+        if (ShareService* service = m_host.Service())
+        {
+            service->SetIslandPlace(fingerprint, x, z);
+        }
+    }
+
     void Sharing::Start()
     {
         ShareCallbacks callbacks;
