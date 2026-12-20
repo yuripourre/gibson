@@ -23,7 +23,6 @@ namespace Gibson
         constexpr float Lift = 14.0f;
         constexpr float BobHertz = 2.4f;
         // A picked-up figure hangs this high over the floor, rises and follows the pointer at these rates, and sways a little.
-        constexpr float HoldHeight = 0.9f;
         constexpr float HoldRise = 10.0f;
         constexpr float HoldFollow = 12.0f;
         constexpr float HoldSway = 0.04f;

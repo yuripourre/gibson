@@ -39,6 +39,9 @@ namespace Gibson
     // figure that stays put (a helmet lying on the floor).
     using FigurePlacer = std::function<FigurePose(const std::string& id, float homeX, float homeY, float homeZ, bool mobile, const FigureBounds& bounds)>;
 
+    // How high a picked-up figure hangs over the floor.
+    inline constexpr float HoldHeight = 0.9f;
+
     // How far a walking figure's bob lifts it, as a fraction of its height, and how fast it bobs.
     inline constexpr float WalkBobHeight = 0.05f;
     float WalkBob(float now, float height);

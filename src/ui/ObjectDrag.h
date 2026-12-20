@@ -44,6 +44,8 @@ namespace Gibson
         std::string m_island;
         // A walking service or worker held up in the air (empty: none).
         std::string m_figure;
+        // The height of the plane the held figure's body is kept on, so it draws under the pointer.
+        float m_holdPlane{};
 
         // The computer whose door is under the pointer, when the held command can run there.
         std::string RunDoorAt(double x, double y) const;

@@ -14,12 +14,16 @@
 
 #include <cmath>
 
+#include "FigureWalk.h"
+
 namespace Gibson
 {
     namespace
     {
         // Pointer travel (logical pixels) before pressing an object becomes moving it.
         constexpr double MoveThreshold = 5;
+        // Where on a figure the pointer holds it, below the top of its pick box.
+        constexpr float FigureGripBelowTop = 0.2f;
         constexpr const char* GrabCursor = "grab";
         constexpr const char* GrabbingCursor = "grabbing";
 
@@ -132,6 +136,8 @@ namespace Gibson
             return false;
         }
         m_figure = pick->figure;
+        // The pointer is on the figure's body, a little under its top; once lifted, the body is that much higher.
+        m_holdPlane = pick->anchor.y - FigureGripBelowTop + HoldHeight;
         m_startX = m_lastX = x;
         m_startY = m_lastY = y;
         m_app.window->SetCursor(GrabbingCursor);
@@ -144,8 +150,15 @@ namespace Gibson
         {
             return;
         }
-        const auto floor = m_app.scene.PickFloor(m_app.frames->RayAt(x, y));
-        if (!floor)
+        // Aim at the plane the lifted body hangs in, not at the floor: the figure then draws under the
+        // pointer, and its shadow falls on the floor away from it.
+        const Ray ray = m_app.frames->RayAt(x, y);
+        if (ray.direction.y > -1e-4f)
+        {
+            return;
+        }
+        const float t = (m_holdPlane - ray.origin.y) / ray.direction.y;
+        if (t < 0)
         {
             return;
         }
@@ -156,7 +169,7 @@ namespace Gibson
         m_moved = true;
         m_lastX = x;
         m_lastY = y;
-        m_app.landscape.HoldFigure(floor->x, floor->z);
+        m_app.landscape.HoldFigure(ray.origin.x + ray.direction.x * t, ray.origin.z + ray.direction.z * t);
         m_app.frames->Invalidate();
     }
 
