@@ -31,6 +31,8 @@ namespace Gibson
         // When windowId is 0, clicking focuses or starts this app
         // (RunningApp::desktopId, e.g. "org.gnome.Nautilus").
         std::string appId{};
+        // The walking figure this box is (FigureWalkers id): it can be picked up and dropped.
+        std::string figure{};
     };
 
     struct LandLabel

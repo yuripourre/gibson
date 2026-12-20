@@ -22,6 +22,20 @@ namespace Gibson
         constexpr float Arrived = 0.03f;
         constexpr float Lift = 14.0f;
         constexpr float BobHertz = 2.4f;
+        // A picked-up figure hangs this high over the floor, rises and follows the pointer at these rates, and sways a little.
+        constexpr float HoldHeight = 0.9f;
+        constexpr float HoldRise = 10.0f;
+        constexpr float HoldFollow = 12.0f;
+        constexpr float HoldSway = 0.04f;
+        constexpr float SwayHertz = 0.9f;
+        // Dropped, it falls under this pull, and bounces once if it lands hard.
+        constexpr float Gravity = 20.0f;
+        constexpr float BounceBelow = -2.0f;
+        constexpr float BounceKeeps = 0.25f;
+        constexpr float GlideToLanding = 14.0f;
+        constexpr float SettleRest = 0.6f;
+        constexpr float LandingSearch = 4.0f;
+        constexpr float LandingStep = 0.25f;
 
         // A figure's body may be this tall before it is blocked, and what stands this far over a surface blocks it.
         constexpr float StepUp = 0.3f;
@@ -189,6 +203,89 @@ namespace Gibson
         return [this](const std::string& id, float x, float y, float z, bool mobile, const FigureBounds& bounds) { return Place(id, x, y, z, mobile, bounds); };
     }
 
+    float FigureWalkers::GroundAt(const State& state, float x, float z) const
+    {
+        return m_map.Valid() && m_map.Free(x, z) ? m_map.HeightAt(x, z) : state.surface;
+    }
+
+    bool FigureWalkers::CanGrab(const std::string& id) const
+    {
+        const auto found = m_states.find(id);
+        return found != m_states.end() && found->second.grabbable;
+    }
+
+    bool FigureWalkers::Grab(const std::string& id)
+    {
+        const auto found = m_states.find(id);
+        if (found == m_states.end() || !found->second.grabbable)
+        {
+            return false;
+        }
+        Release();
+        State& state = found->second;
+        state.held = true;
+        state.falling = false;
+        state.hasTarget = false;
+        state.walking = false;
+        state.surface = state.y - state.lift;
+        state.fallSpeed = 0;
+        m_heldId = id;
+        m_holdX = state.x;
+        m_holdZ = state.z;
+        return true;
+    }
+
+    void FigureWalkers::HoldAt(float x, float z)
+    {
+        m_holdX = x;
+        m_holdZ = z;
+    }
+
+    void FigureWalkers::Release()
+    {
+        if (m_heldId.empty())
+        {
+            return;
+        }
+        const auto found = m_states.find(m_heldId);
+        m_heldId.clear();
+        if (found == m_states.end())
+        {
+            return;
+        }
+        State& state = found->second;
+        state.held = false;
+        state.falling = true;
+        state.fallSpeed = 0;
+        state.landX = m_holdX;
+        state.landZ = m_holdZ;
+        if (m_map.Valid() && !m_map.Free(state.landX, state.landZ))
+        {
+            // Not onto a wall or off the floor: the nearest free spot.
+            bool found = false;
+            for (float radius = LandingStep; radius <= LandingSearch && !found; radius += LandingStep)
+            {
+                for (int k = 0; k < 16 && !found; ++k)
+                {
+                    const float angle = static_cast<float>(k) * Pi / 8;
+                    const float x = m_holdX + std::sin(angle) * radius;
+                    const float z = m_holdZ + std::cos(angle) * radius;
+                    if (m_map.Free(x, z))
+                    {
+                        state.landX = x;
+                        state.landZ = z;
+                        found = true;
+                    }
+                }
+            }
+            if (!found)
+            {
+                state.landX = state.homeX;
+                state.landZ = state.homeZ;
+            }
+        }
+    }
+
     void FigureWalkers::PickTarget(State& state, const FigureBounds& bounds)
     {
         for (int attempt = 0; attempt < (bounds.set ? PadTries : TargetTries); ++attempt)
@@ -241,9 +338,12 @@ namespace Gibson
             // So they do not all set off at once.
             state.pause = Rand() * 4;
         }
+        state.homeX = homeX;
+        state.homeZ = homeZ;
+        state.grabbable = mobile && m_roaming;
         const auto finish = [&]() {
-            state.pose = {state.x, state.y, state.z, state.yaw, state.walking};
-            state.away = std::hypot(state.x - homeX, state.z - homeZ) > Arrived;
+            state.pose = {state.x, state.y, state.z, state.yaw, state.walking, state.lift};
+            state.away = state.held || state.falling || std::hypot(state.x - homeX, state.z - homeZ) > Arrived;
             if (mobile)
             {
                 ++m_mobileNow;
@@ -254,6 +354,53 @@ namespace Gibson
             }
             return state.pose;
         };
+        if (state.held)
+        {
+            // Suspended: it rises, follows the pointer a beat behind and sways a little.
+            const float follow = std::min(1.0f, HoldFollow * m_dt);
+            state.x += (m_holdX - state.x) * follow;
+            state.z += (m_holdZ - state.z) * follow;
+            if (m_map.Valid() && m_map.Free(state.x, state.z))
+            {
+                state.surface = m_map.HeightAt(state.x, state.z);
+            }
+            state.lift += (HoldHeight - state.lift) * std::min(1.0f, HoldRise * m_dt);
+            const float sway = HoldSway * std::sin(m_last * 2 * Pi * SwayHertz);
+            state.y = state.surface + state.lift + sway;
+            state.walking = false;
+            state.pause = SettleRest;
+            return finish();
+        }
+        if (state.falling)
+        {
+            const float glide = std::min(1.0f, GlideToLanding * m_dt);
+            state.x += (state.landX - state.x) * glide;
+            state.z += (state.landZ - state.z) * glide;
+            state.fallSpeed -= Gravity * m_dt;
+            state.y += state.fallSpeed * m_dt;
+            const float ground = GroundAt(state, state.landX, state.landZ);
+            state.surface = ground;
+            if (state.y <= ground && state.fallSpeed < 0)
+            {
+                state.y = ground;
+                if (state.fallSpeed < BounceBelow)
+                {
+                    state.fallSpeed = -state.fallSpeed * BounceKeeps;
+                }
+                else
+                {
+                    state.falling = false;
+                    state.fallSpeed = 0;
+                    state.x = state.landX;
+                    state.z = state.landZ;
+                    state.pause = SettleRest + Rand();
+                }
+            }
+            state.lift = std::max(0.0f, state.y - ground);
+            state.walking = false;
+            return finish();
+        }
+        state.lift = 0;
         if (!m_roaming || !mobile)
         {
             state.x = homeX;

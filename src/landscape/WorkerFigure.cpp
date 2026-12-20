@@ -287,7 +287,7 @@ namespace Gibson
     }
 
     void AddWorkerFigure(LandGeometry& out, float x, float y, float z, float height, const WorkerColors& colors, WorkerPose pose, float now,
-        const Signals& signals, float raised, float yaw)
+        const Signals& signals, float raised, float yaw, float held)
     {
         constexpr float BobHertz = 1.4f;
         constexpr float NotReadyGrey = 0.7f;
@@ -344,6 +344,6 @@ namespace Gibson
         }
         const float standing = std::clamp(raised, 0.0f, 1.0f);
         const float half = height * (0.45f - 0.05f * standing);
-        out.shadows.push_back({{x, z}, {half, half}, half, 0.35f + 0.15f * standing, 0.2f + 0.05f * standing, y});
+        out.shadows.push_back({{x, z}, {half, half}, half, (0.35f + 0.15f * standing) / (1 + held * 1.5f), 0.2f + 0.05f * standing + held * 0.3f, y - held});
     }
 }

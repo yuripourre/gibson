@@ -291,6 +291,7 @@ namespace Gibson
             float z = row.z;
             float baseY = row.baseY;
             float yaw = 0;
+            float lift = 0;
             const bool busy = lit && job != nullptr;
             if (place)
             {
@@ -300,9 +301,10 @@ namespace Gibson
                 z = pose.z;
                 baseY = pose.y;
                 yaw = pose.yaw;
+                lift = pose.lift;
             }
             const WorkerPose pose = !lit ? WorkerPose::Away : busy ? WorkerPose::Busy : ready ? WorkerPose::Idle : WorkerPose::NotReady;
-            AddWorkerFigure(out, x, baseY, z, h, WorkerColorsOf(figure.worker, figure.gpu), pose, now, signals, std::max(raised ? raised(figure.uri) : 0.0f, standing && lit ? 1.0f : 0.0f), yaw);
+            AddWorkerFigure(out, x, baseY, z, h, WorkerColorsOf(figure.worker, figure.gpu), pose, now, signals, std::max(raised ? raised(figure.uri) : 0.0f, standing && lit ? 1.0f : 0.0f), yaw, lift);
             // A job's worker, when it is not the default one (a free slot is anyone's).
             if (job != nullptr && figure.worker != DefaultWorkerName)
             {
@@ -343,7 +345,7 @@ namespace Gibson
                                       : figure.gpu                         ? peer.name + " · free GPU slot"
                                                                            : peer.name + " · free slot";
             out.boxes.push_back({{x - h * PickHalf, baseY, z - h * PickHalf}, {x + h * PickHalf, top, z + h * PickHalf},
-                {title, WorkerDetail(peer, worker, job, wallNow), {x, top, z}, 0, figure.uri}});
+                {title, WorkerDetail(peer, worker, job, wallNow), {x, top, z}, 0, figure.uri, {}, figure.uri}});
         }
         DrawQueues(queues, row, lit, signals, out);
         if (figures.size() > shown)

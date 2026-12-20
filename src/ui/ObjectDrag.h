@@ -20,7 +20,7 @@ namespace Gibson
 
         // Whether the press is on an object or island to move (else it orbits).
         bool Begin(int button, double x, double y);
-        bool Holding() const { return m_index >= 0 || !m_island.empty(); }
+        bool Holding() const { return m_index >= 0 || !m_island.empty() || !m_figure.empty(); }
         void Move(double x, double y);
         void End();
         // The release that ends a move must not also count as a click.
@@ -42,10 +42,15 @@ namespace Gibson
         std::string m_runDoor;
         // Another computer's island being moved (empty: a world object, or none).
         std::string m_island;
+        // A walking service or worker held up in the air (empty: none).
+        std::string m_figure;
 
         // The computer whose door is under the pointer, when the held command can run there.
         std::string RunDoorAt(double x, double y) const;
         void ShowRunDoor(const std::string& fingerprint);
+        bool BeginFigure(double x, double y);
+        void MoveFigure(double x, double y);
+        void EndFigure();
         bool BeginIsland(double x, double y);
         void MoveIsland(double x, double y);
         void EndIsland();

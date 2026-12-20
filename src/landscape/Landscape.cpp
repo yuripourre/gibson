@@ -215,6 +215,28 @@ namespace Gibson
         m_dirty = true;
     }
 
+    bool Landscape::GrabFigure(const std::string& id)
+    {
+        if (!m_walkers.Grab(id))
+        {
+            return false;
+        }
+        m_dirty = true;
+        return true;
+    }
+
+    void Landscape::HoldFigure(float x, float z)
+    {
+        m_walkers.HoldAt(x, z);
+        m_dirty = true;
+    }
+
+    void Landscape::DropFigure()
+    {
+        m_walkers.Release();
+        m_dirty = true;
+    }
+
     void Landscape::SetHoveredWorker(const std::string& uri, float now)
     {
         m_peersPart->SetHoveredWorker(uri, now);

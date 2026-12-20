@@ -24,6 +24,8 @@ namespace Gibson
         float x{}, y{}, z{};
         float yaw{};
         bool walking{};
+        // How far it is held above the floor it stands over (picked up, or still falling).
+        float lift{};
     };
 
     // A rectangle of the floor a figure keeps to while it wanders (a worker, its pad); `set` false: anywhere.
@@ -102,6 +104,15 @@ namespace Gibson
         // Whether any figure is away from home (so it must be drawn again to bring it back).
         bool AnyAway() const { return m_away > 0; }
 
+        // Picking a figure up: it rises off the floor and follows (x, z) as if suspended; letting go
+        // drops it, and it falls to the floor there and goes on roaming. Only a figure that is
+        // walking about can be picked up.
+        bool Grab(const std::string& id);
+        void HoldAt(float x, float z);
+        void Release();
+        bool Holding() const { return !m_heldId.empty(); }
+        bool CanGrab(const std::string& id) const;
+
     private:
         struct State
         {
@@ -112,11 +123,22 @@ namespace Gibson
             bool walking{};
             bool away{};
             bool initialized{};
+            // Walking about as of the last pass, so it may be picked up.
+            bool grabbable{};
+            bool held{};
+            bool falling{};
+            float lift{};
+            float fallSpeed{};
+            // The floor it stands over, and where it will land.
+            float surface{};
+            float landX{}, landZ{};
+            float homeX{}, homeZ{};
             uint64_t stamp{};
             FigurePose pose;
         };
 
         void PickTarget(State& state, const FigureBounds& bounds);
+        float GroundAt(const State& state, float x, float z) const;
         float Rand() { return static_cast<float>(m_random()); }
 
         Random m_random;
@@ -127,6 +149,8 @@ namespace Gibson
         float m_dt{};
         bool m_roaming{true};
         bool m_recall{};
+        std::string m_heldId;
+        float m_holdX{}, m_holdZ{};
         uint64_t m_pass{};
         size_t m_mobile{};
         size_t m_away{};

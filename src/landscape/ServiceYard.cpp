@@ -86,6 +86,7 @@ namespace Gibson
             const bool resting = ServiceResting(service);
             float y = 0;
             float yaw = 0;
+            float lift = 0;
             if (place)
             {
                 // A helmet on the floor, or a failed one, stays where it is.
@@ -94,9 +95,10 @@ namespace Gibson
                 z = pose.z;
                 y = pose.y + (pose.walking ? WalkBob(now, FigureHeight) : 0.0f);
                 yaw = pose.yaw;
+                lift = pose.lift;
             }
             AddServiceFigure(out, x, y, z, FigureHeight, ServiceBodyColor(service.name), ServiceLampColor(service.active), gray, resting, dark, service.name,
-                ServiceDetail(service), yaw);
+                ServiceDetail(service), yaw, lift);
         }
         if (extra > 0)
         {

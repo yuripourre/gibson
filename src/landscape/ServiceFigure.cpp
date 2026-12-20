@@ -486,7 +486,7 @@ namespace Gibson
     }
 
     void AddServiceFigure(LandGeometry& out, float x, float y, float z, float height, Vec3 color, Vec3 status, bool gray, bool resting, bool dark,
-        const std::string& name, const std::string& detail, float yaw)
+        const std::string& name, const std::string& detail, float yaw, float lift)
     {
         const ServiceAssets& assets = Assets();
         const ServiceFigureMeshes& meshes = assets.meshes;
@@ -519,7 +519,7 @@ namespace Gibson
             AddModelInstance(out, meshes.lamp, Instance(x, at, z, height, status, 0, yaw));
         }
         const float half = height * PickHalf;
-        out.shadows.push_back({{x, z}, {half, half}, half, 0.35f, 0.2f, y});
+        out.shadows.push_back({{x, z}, {half, half}, half, 0.35f / (1 + lift * 1.5f), 0.2f + lift * 0.3f, y - lift});
         const Vec3 label = gray ? TextColorsFor(dark).muted : PaletteFor(dark).subtext;
         out.labels.push_back({ShortLabel(name), x, z + height * 0.28f + LabelGap, height * LabelHeight, label, 1});
         const float top = at + height * assets.top;
@@ -535,6 +535,6 @@ namespace Gibson
             decal.axisV = {-s, 0, -c};
             out.icons.push_back(decal);
         }
-        out.boxes.push_back({{x - half, y, z - half}, {x + half, top, z + half}, {name, detail, {x, top, z}}});
+        out.boxes.push_back({{x - half, y, z - half}, {x + half, top, z + half}, {name, detail, {x, top, z}, 0, {}, {}, name}});
     }
 }

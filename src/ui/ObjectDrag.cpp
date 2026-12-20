@@ -40,6 +40,12 @@ namespace Gibson
             return (worldObject || padEntry) && LayoutItemFor(app.scene.GetLayout(), index) != nullptr;
         }
 
+        bool DraggableFigureAt(AppContext& app, const Ray& ray)
+        {
+            const auto pick = app.landscape.Pick(ray);
+            return pick && !pick->figure.empty() && app.landscape.CanGrabFigure(pick->figure);
+        }
+
         bool DraggableIslandAt(AppContext& app, const Ray& ray)
         {
             if (app.sharing == nullptr || !app.scene.PickFloor(ray))
@@ -70,7 +76,7 @@ namespace Gibson
             return;
         }
         const Ray ray = m_app.frames->RayAt(x, y);
-        m_app.window->SetCursor(DraggableEntryAt(m_app, ray) || DraggableIslandAt(m_app, ray) ? GrabCursor : std::string{});
+        m_app.window->SetCursor(DraggableEntryAt(m_app, ray) || DraggableFigureAt(m_app, ray) || DraggableIslandAt(m_app, ray) ? GrabCursor : std::string{});
     }
 
     void ObjectDrag::ClearCursor() const
@@ -115,6 +121,63 @@ namespace Gibson
         const std::string hint = fingerprint.empty() ? std::string() : "Run on " + m_app.sharing->PeerName(fingerprint);
         m_app.landscape.SetDrop(fingerprint, !fingerprint.empty(), hint);
         m_app.frames->Ambient();
+    }
+
+    bool ObjectDrag::BeginFigure(double x, double y)
+    {
+        const Ray ray = m_app.frames->RayAt(x, y);
+        const auto pick = m_app.landscape.Pick(ray);
+        if (!pick || pick->figure.empty() || !m_app.scene.PickFloor(ray) || !m_app.landscape.GrabFigure(pick->figure))
+        {
+            return false;
+        }
+        m_figure = pick->figure;
+        m_startX = m_lastX = x;
+        m_startY = m_lastY = y;
+        m_app.window->SetCursor(GrabbingCursor);
+        return true;
+    }
+
+    void ObjectDrag::MoveFigure(double x, double y)
+    {
+        if (!m_moved && std::hypot(x - m_startX, y - m_startY) < MoveThreshold)
+        {
+            return;
+        }
+        const auto floor = m_app.scene.PickFloor(m_app.frames->RayAt(x, y));
+        if (!floor)
+        {
+            return;
+        }
+        if (!m_moved)
+        {
+            m_app.highlights->CancelCard();
+        }
+        m_moved = true;
+        m_lastX = x;
+        m_lastY = y;
+        m_app.landscape.HoldFigure(floor->x, floor->z);
+        m_app.frames->Invalidate();
+    }
+
+    void ObjectDrag::EndFigure()
+    {
+        // Let go: it falls to the floor. A press that never moved stays a click.
+        m_app.landscape.DropFigure();
+        m_app.frames->Invalidate();
+        m_figure.clear();
+        if (m_moved)
+        {
+            g_idle_add_once([](gpointer data) {
+                auto* self = static_cast<ObjectDrag*>(data);
+                self->m_moved = false;
+                self->UpdateCursor(self->m_lastX, self->m_lastY);
+            }, this);
+        }
+        else
+        {
+            UpdateCursor(m_lastX, m_lastY);
+        }
     }
 
     bool ObjectDrag::BeginIsland(double x, double y)
@@ -217,6 +280,7 @@ namespace Gibson
         m_padDrag = false;
         m_runDoor.clear();
         m_island.clear();
+        m_figure.clear();
         if (button != 1 || m_app.navigator->Busy() || m_app.camera.Walking())
         {
             return false;
@@ -250,11 +314,16 @@ namespace Gibson
                 }
             }
         }
-        return BeginIsland(x, y);
+        return BeginFigure(x, y) || BeginIsland(x, y);
     }
 
     void ObjectDrag::Move(double x, double y)
     {
+        if (!m_figure.empty())
+        {
+            MoveFigure(x, y);
+            return;
+        }
         if (!m_island.empty())
         {
             MoveIsland(x, y);
@@ -290,6 +359,11 @@ namespace Gibson
 
     void ObjectDrag::End()
     {
+        if (!m_figure.empty())
+        {
+            EndFigure();
+            return;
+        }
         if (!m_island.empty())
         {
             EndIsland();

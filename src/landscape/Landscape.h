@@ -96,6 +96,11 @@ namespace Gibson
         bool BeginIslandDrag(const std::string& fingerprint);
         void MoveIslandDrag(float x, float z);
         void EndIslandDrag();
+        // Picking a walking service or worker figure up (it hangs in the air, following (x, z)) and dropping it (it falls).
+        bool GrabFigure(const std::string& id);
+        void HoldFigure(float x, float z);
+        void DropFigure();
+        bool CanGrabFigure(const std::string& id) const { return m_walkers.CanGrab(id); }
         // The pointer is over this worker figure (gibson-worker:// uri), or none: it comes out of its hat.
         void SetHoveredWorker(const std::string& uri, float now);
         // Services and workers wander the scene, or all stand at home.
