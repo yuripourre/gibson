@@ -142,13 +142,23 @@ namespace Gibson
         return unit + tail;
     }
 
+    std::string SystemdRunPath()
+    {
+        static const std::string path = [] {
+            g_autofree char* found = g_find_program_in_path("systemd-run");
+            return std::string(found != nullptr ? found : "/usr/bin/systemd-run");
+        }();
+        return path;
+    }
+
     std::vector<std::string> ScopedArgv(const std::vector<std::string>& argv, const std::string& unit, const GenJobScope& scope)
     {
         if (!scope.use)
         {
             return argv;
         }
-        std::vector<std::string> scoped{"systemd-run", "--user", "--scope", "--quiet", "--collect", "--unit=" + unit,
+        // By its full path: a detached job is started with execv, which does not search PATH.
+        std::vector<std::string> scoped{SystemdRunPath(), "--user", "--scope", "--quiet", "--collect", "--unit=" + unit,
             "--property=OOMPolicy=continue"};
         if (scope.memoryMax > 0)
         {

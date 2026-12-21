@@ -93,7 +93,11 @@ namespace Gibson
         EXPECT_EQ(unit.size(), 27u);
         EXPECT_NE(JobScopeUnit("attached-2"), JobScopeUnit("attached-2"));
         const std::vector<std::string> scoped = ScopedArgv(argv, "gibson-job-ab", GenJobScope{true, 4 * Gib});
-        const std::vector<std::string> want{"systemd-run", "--user", "--scope", "--quiet", "--collect", "--unit=gibson-job-ab",
+        // By its full path: a detached job is started with execv, which does not search PATH.
+        ASSERT_FALSE(scoped.empty());
+        EXPECT_TRUE(g_path_is_absolute(scoped[0].c_str())) << scoped[0];
+        EXPECT_EQ(scoped[0], SystemdRunPath());
+        const std::vector<std::string> want{SystemdRunPath(), "--user", "--scope", "--quiet", "--collect", "--unit=gibson-job-ab",
             "--property=OOMPolicy=continue", "--property=MemoryMax=4294967296", "--property=MemorySwapMax=1073741824", "--", "/bin/sh",
             "-c", "true"};
         EXPECT_EQ(scoped, want);
@@ -169,6 +173,34 @@ namespace Gibson
         ASSERT_TRUE(g_file_get_contents((folder.Path() + "/status").c_str(), &code, nullptr, nullptr));
         EXPECT_STREQ(g_strstrip(code), "5");
         EXPECT_FALSE(g_file_test((folder.Path() + "/oom").c_str(), G_FILE_TEST_EXISTS));
+    }
+
+    // A detached job as GenJobs starts it: its supervisor in a scope, by execv (no PATH search).
+    TEST(JobScope, ADetachedJobsSupervisorStartsInItsScope)
+    {
+        if (!UserScopesWork())
+        {
+            GTEST_SKIP() << "no systemd user manager makes scopes here";
+        }
+        TestSupport::TempDir folder;
+        const std::vector<std::string> argv = ScopedArgv(GenSupervisorArgv(60, "/bin/sh", "sed -n 's/^0:://p' /proc/self/cgroup >&3; exit 4"),
+            JobScopeUnit("test"), GenJobScope{true, 512 * Mib});
+        std::vector<const char*> args;
+        for (const std::string& arg : argv)
+        {
+            args.push_back(arg.c_str());
+        }
+        args.push_back(nullptr);
+        int status = -1;
+        // No G_SPAWN_SEARCH_PATH: execv, as SpawnDetached runs it.
+        ASSERT_TRUE(g_spawn_sync(folder.Path().c_str(), const_cast<char**>(args.data()), nullptr, G_SPAWN_DEFAULT, nullptr, nullptr, nullptr,
+            nullptr, &status, nullptr));
+        g_autofree char* code = nullptr;
+        ASSERT_TRUE(g_file_get_contents((folder.Path() + "/status").c_str(), &code, nullptr, nullptr)) << "the supervisor never ran";
+        EXPECT_STREQ(g_strstrip(code), "4");
+        g_autofree char* log = nullptr;
+        ASSERT_TRUE(g_file_get_contents((folder.Path() + "/log").c_str(), &log, nullptr, nullptr));
+        EXPECT_NE(std::string(log).find("/gibson-job-test-"), std::string::npos) << log;
     }
 
     // A real scope with a 64 MiB cap and a worker that wants far more: it is

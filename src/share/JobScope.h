@@ -48,6 +48,9 @@ namespace Gibson
     // with a line on stderr).
     GenJobScope MakeJobScope(bool wanted, std::string_view setting);
 
+    // Where systemd-run is (found on PATH once; /usr/bin/systemd-run when it is not).
+    std::string SystemdRunPath();
+
     // Whether systemd-run can make a user scope with those properties here
     // (asked once, then remembered).
     bool UserScopesWork();
