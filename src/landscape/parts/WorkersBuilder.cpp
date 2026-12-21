@@ -55,7 +55,8 @@ namespace Gibson
         {
             std::erase_if(running, [](const PeerGenJob* job) { return job->worker != UpdateWorkerName; });
         }
-        if (peer.workers.empty() && running.empty())
+        const bool sending = peer.transfer.running;
+        if (peer.workers.empty() && running.empty() && !sending)
         {
             return figures;
         }
@@ -69,6 +70,15 @@ namespace Gibson
             const std::string name = peer.self && !job->key.empty() ? job->key : "job" + std::to_string(++other);
             figure.uri = MakeWorkerUri(peer.fingerprint, figure.worker, name);
             figure.gpu = job->gpu;
+            figures.push_back(std::move(figure));
+        }
+        if (sending)
+        {
+            // A file on its way is a job too: a figure at work with its bar, on the island's own menu.
+            PadFigure figure;
+            figure.job = &peer.transfer;
+            figure.worker = TransferWorkerName;
+            figure.uri = std::string(ShareScheme) + peer.fingerprint;
             figures.push_back(std::move(figure));
         }
         if (peer.workers.empty())
@@ -104,7 +114,11 @@ namespace Gibson
     {
         if (!peer.workers.empty())
         {
-            return peer.gen.running;
+            return peer.gen.running || peer.transfer.running;
+        }
+        if (peer.transfer.running)
+        {
+            return true;
         }
         const auto jobs = RunningGenJobs(peer);
         return std::any_of(jobs.begin(), jobs.end(), [](const PeerGenJob* job) { return job->worker == UpdateWorkerName; });
@@ -120,6 +134,12 @@ namespace Gibson
             return Core;
         }
         return gpu ? Gpu : Task;
+    }
+
+    Vec3 FileBrickColor()
+    {
+        constexpr Vec3 File = Hex(0x34d3e6);
+        return File;
     }
 
     namespace
@@ -149,12 +169,30 @@ namespace Gibson
     {
         const std::vector<PadFigure> figures = PadFigures(peer);
         const size_t shown = std::min(figures.size(), MaxWorkerFigures);
-        if (shown == 0 || (peer.gen.line.empty() && peer.gen.queued <= 0))
+        const bool jobsWaiting = shown > 0 && (!peer.gen.line.empty() || peer.gen.queued > 0);
+        const bool filesWaiting = peer.queued > 0;
+        if (!jobsWaiting && !filesWaiting)
         {
             return {};
         }
         WorkerQueue pile;
-        pile.uri = figures.front().uri;
+        // A computer with no figure has its door's menu on the pile.
+        pile.uri = shown > 0 ? figures.front().uri : std::string(ShareScheme) + peer.fingerprint;
+        const auto addFiles = [&] {
+            // The drops behind the one moving, in the order they go: the names it has, then as many nameless ones as are left.
+            for (int i = 0; i < peer.queued; ++i)
+            {
+                QueueBrick brick;
+                brick.file = true;
+                brick.label = static_cast<size_t>(i) < peer.waiting.size() ? peer.waiting[static_cast<size_t>(i)] : std::string("A file drop");
+                pile.jobs.push_back(std::move(brick));
+            }
+        };
+        if (!jobsWaiting)
+        {
+            addFiles();
+            return {std::move(pile)};
+        }
         for (size_t i = 0; i < shown; ++i)
         {
             const PadFigure& figure = figures[i];
@@ -171,6 +209,7 @@ namespace Gibson
         if (peer.gen.line.empty())
         {
             pile.extra = peer.gen.queued;
+            addFiles();
             return {std::move(pile)};
         }
         for (const PeerQueuedJob& job : peer.gen.line)
@@ -183,6 +222,7 @@ namespace Gibson
             pile.jobs.push_back(std::move(brick));
         }
         pile.extra = std::max(0, peer.gen.queued - static_cast<int>(peer.gen.line.size()));
+        addFiles();
         return HasBricks(pile) ? std::vector<WorkerQueue>{std::move(pile)} : std::vector<WorkerQueue>{};
     }
 
@@ -198,6 +238,10 @@ namespace Gibson
 
         std::string JobTitle(const QueueBrick& job)
         {
+            if (job.file)
+            {
+                return job.label;
+            }
             if (!job.label.empty())
             {
                 return job.label;
@@ -216,6 +260,10 @@ namespace Gibson
                 {
                     title += " · running";
                 }
+                else if (job.file)
+                {
+                    title += " · waiting to send";
+                }
                 text += (text.empty() ? std::string() : "\n") + title;
             }
             return text + "\nRight-click for more";
@@ -226,14 +274,23 @@ namespace Gibson
             std::vector<Vec3> colors;
             for (const QueueBrick& job : pile.jobs)
             {
-                if (!job.running)
+                if (!job.running && !job.file)
                 {
                     colors.push_back(QueueBrickColor(job.gpu, job.core));
                 }
             }
-            if (colors.empty() && pile.extra > 0)
+            // Jobs with no title yet come before the files, in the plain job color.
+            for (int i = 0; i < pile.extra && colors.size() < MaxQueueBricks; ++i)
             {
-                colors.assign(static_cast<size_t>(std::min(pile.extra, static_cast<int>(MaxQueueBricks))), QueueBrickColor(false, false));
+                colors.push_back(QueueBrickColor(false, false));
+            }
+            // The file drops stand on the same pile in a color of their own.
+            for (const QueueBrick& job : pile.jobs)
+            {
+                if (job.file)
+                {
+                    colors.push_back(FileBrickColor());
+                }
             }
             if (colors.size() > MaxQueueBricks)
             {

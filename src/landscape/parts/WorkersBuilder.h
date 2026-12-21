@@ -86,6 +86,8 @@ namespace Gibson
         bool gpu{};
         bool core{};
         bool running{};
+        // A file drop waiting to be sent to that computer, not a job.
+        bool file{};
     };
 
     // The one pile on a pad. `jobs` lists what is running first, then what is
@@ -98,7 +100,11 @@ namespace Gibson
         int extra{};
     };
 
-    // The pad's queue, when anything is waiting. One pile, or none.
+    // The color of the brick of a file drop waiting to be sent.
+    Vec3 FileBrickColor();
+
+    // The pad's queue, when anything is waiting: its jobs, then the file drops
+    // waiting to be sent to it, in bricks of their own color. One pile, or none.
     std::vector<WorkerQueue> WorkerQueues(const PeerView& peer);
 
     // `figure` tells a computer's figures apart: a job's key on this computer,

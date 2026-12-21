@@ -210,8 +210,8 @@ namespace Gibson
         {
             const float heatFill = hot ? HeatOf(peer.celsius) : 0.0f;
             const Vec3 at{x + (scale.memoryX + scale.diskX) / 2, scale.padHeight, z + scale.tankZ};
-            const float ThermoWidth = scale.tankWidth, ThermoHeight = scale.tankHeight, ThermoDepth = scale.tankDepth;
-            BuildTank(at, ThermoWidth, ThermoHeight, ThermoDepth, scale.tankInset, heatFill, signals.stone, hot ? LoadColor(signals, heatFill) : signals.stone, out);
+            const float ThermoWidth = scale.tankWidth / 3, ThermoHeight = scale.tankHeight, ThermoDepth = scale.tankDepth;
+            BuildTank(at, ThermoWidth, ThermoHeight, ThermoDepth, scale.tankInset / 3, heatFill, signals.stone, hot ? LoadColor(signals, heatFill) : signals.stone, out);
             if (hot && heatFill >= ThermoDanger)
             {
                 const float pulse = UpdatePulse(roam.now);

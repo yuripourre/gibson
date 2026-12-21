@@ -4,6 +4,7 @@
 #include "parts/PeerSlots.h"
 #include "parts/PeerText.h"
 #include "parts/PeersPart.h"
+#include "parts/WorkersBuilder.h"
 #include "Obelisk.h"
 #include "River.h"
 #include "ServiceModel.h"
@@ -118,7 +119,7 @@ namespace Gibson
         EXPECT_FLOAT_EQ(at->z, bob.islandZ);
     }
 
-    TEST(PeersPart, TheStateStripLiesFlushAlongTheFrontEdge)
+    TEST(PeersPart, TheFrontEdgeHasNoPlateOrDoor)
     {
         PeersPart part;
         part.Set({Peer("b", "Bob", PeerState::Online, true)});
@@ -127,14 +128,17 @@ namespace Gibson
         part.Build(context, out);
         const Vec3 island = IslandCenter(context.district, 0, PeerSlots::MaxDoors);
         const float top = IslandScale().padHeight;
-        // The strip: the first block, centered on the pad and most of its width (there is no door).
-        const BlockInstance& strip = out.blocks[0];
-        EXPECT_FLOAT_EQ(strip.position[0], island.x);
-        EXPECT_FLOAT_EQ(strip.position[1], top);
-        EXPECT_GT(strip.scale[0], IslandScale().padWidth - 1.5f);
-        EXPECT_LT(strip.scale[1], 0.2f);
-        // Flush with the edge, not beyond it.
-        EXPECT_NEAR(strip.position[2] + strip.scale[2] / 2, IslandFrontEdge(island), 1e-4f);
+        // The first block is the pad itself, and nothing else lies along its front edge.
+        const BlockInstance& pad = out.blocks[0];
+        EXPECT_FLOAT_EQ(pad.position[0], island.x);
+        EXPECT_FLOAT_EQ(pad.scale[0], IslandScale().padWidth);
+        (void)top;
+        for (const BlockInstance& block : out.blocks)
+        {
+            const bool alongEdge = std::fabs(block.position[2] + block.scale[2] / 2 - IslandFrontEdge(island)) < 0.02f && block.scale[0] > IslandScale().padWidth - 1.5f &&
+                block.scale[0] < IslandScale().padWidth - 0.1f;
+            EXPECT_FALSE(alongEdge);
+        }
     }
 
     TEST(PeersPart, AnIslandsRimShinesAroundItsDeck)
@@ -214,7 +218,7 @@ namespace Gibson
         other.Set({on});
         Boxes(other, onOut);
 
-        // The state strip, the first block, is stone while it is off and lit while it is online.
+        // The pad, the first block, is stone while it is off and lit while it is online.
         ASSERT_FALSE(offOut.blocks.empty());
         ASSERT_FALSE(onOut.blocks.empty());
         EXPECT_NE(std::memcmp(&offOut.blocks[0], &onOut.blocks[0], sizeof(offOut.blocks[0])), 0);
@@ -253,7 +257,9 @@ namespace Gibson
         EXPECT_TRUE(has(going, "Sending Gibson…"));
         EXPECT_FALSE(has(still, "Sending Gibson…"));
         EXPECT_TRUE(has(labelsOf(building), "Updating Gibson…"));
-        ASSERT_EQ(still.blocks.size(), going.blocks.size() - 1);
+        // The pad's own rim carries it (the first block); no bar is added.
+        ASSERT_EQ(still.blocks.size(), going.blocks.size());
+        EXPECT_NE(std::memcmp(&still.blocks[0], &going.blocks[0], sizeof(still.blocks[0])), 0);
     }
 
     TEST(PeersPart, TheUpdateGlowBreathesBetweenAThirdAndFull)
@@ -658,7 +664,43 @@ namespace Gibson
         idle.Set({quiet});
         LandGeometry quietOut;
         Boxes(idle, quietOut);
-        EXPECT_LT(quietOut.blocks.size(), out.blocks.size());
+        // The waiting drops are bricks in a pile, in a color of their own; none when nothing waits.
+        const auto bricks = [](const LandGeometry& geometry) {
+            int count = 0;
+            for (const BlockInstance& block : geometry.blocks)
+            {
+                count += block.scale[1] == QueueBrickHeight && block.color[0] == FileBrickColor().x && block.color[1] == FileBrickColor().y ? 1 : 0;
+            }
+            return count;
+        };
+        EXPECT_EQ(bricks(out), 5);
+        EXPECT_EQ(bricks(quietOut), 0);
+        const auto pile = std::find_if(out.boxes.begin(), out.boxes.end(), [](const LandBox& box) { return box.pick.title == "Queue"; });
+        ASSERT_NE(pile, out.boxes.end());
+        EXPECT_NE(pile->pick.detail.find("a.txt · waiting to send"), std::string::npos) << pile->pick.detail;
+        // A computer with no worker figure has the pile on its island's own menu.
+        EXPECT_EQ(pile->pick.uri, ShareScheme + peer.fingerprint);
+    }
+
+    TEST(PeersPart, AFileOnItsWayIsAWorkerAtWorkWithItsBar)
+    {
+        PeerView peer = Peer("b", "Bob", PeerState::Online, true);
+        peer.progress = 0.4f;
+        peer.transfer.running = true;
+        peer.transfer.label = "Sending photo.jpg";
+        peer.transfer.progress = 0.4f;
+        peer.transfer.worker = TransferWorkerName;
+        const std::vector<PadFigure> figures = PadFigures(peer);
+        ASSERT_EQ(figures.size(), 1u);
+        EXPECT_EQ(figures[0].worker, TransferWorkerName);
+        EXPECT_EQ(figures[0].uri, ShareScheme + peer.fingerprint);
+        EXPECT_TRUE(AnyWorkerBusy(peer));
+        PeersPart part;
+        part.Set({peer});
+        LandGeometry out;
+        Boxes(part, out);
+        EXPECT_NE(std::find_if(out.labels.begin(), out.labels.end(), [](const LandLabel& l) { return l.text == "40%"; }), out.labels.end());
+        EXPECT_NE(std::find_if(out.boxes.begin(), out.boxes.end(), [](const LandBox& box) { return box.pick.title == "Sending photo.jpg"; }), out.boxes.end());
     }
 
     TEST(PeersPart, AJobThereShowsOnTheDoorAndInTheHoverCard)
@@ -679,8 +721,8 @@ namespace Gibson
         LandGeometry out;
         Boxes(part, out);
         EXPECT_NE(std::find_if(out.labels.begin(), out.labels.end(), [](const LandLabel& l) { return l.text == "Generating 25% · lifter-v3"; }), out.labels.end());
-        // Its progress bar.
-        EXPECT_EQ(out.blocks.size(), plainOut.blocks.size() + 1);
+        // No bar on the pad: the worker figure shows the job's progress.
+        EXPECT_EQ(out.blocks.size(), plainOut.blocks.size());
         const std::string detail = out.boxes[0].pick.detail;
         EXPECT_NE(detail.find("Generating 25% · lifter-v3 · running 10m, about 30m left"), std::string::npos) << detail;
         EXPECT_NE(detail.find("\nstep 15000/60000"), std::string::npos) << detail;
@@ -708,7 +750,7 @@ namespace Gibson
         Boxes(several, severalOut);
         EXPECT_NE(std::find_if(severalOut.labels.begin(), severalOut.labels.end(), [](const LandLabel& l) { return l.text == "Generating 2 jobs"; }),
             severalOut.labels.end());
-        EXPECT_EQ(severalOut.blocks.size(), plainOut.blocks.size() + 1);
+        EXPECT_EQ(severalOut.blocks.size(), plainOut.blocks.size());
         EXPECT_NE(severalOut.boxes[0].pick.detail.find("Generating 2 jobs\n  lifter-v3 25% · running 10m, about 30m left\n    step 15000/60000\n  render 75% · running 1m"),
             std::string::npos) << severalOut.boxes[0].pick.detail;
         EXPECT_FLOAT_EQ(GeneratingProgress(peer), 0.5f);

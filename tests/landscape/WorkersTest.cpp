@@ -295,8 +295,8 @@ namespace Gibson
         EXPECT_EQ(Count(busy, WorkerFigure().body), 1u);
         EXPECT_EQ(Count(busy, WorkerFigure().boots), 1u);
         EXPECT_TRUE(HasLabel(busy, "42%"));
-        // The empty bar and the part done (plus the door's own bar).
-        EXPECT_EQ(busy.blocks.size(), idle.blocks.size() + 3);
+        // The empty bar and the part done.
+        EXPECT_EQ(busy.blocks.size(), idle.blocks.size() + 2);
         const LandBox* job = BoxFor(busy, "gibson-worker://b/run/job1");
         ASSERT_TRUE(job);
         EXPECT_EQ(job->pick.title, "lifter-v3");

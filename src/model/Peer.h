@@ -106,6 +106,8 @@ namespace Gibson
 
     // The worker name of the update a computer is installing (shown as a blue figure at work).
     inline constexpr const char* UpdateWorkerName = "update";
+    // The worker that carries a file transfer, shown as a figure at work like a job.
+    inline constexpr const char* TransferWorkerName = "send";
     // The key of the local job that shows an update on its way to a computer, followed by its fingerprint.
     inline constexpr const char* UpdateSendKeyPrefix = "update-send-";
 
@@ -242,6 +244,9 @@ namespace Gibson
         // It will open a picture or a video fullscreen (SHOW). False for an older
         // Gibson, or one with no display, or with remote commands off.
         bool show{};
+        // The files moving to or from it now, as a job: running while `progress` is 0..1, with the
+        // file's name for its label (never one of its `gen` jobs, so it takes no job slot).
+        PeerGenJob transfer;
         // This computer is sending it a new Gibson right now.
         bool updateSending{};
         // Where its island stands (false: the default place in the row).

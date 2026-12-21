@@ -269,6 +269,13 @@ namespace Gibson
             if (progress != m_progress.end())
             {
                 view.progress = progress->second.fraction;
+                if (progress->second.fraction >= 0)
+                {
+                    view.transfer.running = true;
+                    view.transfer.label = progress->second.current.empty() ? std::string("Sending files") : "Sending " + progress->second.current;
+                    view.transfer.progress = progress->second.fraction;
+                    view.transfer.worker = TransferWorkerName;
+                }
                 view.progressNote = progress->second.current;
                 view.filesDone = progress->second.filesDone;
                 view.filesTotal = progress->second.filesTotal;

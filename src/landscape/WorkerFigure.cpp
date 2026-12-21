@@ -53,6 +53,8 @@ namespace Gibson
         constexpr Vec3 DefaultCross = Hex(0x1e9e4a);
         // The update being installed: a clear red, apart from the pink among the others (not left to the name's hash).
         constexpr Vec3 UpdateHat = Hex(0xe5322d);
+        // The same color as the bricks of the file drops waiting behind it (FileBrickColor).
+        constexpr Vec3 TransferHat = Hex(0x34d3e6);
         // A job on the GPU, or a free GPU slot, of any worker: violet, kept out of
         // the hues below so it always means the GPU (orange is hot, everywhere).
         constexpr Vec3 GpuHat = Hex(0xa86bff);
@@ -257,6 +259,10 @@ namespace Gibson
         if (worker == UpdateWorkerName)
         {
             return {UpdateHat, DarkCross};
+        }
+        if (worker == TransferWorkerName)
+        {
+            return {TransferHat, DarkCross};
         }
         if (gpu)
         {
