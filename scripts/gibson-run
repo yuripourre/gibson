@@ -37,6 +37,11 @@ Options:
                       --wait (Ctrl+C only stops following; the job goes on, `--attach ID` picks it up again)
   --attach ID         follow a detached job's log until it ends, then fetch its files into --out (Ctrl+C only
                       stops following; the job goes on)
+  --failover          with --wait: when that computer stays out of reach for all of --reattach-for, start the job
+                      again on another computer (as --peer auto chooses one, leaving the lost one out), up to 3
+                      times; the one left behind is cancelled and removed there by the next gibson-run once it
+                      answers again. On by default with --peer auto
+  --no-failover       never start it again elsewhere (a job that must not run twice: it also says so in its spec)
   --reattach-for S    with --wait or --attach: when the connection to that computer is lost (it, or its Gibson,
                       went away; the job goes on there), try again for up to S seconds out of reach (default 900;
                       0: give up at once)
@@ -154,14 +159,21 @@ REATTACH_FOR = 15 * 60
 RETRY_FIRST = float(os.environ.get("GIBSON_RUN_RETRY_SECONDS", "5"))
 RETRY_MOST = 60.0
 ENDED = ("done", "failed", "cancelled")
+# attach(): that computer stayed out of reach for the whole window (the job may still run there).
+OUT_OF_REACH = -1
+# How many times --wait starts a job again elsewhere after its computer was lost.
+MAX_MOVES = 3
+# A job left behind on a computer that was lost is cancelled and removed there once it answers again; one not
+# reached in this long is forgotten.
+ORPHAN_DAYS = 7
 
 
-def job_row(peer: str, job: str) -> tuple[str, dict | None]:
+def job_row(peer: str, job: str, timeout: float = 60) -> tuple[str, dict | None]:
     """Where a detached job stands there: ("listed", its row of `gibson-gen jobs --json`), ("gone", None) when that
     computer answers without it, or ("unreachable", None)."""
     try:
         done = subprocess.run([gen_command(), "jobs", "--peer", peer, "--json"], stdin=subprocess.DEVNULL,
-                              capture_output=True, text=True, timeout=60)
+                              capture_output=True, text=True, timeout=timeout)
         jobs = json.loads(done.stdout).get("jobs", []) if done.returncode == 0 else None
     except (OSError, subprocess.TimeoutExpired, ValueError, AttributeError):
         jobs = None
@@ -204,13 +216,82 @@ def attach(peer: str, job: str, out_dir: Path, timings: Timings, reattach_for: f
             if now - unreachable_since >= reattach_for:
                 print(f"gibson-run: {peer} out of reach for {round(now - unreachable_since)} s; job {job} may still run there "
                       f"(`gibson-run --peer {peer} --attach {job}` picks it up again)", file=sys.stderr)
-                return 70
+                timings.timed("follow", since)
+                return OUT_OF_REACH
         print(f"gibson-run: lost {peer} while following job {job} (it goes on there); trying again in {pause:g} s", file=sys.stderr)
         time.sleep(pause)
         pause = min(RETRY_MOST, pause * 2)
     timings.timed("follow", since)
     # It ended, however it went: what it left comes back. Its times there first: fetching removes it.
     return fetch(peer, job, out_dir, timings)
+
+
+def orphans_dir() -> Path:
+    cache = os.environ.get("XDG_CACHE_HOME") or str(Path.home() / ".cache")
+    return Path(cache) / "gibson" / "run" / "orphans"
+
+
+def leave_behind(peer: str, job: str, label: str, moved_to: str | None = None) -> None:
+    """Notes a job started again elsewhere: the next gibson-run cancels and removes it there once it answers."""
+    folder = orphans_dir()
+    folder.mkdir(parents=True, exist_ok=True)
+    note = {"peer": peer, "job": job, "label": label, "left": time.time(), "cancelled": False}
+    (folder / f"{job}.json").write_text(json.dumps(note))
+
+
+def sweep_orphans() -> None:
+    """Jobs left behind on computers that were lost (leave_behind): each one listed there again is cancelled, and
+    removed once it has ended; one no longer there is forgotten, as is one out of reach for ORPHAN_DAYS. Quiet unless
+    it does something."""
+    folder = orphans_dir()
+    for path in sorted(folder.glob("*.json")) if folder.is_dir() else []:
+        try:
+            note = json.loads(path.read_text())
+            peer, job = note["peer"], note["job"]
+        except (OSError, ValueError, KeyError, TypeError):
+            path.unlink(missing_ok=True)
+            continue
+        if time.time() - float(note.get("left", 0)) > ORPHAN_DAYS * 86400:
+            path.unlink(missing_ok=True)
+            continue
+        where, row = job_row(peer, job, timeout=20)
+        if where == "unreachable":
+            continue
+        if where == "gone":
+            path.unlink(missing_ok=True)
+            continue
+        if row.get("state") in ENDED:
+            done = call([gen_command(), "remove", "--peer", peer, job], stdin=subprocess.DEVNULL, capture_output=True, text=True)
+            if done is not None and done.returncode == 0:
+                print(f"gibson-run: removed job {job} left behind on {peer} (it ran again elsewhere)", file=sys.stderr)
+                path.unlink(missing_ok=True)
+        elif not note.get("cancelled"):
+            done = call([gen_command(), "cancel", "--peer", peer, job], stdin=subprocess.DEVNULL, capture_output=True, text=True)
+            if done is not None and done.returncode == 0:
+                print(f"gibson-run: cancelled job {job} left behind on {peer} (it ran again elsewhere)", file=sys.stderr)
+                path.write_text(json.dumps({**note, "cancelled": True}))
+
+
+def start_job(peer: str, spec_path: Path, label: str, inputs: list[str], avoid: list[str]) -> tuple[int, str, str]:
+    """`gibson-gen start`: (0, the computer it went to, its id), or (exit code, peer, "")."""
+    args = [gen_command(), "start", "--peer", peer, "--spec", str(spec_path), "--label", label]
+    for path in inputs:
+        args += ["--input", path]
+    for name in avoid:
+        args += ["--avoid", name]
+    # gibson-gen prints the id on stdout, and where the job went on stderr.
+    done = call(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    if done is None:
+        return 70, peer, ""
+    sys.stderr.write(done.stderr)
+    if peer == "auto":
+        # Where --peer auto sent it, for following it later: the last computer it tried.
+        chosen = re.findall(r"^gibson-gen: auto: (.+) \(", done.stderr, re.MULTILINE)
+        peer = chosen[-1] if chosen else peer
+    job = done.stdout.strip()
+    if done.returncode != 0 or not job:
+        return done.returncode or 70, peer, ""
+    return 0, peer, job
 
 
 def run_attached(args: list[str], timings: Timings) -> int | None:
@@ -351,6 +432,7 @@ def main(argv: list[str]) -> int:
     detach = wait = show_timings = False
     attach_id = fetch_id = None
     reattach_for = REATTACH_FOR
+    failover: bool | None = None
     i = 0
     while i < len(argv):
         arg = argv[i]
@@ -362,6 +444,12 @@ def main(argv: list[str]) -> int:
             return 0
         if arg == "--timings":
             show_timings = True
+            i += 1
+            continue
+        if arg in ("--failover", "--no-failover"):
+            if failover is not None and failover != (arg == "--failover"):
+                return fail("--failover and --no-failover: one of them")
+            failover = arg == "--failover"
             i += 1
             continue
         if arg in ("--detach", "--wait"):
@@ -419,6 +507,10 @@ def main(argv: list[str]) -> int:
             return fail(f"unknown option {arg} (--help)")
     if not peer:
         return fail("--peer is required (gibson-gen peers lists them)")
+    if failover is not None and not wait:
+        return fail("--failover and --no-failover go with --wait")
+    # Jobs earlier runs started again elsewhere: cancelled and removed where they were left, once that computer answers.
+    sweep_orphans()
     existing = attach_id or fetch_id
     if existing:
         job_options = command is not None or script is not None or inputs or env or state or label or needs or required
@@ -430,7 +522,7 @@ def main(argv: list[str]) -> int:
         timings = Timings("attach" if attach_id else "fetch", peer)
         timings.job = existing
         code = attach(peer, existing, out_dir, timings, reattach_for) if attach_id else fetch(peer, existing, out_dir, timings)
-        return finish(code, out_dir, timings, show_timings)
+        return finish(70 if code == OUT_OF_REACH else code, out_dir, timings, show_timings)
     if detach and wait:
         return fail("--detach returns at once and --wait follows the job to its end: one of them")
     if detach and out:
@@ -450,6 +542,9 @@ def main(argv: list[str]) -> int:
     if required:
         # Gibson refuses the job where one is not offered; gibson-gen reads it to pick and check the computer.
         spec["requires"] = sorted(required)
+    if failover is False:
+        # It must not run twice: nothing starts it again elsewhere.
+        spec["idempotent"] = False
     slug = re.sub(r"[^A-Za-z0-9._-]+", "-", label).strip("-")[:40] or "job"
     out_dir = Path(out or Path("gibson-out") / f"{slug}-{time.strftime('%Y%m%d-%H%M%S')}")
     with tempfile.TemporaryDirectory(prefix="gibson-run-") as tmp:
@@ -457,27 +552,32 @@ def main(argv: list[str]) -> int:
         spec_path.write_text(json.dumps(spec, indent=2))
         if detach or wait:
             timings = Timings("wait" if wait else "detach", peer)
-            args = [gen_command(), "start", "--peer", peer, "--spec", str(spec_path), "--label", label]
-            for path in inputs:
-                args += ["--input", path]
-            # gibson-gen prints the id on stdout, and where the job went on stderr.
-            done = call(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-            if done is None:
-                return 70
+            # --wait moves a job whose computer was lost for good: with --peer auto unless told not to, or --failover.
+            may_move = wait and (failover if failover is not None else peer == "auto")
+            code, peer, job = start_job(peer, spec_path, label, inputs, [])
+            if code != 0:
+                return code
             timings.timed("upload", timings.started)
-            sys.stderr.write(done.stderr)
-            if peer == "auto":
-                # Where --peer auto sent it, for following it later: the last computer it tried.
-                chosen = re.findall(r"^gibson-gen: auto: (.+) \(", done.stderr, re.MULTILINE)
-                peer = chosen[-1] if chosen else peer
-            job = done.stdout.strip()
-            if done.returncode != 0 or not job:
-                return done.returncode or 70
             timings.peer, timings.job = peer, job
             if wait:
                 # It waits its turn there; follow it to its end and bring its files back, as an attached run does.
                 print(f"gibson-run: job {job} on {peer}; waiting for it (Ctrl+C stops waiting; `gibson-run --peer {peer} --attach {job}` picks it up again)", file=sys.stderr)
-                return finish(attach(peer, job, out_dir, timings, reattach_for), out_dir, timings, show_timings)
+                lost: list[str] = []
+                while True:
+                    code = attach(peer, job, out_dir, timings, reattach_for)
+                    if code != OUT_OF_REACH:
+                        return finish(code, out_dir, timings, show_timings)
+                    if not may_move or len(lost) >= MAX_MOVES:
+                        return finish(70, out_dir, timings, show_timings)
+                    # Started again elsewhere; the one left there is cancelled and removed once it answers (sweep_orphans).
+                    leave_behind(peer, job, label)
+                    lost.append(peer)
+                    print(f"gibson-run: starting job {label!r} again on another computer (not {', '.join(lost)})", file=sys.stderr)
+                    code, peer, job = start_job("auto", spec_path, label, inputs, lost)
+                    if code != 0:
+                        return finish(code, out_dir, timings, show_timings)
+                    timings.peer, timings.job = peer, job
+                    print(f"gibson-run: job {job} on {peer}; waiting for it", file=sys.stderr)
             print(job)
             print(f"gibson-run: follow it and get its files with `gibson-run --peer {peer} --attach {job}`,", file=sys.stderr)
             print(f"            or only the files once it ended with `gibson-run --peer {peer} --fetch {job}`.", file=sys.stderr)

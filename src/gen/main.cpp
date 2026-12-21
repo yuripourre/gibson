@@ -300,12 +300,15 @@ namespace
         std::vector<GenCandidate> candidates;
         for (GenOffer& offer : AskRooms(peers, identity))
         {
-            if (offer.room && std::find(tried.begin(), tried.end(), offer.peer.fingerprint) == tried.end())
+            const bool avoided = std::any_of(line.avoid.begin(), line.avoid.end(), [&](const std::string& name) {
+                return name == offer.peer.name || (name.size() >= 4 && offer.peer.fingerprint.rfind(name, 0) == 0);
+            });
+            if (offer.room && !avoided && std::find(tried.begin(), tried.end(), offer.peer.fingerprint) == tried.end())
             {
                 candidates.push_back({std::move(offer.peer), std::move(*offer.room)});
             }
         }
-        if (candidates.empty() && !tried.empty())
+        if (candidates.empty() && (!tried.empty() || !line.avoid.empty()))
         {
             error = "No other paired computer online takes jobs now.";
             return false;

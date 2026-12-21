@@ -141,7 +141,8 @@ namespace Gibson
                 continue;
             }
             const bool takesValue = (option == "--peer" && !peers) ||
-                                    ((run || start) && (option == "--spec" || option == "--input" || option == "--label" || option == "--needs" || option == "--requires")) ||
+                                    ((run || start) && (option == "--spec" || option == "--input" || option == "--label" || option == "--needs" || option == "--requires" ||
+                                                         option == "--avoid")) ||
                                     ((run || fetch) && option == "--out") || (verb == Verb::Attach && option == "--from");
             if (!takesValue)
             {
@@ -181,6 +182,10 @@ namespace Gibson
                     error = "a job may need " + std::to_string(MaxGenNeeds) + " resources at most";
                     return std::nullopt;
                 }
+            }
+            else if (option == "--avoid")
+            {
+                line.avoid.push_back(value);
             }
             else if (option == "--requires")
             {
@@ -257,9 +262,9 @@ namespace Gibson
                "       gibson-gen caps --peer <name>\n"
                "       gibson-gen status --peer <name> [--json]\n"
                "       gibson-gen run --peer <name> --spec spec.json [--input file]... --out <dir> [--label text] [--needs resource]...\n"
-               "                      [--requires capability]...\n"
+               "                      [--requires capability]... [--avoid <name>]...\n"
                "       gibson-gen start --peer <name> --spec spec.json [--input file]... [--label text] [--needs resource]...\n"
-               "                      [--requires capability]...\n"
+               "                      [--requires capability]... [--avoid <name>]...\n"
                "       gibson-gen jobs --peer <name> [--json]\n"
                "       gibson-gen attach --peer <name> <id> [--from N]\n"
                "       gibson-gen fetch --peer <name> <id> --out <dir> [--keep]\n"
@@ -285,7 +290,8 @@ namespace Gibson
                "`--peer auto` (run, start) asks every paired computer online how busy it is and sends the job to one\n"
                "that offers all it requires and where it starts now (the most room left), else to the one with the\n"
                "shortest line; it says which. A computer whose Gibson says nothing of capabilities (an older one)\n"
-               "never gets a job that requires one.\n"
+               "never gets a job that requires one. One that cannot take it in (offline, busy, refusing it, gone\n"
+               "before all of it was sent) passes it on to the next, up to four in all. --avoid leaves a computer out.\n"
                "\n"
                "`start` sends a detached job and prints its id: it runs there even when this computer goes away\n"
                "or that computer's Gibson restarts, waits its turn behind other jobs, and its files stay there\n"

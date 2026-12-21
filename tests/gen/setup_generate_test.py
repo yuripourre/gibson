@@ -155,7 +155,7 @@ class GibsonRunTest(unittest.TestCase):
             "esac\nexit 64\n"
         )
         fake.chmod(0o755)
-        return dict(os.environ, GIBSON_GEN=str(fake))
+        return dict(os.environ, GIBSON_GEN=str(fake), XDG_CACHE_HOME=str(root / "cache"))
 
     def flaky_gen(self, root: Path, lost: int, reachable_after: int, state: str = "running", own_exit: int = 3) -> dict:
         """A gibson-gen whose attach loses the connection `lost` times (exit 70) before the job ends with `own_exit`, and
@@ -175,7 +175,7 @@ class GibsonRunTest(unittest.TestCase):
             "esac\nexit 64\n"
         )
         fake.chmod(0o755)
-        return dict(os.environ, GIBSON_GEN=str(fake), GIBSON_RUN_RETRY_SECONDS="0.01")
+        return dict(os.environ, GIBSON_GEN=str(fake), GIBSON_RUN_RETRY_SECONDS="0.01", XDG_CACHE_HOME=str(root / "cache"))
 
     def test_a_lost_connection_is_followed_again_until_the_job_ends(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -215,6 +215,80 @@ class GibsonRunTest(unittest.TestCase):
                                    "--reattach-for", "0", "--out", str(root / "back")], capture_output=True, text=True, env=env)
             self.assertEqual(done.returncode, 70, done.stderr)
             self.assertEqual([c.split()[0] for c in self.calls(root)], ["attach", "jobs"])
+
+    def two_computers(self, root: Path) -> dict:
+        """A gibson-gen with two computers: --peer auto picks A, or B when A is avoided; A never answers (until a file
+        `a-back` holds the state its job is in there), B runs the job to exit 3."""
+        fake = root / "gibson-gen"
+        fake.write_text(
+            "#!/bin/sh\n"
+            f'printf "%s\\n" "$*" >> {root / "calls"}\n'
+            'verb=$1; out=; peer=; avoid=\n'
+            'while [ $# -gt 0 ]; do case "$1" in --out) out=$2;; --peer) peer=$2;; --avoid) avoid=$2;; esac; shift; done\n'
+            'case "$verb" in\n'
+            'start) if [ "$avoid" = A ]; then echo "gibson-gen: auto: B (cpu 1 of 2)" >&2; echo bbbbbbbb2; '
+            'else echo "gibson-gen: auto: A (cpu 1 of 2)" >&2; echo aaaaaaaa1; fi; exit 0;;\n'
+            'attach) [ "$peer" = A ] && { echo "gibson-gen: The connection was lost." >&2; exit 70; }; exit 3;;\n'
+            f'jobs) if [ "$peer" = A ]; then [ -f {root}/a-back ] || exit 70; state=$(cat {root}/a-back); '
+            """echo "{\\"jobs\\":[{\\"id\\":\\"aaaaaaaa1\\",\\"sent\\":9,\\"state\\":\\"$state\\"}]}"; exit 0; fi\n"""
+            """  echo '{"jobs":[{"id":"bbbbbbbb2","sent":9,"ran":4,"state":"done"}]}'; exit 0;;\n"""
+            'cancel|remove) exit 0;;\n'
+            'fetch) mkdir -p "$out"; echo made > "$out/got.txt"; exit 3;;\n'
+            "esac\nexit 64\n"
+        )
+        fake.chmod(0o755)
+        return dict(os.environ, GIBSON_GEN=str(fake), GIBSON_RUN_RETRY_SECONDS="0.01", XDG_CACHE_HOME=str(root / "cache"))
+
+    def test_a_job_whose_computer_is_lost_runs_again_elsewhere_and_the_one_left_is_cleaned_up(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            env = self.two_computers(root)
+            run = lambda *a: subprocess.run([sys.executable, str(SCRIPTS / "gibson-run"), *a], capture_output=True, text=True, env=env)  # noqa: E731
+            done = run("--peer", "auto", "--wait", "--reattach-for", "0.05", "--out", str(root / "back"), "--", "true")
+            self.assertEqual(done.returncode, 3, done.stderr)
+            self.assertEqual((root / "back" / "got.txt").read_text(), "made\n")
+            self.assertIn("again on another computer (not A)", done.stderr)
+            starts = [c for c in self.calls(root) if c.startswith("start ")]
+            self.assertEqual(len(starts), 2, starts)
+            self.assertNotIn("--avoid", starts[0])
+            self.assertTrue(starts[1].startswith("start --peer auto ") and starts[1].endswith("--avoid A"), starts[1])
+            self.assertIn("fetch --peer B bbbbbbbb2", " ".join(self.calls(root)))
+            orphans = root / "cache" / "gibson" / "run" / "orphans"
+            self.assertEqual(json.loads((orphans / "aaaaaaaa1.json").read_text())["peer"], "A")
+
+            # A answers again with the job still running there: the next gibson-run cancels it, and keeps the note.
+            (root / "calls").unlink()
+            (root / "a-back").write_text("running")
+            done = run("--peer", "B", "--fetch", "bbbbbbbb2", "--out", str(root / "again"))
+            self.assertIn("cancelled job aaaaaaaa1 left behind on A", done.stderr)
+            self.assertIn("cancel --peer A aaaaaaaa1", self.calls(root))
+            self.assertTrue(json.loads((orphans / "aaaaaaaa1.json").read_text())["cancelled"])
+            # Once it has ended there it is removed, and forgotten; a cancel is not sent twice.
+            (root / "calls").unlink()
+            (root / "a-back").write_text("cancelled")
+            run("--peer", "B", "--fetch", "bbbbbbbb2", "--out", str(root / "again"))
+            self.assertIn("remove --peer A aaaaaaaa1", self.calls(root))
+            self.assertNotIn("cancel --peer A aaaaaaaa1", self.calls(root))
+            self.assertFalse((orphans / "aaaaaaaa1.json").exists())
+
+    def test_a_named_computer_or_no_failover_keeps_the_job_where_it_is(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            env = self.two_computers(root)
+            run = lambda *a: subprocess.run([sys.executable, str(SCRIPTS / "gibson-run"), *a], capture_output=True, text=True, env=env)  # noqa: E731
+            for args in (("--peer", "A"), ("--peer", "auto", "--no-failover")):
+                (root / "calls").unlink(missing_ok=True)
+                done = run(*args, "--wait", "--reattach-for", "0.05", "--out", str(root / "back"), "--", "true")
+                self.assertEqual(done.returncode, 70, done.stderr)
+                self.assertIn("out of reach", done.stderr)
+                self.assertEqual(len([c for c in self.calls(root) if c.startswith("start ")]), 1, args)
+            self.assertFalse((root / "cache" / "gibson" / "run" / "orphans").exists())
+            # --failover moves a job sent to a named computer too, leaving that one out.
+            (root / "calls").unlink()
+            done = run("--peer", "A", "--wait", "--failover", "--reattach-for", "0.05", "--out", str(root / "back"), "--", "true")
+            self.assertEqual(done.returncode, 3, done.stderr)
+            self.assertTrue([c for c in self.calls(root) if c.startswith("start ")][1].endswith("--avoid A"))
+            self.assertEqual(run("--peer", "A", "--failover", "--", "true").returncode, 64)
 
     def calls(self, root: Path) -> list[str]:
         return (root / "calls").read_text().splitlines()

@@ -290,6 +290,16 @@ namespace Gibson
         EXPECT_TRUE(SpecNeeds("").empty());
     }
 
+    TEST(GenCli, ReadsTheComputersAJobMustNotGoTo)
+    {
+        const auto start = Parse({"start", "--peer", "auto", "--spec", "s.json", "--avoid", "Hunyuan", "--avoid", "3f2a9c"});
+        ASSERT_TRUE(start);
+        EXPECT_EQ(start->avoid, (std::vector<std::string>{"Hunyuan", "3f2a9c"}));
+        EXPECT_TRUE(Parse({"run", "--peer", "auto", "--spec", "s.json", "--out", "o"})->avoid.empty());
+        EXPECT_EQ(ErrorOf({"jobs", "--peer", "studio", "--avoid", "x"}), "unexpected --avoid");
+        EXPECT_NE(GenUsage().find("[--avoid <name>]..."), std::string::npos);
+    }
+
     TEST(GenCli, ReadsWhatAJobRequires)
     {
         const auto run = Parse({"run", "--peer", "auto", "--spec", "s.json", "--out", "o", "--requires", "Blender", "--requires", "comfyui-qwen-image,blender",

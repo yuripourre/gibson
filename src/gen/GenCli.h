@@ -69,6 +69,8 @@ namespace Gibson
         std::vector<std::string> needs;
         // run, start: the capabilities it requires there (GenSlots.h), sorted, each once; the spec's "requires" add to them.
         std::vector<std::string> required;
+        // run, start with --peer auto: computers it must not go to (names or the start of fingerprints, --avoid).
+        std::vector<std::string> avoid;
         // A detached job (attach, fetch, cancel, remove).
         std::string id;
         // stop-service: the service's name.
