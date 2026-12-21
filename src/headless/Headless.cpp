@@ -120,9 +120,9 @@ namespace Gibson
         }
         m_settings.shareFolder = m_config.share;
         m_settings.remoteCommands = m_config.remoteCommands;
-        // There is nobody to say yes: "ask" refuses, before anything is sent.
+        // "ask" asks the desktop attached (desk.sock); with none, the update is refused when it arrives.
         const UpdatePolicy policy = ParseUpdatePolicy(m_config.updates).value_or(UpdatePolicy::Ask);
-        m_settings.updatePolicy = policy == UpdatePolicy::Auto ? UpdatePolicy::Auto : UpdatePolicy::Off;
+        m_settings.updatePolicy = policy;
         m_settings.generate = m_config.generate;
         m_settings.genCommand = m_config.genCommand;
         m_settings.genTimeoutSeconds = m_config.genTimeout;
@@ -151,6 +151,23 @@ namespace Gibson
         m_service->SetHasDisplay(HasShowDisplay());
         // The model a desktop stands on this computer's prism, as it sent it.
         m_service->SetPrismMeshReader([this](const std::string& key) { return m_desk.PrismMesh(key); });
+        // Started before anyone logged in (lingering), it has no display: the first desktop that attaches lends its own.
+        m_desk.OnDisplay([this](const std::string& wayland, const std::string& x11) {
+            if (HasShowDisplay() || !m_service)
+            {
+                return;
+            }
+            if (!wayland.empty())
+            {
+                g_setenv("WAYLAND_DISPLAY", wayland.c_str(), TRUE);
+            }
+            if (!x11.empty())
+            {
+                g_setenv("DISPLAY", x11.c_str(), TRUE);
+            }
+            Log("a desktop attached: pictures and videos paired computers show open on its display");
+            m_service->SetHasDisplay(HasShowDisplay());
+        });
         if (const std::string desk = Desk::SocketPath(); !m_desk.Start(desk, *m_service))
         {
             LogError("cannot listen on " + desk + ": a desktop cannot attach to this service");
@@ -186,7 +203,8 @@ namespace Gibson
             (m_settings.llmServe ? " (" + m_settings.llmBackend + ")" : ""));
         if (policy == UpdatePolicy::Ask)
         {
-            Log("updates=ask needs someone at a screen: refusing updates. Set updates=auto in gibson.conf to let paired computers update this one.");
+            Log("updates=ask: the desktop asks its user; with no desktop attached they are refused. Set updates=auto in gibson.conf to let paired "
+                "computers update this one unasked.");
         }
         OnPeers(m_service->Peers());
         return 0;
@@ -322,8 +340,8 @@ namespace Gibson
     {
         if (needsApproval)
         {
-            // updates=ask was turned to off at start, so this should not come; never build unasked.
-            Log("an update from " + Quoted(sender) + " needs someone to approve it; refused");
+            // No desktop is attached to ask (the desk link asks one that is): never build unasked.
+            Log("an update from " + Quoted(sender) + " needs someone to approve it, and no desktop is open here; refused");
             g_unlink(archive.c_str());
             return;
         }

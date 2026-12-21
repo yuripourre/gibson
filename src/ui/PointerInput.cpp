@@ -294,13 +294,16 @@ namespace Gibson
             }
 #ifndef _WIN32
             const bool canGoHeadless = !m_app.options.windowed && m_app.sharing && m_app.sharing->Service();
+            // The GNOME top bar's Gibson menu has the toggles.
+            const bool topBar = true;
 #else
             const bool canGoHeadless = false;
+            const bool topBar = false;
 #endif
             menu = FloorMenu({worldFloor, m_app.camera.Walking(), m_app.navigator->Stack().size() > 1, m_app.previews->Available(), m_app.previews->Shown(),
                 m_app.web->Available(), m_app.web->Active(), m_app.config.figuresRoam,
                 m_app.sharing && m_app.sharing->Service(), m_app.sharing && m_app.sharing->Service() && m_app.sharing->Service()->RemoteCommands(), m_app.config.lowPower,
-                m_app.config.stocks, m_app.sharing && m_app.sharing->Service(), m_app.config.scanDevices, m_app.config.scanWifi, canGoHeadless});
+                m_app.config.stocks, m_app.sharing && m_app.sharing->Service(), m_app.config.scanDevices, m_app.config.scanWifi, canGoHeadless, topBar});
         }
         ShowContextMenu(m_app.window->Overlay(), x, y, menu);
     }

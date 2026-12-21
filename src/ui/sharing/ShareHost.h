@@ -34,7 +34,8 @@ namespace Gibson
         // What the desktop asks of the service (ShareApi.h); null when sharing is not running.
         ShareApi* Service() { return m_service ? static_cast<ShareApi*>(m_service.get()) : DeskService(); }
         const ShareApi* Service() const { return const_cast<ShareHost*>(this)->Service(); }
-        // The desktop is a shell over the Gibson service (GIBSON_DESK=1): it shares nothing itself.
+        // The desktop is a shell over the Gibson service (desk.sock): it shares nothing itself. On Linux
+        // unless GIBSON_IN_PROCESS=1, or no service can run here (no systemd user manager).
         bool Shell() const;
         // Expires when the host stops: callbacks that outlive it check this.
         std::weak_ptr<int> Alive() const { return m_alive; }
@@ -46,6 +47,9 @@ namespace Gibson
     private:
         AppContext& m_app;
         ShareApi* DeskService();
+        // Whether the service answers on its desk socket now, or could be started.
+        bool ServiceRuns() const;
+        bool StartInProcess(ShareCallbacks callbacks);
 
         std::unique_ptr<ShareService> m_service;
 #ifndef _WIN32

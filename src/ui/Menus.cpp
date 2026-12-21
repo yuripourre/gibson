@@ -22,20 +22,31 @@ namespace Gibson
             {
                 menu[0].push_back({"Add Com_puter…", "add-computer"});
             }
-            menu[1].push_back({context.figuresRoam ? "Stop Figures Ro_aming" : "Let Figures Ro_am", "toggle-figure-roaming"});
-            menu[1].push_back({context.lowPower ? "Leave _Low Power Mode" : "Use _Low Power Mode", "toggle-low-power"});
-            if (context.canGoHeadless)
+            // What stays without a top bar: the toggles, and closing the desktop.
+            const bool toggles = !context.topBar;
+            if (toggles)
             {
-                menu[1].push_back({"Run _Headless Only", "headless-only"});
+                menu[1].push_back({context.figuresRoam ? "Stop Figures Ro_aming" : "Let Figures Ro_am", "toggle-figure-roaming"});
+                menu[1].push_back({context.lowPower ? "Leave _Low Power Mode" : "Use _Low Power Mode", "toggle-low-power"});
             }
-            menu[1].push_back({context.stocksOn ? "Hide _Stocks" : "Show _Stocks", "toggle-stocks"});
-            menu[1].push_back({context.devicesOn ? "Hide Network _Devices" : "Show Network _Devices", "toggle-network-devices"});
+            if (toggles && context.canGoHeadless)
+            {
+                menu[1].push_back({"_Close the Desktop", "headless-only"});
+            }
+            if (toggles)
+            {
+                menu[1].push_back({context.stocksOn ? "Hide _Stocks" : "Show _Stocks", "toggle-stocks"});
+                menu[1].push_back({context.devicesOn ? "Hide Network _Devices" : "Show Network _Devices", "toggle-network-devices"});
+            }
             if (context.devicesOn)
             {
                 menu[1].push_back({"_Audit Network for Exposure", "audit-network"});
             }
-            menu[1].push_back({context.wifiOn ? "Hide W_i-Fi Networks" : "Show W_i-Fi Networks", "toggle-wifi"});
-            if (context.canToggleWindows)
+            if (toggles)
+            {
+                menu[1].push_back({context.wifiOn ? "Hide W_i-Fi Networks" : "Show W_i-Fi Networks", "toggle-wifi"});
+            }
+            if (toggles && context.canToggleWindows)
             {
                 menu[1].push_back({context.windowsShown ? "Hide Window _Pictures" : "Show Window _Pictures", "toggle-window-previews"});
             }
@@ -45,9 +56,12 @@ namespace Gibson
                 {
                     menu[1].push_back({"Show Browser Terminals _QR Code…", "show-web-qr"});
                 }
-                menu[1].push_back({context.webOn ? "Stop Browser _Terminals" : "Allow Browser _Terminals…", "toggle-web-terminals"});
+                if (toggles)
+                {
+                    menu[1].push_back({context.webOn ? "Stop Browser _Terminals" : "Allow Browser _Terminals…", "toggle-web-terminals"});
+                }
             }
-            if (context.canToggleCommands)
+            if (toggles && context.canToggleCommands)
             {
                 menu[1].push_back({context.commandsOn ? "Stop Remote _Commands" : "Allow Remote _Commands", "toggle-remote-commands"});
             }

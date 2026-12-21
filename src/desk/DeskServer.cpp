@@ -221,7 +221,7 @@ namespace Gibson::Desk
         if (first.kind == "HELLO")
         {
             auto shared = std::make_shared<std::unique_ptr<Channel>>(std::move(channel));
-            OnMain(m_alive, [this, shared] { Attach(std::move(*shared)); });
+            OnMain(m_alive, [this, shared, hello = first.args] { Attach(std::move(*shared), hello); });
         }
         else if (first.kind == "EXEC")
         {
@@ -236,11 +236,18 @@ namespace Gibson::Desk
             PackArgs(Protocol, m_service->Fingerprint(), m_service->ShareFolder(), m_service->RemoteCommands(), m_service->BeingWatched()));
     }
 
-    void Server::Attach(std::unique_ptr<Channel> channel)
+    void Server::Attach(std::unique_ptr<Channel> channel, const Fields& hello)
     {
         if (m_service == nullptr)
         {
             return;
+        }
+        int protocol = 0;
+        std::string wayland;
+        std::string x11;
+        if (ReadArgs(hello, protocol, wayland, x11) && m_onDisplay && (!wayland.empty() || !x11.empty()))
+        {
+            m_onDisplay(wayland, x11);
         }
         const int id = m_nextClient++;
         auto client = std::make_shared<Client>();

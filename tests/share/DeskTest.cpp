@@ -397,6 +397,33 @@ namespace Gibson
         EXPECT_TRUE(desk.desktop->IsPaired(desk.pair.b.service->Fingerprint()));
     }
 
+    TEST(Desk, ADesktopLendsItsDisplayToTheService)
+    {
+        const std::string wayland = g_getenv("WAYLAND_DISPLAY") ? g_getenv("WAYLAND_DISPLAY") : "";
+        g_setenv("WAYLAND_DISPLAY", "wayland-test-7", TRUE);
+        std::string told;
+        {
+            PairedPair pair;
+            TestSupport::TempDir run;
+            const std::string path = run / "desk.sock";
+            Desk::Server server;
+            server.OnDisplay([&](const std::string& lent, const std::string&) { told = lent; });
+            ASSERT_TRUE(server.Start(path, *pair.a.service));
+            Desk::Client desktop(path, {});
+            desktop.Start();
+            ASSERT_EVENTUALLY([&] { return desktop.Connected() && !told.empty(); });
+        }
+        if (wayland.empty())
+        {
+            g_unsetenv("WAYLAND_DISPLAY");
+        }
+        else
+        {
+            g_setenv("WAYLAND_DISPLAY", wayland.c_str(), TRUE);
+        }
+        EXPECT_EQ(told, "wayland-test-7");
+    }
+
     TEST(Desk, OnlyThisUsersProgramsReachTheSocket)
     {
         Desked desk;

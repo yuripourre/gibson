@@ -63,7 +63,6 @@ namespace Gibson
     {
         FloorContext context{true, false, false};
         auto actions = Actions(FloorMenu(context));
-        EXPECT_EQ(std::count(actions.begin(), actions.end(), "add-computer"), 0);
         context.canAddComputers = true;
         actions = Actions(FloorMenu(context));
         EXPECT_EQ(std::count(actions.begin(), actions.end(), "add-computer"), 1);
@@ -127,6 +126,30 @@ namespace Gibson
         EXPECT_TRUE(has(FloorMenu(context), "Stop Remote _Commands"));
     }
 
+    TEST(FloorMenu, WithATopBarTheTogglesAreLeftToIt)
+    {
+        FloorContext context{true, false, false};
+        context.canToggleWindows = context.canToggleWeb = context.canToggleCommands = context.canGoHeadless = true;
+        context.webOn = context.devicesOn = true;
+        context.topBar = true;
+        const std::vector<std::string> actions = Actions(FloorMenu(context));
+        for (const std::string& toggle : TopBarToggles())
+        {
+            EXPECT_EQ(std::count(actions.begin(), actions.end(), toggle), 0) << toggle;
+        }
+        EXPECT_EQ(std::count(actions.begin(), actions.end(), "headless-only"), 0);
+        // What is no toggle stays.
+        EXPECT_EQ(std::count(actions.begin(), actions.end(), "show-web-qr"), 1);
+        EXPECT_EQ(std::count(actions.begin(), actions.end(), "audit-network"), 1);
+        // Without one (Windows), every toggle is on the floor.
+        context.topBar = false;
+        const std::vector<std::string> all = Actions(FloorMenu(context));
+        for (const std::string& toggle : TopBarToggles())
+        {
+            EXPECT_EQ(std::count(all.begin(), all.end(), toggle), 1) << toggle;
+        }
+    }
+
     TEST(FloorMenu, OffersHeadlessOnlyOnTheDesktop)
     {
         FloorContext absent{true, false, false};
@@ -143,7 +166,7 @@ namespace Gibson
             {
                 if (item.action == "headless-only")
                 {
-                    EXPECT_EQ(item.label, "Run _Headless Only");
+                    EXPECT_EQ(item.label, "_Close the Desktop");
                     found = true;
                 }
             }

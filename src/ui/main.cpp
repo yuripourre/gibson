@@ -134,7 +134,7 @@ namespace
 }
 
 #ifndef _WIN32
-// Clears headless-only, stops gibson-headless, and asks the extension to launch
+// Clears headless-only and asks the extension to launch
 // the desktop. Does nothing when the desktop was not standing aside. Does not
 // open a window: only a client the extension spawned can be the desktop.
 int ResumeDesktop()
@@ -148,10 +148,7 @@ int ResumeDesktop()
         std::cerr << "cannot clear headless-only in gibson.conf" << std::endl;
         return 1;
     }
-    if (!Gibson::HeadlessUserService(false))
-    {
-        std::cerr << "could not stop gibson-headless; the desktop may be unable to share until it stops" << std::endl;
-    }
+    // The service goes on: the desktop attaches to it (desk.sock).
     GMainLoop* loop = g_main_loop_new(nullptr, FALSE);
     bool accepted = false;
     Gibson::SetHeadlessOnly(false, [&](bool ok) {

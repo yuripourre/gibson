@@ -61,7 +61,10 @@ namespace Gibson::Desk
         }
         m_link = std::make_unique<Link>(
             LocalChannel(fd), [this](Message message) { OnMessage(std::move(message)); }, [this] { OnClosed(); });
-        m_link->Send(Message{"HELLO", 0, "hello", PackArgs(Protocol), {}});
+        // Its display too: a service started before anyone logged in has none to show pictures on.
+        const char* wayland = g_getenv("WAYLAND_DISPLAY");
+        const char* x11 = g_getenv("DISPLAY");
+        m_link->Send(Message{"HELLO", 0, "hello", PackArgs(Protocol, std::string(wayland ? wayland : ""), std::string(x11 ? x11 : "")), {}});
     }
 
     void Client::Retry()

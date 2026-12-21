@@ -202,9 +202,10 @@ namespace Gibson
             m_app.frames->Invalidate();
         });
         m_actions.Add("headless-only", [this](const std::string&) {
-            ShowAlert(m_app.window ? m_app.window->Gtk() : nullptr, "Run headless only?",
-                "This computer stays on the network with no desktop, and the wallpaper comes back. Bring the desktop back with: gibson --desktop",
-                {"Cancel", "Run Headless Only"}, nullptr, [this](int chosen) {
+            ShowAlert(m_app.window ? m_app.window->Gtk() : nullptr, "Close the desktop?",
+                "Gibson goes on without it: this computer stays on the network, runs the jobs and takes the updates of the paired ones, and the wallpaper "
+                "comes back. Bring the desktop back from Gibson's icon on the top bar, or with: gibson --desktop",
+                {"Cancel", "Close the Desktop"}, nullptr, [this](int chosen) {
                     if (chosen == HeadlessConfirmButton)
                     {
                         GoHeadless();

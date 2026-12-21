@@ -33,6 +33,8 @@ namespace Gibson::Desk
         bool Start(const std::string& path, ShareApi& service);
         // Drops every desktop and terminal, and the socket.
         void Stop();
+        // A desktop attached, on this display (WAYLAND_DISPLAY, DISPLAY; either may be empty). Main thread.
+        void OnDisplay(std::function<void(const std::string& wayland, const std::string& x11)> handler) { m_onDisplay = std::move(handler); }
         // A desktop is attached now.
         bool Attached() const { return !m_clients.empty(); }
         // The mesh a desktop set on this computer's prism, by its key (empty: another key, or none). Any thread.
@@ -53,7 +55,7 @@ namespace Gibson::Desk
 
         void Accept();
         void Greet(std::unique_ptr<Channel> channel);
-        void Attach(std::unique_ptr<Channel> channel);
+        void Attach(std::unique_ptr<Channel> channel, const Fields& hello);
         void Detach(int id);
         void OnMessage(int id, Message message);
         void Answer(int id, const Message& request);
@@ -66,6 +68,7 @@ namespace Gibson::Desk
         void SetWatching();
 
         ShareApi* m_service{};
+        std::function<void(const std::string&, const std::string&)> m_onDisplay;
         std::string m_path;
         int m_listener{-1};
         std::atomic<bool> m_stop{false};

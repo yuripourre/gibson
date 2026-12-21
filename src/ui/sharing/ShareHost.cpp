@@ -2,6 +2,8 @@
 
 #include "ShareFiles.h"
 #include "ShareSetup.h"
+#include "ShellBridge.h"
+#include "LocalApi.h"
 #include "Show.h"
 
 #include <glib.h>
@@ -27,7 +29,7 @@ namespace Gibson
             return false;
         }
 #ifndef _WIN32
-        if (Shell())
+        if (Shell() && ServiceRuns())
         {
             // The service on this computer shares; the desktop attaches to it, and again whenever it restarts.
             m_desk = std::make_unique<Desk::Client>(Desk::SocketPath(), std::move(callbacks));
@@ -35,6 +37,33 @@ namespace Gibson
             return true;
         }
 #endif
+        return StartInProcess(std::move(callbacks));
+    }
+
+    bool ShareHost::ServiceRuns() const
+    {
+#ifdef _WIN32
+        return false;
+#else
+        const int fd = ConnectLocal(Desk::SocketPath());
+        if (fd >= 0)
+        {
+            CloseLocal(fd);
+            return true;
+        }
+        // Written and enabled when missing, and started: the desktop attaches once it is up.
+        std::string why;
+        if (HeadlessUserService(true, &why))
+        {
+            return true;
+        }
+        std::cerr << "sharing: the Gibson service cannot run here (" << why << "); this desktop shares itself" << std::endl;
+        return false;
+#endif
+    }
+
+    bool ShareHost::StartInProcess(ShareCallbacks callbacks)
+    {
         ShareSettings settings = DefaultShareSettings();
         if (!m_lock.Take(settings.dataFolder))
         {
@@ -93,8 +122,8 @@ namespace Gibson
 #ifdef _WIN32
         return false;
 #else
-        const char* desk = g_getenv("GIBSON_DESK");
-        return desk != nullptr && std::string(desk) == "1";
+        const char* inProcess = g_getenv("GIBSON_IN_PROCESS");
+        return inProcess == nullptr || std::string(inProcess) != "1";
 #endif
     }
 
