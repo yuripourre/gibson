@@ -1,6 +1,6 @@
 #!/bin/bash
 # Builds dist/gibson-live-x86_64.iso: a Fedora live image whose GRUB menu
-# starts either the Gibson desktop or a text console running gibson-headless.
+# starts either the Gibson desktop or a text console running gibson.
 #
 #   scripts/live-image.sh            needs root (re-runs itself with sudo)
 #   make live                        the same
@@ -21,7 +21,7 @@ readonly GRUB_TIMEOUT_SECONDS=10
 readonly VOLID=Gibson-Live
 readonly ISO_NAME=gibson-live-x86_64.iso
 readonly PAYLOAD_FREE_KIB=$((256 * 1024))
-readonly EXT_UUID=gibson@yuripourre.github.com
+readonly EXT_UUID=gibson@supergamebuilder.com
 
 # Status goes to stderr: some steps print a path on stdout for the caller.
 say() { printf '==> %s\n' "$*" >&2; }
@@ -177,7 +177,7 @@ stage_payload() {
         "$payload/var/lib/systemd/linger"
 
     local program
-    for program in gibson gibson-headless gibson-attach gibson-gen gibson-audit; do
+    for program in gibson-desktop gibson gibson-attach gibson-gen gibson-audit; do
         [[ -x $bin/$program ]] || die "missing $bin/$program (the desktop build failed)"
         install -m 755 "$bin/$program" "$payload/usr/bin/$program"
     done
@@ -196,11 +196,11 @@ stage_payload() {
     install -m 644 "$ROOT/extension/metadata.json" "$ROOT/extension/extension.js" "$ROOT/extension/settings.js" "$ROOT/extension/prefs.js" \
         "$payload/usr/share/gnome-shell/extensions/$EXT_UUID/"
 
-    sed 's|@BIN_DIR@|/usr/bin|g' "$ROOT/data/systemd/gibson-headless.service.in" \
+    sed 's|@BIN_DIR@|/usr/bin|g' "$ROOT/data/systemd/gibson.service.in" \
         | awk '{ print } /^\[Unit\]$/ { print "ConditionKernelCommandLine=gibson.session=headless" }' \
-        >"$payload/usr/lib/systemd/user/gibson-headless.service"
-    ln -s ../gibson-headless.service \
-        "$payload/usr/lib/systemd/user/default.target.wants/gibson-headless.service"
+        >"$payload/usr/lib/systemd/user/gibson.service"
+    ln -s ../gibson.service \
+        "$payload/usr/lib/systemd/user/default.target.wants/gibson.service"
 
     install -m 755 "$ROOT/data/live/gibson-persist.sh" "$payload/usr/libexec/gibson-persist"
     install -m 755 "$ROOT/data/live/gibson-smoke.sh" "$payload/usr/libexec/gibson-smoke"
@@ -225,7 +225,7 @@ finalize_root() {
         die "dconf update failed in the live root"
     fi
     [[ -f $root/etc/dconf/db/local ]] || die "dconf did not write /etc/dconf/db/local"
-    [[ -x $root/usr/bin/gibson && -x $root/usr/bin/gibson-headless ]] || die "Gibson binaries did not land in the live root"
+    [[ -x $root/usr/bin/gibson-desktop && -x $root/usr/bin/gibson ]] || die "Gibson binaries did not land in the live root"
     [[ -f $root/usr/share/gnome-shell/extensions/$EXT_UUID/extension.js ]] || die "the extension did not land in the live root"
     local free_kib
     free_kib=$(df -P "$root" | awk 'NR == 2 { print $4 }')

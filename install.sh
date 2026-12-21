@@ -3,7 +3,7 @@
 #
 #   ./install.sh              packages, then `make install` (binaries in ~/.local, GNOME extension)
 #   ./install.sh --headless   for a computer with no screen: fewer packages (no GTK), then
-#                             `make install-headless` (the gibson-headless user service, kept
+#                             `make install-headless` (the gibson user service, kept
 #                             running with nobody logged in)
 #   ./install.sh --deps-only  packages only (with --headless: the headless ones)
 #
@@ -24,7 +24,7 @@ set -euo pipefail
 
 # (Sent on stdin, as vps-install.sh does for the packages, it has no file: then here.)
 readonly ROOT=$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)
-readonly EXT_UUID='gibson@yuripourre.github.com'
+readonly EXT_UUID='gibson@supergamebuilder.com'
 
 # What `make deps-check` and `make install` need. The -devel packages pull in
 # the libraries Gibson links; glib-networking is Gio's TLS (sharing); python3
@@ -189,7 +189,7 @@ install_msys_packages() {
 
 install_packages() {
     if [[ $msys -eq 1 ]]; then
-        [[ $headless -eq 0 ]] || die "gibson-headless is for Linux"
+        [[ $headless -eq 0 ]] || die "gibson is for Linux"
         install_msys_packages
     else
         install_linux_packages

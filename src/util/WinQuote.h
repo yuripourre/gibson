@@ -2,7 +2,7 @@
 
 // A Windows command line from separate arguments, quoted the way
 // CommandLineToArgvW and the C runtime split it again. Header only and free of
-// Win32, so the small supervisor (gibson-desktop) uses it without GLib, and the
+// Win32, so the small supervisor (gibson-supervisor) uses it without GLib, and the
 // tests run it anywhere.
 
 #include <string>

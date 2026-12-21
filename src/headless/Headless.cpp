@@ -176,7 +176,7 @@ namespace Gibson
         const std::string socket = ControlSocketPath();
         if (!m_control.Start(socket, [this](const ControlRequest& request) { return Answer(request); }))
         {
-            LogError("cannot listen on " + socket + ": gibson-headless pair will not reach this one");
+            LogError("cannot listen on " + socket + ": gibson pair will not reach this one");
         }
         if (m_config.llmApi)
         {
@@ -329,7 +329,7 @@ namespace Gibson
         }
         if (matches.empty())
         {
-            return {false, "No computer called " + Quoted(computer) + " is heard on the network that is not paired yet (gibson-headless status lists them).", {}};
+            return {false, "No computer called " + Quoted(computer) + " is heard on the network that is not paired yet (gibson status lists them).", {}};
         }
         if (matches.size() > 1)
         {

@@ -1,7 +1,7 @@
 #pragma once
 
 // When to start Gibson again after it exits: the GNOME extension's schedule
-// (extension/extension.js), kept by gibson-desktop on Windows.
+// (extension/extension.js), kept by gibson-supervisor on Windows.
 
 namespace Gibson
 {

@@ -51,11 +51,11 @@ namespace Gibson
 
     // Turns the Gibson GNOME extension off or on. Off stops it from relaunching
     // the desktop and drops its cover, which an extension loaded before
-    // SetHeadlessOnly can do. On brings the desktop back (`gibson --desktop`).
+    // SetHeadlessOnly can do. On brings the desktop back (`gibson-desktop --desktop`).
     bool SetDesktopExtensionEnabled(bool enabled);
 
-    // `systemctl --user start` or `stop` of gibson-headless.service. Starting
-    // writes and enables that user service from the gibson-headless installed
+    // `systemctl --user start` or `stop` of gibson.service. Starting
+    // writes and enables that user service from the gibson installed
     // beside the desktop, when it is not there yet. A start that exits because
     // this desktop still holds the share lock still counts, and the unit retries
     // once this process quits. Stopping is false when systemctl cannot.

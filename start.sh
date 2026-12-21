@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
 # Opens Gibson in its own window. The desktop (the GNOME extension, or
-# gibson-desktop on Windows) and gibson-headless share one lock, and only the
+# gibson-supervisor on Windows) and gibson share one lock, and only the
 # process that holds it draws the other computers. They step aside for this
 # window and come back when it closes.
 
 set -euo pipefail
 
 readonly ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-readonly DESKTOP_BIN=${PREFIX:-$HOME/.local}/bin/gibson
+readonly DESKTOP_BIN=${PREFIX:-$HOME/.local}/bin/gibson-desktop
 readonly SHELL_DEST=org.gnome.Shell
-readonly SHELL_PATH=/io/github/yuripourre/Gibson/Shell
-readonly SHELL_IFACE=io.github.yuripourre.Gibson.Shell
-readonly EXTENSION_UUID=gibson@yuripourre.github.com
-readonly HEADLESS_UNIT=gibson-headless.service
+readonly SHELL_PATH=/com/supergamebuilder/Gibson/Shell
+readonly SHELL_IFACE=com.supergamebuilder.Gibson.Shell
+readonly EXTENSION_UUID=gibson@supergamebuilder.com
+readonly HEADLESS_UNIT=gibson.service
 readonly STOP_WAIT_STEPS=25
 readonly STOP_WAIT_SECONDS=0.2
 
@@ -26,7 +26,7 @@ esac
 stood_aside=0
 disabled_extension=0
 headless_was_active=0
-# The gibson-desktop.exe that was the desktop, started again when this window closes.
+# The gibson-supervisor.exe that was the desktop, started again when this window closes.
 windows_desktop=
 
 shell_call() {
@@ -79,10 +79,10 @@ stop_exact() {
 
 built_window_pids() {
     local pid exe
-    for pid in $(pgrep -x gibson || true); do
+    for pid in $(pgrep -x gibson-desktop || true); do
         exe=$(readlink "/proc/${pid}/exe" 2>/dev/null || true)
         exe=${exe%" (deleted)"}
-        if [[ $exe == "${ROOT}/build/gibson" ]]; then
+        if [[ $exe == "${ROOT}/build/gibson-desktop" ]]; then
             printf '%s\n' "$pid"
         fi
     done
@@ -112,17 +112,17 @@ stop_built_window() {
 windows_desktop_path() {
     command -v powershell.exe >/dev/null 2>&1 || return 0
     local raw unix
-    raw=$(powershell.exe -NoProfile -Command "Get-Process gibson-desktop -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Path" | tr -d '\r')
+    raw=$(powershell.exe -NoProfile -Command "Get-Process gibson-supervisor -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Path" | tr -d '\r')
     [[ -z $raw ]] && return 0
     unix=$(cygpath -u "$raw" 2>/dev/null || true)
     [[ -n $unix && -x $unix ]] || return 0
     printf '%s\n' "$unix"
 }
 
-# A previous windowed gibson.exe still holds the share lock. The desktop one has no --windowed.
+# A previous windowed gibson-desktop.exe still holds the share lock. The desktop one has no --windowed.
 stop_windowed_windows() {
     command -v powershell.exe >/dev/null 2>&1 || return 0
-    powershell.exe -NoProfile -Command "\$gone = @(Get-CimInstance Win32_Process -Filter \"Name = 'gibson.exe'\" | Where-Object { \$_.CommandLine -like '*--windowed*' }); if (\$gone.Count -gt 0) { \$gone | ForEach-Object { Stop-Process -Id \$_.ProcessId -Force -ErrorAction SilentlyContinue }; \$gone | ForEach-Object { Wait-Process -Id \$_.ProcessId -ErrorAction SilentlyContinue } }" || true
+    powershell.exe -NoProfile -Command "\$gone = @(Get-CimInstance Win32_Process -Filter \"Name = 'gibson-desktop.exe'\" | Where-Object { \$_.CommandLine -like '*--windowed*' }); if (\$gone.Count -gt 0) { \$gone | ForEach-Object { Stop-Process -Id \$_.ProcessId -Force -ErrorAction SilentlyContinue }; \$gone | ForEach-Object { Wait-Process -Id \$_.ProcessId -ErrorAction SilentlyContinue } }" || true
 }
 
 restore() {
@@ -156,7 +156,7 @@ if [[ $windows -eq 1 ]]; then
         if "$windows_desktop" --stop; then
             printf 'The other Gibson on this computer is stepping aside so this window can see the other computers.\n'
         else
-            printf 'gibson-desktop did not stop, so this window may not see the other computers.\n' >&2
+            printf 'gibson-supervisor did not stop, so this window may not see the other computers.\n' >&2
             windows_desktop=
         fi
     fi
@@ -177,7 +177,7 @@ else
     fi
 
     stop_exact "$DESKTOP_BIN"
-    if path_bin=$(command -v gibson 2>/dev/null); then
+    if path_bin=$(command -v gibson-desktop 2>/dev/null); then
         if [[ $path_bin != "$DESKTOP_BIN" ]]; then
             stop_exact "$path_bin"
         fi
@@ -190,7 +190,8 @@ else
 fi
 
 set +e
-make dev
+# The window shares itself, from this tree, rather than attach to the installed service it stopped.
+GIBSON_IN_PROCESS=1 make dev
 status=$?
 set -e
 exit "$status"

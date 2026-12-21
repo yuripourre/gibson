@@ -1,6 +1,6 @@
 #pragma once
 
-// gibson-desktop.ini, written by `make install` beside gibson-desktop.exe:
+// gibson-supervisor.ini, written by `make install` beside gibson-supervisor.exe:
 // what a login start (from the Run key) lacks next to an MSYS2 shell, so that
 // Gibson finds its DLLs, and bash is MSYS's rather than WSL's.
 //

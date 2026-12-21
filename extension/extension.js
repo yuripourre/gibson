@@ -35,13 +35,13 @@ import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 
 import {SETTINGS, confPath, headlessOnly, readConf, valueOf, writeSetting} from './settings.js';
 
-const APP_ID = 'io.github.yuripourre.Gibson';
-const OBJECT_PATH = '/io/github/yuripourre/Gibson';
+const APP_ID = 'com.supergamebuilder.Gibson.Desktop';
+const OBJECT_PATH = '/com/supergamebuilder/Gibson/Desktop';
 const MIN_RESTART_DELAY = 1;
 const MAX_RESTART_DELAY = 30;
 // The service's program (its `jobs --tsv`) and its unit.
-const SERVICE_BINARY = 'gibson-headless';
-const SERVICE_UNIT = 'gibson-headless.service';
+const SERVICE_BINARY = 'gibson';
+const SERVICE_UNIT = 'gibson.service';
 // How many jobs the top bar lists; the rest are counted.
 const MAX_JOBS_SHOWN = 12;
 const QR_PIXELS = 300;
@@ -49,10 +49,10 @@ const QR_PIXELS = 300;
 const HEALTHY_RUN_SECONDS = 60;
 // Exported on the shell's own bus connection, so Gibson reaches it at
 // org.gnome.Shell with this path.
-const SHELL_PATH = '/io/github/yuripourre/Gibson/Shell';
+const SHELL_PATH = '/com/supergamebuilder/Gibson/Shell';
 const SHELL_IFACE = `
 <node>
-  <interface name="io.github.yuripourre.Gibson.Shell">
+  <interface name="com.supergamebuilder.Gibson.Shell">
     <method name="ShowDesktop"/>
     <method name="ListWindows">
       <arg type="a(tssbb)" name="windows" direction="out"/>
@@ -210,7 +210,7 @@ export default class GibsonExtension extends Extension {
             menu.addMenuItem(item);
             this._switches.set(setting, item);
             if (setting.key === 'web-terminals') {
-                // Their sign-in QR code, with no window of the desktop's (gibson --web-qr).
+                // Their sign-in QR code, with no window of the desktop's (gibson-desktop --web-qr).
                 this._qrItem = new PopupMenu.PopupMenuItem('Show Browser Terminals QR Code…');
                 this._qrItem.connect('activate', () => this._showWebQr());
                 menu.addMenuItem(this._qrItem);
@@ -438,7 +438,7 @@ export default class GibsonExtension extends Extension {
             this._goHeadless();
     }
 
-    // As the desktop's Run Headless Only: `gibson --headless-only` remembers it in
+    // As the desktop's Run Headless Only: `gibson-desktop --headless-only` remembers it in
     // gibson.conf and starts the service; then the desktop is closed, not brought back.
     _goHeadless() {
         const binary = this._binary();
@@ -449,7 +449,7 @@ export default class GibsonExtension extends Extension {
         }
         this._run([binary, '--headless-only'], ok => {
             if (!ok) {
-                console.error('Gibson: gibson --headless-only failed; the desktop stays');
+                console.error('Gibson: gibson-desktop --headless-only failed; the desktop stays');
                 this._updateIndicator();
                 return;
             }
@@ -458,7 +458,7 @@ export default class GibsonExtension extends Extension {
         });
     }
 
-    // As `gibson --desktop`: headless-only cleared, the service stopped, then it
+    // As `gibson-desktop --desktop`: headless-only cleared, the service stopped, then it
     // asks this extension (SetHeadlessOnly) to launch the desktop.
     _resumeDesktop() {
         const binary = this._binary();
@@ -469,7 +469,7 @@ export default class GibsonExtension extends Extension {
         }
         this._run([binary, '--desktop'], ok => {
             if (!ok)
-                console.error('Gibson: gibson --desktop failed');
+                console.error('Gibson: gibson-desktop --desktop failed');
             this._updateIndicator();
         });
     }
@@ -592,8 +592,8 @@ export default class GibsonExtension extends Extension {
     // ----- Process -----
 
     _binary() {
-        const local = GLib.build_filenamev([GLib.get_home_dir(), '.local', 'bin', 'gibson']);
-        return GLib.file_test(local, GLib.FileTest.IS_EXECUTABLE) ? local : GLib.find_program_in_path('gibson');
+        const local = GLib.build_filenamev([GLib.get_home_dir(), '.local', 'bin', 'gibson-desktop']);
+        return GLib.file_test(local, GLib.FileTest.IS_EXECUTABLE) ? local : GLib.find_program_in_path('gibson-desktop');
     }
 
     _launch() {
@@ -607,7 +607,7 @@ export default class GibsonExtension extends Extension {
         }
         // Route the app's output to the journal under its own name.
         const journal = GLib.find_program_in_path('systemd-cat');
-        const argv = journal ? [journal, '-t', 'gibson', binary] : [binary];
+        const argv = journal ? [journal, '-t', 'gibson-desktop', binary] : [binary];
 
         try {
             const launcher = new Gio.SubprocessLauncher({flags: Gio.SubprocessFlags.NONE});

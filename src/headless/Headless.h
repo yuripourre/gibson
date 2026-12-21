@@ -2,7 +2,7 @@
 
 // Gibson with no screen: the ShareService and what feeds it, on a plain GLib
 // main loop. It is found on the network, is reached over ssh (and pairs with
-// `gibson-headless pair <computer>`), sends its live stats to the computers
+// `gibson pair <computer>`), sends its live stats to the computers
 // watching it, and does for paired computers what gibson.conf allows: remote
 // commands, generation jobs, updates (updates=auto only: there is nobody to
 // ask) and the shared folder. Everything it would have shown goes to stdout,

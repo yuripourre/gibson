@@ -72,7 +72,7 @@ namespace Gibson
         const auto dashes = std::find(argv.begin(), argv.end(), "--");
         ASSERT_NE(dashes, argv.end());
         EXPECT_EQ(*(dashes + 1), "gibson@vps");
-        EXPECT_NE(argv.back().find("gibson-headless status"), std::string::npos);
+        EXPECT_NE(argv.back().find("gibson status"), std::string::npos);
         EXPECT_NE(std::find(argv.begin(), argv.end(), "2222"), argv.end());
 
         const std::vector<std::string> install = InstallerArgv("/s/vps-install.sh", target, "gibson", "/src", "/l.log");

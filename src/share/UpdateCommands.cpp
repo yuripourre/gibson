@@ -66,7 +66,7 @@ namespace Gibson
     {
 #ifdef _WIN32
         // MSYS's bash, each argument passed as it is (no shell parses them).
-        // It outlives this Gibson: gibson-desktop keeps only Gibson itself in
+        // It outlives this Gibson: gibson-supervisor keeps only Gibson itself in
         // its job, so the installer is left running when Gibson restarts.
         (void)haveSystemdRun;
         (void)unit;

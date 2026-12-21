@@ -7,7 +7,7 @@
 // Explorer, the displays, the work area or the app in front change.
 //
 // It stays cloaked (drawn, not shown) until its first frame, so the wallpaper
-// shows nothing half-made, and then tells gibson-desktop to drop its cover.
+// shows nothing half-made, and then tells gibson-supervisor to drop its cover.
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN

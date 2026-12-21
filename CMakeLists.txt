@@ -17,14 +17,14 @@ if(GIBSON_SANITIZE)
     add_link_options(-fsanitize=address,undefined)
 endif()
 
-# Only what a computer with no screen runs (gibson-headless, gibson-gen,
+# Only what a computer with no screen runs (gibson, gibson-gen,
 # gibson-exec, gibson-attach): no GTK, GL, Pango or PipeWire to install.
 option(GIBSON_HEADLESS "Build only the programs that need no display" OFF)
 if(GIBSON_HEADLESS AND WIN32)
     message(FATAL_ERROR "GIBSON_HEADLESS is for Linux and macOS; Windows builds the desktop")
 endif()
 # macOS runs Gibson with no screen only (the desktop is GNOME's or Windows'):
-# gibson-headless as a launchd agent, with the terminal programs beside it.
+# gibson as a launchd agent, with the terminal programs beside it.
 if(APPLE AND NOT GIBSON_HEADLESS)
     message(STATUS "macOS: building the headless programs only (GIBSON_HEADLESS=ON)")
     set(GIBSON_HEADLESS ON CACHE BOOL "Build only the programs that need no display" FORCE)
@@ -87,7 +87,7 @@ endif()
 #   landscape  the live system, built around the world
 #   attach     the local socket between Gibson and the gibson-attach bridge in a terminal
 #   ui         the GTK window and the app's parts
-#   headless   gibson-headless: sharing with no screen (no GTK; Linux and macOS)
+#   headless   gibson: sharing with no screen (no GTK; Linux and macOS)
 function(gibson_package name)
     cmake_parse_arguments(PACKAGE "" "" "SOURCES;DEPENDS" ${ARGN})
     if(PACKAGE_SOURCES)
@@ -133,9 +133,9 @@ if(NOT GIBSON_HEADLESS)
     add_subdirectory(src/landscape)
     add_subdirectory(src/ui)
 
-    add_executable(gibson src/ui/main.cpp)
-    target_compile_options(gibson PRIVATE -Wall -Wextra)
-    target_link_libraries(gibson PRIVATE gibson_ui)
+    add_executable(gibson-desktop src/ui/main.cpp)
+    target_compile_options(gibson-desktop PRIVATE -Wall -Wextra)
+    target_link_libraries(gibson-desktop PRIVATE gibson_ui)
 endif()
 if(NOT WIN32)
     add_subdirectory(src/headless)
@@ -145,12 +145,12 @@ endif()
 # it exits, as the GNOME extension does. A GUI program with no console, linked
 # statically: at login the MSYS2 DLLs are not on PATH yet.
 if(WIN32)
-    add_executable(gibson-desktop WIN32 src/desktop/win/main.cpp)
-    target_compile_options(gibson-desktop PRIVATE -Wall -Wextra)
-    target_include_directories(gibson-desktop PRIVATE src/util)
-    target_compile_definitions(gibson-desktop PRIVATE UNICODE _UNICODE)
-    target_link_options(gibson-desktop PRIVATE -static -municode)
-    target_link_libraries(gibson-desktop PRIVATE gibson_desktop)
+    add_executable(gibson-supervisor WIN32 src/desktop/win/main.cpp)
+    target_compile_options(gibson-supervisor PRIVATE -Wall -Wextra)
+    target_include_directories(gibson-supervisor PRIVATE src/util)
+    target_compile_definitions(gibson-supervisor PRIVATE UNICODE _UNICODE)
+    target_link_options(gibson-supervisor PRIVATE -static -municode)
+    target_link_libraries(gibson-supervisor PRIVATE gibson_desktop)
 endif()
 
 option(GIBSON_TESTS "Build the unit tests (needs GoogleTest)" ON)

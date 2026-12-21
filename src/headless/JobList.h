@@ -1,6 +1,6 @@
 #pragma once
 
-// What `gibson-headless jobs` says: the jobs this computer runs and those the paired computers
+// What `gibson jobs` says: the jobs this computer runs and those the paired computers
 // online last told of, running and then waiting, one per line. The service answers lines of
 // tab-separated fields (JobLine), which the command prints as they are with --tsv (for the
 // top bar's menu) or as sentences for a person (DescribeJobs).

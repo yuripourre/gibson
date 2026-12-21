@@ -1,11 +1,11 @@
 #pragma once
 
-// gibson-headless's command line, as a pure parse.
+// gibson's command line, as a pure parse.
 //
-//   gibson-headless [run]            be this computer's Gibson with no screen (the systemd unit runs this)
-//   gibson-headless status           who it is, what it allows, who it is paired with
-//   gibson-headless pair <computer>  log in to a computer with ssh and keep it as paired
-//   gibson-headless jobs [--tsv]     the jobs running here and on the paired computers, and those waiting
+//   gibson [run]             be this computer's Gibson, with or without the desktop (gibson.service runs this)
+//   gibson status            who it is, what it allows, who it is paired with
+//   gibson pair <computer>   log in to a computer with ssh and keep it as paired
+//   gibson jobs [--tsv]      the jobs running here and on the paired computers, and those waiting
 
 #include "Control.h"
 

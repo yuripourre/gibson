@@ -3,8 +3,8 @@
 # gibson-rpi-arm64.tar.gz that scripts/rpi-cross.sh packs, where this is
 # install.sh). The Pi's own packages supply the libraries.
 #
-#   ./install.sh                 install into ~/.local; open it with: gibson --windowed
-#   ./install.sh --headless      also start gibson-headless as a user service
+#   ./install.sh                 install into ~/.local; open it with: gibson-desktop --windowed
+#   ./install.sh --headless      also start gibson as a user service
 #   ./install.sh --uninstall     stop that service and remove the programs
 #   PREFIX=/somewhere ./install.sh
 #
@@ -14,9 +14,9 @@
 
 set -euo pipefail
 
-readonly EXT_UUID='gibson@yuripourre.github.com'
-readonly UNIT_NAME=gibson-headless.service
-readonly PROGRAMS=(gibson gibson-headless gibson-gen gibson-exec gibson-attach gibson-audit)
+readonly EXT_UUID='gibson@supergamebuilder.com'
+readonly UNIT_NAME=gibson.service
+readonly PROGRAMS=(gibson-desktop gibson gibson-gen gibson-exec gibson-attach gibson-audit)
 readonly SCRIPTS=(gen-dispatch gibson-run gibson-update)
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -149,8 +149,8 @@ done
 if [[ $missing == 1 ]]; then
     exit 1
 fi
-if ! "$bin_dir/gibson-headless" --help >/dev/null; then
-    echo "install.sh: gibson-headless does not start on this computer." >&2
+if ! "$bin_dir/gibson" --help >/dev/null; then
+    echo "install.sh: gibson does not start on this computer." >&2
     exit 1
 fi
 
@@ -160,7 +160,7 @@ fi
 
 if [[ $headless == 1 ]]; then
     install -d "$unit_dir"
-    sed "s|@BIN_DIR@|$bin_dir|g" "$share_dir/systemd/gibson-headless.service.in" >"$unit_dir/$UNIT_NAME"
+    sed "s|@BIN_DIR@|$bin_dir|g" "$share_dir/systemd/gibson.service.in" >"$unit_dir/$UNIT_NAME"
     chmod 644 "$unit_dir/$UNIT_NAME"
     systemctl --user daemon-reload
     systemctl --user enable "$UNIT_NAME"
@@ -174,9 +174,9 @@ case :$PATH: in
     *) echo "Add $bin_dir to your PATH to run the programs by name." ;;
 esac
 if [[ $headless == 1 ]]; then
-    echo "gibson-headless runs now as a user service:"
+    echo "gibson runs now as a user service:"
     echo "  journalctl --user -u $UNIT_NAME -f"
-    echo "  gibson-headless status | pair <computer>"
+    echo "  gibson status | pair <computer>"
     echo "Other computers reach it by logging in with ssh as this user (sshd running, their keys in ~/.ssh/authorized_keys)."
     if command -v loginctl >/dev/null && [[ $(loginctl show-user "$USER" -p Linger --value 2>/dev/null) != yes ]]; then
         if ! sudo -n loginctl enable-linger "$USER" 2>/dev/null; then
@@ -186,7 +186,7 @@ if [[ $headless == 1 ]]; then
     fi
 else
     echo "On the Raspberry Pi desktop:"
-    echo "  gibson --windowed"
+    echo "  gibson-desktop --windowed"
     echo "A Pi running GNOME can make it the desktop after one login:"
     echo "  gnome-extensions enable $EXT_UUID"
     echo "A Pi with no screen: ./install.sh --headless"

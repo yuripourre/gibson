@@ -21,7 +21,7 @@ set -Eeuo pipefail
 
 readonly DEFAULT_SUITE=trixie
 readonly DEFAULT_MIRROR='https://deb.debian.org/debian'
-readonly PROGRAMS=(gibson gibson-headless gibson-gen gibson-exec gibson-attach gibson-audit)
+readonly PROGRAMS=(gibson-desktop gibson gibson-gen gibson-exec gibson-attach gibson-audit)
 readonly SCRIPTS=(gen-dispatch gibson-run gibson-update)
 readonly EXTRA_PACKAGES=(glib-networking librsvg2-common python3 ca-certificates)
 
@@ -540,7 +540,7 @@ install -m 644 "$source_dir"/data/services/*.ini "$stage/share/gibson/services/"
 install -m 644 "$source_dir"/data/audit/*.json "$source_dir/data/audit/README.md" "$stage/share/gibson/audit/"
 install -m 644 "$source_dir"/data/devices/*.json "$source_dir"/data/devices/*.ini "$source_dir/data/devices/README.md" "$stage/share/gibson/devices/"
 install -m 755 "$source_dir/scripts/apply-update.sh" "$stage/share/gibson/update/apply-update.sh"
-install -m 644 "$source_dir/data/systemd/gibson-headless.service.in" "$stage/share/gibson/systemd/gibson-headless.service.in"
+install -m 644 "$source_dir/data/systemd/gibson.service.in" "$stage/share/gibson/systemd/gibson.service.in"
 install -m 644 "$source_dir/extension/metadata.json" "$source_dir/extension/extension.js" "$source_dir/extension/settings.js" "$source_dir/extension/prefs.js" "$stage/extension/"
 install -m 755 "$source_dir/scripts/rpi-install.sh" "$stage/install.sh"
 printf '%s\n' aarch64 >"$stage/ARCH"
@@ -550,5 +550,5 @@ tar -czf "$source_dir/dist/$name.tar.gz" -C "$source_dir/dist" "$name"
 echo
 echo "Packed dist/$name.tar.gz ($(du -h "$source_dir/dist/$name.tar.gz" | cut -f1))."
 echo "On the Pi: tar -xzf $name.tar.gz && $name/install.sh"
-echo "Then: gibson --windowed"
+echo "Then: gibson-desktop --windowed"
 echo "A Pi with no screen: $name/install.sh --headless"

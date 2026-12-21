@@ -2,7 +2,7 @@
 
 // What the desktop asks of the sharing service, apart from the service itself:
 // ShareService answers it in the same process (Windows, the tests), and over the
-// desk link the desktop's client of gibson-headless does (the desktop as a shell
+// desk link the desktop's client of gibson does (the desktop as a shell
 // over the service that owns peers, jobs and updates).
 //
 // Every callback runs on the main thread. The getters answer at once: a client

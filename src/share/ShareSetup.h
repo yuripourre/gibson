@@ -2,7 +2,7 @@
 
 // What every program that runs the ShareService needs before it starts it:
 // the lock that makes it the one owner of this user's identity, and the
-// folders it keeps its state in. The desktop (ShareHost) and gibson-headless
+// folders it keeps its state in. The desktop (ShareHost) and gibson
 // both start sharing this way, so the two never share from one data folder.
 
 #include "ShareService.h"

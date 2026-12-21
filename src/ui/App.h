@@ -69,7 +69,7 @@ namespace Gibson
 
     private:
         void OnThemeChanged(bool dark);
-        // Confirmed from the floor: hand this desktop to gibson-headless and quit,
+        // Confirmed from the floor: hand this desktop to gibson and quit,
         // once the extension has agreed not to bring the window back.
         void GoHeadless();
         // Asks the shell for the open windows and shows them on the apps.

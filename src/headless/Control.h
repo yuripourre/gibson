@@ -1,6 +1,6 @@
 #pragma once
 
-// How `gibson-headless <command>` talks to the running headless Gibson: one
+// How `gibson <command>` talks to the running headless Gibson: one
 // line on a unix socket only this user can open
 // ($XDG_RUNTIME_DIR/gibson/headless.sock), and the answer back.
 //

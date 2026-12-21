@@ -18,8 +18,8 @@ namespace Gibson
     //   figures-roam=true          services and workers wander the scene (Ctrl sends them home)
     //   low-power=false            for a weak computer: figures stay home, no window pictures (unless
     //                              set below) and the animation beats slower
-    //   headless-only=false        no desktop window: gibson-headless is this computer until
-    //                              `gibson --desktop` (Run Headless Only on the floor)
+    //   headless-only=false        no desktop window: gibson is this computer until
+    //                              `gibson-desktop --desktop` (Run Headless Only on the floor)
     //   window-previews=true       live pictures of the open windows above their buildings
     //   terminal=ptyxis --         what runs command objects
     //   world=~/.config/gibson/world.ini
@@ -79,7 +79,7 @@ namespace Gibson
         // A weak computer: slower animation, and no roaming figures or window pictures unless asked for.
         bool lowPower{false};
         // The desktop has stepped aside. The GNOME extension does not show the window, and
-        // gibson-headless is this computer's Gibson until `gibson --desktop`.
+        // gibson is this computer's Gibson until `gibson-desktop --desktop`.
         bool headlessOnly{false};
         // Services and workers wander the scene (Ctrl sends them home).
         bool figuresRoam{true};

@@ -645,7 +645,7 @@ namespace Gibson
             const bool haveMemory = GetProcessMemoryInfo(process, reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&memory), sizeof(memory)) != FALSE;
             const bool haveCpu = GetProcessTimes(process, &created, &exited, &kernel, &user) != FALSE;
             CloseHandle(process);
-            if (name.empty() || name == "gibson" || name == "gibson-desktop" || !haveMemory)
+            if (name.empty() || name == "gibson" || name == "gibson-desktop" || name == "gibson-supervisor" || !haveMemory)
             {
                 continue;
             }

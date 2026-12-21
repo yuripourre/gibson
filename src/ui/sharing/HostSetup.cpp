@@ -166,7 +166,7 @@ namespace Gibson
 
     std::string HeadlessCommand(const std::string& arguments)
     {
-        return "XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)} ~/.local/bin/gibson-headless " + arguments;
+        return "XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)} ~/.local/bin/gibson " + arguments;
     }
 
     std::string FingerprintInStatus(std::string_view status)

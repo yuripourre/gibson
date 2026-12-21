@@ -62,10 +62,10 @@ FAKE_INSTALLER = textwrap.dedent(
     """
 )
 
-# A Windows computer, as MSYS2's bash sees it: what the scripts ask of uname, cygpath and gibson-desktop.
+# A Windows computer, as MSYS2's bash sees it: what the scripts ask of uname, cygpath and gibson-supervisor.
 FAKE_UNAME = "#!/bin/sh\necho MINGW64_NT-10.0-22631\n"
 FAKE_CYGPATH = "#!/bin/sh\nshift\necho \"$1\"\n"
-FAKE_GIBSON_DESKTOP = textwrap.dedent(
+FAKE_SUPERVISOR = textwrap.dedent(
     """\
     #!/bin/sh
     [ "$1" = --detach ] || exit 2
@@ -157,11 +157,12 @@ class GibsonUpdateTest(unittest.TestCase):
         self.assertNotIn("set -euo pipefail", done.stderr)
         # The update goes on there without this: wait for it, so the next test does not find it running.
         log = self.data / "gibson" / "update" / "update.log"
+        # Ended, not last: a fake bash started in the job's folder after it was removed may add a getcwd line.
         for _ in range(100):
-            if log.exists() and log.read_text().endswith("done\n"):
+            if log.exists() and "\ndone\n" in log.read_text():
                 break
             time.sleep(0.1)
-        self.assertTrue(log.read_text().endswith("done\n"))
+        self.assertIn("\ndone\n", log.read_text())
 
     def test_updates_off_there_refuses(self):
         (self.config / "gibson" / "gibson.conf").write_text("[gibson]\nupdates=off   # nobody updates this one\n")
@@ -174,7 +175,7 @@ class GibsonUpdateTest(unittest.TestCase):
         """This computer as a Windows one: no XDG folders (GLib keeps both in %LOCALAPPDATA%), no systemd-run."""
         windows = self.root / "windows-bin"
         windows.mkdir()
-        for name, text in (("uname", FAKE_UNAME), ("cygpath", FAKE_CYGPATH), ("gibson-desktop", FAKE_GIBSON_DESKTOP)):
+        for name, text in (("uname", FAKE_UNAME), ("cygpath", FAKE_CYGPATH), ("gibson-supervisor", FAKE_SUPERVISOR)):
             (windows / name).write_text(text)
             (windows / name).chmod(0o755)
         (self.root / "bin" / "systemd-run").unlink()
@@ -187,7 +188,7 @@ class GibsonUpdateTest(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertIn("[2/2] Linking CXX executable gibson", done.stdout)
         self.assertIn("running the new Gibson", done.stderr)
-        # Detached by gibson-desktop, with bash named by its full path.
+        # Detached by gibson-supervisor, with bash named by its full path.
         detached = (self.data / "detached").read_text()
         self.assertRegex(detached, r"^/\S*bash \S*apply-update\.sh ")
         self.assertEqual((self.data / "got-source").read_text().strip(), str(self.data / "gibson" / "update" / "src"))
@@ -224,7 +225,7 @@ class GibsonUpdateTest(unittest.TestCase):
         job, body = module.write_job(self.root, "launch", module.LAUNCH_SCRIPT, {})
         self.assertIn('"script": "bash inputs/launch.sh"', job.read_text())
         self.assertEqual(body.suffix, ".sh")
-        self.assertIn("gibson-desktop --detach", module.LAUNCH_SCRIPT)
+        self.assertIn("gibson-supervisor --detach", module.LAUNCH_SCRIPT)
         self.assertIn("installer_running", module.POLL_SCRIPT)
 
     def test_bad_arguments(self):

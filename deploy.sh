@@ -14,7 +14,7 @@
 # windows  A folder that runs as it is: the four programs, every DLL they load,
 #          GTK's runtime data (schemas, image loaders, the TLS module) and
 #          Gibson's own. Its itch launch actions make Gibson the desktop
-#          (gibson-desktop --install), stop it, or open it in a window.
+#          (gibson-supervisor --install), stop it, or open it in a window.
 #          Cross-compiled here on Fedora:
 #            sudo dnf install mingw64-gcc-c++ mingw64-gtk4 mingw64-libepoxy mingw64-pango \
 #              mingw64-gdk-pixbuf mingw64-openssl mingw64-glib-networking mingw64-librsvg2
@@ -29,7 +29,7 @@ readonly ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 readonly TARGET=${ITCH_TARGET:-yuripourre/gibson}
 readonly BUILD=$ROOT/build-deploy
 readonly DIST=$ROOT/dist
-readonly EXT_UUID='gibson@yuripourre.github.com'
+readonly EXT_UUID='gibson@supergamebuilder.com'
 
 say() { printf '==> %s\n' "$*" >&2; }
 die() { printf 'deploy: %s\n' "$*" >&2; exit 1; }
@@ -78,7 +78,7 @@ build_linux() {
     say "linux: packaging"
     rm -rf "$out"
     mkdir -p "$out/bin" "$out/share/gibson/icons/devices" "$out/share/gibson/icons/services/figure" "$out/share/gibson/icons/workers/figure" "$out/share/gibson/services" "$out/share/gibson/update" "$out/extension"
-    for program in gibson gibson-attach gibson-gen; do
+    for program in gibson-desktop gibson gibson-attach gibson-gen; do
         install -m 755 "$build/$program" "$out/bin/$program"
         strip "$out/bin/$program"
     done
@@ -106,7 +106,7 @@ mkdir -p "\$prefix/bin" "\$prefix/share/gibson" "\$extensions"
 cp -f "\$here"/bin/* "\$prefix/bin/"
 cp -rf "\$here"/share/gibson/. "\$prefix/share/gibson/"
 cp -f "\$here"/extension/* "\$extensions/"
-if pkill -xf "\$prefix/bin/gibson"; then
+if pkill -xf "\$prefix/bin/gibson-desktop"; then
     echo "Installed. The extension brings Gibson up on this version in a second."
 else
     echo "Installed. Log out and back in once, then run:"
@@ -120,7 +120,7 @@ EOF
 set -euo pipefail
 prefix=\${PREFIX:-\$HOME/.local}
 gnome-extensions disable $EXT_UUID 2>/dev/null || true
-rm -f "\$prefix"/bin/{gibson,gibson-attach,gibson-gen,gen-dispatch,gibson-run,gibson-update}
+rm -f "\$prefix"/bin/{gibson-desktop,gibson,gibson-attach,gibson-gen,gen-dispatch,gibson-run,gibson-update}
 rm -rf "\$prefix/share/gibson/icons" "\$prefix/share/gibson/services" "\$prefix/share/gibson/update/apply-update.sh"
 rm -rf "\$HOME/.local/share/gnome-shell/extensions/$EXT_UUID"
 echo "Gibson is uninstalled."
@@ -133,7 +133,7 @@ path = "install.sh"
 
 [[actions]]
 name = "Open Gibson in a window"
-path = "bin/gibson"
+path = "bin/gibson-desktop"
 args = ["--windowed"]
 
 [[actions]]
@@ -181,7 +181,7 @@ build_windows() {
     say "windows: packaging"
     rm -rf "$out"
     mkdir -p "$out/bin" "$out/lib" "$out/share/glib-2.0/schemas" "$out/share/gibson/icons/devices" "$out/share/gibson/icons/services/figure" "$out/share/gibson/icons/workers/figure" "$out/share/gibson/services" "$out/share/gibson/update"
-    for program in gibson gibson-attach gibson-gen gibson-desktop; do
+    for program in gibson-desktop gibson-attach gibson-gen gibson-supervisor; do
         install -m 755 "$build/$program.exe" "$out/bin/$program.exe"
         "$strip_tool" "$out/bin/$program.exe"
     done
@@ -236,22 +236,22 @@ build_windows() {
     cat >"$out/.itch.toml" <<'EOF'
 [[actions]]
 name = "Make Gibson the desktop"
-path = "bin/gibson-desktop.exe"
+path = "bin/gibson-supervisor.exe"
 args = ["--install"]
 
 [[actions]]
 name = "Open Gibson in a window"
-path = "bin/gibson.exe"
+path = "bin/gibson-desktop.exe"
 args = ["--windowed"]
 
 [[actions]]
 name = "Stop being the desktop"
-path = "bin/gibson-desktop.exe"
+path = "bin/gibson-supervisor.exe"
 args = ["--uninstall"]
 EOF
-    printf '@start "" "%%~dp0bin\\gibson-desktop.exe" --install\r\n' >"$out/Make Gibson the desktop.cmd"
-    printf '@start "" "%%~dp0bin\\gibson-desktop.exe" --uninstall\r\n' >"$out/Stop being the desktop.cmd"
-    printf '@start "" "%%~dp0bin\\gibson.exe" --windowed\r\n' >"$out/Open Gibson in a window.cmd"
+    printf '@start "" "%%~dp0bin\\gibson-supervisor.exe" --install\r\n' >"$out/Make Gibson the desktop.cmd"
+    printf '@start "" "%%~dp0bin\\gibson-supervisor.exe" --uninstall\r\n' >"$out/Stop being the desktop.cmd"
+    printf '@start "" "%%~dp0bin\\gibson-desktop.exe" --windowed\r\n' >"$out/Open Gibson in a window.cmd"
     sed 's/$/\r/' >"$out/README.txt" <<EOF
 Gibson $version for Windows 10 and 11
 

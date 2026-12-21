@@ -20,8 +20,8 @@ namespace Gibson
     {
         // The GNOME Shell extension's interface (extension/extension.js).
         constexpr const char* ShellBusName = "org.gnome.Shell";
-        constexpr const char* ShellPath = "/io/github/yuripourre/Gibson/Shell";
-        constexpr const char* ShellInterface = "io.github.yuripourre.Gibson.Shell";
+        constexpr const char* ShellPath = "/com/supergamebuilder/Gibson/Shell";
+        constexpr const char* ShellInterface = "com.supergamebuilder.Gibson.Shell";
 
         // `error` is null on success, `reply` null on failure.
         using Reply = std::function<void(GVariant* reply, const char* error)>;
@@ -72,7 +72,7 @@ namespace Gibson
 #endif
         }
 
-        constexpr const char* HeadlessUnit = "gibson-headless.service";
+        constexpr const char* HeadlessUnit = "gibson.service";
 
         // Runs systemctl --user. `stdoutText` is filled when asked (the caller frees it).
         // `failure` receives systemctl's own error text when it does not succeed.
@@ -134,13 +134,13 @@ namespace Gibson
             const size_t slash = exe.rfind('/');
             if (slash != std::string::npos)
             {
-                const std::string beside = exe.substr(0, slash) + "/gibson-headless";
+                const std::string beside = exe.substr(0, slash) + "/gibson";
                 if (g_file_test(beside.c_str(), G_FILE_TEST_IS_EXECUTABLE))
                 {
                     return beside;
                 }
             }
-            g_autofree char* found = g_find_program_in_path("gibson-headless");
+            g_autofree char* found = g_find_program_in_path("gibson");
             if (found != nullptr)
             {
                 return found;
@@ -148,8 +148,8 @@ namespace Gibson
             return {};
         }
 
-        // Same unit as data/systemd/gibson-headless.service.in. The desktop writes it
-        // when Run Headless Only is chosen and make install-headless was never run.
+        // Same unit as data/systemd/gibson.service.in. The desktop writes it when it
+        // finds no service to attach to and make install never wrote one.
         std::string HeadlessUnitText(const std::string& binary)
         {
             std::string quoted;
@@ -164,16 +164,16 @@ namespace Gibson
                 quoted += c;
             }
             quoted += '"';
-            return "# Gibson without a screen. The desktop wrote this from Run Headless Only.\n"
-                   "# Its log: journalctl --user -u gibson-headless -f\n"
+            return "# The Gibson service. The desktop wrote this when it found none.\n"
+                   "# Its log: journalctl --user -u gibson -f\n"
                    "[Unit]\n"
-                   "Description=Gibson without a screen: found and paired by the other Gibsons, runs what gibson.conf allows them\n"
+                   "Description=Gibson: found and paired by the other Gibsons, runs what gibson.conf allows them; the desktop attaches to it\n"
                    "\n"
                    "[Service]\n"
                    "Type=exec\n"
                    "ExecStart=" +
                 quoted +
-                "\n"
+                " run\n"
                 "# Back after any end but a stop: a crash, a kill (the OOM killer's too), or\n"
                 "# 75, the desktop Gibson sharing here now (try again until it quits).\n"
                 "Restart=always\n"
@@ -230,9 +230,9 @@ namespace Gibson
             {
                 if (failure)
                 {
-                    *failure = "gibson-headless was not found beside this Gibson.";
+                    *failure = "gibson was not found beside this Gibson.";
                 }
-                std::cerr << "gibson-headless was not found beside this Gibson" << std::endl;
+                std::cerr << "gibson was not found beside this Gibson" << std::endl;
                 return false;
             }
             const std::string folder = UnitFolder();
@@ -466,7 +466,7 @@ namespace Gibson
         (void)enabled;
         return false;
 #else
-        constexpr const char* ExtensionUuid = "gibson@yuripourre.github.com";
+        constexpr const char* ExtensionUuid = "gibson@supergamebuilder.com";
         g_autoptr(GDBusConnection) bus = g_bus_get_sync(G_BUS_TYPE_SESSION, nullptr, nullptr);
         if (bus == nullptr)
         {
@@ -505,7 +505,7 @@ namespace Gibson
         if (!ran && start)
         {
             // The desktop still holds the share lock, so the service exits and retries.
-            std::cerr << "gibson-headless did not stay up; it retries once this desktop quits" << std::endl;
+            std::cerr << "gibson did not stay up; it retries once this desktop quits" << std::endl;
             return true;
         }
         return ran;

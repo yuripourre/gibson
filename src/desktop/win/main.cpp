@@ -1,19 +1,19 @@
-// gibson-desktop: Gibson as the Windows desktop, doing what the GNOME
+// gibson-supervisor: Gibson as the Windows desktop, doing what the GNOME
 // extension does on Linux. Started at login from the Run key, it starts
-// gibson.exe (no console, its output in %LOCALAPPDATA%\gibson\gibson.log),
+// gibson-desktop.exe (no console, its output in %LOCALAPPDATA%\gibson\gibson.log),
 // starts it again when it exits (1, 2, 4 ... 30 seconds apart, from 1 again
 // after a run of a minute), and covers the wallpaper with the theme's color
 // until Gibson's first frame.
 //
-//   gibson-desktop                     the supervisor (one per session)
-//   gibson-desktop --install           start at login, and start now
-//   gibson-desktop --uninstall         stop, and no longer start at login
-//   gibson-desktop --start | --stop | --restart
-//   gibson-desktop --detach PROG ARGS  start PROG on its own and return at once
-//   gibson-desktop --notify TITLE BODY a notification, for scripts
+//   gibson-supervisor                     the supervisor (one per session)
+//   gibson-supervisor --install           start at login, and start now
+//   gibson-supervisor --uninstall         stop, and no longer start at login
+//   gibson-supervisor --start | --stop | --restart
+//   gibson-supervisor --detach PROG ARGS  start PROG on its own and return at once
+//   gibson-supervisor --notify TITLE BODY a notification, for scripts
 //
 // It links no GLib (at login the MSYS2 DLLs are not on PATH yet); the folders
-// to put on PATH come from gibson-desktop.ini beside it (make install).
+// to put on PATH come from gibson-supervisor.ini beside it (make install).
 
 #include "Backoff.h"
 #include "LauncherConfig.h"
@@ -32,12 +32,12 @@ namespace
 {
     using Gibson::RestartBackoff;
 
-    constexpr const wchar_t* SupervisorMutex = L"Local\\io.github.yuripourre.Gibson.Desktop";
-    constexpr const wchar_t* StopEventName = L"Local\\io.github.yuripourre.Gibson.Desktop.Stop";
-    constexpr const wchar_t* RestartEventName = L"Local\\io.github.yuripourre.Gibson.Desktop.Restart";
+    constexpr const wchar_t* SupervisorMutex = L"Local\\com.supergamebuilder.Gibson.Supervisor";
+    constexpr const wchar_t* StopEventName = L"Local\\com.supergamebuilder.Gibson.Supervisor.Stop";
+    constexpr const wchar_t* RestartEventName = L"Local\\com.supergamebuilder.Gibson.Supervisor.Restart";
     // Gibson opens these too (src/ui/main.cpp, src/ui/win/DesktopWindow.cpp).
-    constexpr const wchar_t* QuitEventName = L"Local\\io.github.yuripourre.Gibson.Quit";
-    constexpr const wchar_t* ReadyEventName = L"Local\\io.github.yuripourre.Gibson.Ready";
+    constexpr const wchar_t* QuitEventName = L"Local\\com.supergamebuilder.Gibson.Desktop.Quit";
+    constexpr const wchar_t* ReadyEventName = L"Local\\com.supergamebuilder.Gibson.Desktop.Ready";
     constexpr const wchar_t* RunKey = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
     constexpr const wchar_t* RunValue = L"Gibson";
     constexpr const wchar_t* CoverClass = L"GibsonDesktopCover";
@@ -168,7 +168,7 @@ namespace
     // GLib would otherwise see a different home than at login).
     void PrepareEnvironment(const std::wstring& folder)
     {
-        const Gibson::LauncherConfig config = Gibson::ParseLauncherConfig(ReadText(folder + L"\\gibson-desktop.ini"));
+        const Gibson::LauncherConfig config = Gibson::ParseLauncherConfig(ReadText(folder + L"\\gibson-supervisor.ini"));
         std::vector<std::string> first = config.path;
         first.push_back(Narrow(folder));
         SetEnvironmentVariableW(L"PATH", Widen(Gibson::PrependPath(first, Narrow(Environment(L"PATH")))).c_str());
@@ -475,7 +475,7 @@ namespace
             setAwareness(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         }
         const std::wstring folder = FolderOf(SelfPath());
-        const std::wstring exe = folder + L"\\gibson.exe";
+        const std::wstring exe = folder + L"\\gibson-desktop.exe";
         PrepareEnvironment(folder);
         const HANDLE stop = CreateEventW(nullptr, TRUE, FALSE, StopEventName);
         const HANDLE restart = CreateEventW(nullptr, FALSE, FALSE, RestartEventName);
@@ -601,7 +601,7 @@ namespace
         }
         if (!StartDetached({SelfPath()}, 0, KnownFolder(FOLDERID_Profile)))
         {
-            Say(L"cannot start gibson-desktop");
+            Say(L"cannot start gibson-supervisor");
             return 1;
         }
         return 0;
@@ -680,7 +680,7 @@ namespace
     {
         if (argv.empty())
         {
-            Say(L"usage: gibson-desktop --detach PROGRAM [ARGS...]");
+            Say(L"usage: gibson-supervisor --detach PROGRAM [ARGS...]");
             return 2;
         }
         // Its own hidden console and process group: no window, and nothing
@@ -787,6 +787,6 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
     {
         return Notify(argv.size() > 2 ? argv[2] : L"Gibson", argv.size() > 3 ? argv[3] : L"");
     }
-    Say(L"usage: gibson-desktop [--install | --uninstall | --start | --stop | --restart | --detach PROGRAM ARGS... | --notify TITLE BODY]");
+    Say(L"usage: gibson-supervisor [--install | --uninstall | --start | --stop | --restart | --detach PROGRAM ARGS... | --notify TITLE BODY]");
     return 2;
 }

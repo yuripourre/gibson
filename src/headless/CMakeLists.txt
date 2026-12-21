@@ -14,7 +14,7 @@ gibson_package(headless
         gibson_llm
         gibson_config)
 
-add_executable(gibson-headless main.cpp)
-target_compile_options(gibson-headless PRIVATE -Wall -Wextra)
-target_link_libraries(gibson-headless PRIVATE gibson_headless)
-set_target_properties(gibson-headless PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
+add_executable(gibson main.cpp)
+target_compile_options(gibson PRIVATE -Wall -Wextra)
+target_link_libraries(gibson PRIVATE gibson_headless)
+set_target_properties(gibson PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})

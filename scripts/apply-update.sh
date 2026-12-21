@@ -7,18 +7,18 @@
 #
 # The archive is unpacked in a scratch folder, checked, and only the files
 # that differ are copied into <source-dir> (which keeps its build/ folder, so
-# only what changed is compiled); files it no longer has are removed there. The previous binary is kept as gibson.prev
-# (gibson-headless.prev on a computer with no screen, which `make reload`
-# restarts as its systemd user service).
+# only what changed is compiled); files it no longer has are removed there. The previous desktop
+# is kept as gibson-desktop.prev, and the previous service as gibson.prev (`make reload`
+# restarts both: the service as its systemd user service, the desktop through the extension).
 # Everything is logged in ~/.local/share/gibson/update/update.log.
 #
-# On Windows (MSYS2's bash) the same, with gibson.exe kept as gibson.prev.exe,
+# On Windows (MSYS2's bash) the same, with gibson-desktop.exe kept as gibson-desktop.prev.exe,
 # the log in %LOCALAPPDATA%\gibson\update (where Gibson's GLib keeps its data),
-# and gibson-desktop restarting Gibson (make reload).
+# and gibson-supervisor restarting Gibson (make reload).
 
 set -Eeuo pipefail
 
-readonly EXTENSION_UUID='gibson@yuripourre.github.com'
+readonly EXTENSION_UUID='gibson@supergamebuilder.com'
 readonly EXTENSION_FILES=(extension.js metadata.json settings.js prefs.js)
 readonly KEPT_SUFFIX='.prev'
 readonly LOG_NAME='update.log'
@@ -34,14 +34,14 @@ esac
 
 if [[ $windows == 1 ]]; then
     work_dir=${XDG_DATA_HOME:-$(cygpath -u "$LOCALAPPDATA")}/gibson/update
-    binary=$HOME/.local/bin/gibson.exe
-    kept=$HOME/.local/bin/gibson$KEPT_SUFFIX.exe
+    binary=$HOME/.local/bin/gibson-desktop.exe
+    kept=$HOME/.local/bin/gibson-desktop$KEPT_SUFFIX.exe
 else
     work_dir=${XDG_DATA_HOME:-$HOME/.local/share}/gibson/update
-    binary=$HOME/.local/bin/gibson
+    binary=$HOME/.local/bin/gibson-desktop
     kept=$binary$KEPT_SUFFIX
 fi
-headless_binary=$HOME/.local/bin/gibson-headless
+headless_binary=$HOME/.local/bin/gibson
 log=$work_dir/$LOG_NAME
 installed_extension=$HOME/.local/share/gnome-shell/extensions/$EXTENSION_UUID
 
@@ -51,7 +51,7 @@ echo "== $(date) update from $sender"
 
 notify() {
     if [[ $windows == 1 ]]; then
-        "$HOME/.local/bin/gibson-desktop.exe" --notify "$1" "${2:-}" &
+        "$HOME/.local/bin/gibson-supervisor.exe" --notify "$1" "${2:-}" &
         return 0
     fi
     if command -v notify-send >/dev/null; then
@@ -114,8 +114,8 @@ done < <(find "$source_dir" \( -path "$source_dir/build*" -o -path "$source_dir/
 echo "$removed files removed"
 
 extension_changed=0
-# Windows has no GNOME extension; gibson-desktop restarts Gibson there. A
-# computer with no screen has none installed: gibson-headless needs no logout.
+# Windows has no GNOME extension; gibson-supervisor restarts Gibson there. A
+# computer with no screen has none installed: gibson needs no logout.
 if [[ $windows == 0 && -d $installed_extension ]]; then
     for name in "${EXTENSION_FILES[@]}"; do
         if ! cmp -s "$source_dir/extension/$name" "$installed_extension/$name" 2>/dev/null; then

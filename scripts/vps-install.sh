@@ -203,8 +203,8 @@ build_here() {
 container_build='
 set -e
 cmake -S /src -B /build -G Ninja -DCMAKE_BUILD_TYPE=Release -DGIBSON_HEADLESS=ON -DGIBSON_TESTS=OFF >/dev/null
-cmake --build /build --target gibson-headless gibson-gen gibson-exec gibson-attach
-libraries=$(for program in gibson-headless gibson-gen gibson-exec gibson-attach; do ldd "/build/$program"; done |
+cmake --build /build --target gibson gibson-gen gibson-exec gibson-attach
+libraries=$(for program in gibson gibson-gen gibson-exec gibson-attach; do ldd "/build/$program"; done |
     awk "/=> \\//{print \$3}" | sort -u)
 for library in $libraries; do
     real=$(readlink -f "$library")
@@ -349,7 +349,7 @@ if [[ $here == 1 ]]; then
         NO_UPDATE=1 install_there "${runtime[@]}" >>"$log" 2>&1 || built=0
     fi
     if [[ $built == 1 ]] && rsync -rlpz -e "ssh ${ssh_opts[*]}" \
-        "$build_cache/gibson-headless" "$build_cache/gibson-gen" "$build_cache/gibson-exec" "$build_cache/gibson-attach" \
+        "$build_cache/gibson" "$build_cache/gibson-gen" "$build_cache/gibson-exec" "$build_cache/gibson-attach" \
         "$vps_user@$host:git/gibson/prebuilt/" >>"$log" 2>&1; then
         install_args="HEADLESS=ON PREBUILT=1 BUILD_DIR=prebuilt"
     else
@@ -376,24 +376,24 @@ gpus=\$(nvidia-smi -L 2>/dev/null | grep -c '^GPU' || true)
 make install-headless $install_args
 python3 ~/.local/share/gibson/setup-generate ~/.local/bin/gen-dispatch --server --gpus "\${gpus:-0}"
 # What setup-generate changed is read at start.
-systemctl --user restart gibson-headless.service
+systemctl --user restart gibson.service
 EOF
 
 # Everything it links to is there: a missing library stops here, by its name.
-missing_libraries=$(as_gibson 'for program in gibson-headless gibson-gen gibson-attach; do ldd ~/.local/bin/$program; done | grep "not found" | sort -u' 2>>"$log")
+missing_libraries=$(as_gibson 'for program in gibson gibson-gen gibson-attach; do ldd ~/.local/bin/$program; done | grep "not found" | sort -u' 2>>"$log")
 [[ -z $missing_libraries ]] || fail "Gibson there is missing libraries: $(echo "$missing_libraries" | awk '{print $1}' | tr '\n' ' ')"
 
 # ---- 6. Who it is ----
 say_step 6 "Starting Gibson there"
 status=
 for _ in $(seq 1 30); do
-    if status=$(as_gibson 'XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)} ~/.local/bin/gibson-headless status' 2>>"$log"); then
+    if status=$(as_gibson 'XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)} ~/.local/bin/gibson status' 2>>"$log"); then
         break
     fi
     status=
     sleep 1
 done
-[[ -n $status ]] || fail "Gibson did not start there (journalctl --user -u gibson-headless, as $vps_user)."
+[[ -n $status ]] || fail "Gibson did not start there (journalctl --user -u gibson, as $vps_user)."
 printf '%s\n' "$status" >>"$log"
 fingerprint=$(printf '%s\n' "$status" | sed -n 's/^fingerprint: //p')
 name=$(printf '%s\n' "$status" | sed -n 's/^name: //p')

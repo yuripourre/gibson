@@ -58,7 +58,7 @@ console_ready() {
     fi
     out=
     if [[ -S $runtime/gibson/headless.sock ]]; then
-        out=$(runuser -u "$GIBSON_USER" -- env XDG_RUNTIME_DIR="$runtime" gibson-headless status 2>/dev/null || true)
+        out=$(runuser -u "$GIBSON_USER" -- env XDG_RUNTIME_DIR="$runtime" gibson status 2>/dev/null || true)
     fi
     if [[ $autologin == yes && $out == *'fingerprint: '* ]]; then
         {

@@ -3,17 +3,18 @@
 <!--
   Gibson for a Mac with no screen in use: found and paired by the other Gibsons,
   runs what gibson.conf allows them. The macOS counterpart of
-  data/systemd/gibson-headless.service.in; `make install-headless` (or the
+  data/systemd/gibson.service.in; `make install-headless` (or the
   install.sh of a cross-built copy) puts it in ~/Library/LaunchAgents.
-  Its log: tail -f ~/Library/Logs/gibson-headless.log
+  Its log: tail -f ~/Library/Logs/gibson.log
 -->
 <plist version="1.0">
 <dict>
     <key>Label</key>
-    <string>io.github.yuripourre.gibson-headless</string>
+    <string>com.supergamebuilder.Gibson</string>
     <key>ProgramArguments</key>
     <array>
-        <string>@BIN_DIR@/gibson-headless</string>
+        <string>@BIN_DIR@/gibson</string>
+        <string>run</string>
     </array>
     <key>RunAtLoad</key>
     <true/>

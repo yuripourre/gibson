@@ -6,7 +6,7 @@ namespace Gibson
 {
     TEST(QuoteWinArg, LeavesPlainWordsAlone)
     {
-        EXPECT_EQ(QuoteWinArg(L"gibson.exe"), L"gibson.exe");
+        EXPECT_EQ(QuoteWinArg(L"gibson-desktop.exe"), L"gibson-desktop.exe");
         EXPECT_EQ(QuoteWinArg(L"C:\\msys64\\usr\\bin\\"), L"C:\\msys64\\usr\\bin\\");
     }
 

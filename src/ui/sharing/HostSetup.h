@@ -58,10 +58,10 @@ namespace Gibson
     // `remote` run as `account` on the target's host, never asking anything (keys only),
     // and only with the host key known_hosts has for it (CheckHostKey puts it there).
     std::vector<std::string> SshArgv(const SshTarget& target, const std::string& account, const std::string& remote);
-    // What runs gibson-headless there with its socket found, also when the login set no runtime folder.
+    // What runs gibson there with its socket found, also when the login set no runtime folder.
     std::string HeadlessCommand(const std::string& arguments);
 
-    // The fingerprint in `gibson-headless status`, or empty.
+    // The fingerprint in `gibson status`, or empty.
     std::string FingerprintInStatus(std::string_view status);
 
     // With a password (Add Computer…'s, used once to put this computer's SSH key there):

@@ -160,7 +160,7 @@ namespace Gibson
     {
         EXPECT_EQ(AppIdFromExePath("C:\\Program Files\\Mozilla Firefox\\firefox.exe"), "firefox");
         EXPECT_EQ(AppIdFromExePath("C:\\Users\\me\\AppData\\Local\\Programs\\Microsoft VS Code\\Code.EXE"), "Code");
-        EXPECT_EQ(AppIdFromExePath("C:/msys64/ucrt64/bin/gibson.exe"), "gibson");
+        EXPECT_EQ(AppIdFromExePath("C:/msys64/ucrt64/bin/gibson-desktop.exe"), "gibson-desktop");
         EXPECT_EQ(AppIdFromExePath("notepad"), "notepad");
         EXPECT_EQ(AppIdFromExePath(".exe"), ".exe");
         EXPECT_EQ(AppIdFromExePath("C:\\tools\\my.exe.tool"), "my.exe.tool");

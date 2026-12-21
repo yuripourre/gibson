@@ -24,7 +24,7 @@ namespace Gibson
     //                      Gibson up there (scripts/vps-install.sh) when asked to,
     //                      adds it to hosts=, waits for its door and pairs with it.
     //                      The code is checked over SSH, which is already trusted:
-    //                      `gibson-headless accept <code>` there takes only the code
+    //                      `gibson accept <code>` there takes only the code
     //                      computed here, so nobody has to compare codes by eye.
     //   peer-remove-host   takes it out of hosts= and forgets it.
     //

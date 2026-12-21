@@ -2,9 +2,9 @@
 
 // The browser terminals from a terminal, with no window of Gibson's:
 //
-//   gibson --web-qr                  the address, the PIN and the sign-in QR code, drawn in the terminal
-//   gibson --web-qr=FILE.png         the code as a picture (the top bar shows it this way)
-//   gibson --web-terminals=on|off    turn them on or off: in the running desktop at once, else from its next start
+//   gibson-desktop --web-qr                  the address, the PIN and the sign-in QR code, drawn in the terminal
+//   gibson-desktop --web-qr=FILE.png         the code as a picture (the top bar shows it this way)
+//   gibson-desktop --web-terminals=on|off    turn them on or off: in the running desktop at once, else from its next start
 //
 // The code comes from the file the desktop keeps while they are on (WebSignIn.h).
 

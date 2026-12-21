@@ -2,10 +2,10 @@
 # Builds Gibson's headless programs for macOS on Linux, with osxcross, and packs
 # them with every library they need into
 #
-#   dist/gibson-headless-macos-<arch>.tar.gz
+#   dist/gibson-macos-<arch>.tar.gz
 #
 # which a Mac installs with no Homebrew or compiler: unpack it and run
-# ./install.sh (scripts/macos-install.sh) to get gibson-headless as a launchd
+# ./install.sh (scripts/macos-install.sh) to get gibson as a launchd
 # agent. (On a Mac with Homebrew, `make install-headless` builds it there instead.)
 #
 #   ARCH        arm64 (Apple silicon, the default) or x86_64 (Intel)
@@ -22,7 +22,7 @@
 set -Eeuo pipefail
 
 readonly PACKAGES=(glib2 openssl3 glib-networking)
-readonly PROGRAMS=(gibson-headless gibson-gen gibson-exec gibson-attach gibson-audit)
+readonly PROGRAMS=(gibson gibson-gen gibson-exec gibson-attach gibson-audit)
 readonly SCRIPTS=(gen-dispatch gibson-run gibson-update)
 # packages.macports.org itself refuses listings to scripts; this mirror serves them.
 readonly DEFAULT_MIRROR='http://www.mirrorservice.org/sites/packages.macports.org'
@@ -94,7 +94,7 @@ cmake --build "$build_dir"
 #                   found through @rpath: @executable_path/../lib/gibson
 #   share/gibson/   the data make install-files puts there, and the launchd agent
 
-name=gibson-headless-macos-$arch
+name=gibson-macos-$arch
 stage=$source_dir/dist/$name
 rm -rf "$stage"
 mkdir -p "$stage/bin" "$stage/lib/gibson/gio/modules" "$stage/share/gibson"

@@ -118,9 +118,9 @@ namespace Gibson
         if (fd < 0)
         {
 #ifdef __APPLE__
-            error = "Headless Gibson is not running: nothing answers on " + path + ". (launchctl print gui/$(id -u)/io.github.yuripourre.gibson-headless)";
+            error = "The Gibson service is not running: nothing answers on " + path + ". (launchctl print gui/$(id -u)/com.supergamebuilder.Gibson)";
 #else
-            error = "Headless Gibson is not running: nothing answers on " + path + ". (systemctl --user status gibson-headless)";
+            error = "The Gibson service is not running: nothing answers on " + path + ". (systemctl --user status gibson)";
 #endif
             return false;
         }

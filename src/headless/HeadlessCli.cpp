@@ -30,7 +30,7 @@ namespace Gibson
         {
             if (args.size() != 2 || args[1].empty())
             {
-                command.error = "pair needs the computer's name as its door shows it: gibson-headless pair studio";
+                command.error = "pair needs the computer's name as its door shows it: gibson pair studio";
                 return command;
             }
             command.request.verb = ControlVerb::Pair;
@@ -55,21 +55,21 @@ namespace Gibson
     std::string HeadlessUsage()
     {
 #ifdef __APPLE__
-        constexpr const char* Service = "the io.github.yuripourre.gibson-headless launchd agent";
-        constexpr const char* LogHint = "tail -f ~/Library/Logs/gibson-headless.log";
+        constexpr const char* Service = "the com.supergamebuilder.Gibson launchd agent";
+        constexpr const char* LogHint = "tail -f ~/Library/Logs/gibson.log";
 #else
-        constexpr const char* Service = "the gibson-headless systemd user service";
-        constexpr const char* LogHint = "journalctl --user -u gibson-headless -f";
+        constexpr const char* Service = "the gibson.service systemd user service";
+        constexpr const char* LogHint = "journalctl --user -u gibson -f";
 #endif
-        return std::string("Gibson without a screen: found by the other Gibsons on the network, reached over ssh, and\n"
+        return std::string("The Gibson service: found by the other Gibsons on the network, reached over ssh, and\n"
                            "runs what gibson.conf allows them (remote commands, jobs, updates, the shared folder).\n"
                            "\n"
-                           "  gibson-headless [run]            run it (") +
+                           "  gibson [run]             run it (") +
                Service +
                " does)\n"
-               "  gibson-headless status           who it is, what it allows, who it is paired with\n"
-               "  gibson-headless pair <computer>  log in to a computer with ssh and keep it as paired\n"
-               "  gibson-headless jobs [--tsv]     the jobs running here and on the paired computers, and those waiting\n"
+               "  gibson status            who it is, what it allows, who it is paired with\n"
+               "  gibson pair <computer>   log in to a computer with ssh and keep it as paired\n"
+               "  gibson jobs [--tsv]      the jobs running here and on the paired computers, and those waiting\n"
                "\n"
                "Other computers reach this one by logging in to it with ssh (as this user): there is no\n"
                "port or pairing code of Gibson's own. The log: " +

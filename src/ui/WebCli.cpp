@@ -15,8 +15,8 @@ namespace Gibson
 {
     namespace
     {
-        constexpr const char* DesktopAppId = "io.github.yuripourre.Gibson";
-        constexpr const char* DesktopPath = "/io/github/yuripourre/Gibson";
+        constexpr const char* DesktopAppId = "com.supergamebuilder.Gibson.Desktop";
+        constexpr const char* DesktopPath = "/com/supergamebuilder/Gibson/Desktop";
         constexpr const char* ToggleAction = "toggle-web-terminals";
         constexpr int PixelsPerModule = 8;
         constexpr int QuietModules = 4;
@@ -87,7 +87,7 @@ namespace Gibson
         g_autofree char* text = nullptr;
         if (!g_file_get_contents(WebSignInPath().c_str(), &text, nullptr, nullptr))
         {
-            std::cerr << "The browser terminals are off here (gibson --web-terminals=on turns them on)." << std::endl;
+            std::cerr << "The browser terminals are off here (gibson-desktop --web-terminals=on turns them on)." << std::endl;
             return 1;
         }
         const std::optional<WebSignIn> signIn = ParseWebSignIn(text);
@@ -155,7 +155,7 @@ namespace Gibson
             g_object_unref(bus);
             if (ok)
             {
-                std::cout << "Browser terminals " << state << (on ? ": gibson --web-qr shows the address, the PIN and the QR code." : ".") << std::endl;
+                std::cout << "Browser terminals " << state << (on ? ": gibson-desktop --web-qr shows the address, the PIN and the QR code." : ".") << std::endl;
             }
             return ok ? 0 : 1;
         }

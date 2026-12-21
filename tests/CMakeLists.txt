@@ -142,11 +142,11 @@ if(NOT WIN32)
     add_dependencies(gibson_share_tests gibson-attach)
     # The same over a real sshd (a private one on a high port), skipped where there is none.
     find_program(GIBSON_SSHD sshd PATHS /usr/sbin /usr/local/sbin /usr/lib/openssh)
-    if(GIBSON_SSHD AND TARGET gibson-headless AND TARGET gibson-gen)
+    if(GIBSON_SSHD AND TARGET gibson AND TARGET gibson-gen)
         add_test(NAME RealSsh.TwoGibsonsPairOverSshd
-            COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/support/real-ssh.sh $<TARGET_FILE_DIR:gibson-headless> ${GIBSON_SSHD})
+            COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/support/real-ssh.sh $<TARGET_FILE_DIR:gibson> ${GIBSON_SSHD})
         set_tests_properties(RealSsh.TwoGibsonsPairOverSshd PROPERTIES LABELS integration SKIP_RETURN_CODE 77 TIMEOUT 120)
-        add_dependencies(gibson_share_tests gibson-headless gibson-gen)
+        add_dependencies(gibson_share_tests gibson gibson-gen)
     endif()
     target_compile_definitions(gibson_share_tests PRIVATE
         GIBSON_TEST_ATTACH="$<TARGET_FILE:gibson-attach>"
@@ -227,9 +227,9 @@ endif()
 # Slow tests: whole computers (virtual machines under qemu) with real sshd and real networks.
 # Off by default and labelled `slow`, so `make test` never runs them; `make test-slow` does.
 option(GIBSON_SLOW_TESTS "Register the slow virtual-machine tests (label: slow)" OFF)
-if(GIBSON_SLOW_TESTS AND NOT WIN32 AND TARGET gibson-headless AND TARGET gibson-gen AND TARGET gibson-exec AND TARGET gibson-attach)
+if(GIBSON_SLOW_TESTS AND NOT WIN32 AND TARGET gibson AND TARGET gibson-gen AND TARGET gibson-exec AND TARGET gibson-attach)
     add_test(NAME Vm.TwoGuestsPairOverSshAndRunACommand
-        COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/vm/two-vm-ssh.sh $<TARGET_FILE_DIR:gibson-headless>)
+        COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/vm/two-vm-ssh.sh $<TARGET_FILE_DIR:gibson>)
     set_tests_properties(Vm.TwoGuestsPairOverSshAndRunACommand PROPERTIES
         LABELS "slow;vm" SKIP_RETURN_CODE 77 TIMEOUT 1500)
     add_dependencies(gibson_share_tests gibson-exec)

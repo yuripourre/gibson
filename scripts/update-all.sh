@@ -24,7 +24,7 @@
 # What each one gets, found out by looking (one ssh each), so a desktop, a headless PC at home and
 # a rented server need no different handling:
 #   - the source is there and it can build  -> scripts/remote-update.sh (rsync, build, keep the
-#     previous binary as gibson.prev, reload: the desktop, the gibson-headless service or the
+#     previous binary as gibson-desktop.prev, reload: the desktop, the gibson service or the
 #     launchd agent, whichever runs there)
 #   - a Linux computer that is none of that, and we are root or have password-less sudo
 #     -> scripts/vps-install.sh (packages, build, service)
@@ -173,9 +173,9 @@ if [ -f "$dir/Makefile" ] && [ -d "$dir/src" ]; then echo "source=yes"; else ech
 if [ -f "$dir/Makefile" ]; then
     if out=$(cd "$dir" && make deps-check 2>&1); then echo "deps=yes"; else echo "deps=no"; echo "missing=$(printf %s "$out" | tr "\n" " ")"; fi
 fi
-if pgrep -xf "$HOME/.local/bin/gibson" >/dev/null 2>&1; then echo "running=desktop"
-elif systemctl --user is-active --quiet gibson-headless.service 2>/dev/null; then echo "running=headless"
-elif command -v launchctl >/dev/null 2>&1 && launchctl list 2>/dev/null | grep -q gibson-headless; then echo "running=headless"
+if pgrep -xf "$HOME/.local/bin/gibson-desktop" >/dev/null 2>&1; then echo "running=desktop"
+elif systemctl --user is-active --quiet gibson.service 2>/dev/null; then echo "running=headless"
+elif command -v launchctl >/dev/null 2>&1 && launchctl list 2>/dev/null | grep -q com.supergamebuilder.Gibson; then echo "running=headless"
 else echo "running=none"; fi
 if [ "$(id -u)" = 0 ]; then echo "root=yes"; elif sudo -n true 2>/dev/null; then echo "root=sudo"; else echo "root=no"; fi
 # [g]: so the probe itself does not match its own pattern

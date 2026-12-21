@@ -251,8 +251,8 @@ namespace Gibson
             return;
         }
 #ifdef _WIN32
-        // gibson-desktop restarts it; a Gibson started by hand has nobody to.
-        const HANDLE desktop = OpenMutexW(SYNCHRONIZE, FALSE, L"Local\\io.github.yuripourre.Gibson.Desktop");
+        // gibson-supervisor restarts it; a Gibson started by hand has nobody to.
+        const HANDLE desktop = OpenMutexW(SYNCHRONIZE, FALSE, L"Local\\com.supergamebuilder.Gibson.Supervisor");
         const char* after = desktop != nullptr ? "Gibson restarts when it is done." : "Start Gibson again when it is done.";
         if (desktop != nullptr)
         {

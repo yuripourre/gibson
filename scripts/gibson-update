@@ -12,7 +12,7 @@ Options:
 
 It packs the source the way the door's "Update Gibson There" does and sends it as a job. There the installer
 (apply-update.sh, as for the door) runs detached from the job, so it outlives the restart: it builds, keeps the old
-binary as gibson.prev, installs and restarts Gibson. The build log streams here until Gibson restarts there; then this
+binary as gibson-desktop.prev, installs and restarts Gibson. The build log streams here until Gibson restarts there; then this
 waits for it to come back and prints how the update ended. Exit code: 0 updated, 1 the update failed there, 70 it could
 not be started (offline, busy, no `run` worker, `updates=off` there), 64 bad arguments, 75 gave up waiting.
 The other computer does not ask its user: like any `run` job, only paired computers can send one, and only while
@@ -91,9 +91,9 @@ mkdir -p -m 700 "$d"
 archive=$d/worker-$GU_ID.tar.gz
 cp inputs/gibson-src.tar.gz "$archive"
 installer=
-gibson_bin=$(command -v gibson || true)
+gibson_bin=$(command -v gibson || command -v gibson-desktop || true)
 gibson_bin=${gibson_bin%.exe}
-for candidate in "$d/apply-update.sh" "${gibson_bin%/bin/gibson}/share/gibson/update/apply-update.sh"; do
+for candidate in "$d/apply-update.sh" "${gibson_bin%/bin/*}/share/gibson/update/apply-update.sh"; do
     if [ -f "$candidate" ]; then installer=$candidate; break; fi
 done
 if [ -z "$installer" ]; then
@@ -106,7 +106,7 @@ if [ -f "$log" ]; then start=$(wc -l < "$log"); fi
 if [ "$windows" = 1 ]; then
     # On its own, out of reach of the job's supervisor; bash by its full path, as Windows looks in System32
     # (where WSL's bash is) before PATH.
-    gibson-desktop --detach "$(cygpath -w "$(command -v bash)")" "$installer" "$archive" "$d/src" "$GU_SENDER"
+    gibson-supervisor --detach "$(cygpath -w "$(command -v bash)")" "$installer" "$archive" "$d/src" "$GU_SENDER"
 elif ! { command -v systemd-run >/dev/null &&
        systemd-run --user --collect --quiet --unit="gibson-update-$GU_ID" -- bash "$installer" "$archive" "$d/src" "$GU_SENDER"; }; then
     setsid --fork bash "$installer" "$archive" "$d/src" "$GU_SENDER" </dev/null >/dev/null 2>&1
@@ -301,7 +301,7 @@ def report(peer: str, update: Update, end: str | None) -> int:
                     "~/.local/share/gibson/update/update.log there", FAILED)
     if end.startswith(FAILED_PREFIX):
         return fail(f"{peer} was not updated: {end[len(FAILED_PREFIX):].strip()}", FAILED)
-    say(f"==> {peer} is running the new Gibson (the old one is kept there as ~/.local/bin/gibson.prev, or gibson.prev.exe on Windows)")
+    say(f"==> {peer} is running the new Gibson (the old one is kept there as ~/.local/bin/gibson-desktop.prev, or gibson-desktop.prev.exe on Windows)")
     if any(EXTENSION_NOTE in line for line in update.lines):
         say(f"    The GNOME extension changed: log out and back in once on {peer}.")
     return 0

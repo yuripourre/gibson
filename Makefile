@@ -1,9 +1,11 @@
-# Gibson build & install. `make dev` runs it in a window; `make install` puts
-# the binary and the GNOME extension (which launches it as the desktop) in place;
-# `make reload` installs and restarts the desktop on the new build, no logout.
-# On Windows (MSYS2) gibson-desktop does the extension's part: `make install`
+# Gibson build & install. `make dev` runs the desktop in a window; `make install` puts
+# the programs in place: gibson, the service (a systemd user service: sharing, peers,
+# jobs, updates), gibson-desktop, the desktop that attaches to it, and the GNOME
+# extension (which launches the desktop); `make reload` installs and restarts both on
+# the new build, no logout.
+# On Windows (MSYS2) gibson-supervisor does the extension's part: `make install`
 # makes it start Gibson as the desktop at login, and starts it now.
-# On a computer with no screen, `make install -- --headless` installs gibson-headless
+# On a computer with no screen, `make install -- --headless` installs gibson
 # as a systemd user service instead (the same as `make install-headless`; see README,
 # Headless) and builds only the programs that need no display. GNU make reads a bare
 # `--headless` as an option of its own, so the `--` is required. On macOS (Homebrew)
@@ -18,9 +20,9 @@ TESTS      ?= OFF
 # (vps-install.sh builds a server's on this computer and sends them).
 PREBUILT   ?=
 BIN_DIR     = $(PREFIX)/bin
-EXT_UUID    = gibson@yuripourre.github.com
+EXT_UUID    = gibson@supergamebuilder.com
 EXT_DIR     = $(HOME)/.local/share/gnome-shell/extensions/$(EXT_UUID)
-# HEADLESS=ON builds only what needs no display (gibson-headless, gibson-gen, gibson-exec,
+# HEADLESS=ON builds only what needs no display (gibson, gibson-gen, gibson-exec,
 # gibson-attach), with no GTK, GL or PipeWire. It is on by itself where GTK 4 is missing,
 # so an update sent to a server builds there; HEADLESS=OFF insists on the desktop.
 UNAME_S    := $(shell uname -s)
@@ -51,16 +53,18 @@ HEADLESS   := ON
 endif
 HEADLESS_ON = $(filter ON on 1 yes YES true TRUE,$(HEADLESS))
 CMAKE_HEADLESS = -DGIBSON_HEADLESS=$(if $(HEADLESS_ON),ON,OFF)
-UNIT_NAME   = gibson-headless.service
+UNIT_NAME   = gibson.service
 UNIT_DIR    = $(HOME)/.config/systemd/user
+# Where a user unit goes when ~/.config/systemd/user is not this user's to write (as ShellBridge does).
+UNIT_DIR_DATA = $(HOME)/.local/share/systemd/user
 # macOS: the launchd agent in place of the unit.
-AGENT_LABEL = io.github.yuripourre.gibson-headless
+AGENT_LABEL = com.supergamebuilder.Gibson
 AGENT_FILE  = $(HOME)/Library/LaunchAgents/$(AGENT_LABEL).plist
-AGENT_LOG   = $(HOME)/Library/Logs/gibson-headless.log
+AGENT_LOG   = $(HOME)/Library/Logs/gibson.log
 # The launchd domain: the login session's, or the user's own over SSH with nobody logged in.
 AGENT_DOMAIN = $$(launchctl print gui/$$(id -u) >/dev/null 2>&1 && echo gui/$$(id -u) || echo user/$$(id -u))
 
-.PHONY: all deps-check configure build test test-slow test-asan dev install install-files install-headless --headless reload remote-update update-all vps-install lint help macos-cross rpi-cross live uninstall clean
+.PHONY: all deps-check configure build test test-slow test-asan dev install install-files install-unit install-headless --headless reload remote-update update-all vps-install lint help macos-cross rpi-cross live uninstall clean
 
 all: build
 
@@ -144,17 +148,17 @@ test-asan:
 		nice -n 19 ctest --test-dir $(ASAN_DIR) --output-on-failure -j $(ASAN_JOBS)
 
 dev: build
-	$(BUILD_DIR)/gibson --windowed $(ARGS)
+	$(BUILD_DIR)/gibson-desktop --windowed $(ARGS)
 
 # Windows will not replace a program that is running, but lets it be renamed:
 # each one that changed moves aside (removed by a later install, once it has
-# stopped). gibson-desktop.ini tells gibson-desktop, which starts at login
+# stopped). gibson-supervisor.ini tells gibson-supervisor, which starts at login
 # without MSYS2's PATH, where Gibson's DLLs and MSYS2's bash are.
 install-files: $(if $(PREBUILT),,build)
 	install -d $(BIN_DIR) $(PREFIX)/share/gibson/icons $(PREFIX)/share/gibson/icons/devices $(PREFIX)/share/gibson/icons/services $(PREFIX)/share/gibson/icons/services/figure $(PREFIX)/share/gibson/icons/workers/figure $(PREFIX)/share/gibson/services $(PREFIX)/share/gibson/audit $(PREFIX)/share/gibson/devices $(PREFIX)/share/gibson/update
 	@os=`uname -s`; \
 	if echo "$$os" | grep -Eq 'MINGW|MSYS|CYGWIN'; then \
-		for f in gibson gibson-attach gibson-gen gibson-desktop; do \
+		for f in gibson-desktop gibson-attach gibson-gen gibson-supervisor; do \
 			rm -f $(BIN_DIR)/$$f.exe.old-* 2>/dev/null || true; \
 			if [ -f $(BIN_DIR)/$$f.exe ] && ! cmp -s $(BUILD_DIR)/$$f.exe $(BIN_DIR)/$$f.exe; then \
 				mv -f $(BIN_DIR)/$$f.exe $(BIN_DIR)/$$f.exe.old-`date +%s%N`; \
@@ -163,10 +167,10 @@ install-files: $(if $(PREBUILT),,build)
 			install -m 755 $(BUILD_DIR)/$$f.exe $(BIN_DIR)/$$f.exe || exit 1; \
 		done; \
 		printf 'path=%s\npath=%s\nmsystem=%s\n' "`cygpath -w $${MINGW_PREFIX:-/ucrt64}/bin`" "`cygpath -w /usr/bin`" "$${MSYSTEM:-UCRT64}" \
-			> $(BIN_DIR)/gibson-desktop.ini; \
+			> $(BIN_DIR)/gibson-supervisor.ini; \
 	else \
-		if [ -z "$(HEADLESS_ON)" ]; then install -m 755 $(BUILD_DIR)/gibson $(BIN_DIR)/gibson || exit 1; fi; \
-		install -m 755 $(BUILD_DIR)/gibson-headless $(BIN_DIR)/gibson-headless && \
+		if [ -z "$(HEADLESS_ON)" ]; then install -m 755 $(BUILD_DIR)/gibson-desktop $(BIN_DIR)/gibson-desktop || exit 1; fi; \
+		install -m 755 $(BUILD_DIR)/gibson $(BIN_DIR)/gibson && \
 		install -m 755 $(BUILD_DIR)/gibson-attach $(BIN_DIR)/gibson-attach && \
 		install -m 755 $(BUILD_DIR)/gibson-gen $(BIN_DIR)/gibson-gen && \
 		install -m 755 $(BUILD_DIR)/gibson-audit $(BIN_DIR)/gibson-audit || exit 1; \
@@ -182,12 +186,14 @@ install-files: $(if $(PREBUILT),,build)
 	@if [ "$(GENERATE)" != off ]; then python3 $(PREFIX)/share/gibson/setup-generate $(BIN_DIR)/gen-dispatch; fi
 	@os=`uname -s`; \
 	if echo "$$os" | grep -Eq 'MINGW|MSYS|CYGWIN'; then \
-		echo "Windows: gibson-desktop starts Gibson as the desktop; the GNOME extension is not installed."; \
+		echo "Windows: gibson-supervisor starts Gibson as the desktop; the GNOME extension is not installed."; \
 	elif [ -n "$(HEADLESS_ON)" ]; then \
 		echo "HEADLESS=ON: no desktop here, so the GNOME extension is not installed."; \
 	else \
-		install -d $(EXT_DIR) && install -m 644 extension/metadata.json extension/extension.js extension/settings.js extension/prefs.js $(EXT_DIR)/; \
+		install -d $(EXT_DIR) && install -m 644 extension/metadata.json extension/extension.js extension/settings.js extension/prefs.js $(EXT_DIR)/ || exit 1; \
 	fi
+	@os=`uname -s`; \
+	if [ "$$os" = Linux ]; then $(MAKE) --no-print-directory install-unit; fi
 	install -m 644 data/icons/*.svg $(PREFIX)/share/gibson/icons/
 	install -m 644 data/icons/devices/*.glb $(PREFIX)/share/gibson/icons/devices/
 	install -m 644 data/icons/services/*.glb $(PREFIX)/share/gibson/icons/services/
@@ -205,12 +211,26 @@ install-files: $(if $(PREBUILT),,build)
 		printf '%s\n' '$(CURDIR)' > $(PREFIX)/share/gibson/source; \
 	fi
 
-# A computer with no screen: gibson-headless as a systemd user service, started
+# gibson.service, written and enabled (Linux, where the user has a systemd manager). Not started here:
+# install and install-headless start it, reload restarts it. Written in the data folder
+# when ~/.config/systemd/user is not this user's (enabling it may then fail: the hint says why).
+install-unit:
+	@if ! command -v systemctl >/dev/null || ! systemctl --user show-environment >/dev/null 2>&1; then \
+		echo "No systemd user manager here: the desktop shares by itself."; exit 0; \
+	fi; \
+	dir=$(UNIT_DIR); \
+	if ! mkdir -p $$dir 2>/dev/null || [ ! -w $$dir ]; then dir=$(UNIT_DIR_DATA); mkdir -p $$dir; fi; \
+	sed 's|@BIN_DIR@|$(BIN_DIR)|g' data/systemd/$(UNIT_NAME).in > $$dir/$(UNIT_NAME) && chmod 644 $$dir/$(UNIT_NAME) && \
+	systemctl --user daemon-reload && \
+	{ systemctl --user enable $(UNIT_NAME) >/dev/null 2>&1 || \
+		echo "Could not enable $(UNIT_NAME) to start at login: ~/.config/systemd is not yours (sudo chown -R $$USER: ~/.config/systemd)."; }
+
+# A computer with no screen: gibson as a systemd user service, started
 # now and at every boot (with lingering, also before anyone logs in). On macOS a
 # launchd agent, started now and at every login.
 install-headless: install-files
 	@os=`uname -s`; \
-	if echo "$$os" | grep -Eq 'MINGW|MSYS|CYGWIN'; then echo "gibson-headless is for Linux and macOS."; exit 1; fi
+	if echo "$$os" | grep -Eq 'MINGW|MSYS|CYGWIN'; then echo "gibson is for Linux and macOS."; exit 1; fi
 ifeq ($(UNAME_S),Darwin)
 	install -d $(dir $(AGENT_FILE)) $(dir $(AGENT_LOG))
 	sed -e 's|@BIN_DIR@|$(BIN_DIR)|g' -e 's|@LOG@|$(AGENT_LOG)|g' data/launchd/$(AGENT_LABEL).plist.in > $(AGENT_FILE)
@@ -218,33 +238,28 @@ ifeq ($(UNAME_S),Darwin)
 	-@launchctl bootout $(AGENT_DOMAIN)/$(AGENT_LABEL) 2>/dev/null
 	launchctl bootstrap $(AGENT_DOMAIN) $(AGENT_FILE)
 	@echo
-	@echo "Installed. gibson-headless runs now as a launchd agent ($(AGENT_LABEL)):"
+	@echo "Installed. gibson runs now as a launchd agent ($(AGENT_LABEL)):"
 	@echo "  tail -f $(AGENT_LOG)     its log"
-	@echo "  gibson-headless status | pair <computer>"
+	@echo "  gibson status | pair <computer>"
 	@echo "Other computers reach it by logging in with ssh: turn on Remote Login (System Settings,"
 	@echo "General, Sharing) and put their keys in ~/.ssh/authorized_keys."
 	@echo "It starts at every login; for a Mac nobody logs in to, turn on automatic login."
-	@echo "If other computers do not see this one, allow gibson-headless in System Settings,"
+	@echo "If other computers do not see this one, allow gibson in System Settings,"
 	@echo "Privacy & Security, Local Network."
 else
-	install -d $(UNIT_DIR)
-	sed 's|@BIN_DIR@|$(BIN_DIR)|g' data/systemd/$(UNIT_NAME).in > $(UNIT_DIR)/$(UNIT_NAME)
-	chmod 644 $(UNIT_DIR)/$(UNIT_NAME)
-	systemctl --user daemon-reload
-	systemctl --user enable $(UNIT_NAME)
 	systemctl --user restart $(UNIT_NAME)
 	@echo
-	@echo "Installed. gibson-headless runs now as a user service:"
-	@echo "  journalctl --user -u gibson-headless -f     its log"
-	@echo "  gibson-headless status | pair <computer>"
+	@echo "Installed. gibson runs now as a user service:"
+	@echo "  journalctl --user -u gibson -f     its log"
+	@echo "  gibson status | pair <computer>"
 	@echo "Other computers reach it by logging in with ssh as this user (sshd running, their keys in"
 	@echo "~/.ssh/authorized_keys); Gibson has no port of its own."
 	@if [ "`loginctl show-user $$USER -p Linger --value 2>/dev/null`" != yes ]; then \
 		echo "To keep it running with nobody logged in (and start it at boot):"; \
 		echo "  sudo loginctl enable-linger $$USER"; \
 	fi
-	@if pgrep -xf '$(BIN_DIR)/gibson' >/dev/null 2>&1; then \
-		echo "The desktop Gibson is running here too: only one of them shares, and gibson-headless waits for it to quit."; \
+	@if pgrep -xf '$(BIN_DIR)/gibson-desktop' >/dev/null 2>&1; then \
+		echo "The desktop is running here too: it attaches to the service."; \
 	fi
 endif
 
@@ -267,14 +282,17 @@ install: install-files
 	if [ "$$os" = Darwin ]; then \
 		echo; \
 		echo "Installed the headless programs. macOS has no Gibson desktop: make install-headless"; \
-		echo "starts gibson-headless as a launchd agent."; \
+		echo "starts gibson as a launchd agent."; \
 	elif echo "$$os" | grep -Eq 'MINGW|MSYS|CYGWIN'; then \
-		"$(BIN_DIR)/gibson-desktop.exe" --install || exit 1; \
+		"$(BIN_DIR)/gibson-supervisor.exe" --install || exit 1; \
 		echo; \
 		echo "Installed. Gibson is the desktop now (primary monitor), and starts at every login."; \
 		echo "Its output goes to %LOCALAPPDATA%\\gibson\\gibson.log; make uninstall stops it."; \
 		echo "Allow UDP 47615 and inbound TCP in Windows Firewall so other Gibsons can see this one."; \
 	else \
+		if systemctl --user is-enabled --quiet $(UNIT_NAME) 2>/dev/null; then \
+			systemctl --user restart $(UNIT_NAME) && echo "gibson, the service, runs now (journalctl --user -u gibson -f)."; \
+		fi; \
 		echo; \
 		echo "Installed. Log out and back in once, then run:"; \
 		echo "  gnome-extensions enable $(EXT_UUID)"; \
@@ -285,35 +303,35 @@ endif
 # The extension restarts Gibson about a second after it exits, from the new
 # binary. Only the desktop instance is stopped (windowed ones have arguments).
 # Changes to extension.js still need a new GNOME Shell session. On Windows
-# gibson-desktop restarts it at once; a new gibson-desktop itself takes over
+# gibson-supervisor restarts it at once; a new gibson-supervisor itself takes over
 # at the next login.
 reload: install-files
 	@os=`uname -s`; \
 	if echo "$$os" | grep -Eq 'MINGW|MSYS|CYGWIN'; then \
-		if "$(BIN_DIR)/gibson-desktop.exe" --restart; then \
+		if "$(BIN_DIR)/gibson-supervisor.exe" --restart; then \
 			echo "Restarted: Gibson is coming up on the new build."; \
 		else \
 			echo "Gibson is not running as the desktop; nothing to restart."; \
 		fi; \
-		if ls $(BIN_DIR)/gibson-desktop.exe.old-* >/dev/null 2>&1; then \
-			echo "gibson-desktop changed too: the new one takes over at the next login."; \
+		if ls $(BIN_DIR)/gibson-supervisor.exe.old-* >/dev/null 2>&1; then \
+			echo "gibson-supervisor changed too: the new one takes over at the next login."; \
 		fi; \
 	else \
 		restarted=0; \
-		if pkill -xf '$(BIN_DIR)/gibson'; then \
-			echo "Restarted: the extension brings the new build up in a second."; restarted=1; \
+		if command -v systemctl >/dev/null && { systemctl --user is-active --quiet $(UNIT_NAME) || systemctl --user is-enabled --quiet $(UNIT_NAME); } 2>/dev/null; then \
+			systemctl --user restart $(UNIT_NAME) && echo "Restarted gibson, the service, on the new build." && restarted=1; \
 		fi; \
-		if command -v systemctl >/dev/null && systemctl --user is-active --quiet $(UNIT_NAME) 2>/dev/null; then \
-			systemctl --user restart $(UNIT_NAME) && echo "Restarted gibson-headless on the new build." && restarted=1; \
+		if pkill -xf '$(BIN_DIR)/gibson-desktop'; then \
+			echo "Restarted: the extension brings the new desktop up in a second."; restarted=1; \
 		fi; \
 		if [ "$$os" = Darwin ] && launchctl print $(AGENT_DOMAIN)/$(AGENT_LABEL) >/dev/null 2>&1; then \
-			launchctl kickstart -k $(AGENT_DOMAIN)/$(AGENT_LABEL) && echo "Restarted gibson-headless on the new build." && restarted=1; \
+			launchctl kickstart -k $(AGENT_DOMAIN)/$(AGENT_LABEL) && echo "Restarted gibson on the new build." && restarted=1; \
 		fi; \
-		if [ $$restarted = 0 ]; then echo "Gibson is not running as the desktop or as gibson-headless; nothing to restart."; fi; \
+		if [ $$restarted = 0 ]; then echo "Neither gibson nor gibson-desktop is running; nothing to restart."; fi; \
 	fi
 
 # Updates another computer over SSH, no Git: sends this tree, builds it there,
-# keeps the old binary as gibson.prev and reloads. DRY=1 only lists the changes.
+# keeps the old binary as gibson-desktop.prev and reloads. DRY=1 only lists the changes.
 #   make remote-update REMOTE=user@host [REMOTE_DIR=~/git/gibson] [DRY=1]
 remote-update:
 	@REMOTE='$(REMOTE)' REMOTE_DIR='$(REMOTE_DIR)' DRY='$(DRY)' scripts/remote-update.sh
@@ -334,7 +352,7 @@ vps-install:
 	@scripts/vps-install.sh $(if $(VPS_USER),--user '$(VPS_USER)') '$(REMOTE)'
 
 # Builds the headless programs for macOS here on Linux (osxcross) and packs them
-# with their libraries in dist/gibson-headless-macos-<arch>.tar.gz; on the Mac,
+# with their libraries in dist/gibson-macos-<arch>.tar.gz; on the Mac,
 # unpack it and run its install.sh. See scripts/macos-cross.sh.
 #   make macos-cross [ARCH=arm64|x86_64] [OSXCROSS=~/osxcross/target]
 macos-cross:
@@ -348,27 +366,27 @@ rpi-cross:
 	@scripts/rpi-cross.sh
 
 # A Fedora live ISO: GRUB offers the Gibson desktop or a text console with
-# gibson-headless. Needs root, lorax, and xorriso. See scripts/live-image.sh.
+# gibson. Needs root, lorax, and xorriso. See scripts/live-image.sh.
 live:
 	@scripts/live-image.sh
 
 uninstall:
 	@os=`uname -s`; \
 	if echo "$$os" | grep -Eq 'MINGW|MSYS|CYGWIN'; then \
-		if [ -x "$(BIN_DIR)/gibson-desktop.exe" ]; then "$(BIN_DIR)/gibson-desktop.exe" --uninstall || true; fi; \
-		rm -f $(BIN_DIR)/gibson-desktop.exe $(BIN_DIR)/gibson-desktop.ini $(BIN_DIR)/*.exe.old-* 2>/dev/null || true; \
+		if [ -x "$(BIN_DIR)/gibson-supervisor.exe" ]; then "$(BIN_DIR)/gibson-supervisor.exe" --uninstall || true; fi; \
+		rm -f $(BIN_DIR)/gibson-supervisor.exe $(BIN_DIR)/gibson-supervisor.ini $(BIN_DIR)/*.exe.old-* 2>/dev/null || true; \
 	elif [ "$$os" = Darwin ]; then \
 		launchctl bootout $(AGENT_DOMAIN)/$(AGENT_LABEL) 2>/dev/null || true; \
 		rm -f $(AGENT_FILE); \
 	else \
 		command -v gnome-extensions >/dev/null && gnome-extensions disable $(EXT_UUID) || true; \
-		if [ -f $(UNIT_DIR)/$(UNIT_NAME) ]; then \
+		if [ -f $(UNIT_DIR)/$(UNIT_NAME) ] || [ -f $(UNIT_DIR_DATA)/$(UNIT_NAME) ]; then \
 			systemctl --user disable --now $(UNIT_NAME) || true; \
-			rm -f $(UNIT_DIR)/$(UNIT_NAME); \
+			rm -f $(UNIT_DIR)/$(UNIT_NAME) $(UNIT_DIR_DATA)/$(UNIT_NAME); \
 			systemctl --user daemon-reload || true; \
 		fi; \
 	fi
-	rm -f $(BIN_DIR)/gibson $(BIN_DIR)/gibson-headless $(BIN_DIR)/gibson-attach $(BIN_DIR)/gibson-gen $(BIN_DIR)/gen-dispatch $(BIN_DIR)/gibson-run $(BIN_DIR)/gibson-update
+	rm -f $(BIN_DIR)/gibson-desktop $(BIN_DIR)/gibson $(BIN_DIR)/gibson-attach $(BIN_DIR)/gibson-gen $(BIN_DIR)/gen-dispatch $(BIN_DIR)/gibson-run $(BIN_DIR)/gibson-update
 	rm -f $(PREFIX)/share/gibson/setup-generate $(PREFIX)/share/gibson/vps-install.sh $(PREFIX)/share/gibson/ssh-askpass
 	rm -rf $(EXT_DIR)
 

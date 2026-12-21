@@ -1,6 +1,6 @@
 // Gibson's Advanced Settings: all of ~/.config/gibson/gibson.conf (settings.js lists
 // it), the desktop's switch, and a restart for what is read when Gibson starts.
-// Opened from the top bar's menu, or `gnome-extensions prefs gibson@yuripourre.github.com`.
+// Opened from the top bar's menu, or `gnome-extensions prefs gibson@supergamebuilder.com`.
 //
 // Laid out as GNOME Settings is: the sections in a sidebar on the left, and over the
 // section shown a search that finds a setting in any of them.
@@ -17,8 +17,8 @@ import {
     validResource, valueOf, writeResource, writeSetting,
 } from './settings.js';
 
-const SHELL_PATH = '/io/github/yuripourre/Gibson/Shell';
-const SHELL_IFACE = 'io.github.yuripourre.Gibson.Shell';
+const SHELL_PATH = '/com/supergamebuilder/Gibson/Shell';
+const SHELL_IFACE = 'com.supergamebuilder.Gibson.Shell';
 
 const HOME = {id: 'gibson', title: 'Gibson', icon: 'emblem-system-symbolic'};
 const SECTIONS = [HOME, ...PAGES];

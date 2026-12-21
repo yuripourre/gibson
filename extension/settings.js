@@ -4,7 +4,7 @@
 // with GKeyFile keeping its comments, as Gibson itself saves it.
 //
 //   applies  'desktop'  the desktop reads it when it starts
-//            'service'  the Gibson service (gibson-headless) reads it when it starts:
+//            'service'  the Gibson service (gibson) reads it when it starts:
 //                       sharing, peers, jobs, updates
 //   toggle   the desktop's own action for it (its floor menu's toggle), which applies
 //            it at once while the desktop runs

@@ -1,10 +1,10 @@
 #!/bin/bash
 # Installs a cross-built Gibson for a Mac with no screen in use (the
-# gibson-headless-macos-<arch>.tar.gz that scripts/macos-cross.sh packs, where
-# this is install.sh) and starts gibson-headless as a launchd agent:
+# gibson-macos-<arch>.tar.gz that scripts/macos-cross.sh packs, where
+# this is install.sh) and starts gibson as a launchd agent:
 #
 #   ./install.sh                 install into ~/.local and start the agent
-#   ./install.sh --no-service    only the files (run gibson-headless yourself)
+#   ./install.sh --no-service    only the files (run gibson yourself)
 #   ./install.sh --uninstall     stop the agent and remove what it installed
 #   PREFIX=/somewhere ./install.sh
 #
@@ -15,8 +15,8 @@
 
 set -euo pipefail
 
-readonly LABEL='io.github.yuripourre.gibson-headless'
-readonly PROGRAMS=(gibson-headless gibson-gen gibson-exec gibson-attach gibson-audit)
+readonly LABEL='com.supergamebuilder.Gibson'
+readonly PROGRAMS=(gibson gibson-gen gibson-exec gibson-attach gibson-audit)
 readonly SCRIPTS=(gen-dispatch gibson-run gibson-update)
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -26,7 +26,7 @@ lib_dir=$prefix/lib/gibson
 share_dir=$prefix/share/gibson
 agent_dir=$HOME/Library/LaunchAgents
 agent=$agent_dir/$LABEL.plist
-log=$HOME/Library/Logs/gibson-headless.log
+log=$HOME/Library/Logs/gibson.log
 service=1
 uninstall=0
 
@@ -90,7 +90,7 @@ fi
 xattr -dr com.apple.quarantine "$here" 2>/dev/null || true
 
 install -d "$bin_dir" "$lib_dir" "$share_dir"
-# Replaced, not written over: a running gibson-headless keeps its old copy mapped.
+# Replaced, not written over: a running gibson keeps its old copy mapped.
 rm -rf "$lib_dir.new"
 cp -R "$here/lib/gibson" "$lib_dir.new"
 rm -rf "$lib_dir"
@@ -114,8 +114,8 @@ while IFS= read -r -d '' file; do
     fi
 done < <(find "$bin_dir" "$lib_dir" -type f -print0)
 
-if ! "$bin_dir/gibson-headless" --help >/dev/null; then
-    echo "install.sh: gibson-headless does not start on this Mac (see the error above)." >&2
+if ! "$bin_dir/gibson" --help >/dev/null; then
+    echo "install.sh: gibson does not start on this Mac (see the error above)." >&2
     exit 1
 fi
 
@@ -128,7 +128,7 @@ fi
 
 if [[ $service == 0 ]]; then
     echo
-    echo "Installed in $prefix. Run $bin_dir/gibson-headless to start it."
+    echo "Installed in $prefix. Run $bin_dir/gibson to start it."
     exit 0
 fi
 
@@ -140,9 +140,9 @@ launchctl bootstrap "$(domain)" "$agent"
 launchctl enable "$(domain)/$LABEL" 2>/dev/null || true
 
 echo
-echo "Installed. gibson-headless runs now as a launchd agent ($LABEL):"
+echo "Installed. gibson runs now as a launchd agent ($LABEL):"
 echo "  tail -f $log     its log"
-echo "  gibson-headless status | pair <computer>"
+echo "  gibson status | pair <computer>"
 echo "Other computers reach it by logging in with ssh: turn on Remote Login (System Settings,"
 echo "General, Sharing) and put their keys in ~/.ssh/authorized_keys."
 case :$PATH: in
@@ -151,5 +151,5 @@ case :$PATH: in
 esac
 echo "It starts at every login. For a Mac nobody logs in to, turn on automatic login"
 echo "(System Settings, Users & Groups), or the agent waits for the first login."
-echo "If other computers do not see this one, allow gibson-headless in System Settings,"
+echo "If other computers do not see this one, allow gibson in System Settings,"
 echo "Privacy & Security, Local Network, and allow incoming connections in the firewall."

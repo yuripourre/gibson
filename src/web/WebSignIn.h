@@ -2,7 +2,7 @@
 
 // How the browser terminals are reached, as the desktop keeps it in
 // $XDG_RUNTIME_DIR/gibson/web-terminals.txt (0600, in a folder only this user opens)
-// while they are on, for `gibson --web-qr` and the top bar's QR code:
+// while they are on, for `gibson-desktop --web-qr` and the top bar's QR code:
 //
 //   https://192.168.50.250:47616
 //   PIN 1160-1917

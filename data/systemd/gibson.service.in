@@ -1,11 +1,12 @@
-# Gibson for a computer with no screen (make install-headless puts this in
-# ~/.config/systemd/user). Its log: journalctl --user -u gibson-headless -f
+# The Gibson service, with a screen or without one (make install puts this in
+# ~/.config/systemd/user); the desktop, gibson-desktop, attaches to it.
+# Its log: journalctl --user -u gibson -f
 [Unit]
-Description=Gibson without a screen: found and paired by the other Gibsons, runs what gibson.conf allows them
+Description=Gibson: found and paired by the other Gibsons, runs what gibson.conf allows them; the desktop attaches to it
 
 [Service]
 Type=exec
-ExecStart=@BIN_DIR@/gibson-headless
+ExecStart=@BIN_DIR@/gibson run
 # Back after any end but a stop: a crash, a kill (the OOM killer's too), or
 # 75, the desktop Gibson sharing here now (try again until it quits).
 Restart=always

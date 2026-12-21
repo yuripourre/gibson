@@ -508,7 +508,7 @@ namespace Gibson
         // Kept where only this user can read it, to look up later.
         g_autofree char* folder = g_build_filename(g_get_user_runtime_dir(), "gibson", nullptr);
         g_mkdir_with_parents(folder, 0700);
-        // With the sign-in link, for the QR code shown without this window (gibson --web-qr, the top bar).
+        // With the sign-in link, for the QR code shown without this window (gibson-desktop --web-qr, the top bar).
         const std::string file = WebSignInPath();
         {
             const int fd = open(file.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);

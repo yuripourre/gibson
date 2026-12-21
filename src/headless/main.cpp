@@ -1,4 +1,4 @@
-// gibson-headless: Gibson for a computer with no screen (see Headless.h and HeadlessCli.h).
+// gibson: the Gibson service, with or without the desktop (see Headless.h and HeadlessCli.h).
 
 #include "Config.h"
 #include "ExePath.h"
@@ -22,7 +22,7 @@ int main(int argc, char** argv)
     }
     if (!command.error.empty())
     {
-        std::cerr << "gibson-headless: " << command.error << "\n\n" << HeadlessUsage();
+        std::cerr << "gibson: " << command.error << "\n\n" << HeadlessUsage();
         return HeadlessUsageError;
     }
     if (command.run)
@@ -34,7 +34,7 @@ int main(int argc, char** argv)
     std::string error;
     if (!AskControl(ControlSocketPath(), command.request, answer, error))
     {
-        std::cerr << "gibson-headless: " << error << std::endl;
+        std::cerr << "gibson: " << error << std::endl;
         return HeadlessUnavailable;
     }
     std::vector<std::string> lines = answer.lines;
@@ -56,7 +56,7 @@ int main(int argc, char** argv)
     }
     if (!answer.ok)
     {
-        std::cerr << "gibson-headless: " << answer.error << std::endl;
+        std::cerr << "gibson: " << answer.error << std::endl;
         return 1;
     }
     return 0;

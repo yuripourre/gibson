@@ -67,10 +67,10 @@ GNOME Shell extension
   and pauses it while a maximized/fullscreen window or the lock screen covers it;
   shows a live clone of it in the overview instead of the wallpaper, covers the
   wallpaper until its first frame (no flash at login), and minimizes the
-  workspace's windows when gibson asks (org.gnome.Shell, /io/github/yuripourre/Gibson/Shell)
+  workspace's windows when gibson asks (org.gnome.Shell, /com/supergamebuilder/Gibson/Shell)
 
-gibson-desktop (Windows, in place of the extension; src/desktop)
-  starts gibson.exe at login (the Run key) with no console, logs its output to
+gibson-supervisor (Windows, in place of the extension; src/desktop)
+  starts gibson-desktop.exe at login (the Run key) with no console, logs its output to
   %LOCALAPPDATA%\gibson\gibson.log, restarts it if it exits (the same backoff), and
   covers the wallpaper until its first frame; gibson places its own window over the
   desktop icons and under every app on the primary monitor (src/ui/win/DesktopWindow),
@@ -102,7 +102,7 @@ layering fails to compile. Lowest first:
 | Package | Uses | |
 |---|---|---|
 | `src/util` | | text, uri and number formatting helpers, vector math |
-| `src/desktop` | | being the desktop on Windows: `gibson-desktop` (launch, restart with `RestartBackoff`, the cover; `LauncherConfig` for the PATH it gives Gibson) and `Placement`, where the window goes (no GLib, so it starts at login on its own) |
+| `src/desktop` | | being the desktop on Windows: `gibson-supervisor` (launch, restart with `RestartBackoff`, the cover; `LauncherConfig` for the PATH it gives Gibson) and `Placement`, where the window goes (no GLib, so it starts at login on its own) |
 | `src/model` | util | what is shown, as plain data: entries, the parts of a 3D model, the theme, and the file format interfaces with their `FormatRegistry` |
 | `src/meshes` | model, util | 3D model import: STL, OBJ and glTF; fit, simplify and cache |
 | `src/formats` | model | the built-in file formats, each a matcher, a 3D model and a view (`builtin/`, from the pieces in `models/` and `views/`) |
@@ -115,7 +115,7 @@ layering fails to compile. Lowest first:
 | `src/exec` | gen | `gibson-exec`, which runs a command on a paired computer from a terminal, the way `gibson-gen` runs jobs: it finds the computer through the running Gibson and connects with this computer's identity (no GTK; not on Windows) |
 | `src/llm` | share, util | the OpenAI-compatible endpoint (off until `llm-api=true`): `LlmApiServer` (plain HTTP on 127.0.0.1, one thread a request), `LlmRouter` (which computer serves a model and has room), `LlmModels`, `LlmRequest`, and `StartLlmEndpoint`, which joins it to a running `ShareService`; it is handed two functions and never sees the service |
 | `src/gen` | share | `gibson-gen`, which runs asset generation jobs (attached or detached) on a paired computer: it asks the running Gibson who is paired over a private socket (`LocalApi`) and talks to them itself with this computer's identity (no GTK; installed beside `gibson`) |
-| `src/headless` | share, world | `gibson-headless`, Gibson for a computer with no screen: the `ShareService` on a plain GLib main loop with the system sampling, `gibson-headless pair <computer>`, the private control socket it is asked on (`Control`, `ControlServer`), and the log lines it writes instead of drawing (`PeerLog`). No GTK, GL or PipeWire; not on Windows |
+| `src/headless` | share, world | `gibson`, the Gibson service (the desktop attaches to it; on a computer with no screen it is all there is): the `ShareService` on a plain GLib main loop with the system sampling, `gibson pair <computer>`, the private control socket it is asked on (`Control`, `ControlServer`), and the log lines it writes instead of drawing (`PeerLog`). No GTK, GL or PipeWire; not on Windows |
 | `src/render` | model | layout and culling; the `Scene` (its parts under `scene/`: animation, blocks, shadows, labels, picking); the `Camera` (under `camera/`: inertia, glide, flights, walking); and the OpenGL `GlRenderer`, a list of passes under `passes/` (sky, floor, blocks, shadows, floor strips, textured quads) |
 | `src/landscape` | render, system | the live system as a list of `LandPart`s under `parts/` (sky, CPU, memory, circuits, apps, containers, sockets, river, links, doors, wall, commands, symlinks), each quantizing its slice of a snapshot and drawing it with the builders beside them (`Obelisk`, `MemoryTank`, `River`…); `MakeBuiltinParts` lists them, `Landscape` runs them and decides when to redraw (`RedrawTracker`), and `LandAtlas` holds the label and icon pictures; a door and an island come from `PeerSlots`, `DoorBuilder`, `IslandBuilder` and `PeerText` |
 | `src/ui` | everything | the window and the app's parts, wired by `App`: `PointerInput` and `KeyboardInput` (with `ObjectDrag`, `HeldKeys` and the key binding table in `Keymap`), the `Navigator` (a `NavigationStack`, the `WorldLoader` and `BrowseLoader`, `Places`, the `Presenter` and the `LocationPrompt`), `Highlights`, `FrameLoop`, `FileActions`, `WorldActions` (a facade over `ObjectPlacer`, `ObjectEditor`, `ObjectAssigner`, `LookActions` and `CommandActions`, with the dialogs of each object kind in `kinds/`), `LiveMarks`, `Sharing` (a facade over `ShareHost`, `PeerDirectory`, `ShareNotifier`, `DoorActions`, `HostActions` (Add Computer…, with `HostSetup`'s plain parts) and `RemoteFiles`, under `sharing/`), the `ActionRegistry` under `actions/` that every menu action is registered in, `ThemeWatch`, `PauseControl`, the menus (`Menus`, `ContextMenu`) and dialogs (`NameDialog`, `FormDialog`) |
@@ -303,7 +303,7 @@ make build
 ```
 
 `make install` makes Gibson the desktop, as the GNOME extension does on Linux:
-`gibson-desktop.exe` starts it at every login (the `Gibson` value under
+`gibson-supervisor.exe` starts it at every login (the `Gibson` value under
 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`) and again if it exits,
 with no console; its output is in `%LOCALAPPDATA%\gibson\gibson.log`. It covers
 the desktop icons on the primary monitor (the work area, so the taskbar stays),
@@ -317,9 +317,9 @@ virtual desktop's windows. Live window pictures are taken by Gibson itself
 not; elevated windows have none. Notifications are balloons from the
 notification area; ones with buttons are answered in Gibson's window. `make
 reload` restarts it on a new build, `make uninstall` stops it and removes it
-from login. `make dev` (`gibson --windowed`) still runs it in a normal window.
+from login. `make dev` (`gibson-desktop --windowed`) still runs it in a normal window.
 `./start.sh` opens that window, and while it is open the desktop steps aside
-(the extension here, gibson-desktop on Windows) so this window is the one the
+(the extension here, gibson-supervisor on Windows) so this window is the one the
 other computers see. Alt+Enter fills it; Esc returns to the window.
 There is no Task View counterpart of the overview's live clone.
 
@@ -333,17 +333,17 @@ make test-asan                        # the same with AddressSanitizer and UBSan
 make test-slow                        # the slow tests (label `slow`): whole computers as qemu guests, with real sshd between them
 make dev                              # in a normal window
 make dev ARGS=--root=$HOME/Downloads  # another folder
-make install                          # binaries (gibson, gibson-headless, gibson-attach, gibson-gen) + GNOME extension (Windows: gibson-desktop)
+make install                          # binaries (gibson-desktop, gibson, gibson-attach, gibson-gen) + GNOME extension (Windows: gibson-supervisor)
 make install -- --headless            # a computer with no screen: the same as install-headless, built with no display
 make install-headless                 # the same service (a launchd agent on macOS); headless build only where GTK 4 is missing
 make macos-cross                      # on Linux: the headless programs for a Mac, packed with their libraries (see A Mac)
 make rpi-cross                        # on Linux: Gibson for a 64-bit Raspberry Pi (see A Raspberry Pi)
 make live                             # a bootable Fedora ISO: desktop or console (see A live PC)
-make reload                           # install, and restart the desktop (or gibson-headless) on the new build
+make reload                           # install, and restart the desktop (or gibson) on the new build
 ```
 
 On a computer with no screen, `make build` builds only what needs no display
-(`gibson-headless`, `gibson-gen`, `gibson-exec`, `gibson-attach`) when GTK 4 is
+(`gibson`, `gibson-gen`, `gibson-exec`, `gibson-attach`) when GTK 4 is
 not installed, or when asked with `HEADLESS=ON`; then GLib and OpenSSL are all
 it needs (`./install.sh --headless` installs them, or on Fedora `sudo dnf install
 glib2-devel openssl-devel glib-networking cmake ninja-build gcc-c++`; `make
@@ -369,7 +369,7 @@ After the first `make install`, log out and back in once (GNOME Wayland only
 loads new extensions at login), then:
 
 ```sh
-gnome-extensions enable gibson@yuripourre.github.com
+gnome-extensions enable gibson@supergamebuilder.com
 ```
 
 The extension starts Gibson as your desktop from then on. To try a new build,
@@ -382,7 +382,13 @@ the journal: `journalctl --user -t gibson -f`. Remove it with `make uninstall`.
 
 ### A computer with no screen
 
-A server, or a GPU box in a cupboard, runs `gibson-headless` instead: the same
+The programs: `gibson` is the service (`gibson.service`, a systemd user
+service), which shares, pairs, runs the jobs and takes the updates, with a
+screen or without one; `gibson-desktop` is the desktop, which the GNOME
+extension (`gibson@supergamebuilder.com`) launches and which attaches to the
+service; on Windows `gibson-supervisor.exe` does the extension's part.
+
+A server, or a GPU box in a cupboard, runs `gibson` instead: the same
 Gibson for the other computers (a pad and a door on their screens, its live
 stats while they look, pairing, the shared folder, remote commands, generation
 jobs and updates, as its `gibson.conf` allows them), with no window, GL, GTK or
@@ -393,13 +399,13 @@ GNOME. What the desktop would show goes to its log.
 make install -- --headless                   # build with no display, install, enable and start the service
 make install-headless                        # or by hand: build (headless where there is no GTK 4), install, enable and start the service
 sudo loginctl enable-linger $USER            # once, by hand: keep it running with nobody logged in, and start it at boot
-journalctl --user -u gibson-headless -f      # its log
-gibson-headless status                       # its name, id, ssh port, what it allows, who it is paired with
-gibson-headless jobs                         # the jobs running here and on the paired computers online, and those waiting
+journalctl --user -u gibson -f      # its log
+gibson status                       # its name, id, ssh port, what it allows, who it is paired with
+gibson jobs                         # the jobs running here and on the paired computers online, and those waiting
 ```
 
-It runs as `~/.config/systemd/user/gibson-headless.service` (restarted when it
-fails; `systemctl --user stop gibson-headless` stops it). Only Gibson's own
+It runs as `~/.config/systemd/user/gibson.service` (restarted when it
+fails; `systemctl --user stop gibson` stops it). Only Gibson's own
 process is stopped with it, so detached jobs and an update being installed
 outlive a restart, as they outlive the desktop Gibson.
 
@@ -418,7 +424,7 @@ its door; the first time that logs in, and the door turns paired. From the
 headless one:
 
 ```sh
-gibson-headless pair studio      # log in to the computer called studio (as its door shows it) with ssh
+gibson pair studio      # log in to the computer called studio (as its door shows it) with ssh
 ```
 
 It writes how that went to its log. Both computers need a key that the other
@@ -432,25 +438,25 @@ which only this user can open.
 `generate=true`, `share=`...; `make install-headless` sets up the `run` worker
 as `make install` does). `updates=auto` lets paired computers update it (Update
 Gibson There, or `gibson-update`): it builds headless, keeps the old binary as
-`gibson-headless.prev` and restarts the service. With `updates=ask`, the
+`gibson.prev` and restarts the service. With `updates=ask`, the
 default, there is nobody to ask, so it refuses updates as `updates=off` does.
 `sharing=false` leaves it nothing to do: it exits and is not restarted. Only
 one Gibson of a user shares at a time: while the desktop Gibson runs,
-`gibson-headless` waits and tries again every ten seconds. `make uninstall`
+`gibson` waits and tries again every ten seconds. `make uninstall`
 removes the service too.
 
 **From a computer that has the desktop.** Right-click the floor and choose Run
-Headless Only. That writes `headless-only=true`, starts `gibson-headless` (the
+Headless Only. That writes `headless-only=true`, starts `gibson` (the
 program `make install` puts beside `gibson`; the user service is written then
 if `make install-headless` was never run), and tells the extension not to bring
 the window back, so the wallpaper returns and the other computers still see
 this one. An extension loaded before it knew how to step aside is turned off
 for the session instead (it would have brought the window straight back).
-Bring the desktop back with `gibson --desktop`, which turns that extension on again.
+Bring the desktop back with `gibson-desktop --desktop`, which turns that extension on again.
 
 **From the top bar.** The extension puts Gibson's icon on the top bar. Its menu
 is a list of switches, as the accessibility menu is. **Gibson Desktop** does
-what Run Headless Only and `gibson --desktop` do (`gibson --headless-only` is
+what Run Headless Only and `gibson-desktop --desktop` do (`gibson-desktop --headless-only` is
 its half from a terminal). Below it are the floor menu's toggles: low power,
 roaming figures, window pictures, stocks, network devices, Wi-Fi networks,
 browser terminals and remote commands. While the desktop runs, the desktop
@@ -459,7 +465,7 @@ applies them at once, as from its own menu. Otherwise they are written to
 are on the top bar only: the floor menu leaves them out (on Windows, with no
 top bar, it keeps them). **Running Jobs** lists the jobs running here and on
 the paired computers online, and those waiting, each time the menu opens
-(`gibson-headless jobs` in a terminal). While the browser terminals are on,
+(`gibson jobs` in a terminal). While the browser terminals are on,
 **Show Browser Terminals QR Code…** shows their sign-in code with no window of
 the desktop's.
 **Advanced Settings…** opens a window holding the rest of `gibson.conf`, laid
@@ -469,7 +475,7 @@ shared folder, hosts, updates, generation jobs (their memory cap, and under
 **Workers** how many jobs of each kind run at once: `[gen-resources]`), and the
 language models. Its **Restart Gibson** button has Gibson read the file again.
 Nothing in that window applies until then. The same window opens with
-`gnome-extensions prefs gibson@yuripourre.github.com`. A new
+`gnome-extensions prefs gibson@supergamebuilder.com`. A new
 extension takes effect in the next GNOME session (log out and back in).
 
 ### A live PC
@@ -480,7 +486,7 @@ entries and, after 10 seconds, starts the first:
 - **Gibson** is the desktop. GNOME logs in as `gibson` and the extension
   starts Gibson as the wallpaper.
 - **Gibson console** is a text console, logged in as `gibson`, with
-  `gibson-headless` so other Gibsons on the network see this machine.
+  `gibson` so other Gibsons on the network see this machine.
 
 Every boot shows the menu again. Pair from a computer with a screen
 (double-click the door; ssh has to let it in as `gibson` here, so add its key to
@@ -505,10 +511,10 @@ reboot.
 
 ### A Mac
 
-macOS runs the headless Gibson only (`gibson-headless`, `gibson-gen`,
+macOS runs the headless Gibson only (`gibson`, `gibson-gen`,
 `gibson-exec`, `gibson-attach`, `gibson-audit`; there is no Gibson desktop
 there), as a launchd agent in place of the systemd service. Pairing, the
-shared folder, remote commands, generation jobs and `gibson-headless status |
+shared folder, remote commands, generation jobs and `gibson status |
 pair` work as above (a Mac is reached through its Remote Login: System Settings,
 General, Sharing). Two ways to get it:
 
@@ -519,9 +525,9 @@ brew install glib glib-networking openssl@3 pkg-config cmake ninja
 make install-headless
 
 # On Linux, with osxcross (https://github.com/tpoechtrager/osxcross): a copy carrying its libraries.
-make macos-cross                    # ARCH=x86_64 for an Intel Mac; dist/gibson-headless-macos-arm64.tar.gz
+make macos-cross                    # ARCH=x86_64 for an Intel Mac; dist/gibson-macos-arm64.tar.gz
 # then on the Mac, which needs nothing installed:
-tar -xzf gibson-headless-macos-arm64.tar.gz && gibson-headless-macos-arm64/install.sh
+tar -xzf gibson-macos-arm64.tar.gz && gibson-macos-arm64/install.sh
 ```
 
 `make macos-cross` gets GLib, OpenSSL and glib-networking for the Mac from
@@ -531,13 +537,13 @@ programs with those libraries (and GIO's TLS module, still used by stocks and we
 runs no unsigned code), and starts the agent; `--no-service` only installs the
 files, `--uninstall` removes them.
 
-The agent is `~/Library/LaunchAgents/io.github.yuripourre.gibson-headless.plist`
+The agent is `~/Library/LaunchAgents/com.supergamebuilder.Gibson.plist`
 (restarted when it fails; only Gibson's own process stops with it, as
-`KillMode=process` does), its log `~/Library/Logs/gibson-headless.log`.
-`launchctl kickstart -k gui/$(id -u)/io.github.yuripourre.gibson-headless`
+`KillMode=process` does), its log `~/Library/Logs/gibson.log`.
+`launchctl kickstart -k gui/$(id -u)/com.supergamebuilder.Gibson`
 restarts it, `make uninstall` removes it. A user's agents start at login: for a
 Mac nobody logs in to, turn on automatic login. If the other computers do not
-see it, allow `gibson-headless` in System Settings, Privacy & Security, Local
+see it, allow `gibson` in System Settings, Privacy & Security, Local
 Network, and incoming connections in the firewall.
 
 What its pad shows the others: CPU (each core), memory and swap, its disks (one
@@ -555,14 +561,14 @@ window needs GTK 4.10 or newer, so this build is for that release. On the Pi:
 
 ```sh
 tar -xzf gibson-rpi-arm64.tar.gz && gibson-rpi-arm64/install.sh
-gibson --windowed
+gibson-desktop --windowed
 ```
 
 `install.sh` installs GTK 4 and the other libraries from the Pi's own packages
 and copies the programs into `~/.local`. Raspberry Pi OS opens Gibson in a
 window. A Pi that runs GNOME also gets the shell extension, and can enable it
 the usual way after one login. For a Pi with no screen, `install.sh --headless`
-starts `gibson-headless` as a user service, the same as `make install-headless`.
+starts `gibson` as a user service, the same as `make install-headless`.
 On a Pi that struggles to draw the window, Low Power Mode is in the floor's
 menu (see On a weak computer).
 
@@ -593,7 +599,7 @@ does the rest in the background, with one notification following it:
    machine with less than 2 GB of memory and none, so the build fits (no port is
    opened: Gibson there is reached through the ssh that is already open);
 5. sends this Gibson's source (as Update Gibson There does);
-6. builds it headless and starts the `gibson-headless` service (see A computer
+6. builds it headless and starts the `gibson` service (see A computer
    with no screen), with `remote-commands=true`, `updates=auto` and generation
    jobs on, and, when `nvidia-smi` finds GPUs, a job per GPU plus one on the CPU
    (`gen-jobs`, `[gen-resources]`; the GPU drivers must be there already).
@@ -646,7 +652,7 @@ your key gets in, and nothing else does. Paired computers can run anything on it
 as `gibson`: only add servers you would give your SSH key to.
 
 Untick **Set Gibson up there** to add a server that already runs
-`gibson-headless`: Gibson then only asks it over SSH who it is, and pairs.
+`gibson`: Gibson then only asks it over SSH who it is, and pairs.
 Running Add Computer… again on a server that is set up updates it. Right-click
 its door for **Remove Computer**: it is taken out of `hosts=` and forgotten,
 and Gibson keeps running there until you run `make uninstall` in `~/git/gibson`
@@ -797,7 +803,7 @@ make remote-update REMOTE=user@host         # send, build there, reload
 ```
 
 The source goes to `~/git/gibson` there (`REMOTE_DIR=` changes it), the
-previous binary is kept as `~/.local/bin/gibson.prev`, and a changed extension
+previous binary is kept as `~/.local/bin/gibson-desktop.prev`, and a changed extension
 is reported (it needs one logout there).
 
 All of them at once, this computer included:
@@ -1005,11 +1011,11 @@ else needs setting up: each one appears as a smaller station pad in front of the
   where `make install` ran, without its `build*` folders, `.git/` or `.cache/`,
   which keeps it under the 256 MiB an update may be), sends it over the paired link, and the other
   computer asks its user ("Update" or "Decline"), then builds it, keeps the
-  old binary as `gibson.prev`, installs the new one and restarts on it, all in
+  old binary as `gibson-desktop.prev`, installs the new one and restarts on it, all in
   the background and logged in `~/.local/share/gibson/update/update.log`. It
   needs the build tools there (the Fedora `dnf` line above). On Windows it
-  needs MSYS2's (the `pacman` line), keeps `gibson.prev.exe`, logs in
-  `%LOCALAPPDATA%\gibson\update\update.log`, and `gibson-desktop` restarts
+  needs MSYS2's (the `pacman` line), keeps `gibson-desktop.prev.exe`, logs in
+  `%LOCALAPPDATA%\gibson\update\update.log`, and `gibson-supervisor` restarts
   Gibson on the new build.
   While it builds, a red worker in a hard hat stands at work on that
   computer's pad, and on its island on the others' screens, with a bar
@@ -1435,10 +1441,10 @@ nothing to install on that device.
   this computer's pad. Hover it for the address; click it for a window with a QR code that a
   phone scans to open the page already signed in (the PIN rides after a `#`, which the page
   reads and removes). "Show Browser Terminals QR Code…" in the floor menu does the same, and so
-  does the top bar's. Without any window, `gibson --web-qr` draws the code in the terminal (with
-  the address and PIN), and `gibson --web-qr=FILE.png` writes it as a picture. The sign-in link
+  does the top bar's. Without any window, `gibson-desktop --web-qr` draws the code in the terminal (with
+  the address and PIN), and `gibson-desktop --web-qr=FILE.png` writes it as a picture. The sign-in link
   it holds is kept in `web-terminals.txt` too, while they are on.
-- `gibson --web-terminals=on` (or `off`) turns them on or off from a terminal: in the running
+- `gibson-desktop --web-terminals=on` (or `off`) turns them on or off from a terminal: in the running
   desktop at once, as its menu does, or else from the desktop's next start.
 - Paired computers learn the port (a `WEBPORT` control frame, like `PORTNAMES`: older Gibsons
   ignore it), so right-clicking a door of a computer that serves terminals offers "Open

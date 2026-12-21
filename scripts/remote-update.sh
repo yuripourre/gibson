@@ -13,8 +13,8 @@
 set -euo pipefail
 
 readonly DEFAULT_REMOTE_DIR='~/git/gibson'
-readonly EXTENSION_UUID='gibson@yuripourre.github.com'
-readonly REMOTE_BIN='$HOME/.local/bin/gibson'
+readonly EXTENSION_UUID='gibson@supergamebuilder.com'
+readonly REMOTE_BIN='$HOME/.local/bin/gibson-desktop'
 readonly EXTENSION_FILES=(extension.js metadata.json settings.js prefs.js)
 
 remote="${REMOTE:-}"
@@ -76,7 +76,7 @@ if [[ "$no_reload" == "1" ]]; then
     exit 0
 fi
 
-echo "==> Keeping the previous binary as gibson.prev"
+echo "==> Keeping the previous binary as gibson-desktop.prev"
 "${ssh_cmd[@]}" "$remote" "if [ -f $REMOTE_BIN ]; then cp -p $REMOTE_BIN $REMOTE_BIN.prev; fi"
 
 echo "==> Installing and reloading"

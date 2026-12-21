@@ -1,14 +1,14 @@
 // Gibson: a 3D file manager that lives on the desktop.
 //
 //   gibson                 run as the desktop (the GNOME extension launches and pins it;
-//                          on Windows gibson-desktop launches it, and it pins itself)
-//   gibson --windowed      run in a normal window (development)
-//   gibson --root=PATH     show PATH instead of the configured folder
-//   gibson --desktop       leave headless-only and ask the extension to show the desktop again
-//   gibson --headless-only  remember headless-only and start gibson-headless (the extension's top-bar
+//                          on Windows gibson-supervisor launches it, and it pins itself)
+//   gibson-desktop --windowed      run in a normal window (development)
+//   gibson-desktop --root=PATH     show PATH instead of the configured folder
+//   gibson-desktop --desktop       leave headless-only and ask the extension to show the desktop again
+//   gibson-desktop --headless-only  remember headless-only and start gibson (the extension's top-bar
 //                          switch; it closes the desktop itself)
-//   gibson --web-qr[=FILE.png]          the browser terminals' sign-in QR code, in the terminal or as a picture
-//   gibson --web-terminals=on|off       turn the browser terminals on or off (WebCli.h)
+//   gibson-desktop --web-qr[=FILE.png]          the browser terminals' sign-in QR code, in the terminal or as a picture
+//   gibson-desktop --web-terminals=on|off       turn the browser terminals on or off (WebCli.h)
 
 #include "App.h"
 #include "Config.h"
@@ -30,9 +30,9 @@
 
 namespace
 {
-    constexpr const char* DesktopAppId = "io.github.yuripourre.Gibson";
+    constexpr const char* DesktopAppId = "com.supergamebuilder.Gibson.Desktop";
     // A separate id lets a development window run next to the desktop instance.
-    constexpr const char* WindowedAppId = "io.github.yuripourre.Gibson.Devel";
+    constexpr const char* WindowedAppId = "com.supergamebuilder.Gibson.Desktop.Devel";
 
     std::unique_ptr<Gibson::App> g_app;
     Gibson::Options g_options;
@@ -170,7 +170,7 @@ int ResumeDesktop()
 #endif
 
 #ifndef _WIN32
-// Remembers headless-only and starts gibson-headless; the caller (the extension) closes the desktop.
+// Remembers headless-only and starts gibson; the caller (the extension) closes the desktop.
 int GoHeadlessOnly()
 {
     if (!Gibson::Config::SaveHeadlessOnly(true))
@@ -181,7 +181,7 @@ int GoHeadlessOnly()
     std::string why;
     if (!Gibson::HeadlessUserService(true, &why))
     {
-        std::cerr << "could not start gibson-headless" << (why.empty() ? std::string() : ": " + why) << std::endl;
+        std::cerr << "could not start gibson" << (why.empty() ? std::string() : ": " + why) << std::endl;
         if (!Gibson::Config::SaveHeadlessOnly(false))
         {
             std::cerr << "cannot clear headless-only in gibson.conf" << std::endl;
@@ -199,7 +199,7 @@ int main(int argc, char** argv)
         if (std::strcmp(argv[i], "--desktop") == 0)
         {
 #ifdef _WIN32
-            std::cerr << "gibson --desktop is for the GNOME desktop" << std::endl;
+            std::cerr << "gibson-desktop --desktop is for the GNOME desktop" << std::endl;
             return 1;
 #else
             return ResumeDesktop();
@@ -216,7 +216,7 @@ int main(int argc, char** argv)
         if (std::strcmp(argv[i], "--headless-only") == 0)
         {
 #ifdef _WIN32
-            std::cerr << "gibson --headless-only is for the GNOME desktop" << std::endl;
+            std::cerr << "gibson-desktop --headless-only is for the GNOME desktop" << std::endl;
             return 1;
 #else
             return GoHeadlessOnly();
@@ -255,14 +255,14 @@ int main(int argc, char** argv)
     if (!g_options.windowed)
     {
         // One desktop per session. The handle lives as long as the process.
-        CreateMutexW(nullptr, FALSE, L"Local\\io.github.yuripourre.Gibson");
+        CreateMutexW(nullptr, FALSE, L"Local\\com.supergamebuilder.Gibson.Desktop");
         if (GetLastError() == ERROR_ALREADY_EXISTS)
         {
             std::cerr << "Gibson is already the desktop" << std::endl;
             return 0;
         }
-        // gibson-desktop asks it to quit this way: it has no console to send Ctrl+C to.
-        HANDLE quit = CreateEventW(nullptr, FALSE, FALSE, L"Local\\io.github.yuripourre.Gibson.Quit");
+        // gibson-supervisor asks it to quit this way: it has no console to send Ctrl+C to.
+        HANDLE quit = CreateEventW(nullptr, FALSE, FALSE, L"Local\\com.supergamebuilder.Gibson.Desktop.Quit");
         HANDLE wait = nullptr;
         if (quit != nullptr)
         {

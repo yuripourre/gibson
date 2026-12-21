@@ -47,7 +47,7 @@ namespace Gibson
         bool devicesOn{};
         bool wifiOn{};
         // This is the desktop instance with sharing on, so it can hand the machine to
-        // gibson-headless (not a windowed one, and not Windows).
+        // gibson (not a windowed one, and not Windows).
         bool canGoHeadless{};
         // The GNOME extension's top bar holds the toggles (TopBarToggles) and the desktop's own switch
         // (Linux): the floor menu leaves them out. Windows has no top bar, so its floor menu keeps them.

@@ -2,7 +2,7 @@
 
 // Where the desktop window goes on Windows: over the desktop icons, under
 // every app, on the primary monitor. Plain Win32 so that both Gibson and its
-// launcher (gibson-desktop, which links no GLib) can use it.
+// launcher (gibson-supervisor, which links no GLib) can use it.
 //
 // Gibson stays a top-level window of its own, kept just above the "icon host",
 // the window that holds the desktop icons (SHELLDLL_DefView): Progman, or on

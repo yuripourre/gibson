@@ -22,8 +22,8 @@ namespace Gibson
         // Shown by then even if no frame came (a GL failure must not leave an
         // invisible window over the desktop icons).
         constexpr guint ShowAnywaySeconds = 3;
-        // gibson-desktop waits for it to drop its cover (src/desktop/win/main.cpp).
-        constexpr const wchar_t* ReadyEventName = L"Local\\io.github.yuripourre.Gibson.Ready";
+        // gibson-supervisor waits for it to drop its cover (src/desktop/win/main.cpp).
+        constexpr const wchar_t* ReadyEventName = L"Local\\com.supergamebuilder.Gibson.Desktop.Ready";
 
         void SetCloak(HWND window, bool cloak)
         {

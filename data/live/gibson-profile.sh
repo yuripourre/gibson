@@ -11,9 +11,9 @@ fi
 
 cat <<'EOF'
 Gibson on this stick:
-  gibson-headless status
-  gibson-headless pending
-  gibson-headless accept <code>
+  gibson status
+  gibson pending
+  gibson accept <code>
 Wi-Fi: nmtui
 The GRUB menu asks again at the next boot. Gibson starts the window; Gibson console runs headless.
 EOF
