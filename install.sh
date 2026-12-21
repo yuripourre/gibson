@@ -12,6 +12,9 @@
 # the same script installs the pacman packages from the README and then runs
 # `make install`.
 #
+# On Linux it also makes this computer's SSH key when it has none: Gibson logs
+# in to the other computers with it. A key that is there already is left alone.
+#
 # The first install still needs one logout before the extension can start
 # Gibson as the desktop. `make install` prints that step. Run this again
 # after a pull: if the extension is already enabled it reloads the desktop
@@ -74,11 +77,15 @@ readonly DEBIAN_HEADLESS_PACKAGES=(
 # setup-generate. MINGW_PACKAGE_PREFIX is set by the UCRT64 shell.
 readonly MSYS_TOOLS=(make python)
 
+# The keys ssh offers by itself, in the order Gibson looks for them (KeyNames in
+# HostActions.cpp); the first is the one made when there is none.
+readonly SSH_KEY_NAMES=(id_ed25519 id_ecdsa id_rsa)
+
 say() { printf '==> %s\n' "$*"; }
 die() { printf 'install: %s\n' "$*" >&2; exit 1; }
 
 usage() {
-    sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'
 }
 
 deps_only=0
@@ -189,6 +196,33 @@ install_packages() {
     fi
 }
 
+# Gibson reaches other computers by logging in with ssh, unattended: so the key
+# has no passphrase. Never replaces a key, and never fails the install.
+ensure_ssh_key() {
+    local folder=$HOME/.ssh name
+    for name in "${SSH_KEY_NAMES[@]}"; do
+        if [[ -e $folder/$name || -e $folder/$name.pub ]]; then
+            say "SSH key already there: $folder/$name"
+            return
+        fi
+    done
+    local key=$folder/${SSH_KEY_NAMES[0]}
+    if ! command -v ssh-keygen >/dev/null; then
+        say "no SSH key, and ssh-keygen is not installed; once it is, run: ssh-keygen -t ed25519"
+        return
+    fi
+    if ! { mkdir -p "$folder" && chmod 700 "$folder" && ssh-keygen -q -t ed25519 -N '' -C gibson -f "$key" </dev/null; }; then
+        say "could not make an SSH key; run: ssh-keygen -t ed25519"
+        return
+    fi
+    say "made this computer's SSH key: $key"
+}
+
+say_ssh_next_step() {
+    say "to reach another computer from Gibson, give it this one's key, once for each:"
+    say "  ssh-copy-id user@computer     (and the same from there, for it to reach this one)"
+}
+
 install_headless() {
     cd "$ROOT"
     make deps-check HEADLESS=ON
@@ -214,8 +248,14 @@ install_gibson() {
 }
 
 install_packages
+if [[ $deps_only -eq 0 && $msys -eq 0 ]]; then
+    ensure_ssh_key
+fi
 if [[ $deps_only -eq 0 && $headless -eq 1 ]]; then
     install_headless
 elif [[ $deps_only -eq 0 ]]; then
     install_gibson
+fi
+if [[ $deps_only -eq 0 && $msys -eq 0 ]]; then
+    say_ssh_next_step
 fi
