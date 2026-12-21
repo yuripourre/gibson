@@ -20,7 +20,6 @@ namespace Gibson
         constexpr float BadgeSize = 0.12f;
         constexpr float BadgeGap = 0.04f;
         constexpr float NameLabelHeight = 0.16f;
-        constexpr float NameLabelGap = 0.55f;
         constexpr float StateLabelGap = 0.8f;
         // A door that would take the drop: lit brighter and raised.
         constexpr float DropGlow = 0.35f;
@@ -30,7 +29,7 @@ namespace Gibson
     }
 
     void BuildDoor(const PeerView& peer, float x, float frontZ, float baseY, bool lit, const std::string& target, const std::string& detail,
-        const DoorDrop& drop, const Palette& palette, const Signals& signals, const TextColors& textColors, LandGeometry& out, float now)
+        const DoorDrop& drop, const Palette& /*palette*/, const Signals& signals, const TextColors& textColors, LandGeometry& out, float now)
     {
         const float z = frontZ - FrameDepth / 2 - (baseY > 0 ? RimInset : 0);
         // The labels lie on the floor in front of the edge, wherever the door stands.
@@ -75,8 +74,6 @@ namespace Gibson
             out.blocks.push_back(Block(x - PanelWidth / 2 + BadgeSize / 2 + static_cast<float>(i) * (BadgeSize + BadgeGap), panelY + PanelHeight + BadgeGap,
                 z, BadgeSize, BadgeSize, BadgeSize, signals.trace));
         }
-        const Vec3 text = lit ? palette.subtext : textColors.muted;
-        out.labels.push_back({ShortLabel(peer.name), x, labelZ + NameLabelGap, NameLabelHeight, text, 1});
         const std::string state = PeerStateText(peer);
         if (dropping && !drop.hint.empty())
         {

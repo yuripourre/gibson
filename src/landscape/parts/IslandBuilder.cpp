@@ -42,6 +42,18 @@ namespace Gibson
         constexpr float LinkAntenna = 0.18f;
         constexpr float LinkLabelHeight = 0.11f;
         constexpr float LinkLabelLift = 0.12f;
+        // The name, upright behind the pad's back edge and above everything standing on the pad.
+        constexpr float BannerGap = 0.45f;
+        constexpr float BannerLift = 1.9f;
+        constexpr float BannerHeight = 0.45f;
+        // The CPU temperature column, right of the pyramid.
+        constexpr float ThermoX = 1.05f;
+        constexpr float ThermoWidth = 0.3f;
+        constexpr float ThermoHeight = 1.25f;
+        constexpr float ThermoDepth = 0.3f;
+        constexpr float ThermoInset = 0.06f;
+        constexpr float ThermoDanger = 0.9f;
+        constexpr float ThermoCap = 0.08f;
         constexpr float CpuLabelZ = 0.75f;
         constexpr float CpuLabelHeight = 0.24f;
         // A screen beside the door, on the front of the pad, facing this computer.
@@ -144,7 +156,8 @@ namespace Gibson
         const float cpu = known ? static_cast<float>(peer.stats.cpuPercent) / PercentScale : 0.0f;
         // Hot glows like this computer's prism does: by its temperature when it tells one, else by its load.
         const bool hot = known && peer.celsius > 0;
-        const float glow = hot ? HeatOf(peer.celsius) : cpu;
+        // The pyramid shows load; the temperature has a column of its own.
+        const float glow = cpu;
         const std::string heat = hot ? std::to_string(peer.celsius) + " °C" : std::string();
         const float memory = known ? Fraction(peer.stats.memUsed, peer.stats.memTotal) : 0.0f;
         // A pad being updated glows amber, so it is seen from afar that something is being installed there.
@@ -166,6 +179,24 @@ namespace Gibson
         for (LandBox& box : boxes)
         {
             out.boxes.push_back(std::move(box));
+        }
+        // The name: bright, upright and big, behind the pad.
+        LandLabel banner{ShortLabel(peer.name), x, z - scale.padDepth / 2 - BannerGap, BannerHeight, PaletteFor(dark).text, lit ? 1.0f : 0.6f};
+        banner.upright = true;
+        banner.y = scale.padHeight + BannerLift;
+        out.labels.push_back(banner);
+        // The CPU temperature: a column that fills and warms with it; empty grey while none is told.
+        {
+            const float heatFill = hot ? HeatOf(peer.celsius) : 0.0f;
+            const Vec3 at{x + ThermoX, scale.padHeight, z + scale.pieceZ};
+            BuildTank(at, ThermoWidth, ThermoHeight, ThermoDepth, ThermoInset, heatFill, signals.stone, hot ? LoadColor(signals, heatFill) : signals.stone, out);
+            if (hot && heatFill >= ThermoDanger)
+            {
+                const float pulse = UpdatePulse(roam.now);
+                out.blocks.push_back(Lit(Block(at.x, at.y + ThermoHeight, at.z, ThermoWidth, ThermoCap, ThermoDepth, LoadColor(signals, 1.0f)), pulse));
+            }
+            out.boxes.push_back({{at.x - ThermoWidth / 2, at.y, at.z - ThermoDepth / 2}, {at.x + ThermoWidth / 2, at.y + ThermoHeight, at.z + ThermoDepth / 2},
+                {peer.name + " · CPU temperature", hot ? heat : "No temperature from " + peer.name, {at.x, at.y + ThermoHeight, at.z}, 0, target}});
         }
         const size_t gpus = known ? std::min(peer.stats.gpus.size(), MaxIslandGpus) : 0;
         const std::vector<VideoMemory> shownGpus(peer.stats.gpus.begin(), peer.stats.gpus.begin() + static_cast<std::ptrdiff_t>(gpus));

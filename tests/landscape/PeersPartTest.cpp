@@ -266,6 +266,63 @@ namespace Gibson
         EXPECT_NEAR(high, 1.0f, 0.01f);
     }
 
+    TEST(PeersPart, TheNameIsOneUprightBannerAndNotAFloorLabel)
+    {
+        PeerView bob = Peer("b", "Bob", PeerState::Online, true);
+        PeersPart part;
+        part.Set({bob});
+        LandGeometry out;
+        Boxes(part, out);
+        int named = 0;
+        for (const LandLabel& label : out.labels)
+        {
+            if (label.text == "Bob")
+            {
+                ++named;
+                EXPECT_TRUE(label.upright);
+                EXPECT_GE(label.height, 0.4f);
+            }
+        }
+        EXPECT_EQ(named, 1);
+    }
+
+    TEST(PeersPart, TheTemperatureColumnRisesWithHeatAndIsEmptyWhenUnknown)
+    {
+        const auto build = [](int celsius) {
+            PeerView bob = Peer("b", "Bob", PeerState::Online, true);
+            bob.stats.known = true;
+            bob.celsius = celsius;
+            PeersPart part;
+            part.Set({bob});
+            LandGeometry out;
+            Boxes(part, out);
+            return out;
+        };
+        const auto detailOf = [](const LandGeometry& out) {
+            for (const LandBox& box : out.boxes)
+            {
+                if (box.pick.title.find("CPU temperature") != std::string::npos)
+                {
+                    return box.pick.detail;
+                }
+            }
+            return std::string("missing");
+        };
+        const LandGeometry unknown = build(0), warm = build(60), hot = build(95);
+        EXPECT_NE(detailOf(unknown).find("No temperature"), std::string::npos);
+        EXPECT_NE(detailOf(warm).find("60"), std::string::npos);
+        ASSERT_EQ(warm.blocks.size(), unknown.blocks.size());
+        EXPECT_NE(std::memcmp(warm.blocks.data(), unknown.blocks.data(), warm.blocks.size() * sizeof(warm.blocks[0])), 0);
+        EXPECT_GT(hot.blocks.size(), warm.blocks.size());
+        PeersPart part;
+        PeerView bob = Peer("b", "Bob", PeerState::Online, true);
+        bob.celsius = 95;
+        part.Set({bob});
+        LandContext context;
+        context.hasArea = true;
+        EXPECT_TRUE(part.ChangesOverTime(context, 0));
+    }
+
     TEST(PeersPart, AnotherComputerIsAnIslandWithPrismMemoryAndDisks)
     {
         PeerView bob = Peer("b", "Bob", PeerState::Online, true);

@@ -2,6 +2,7 @@
 
 #include "DoorBuilder.h"
 #include "IslandBuilder.h"
+#include "Obelisk.h"
 #include "Station.h"
 #include "Theme.h"
 #include "WorkersBuilder.h"
@@ -280,7 +281,7 @@ namespace Gibson
     bool PeersPart::ChangesOverTime(const LandContext& context, float now) const
     {
         return context.hasArea && (Rising(now) || context.FiguresMove() || std::any_of(m_slots.Peers().begin(), m_slots.Peers().end(), [](const PeerView& peer) {
-            return Reachable(peer) && (AnyWorkerBusy(peer) || PeerUpdating(peer));
+            return Reachable(peer) && (AnyWorkerBusy(peer) || PeerUpdating(peer) || (peer.celsius > 0 && HeatOf(peer.celsius) >= 0.9f));
         }));
     }
 
