@@ -19,7 +19,7 @@
 set -Eeuo pipefail
 
 readonly EXTENSION_UUID='gibson@supergamebuilder.com'
-readonly EXTENSION_FILES=(extension.js metadata.json settings.js prefs.js)
+readonly EXTENSION_FILES=(extension.js metadata.json jobs.js settings.js prefs.js)
 readonly KEPT_SUFFIX='.prev'
 readonly LOG_NAME='update.log'
 

@@ -70,6 +70,8 @@ namespace Gibson
         callbacks.received = [this](const std::string& sender, int count, const std::string& folder) { m_notifier.OnReceived(sender, count, folder); };
         callbacks.remoteRun = [this](const std::string& sender, const std::string& name) { m_notifier.OnRemoteRun(sender, name); };
         callbacks.showing = [this](const std::string& sender, const std::string& summary) { m_notifier.OnShowing(sender, summary); };
+        // On Linux the shell extension shows every running job's notification (extension/jobs.js).
+#ifndef __linux__
         callbacks.generating = [this](const std::string& job, const std::string& sender, const std::string& label) {
             m_notifier.OnGenerating(job, sender, label);
         };
@@ -78,6 +80,7 @@ namespace Gibson
         callbacks.genEnded = [this](const std::string& job, const std::string& sender, const std::string& label, const std::string& outcome) {
             m_notifier.OnGenEnded(job, sender, label, outcome);
         };
+#endif
         callbacks.updateReceived = [this](const std::string& sender, const std::string& archive, bool needsApproval) {
             m_updates.OnReceived(sender, archive, needsApproval);
         };

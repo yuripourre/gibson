@@ -130,7 +130,7 @@ for name in "${SCRIPTS[@]}"; do
 done
 cp -R "$here/share/gibson/." "$share_dir/"
 install -d "$ext_dir"
-install -m 644 "$here/extension/metadata.json" "$here/extension/extension.js" "$here/extension/settings.js" "$here/extension/prefs.js" "$ext_dir/"
+install -m 644 "$here/extension/metadata.json" "$here/extension/extension.js" "$here/extension/jobs.js" "$here/extension/settings.js" "$here/extension/prefs.js" "$ext_dir/"
 
 missing=0
 for name in "${PROGRAMS[@]}"; do

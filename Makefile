@@ -190,7 +190,7 @@ install-files: $(if $(PREBUILT),,build)
 	elif [ -n "$(HEADLESS_ON)" ]; then \
 		echo "HEADLESS=ON: no desktop here, so the GNOME extension is not installed."; \
 	else \
-		install -d $(EXT_DIR) && install -m 644 extension/metadata.json extension/extension.js extension/settings.js extension/prefs.js $(EXT_DIR)/ || exit 1; \
+		install -d $(EXT_DIR) && install -m 644 extension/metadata.json extension/extension.js extension/jobs.js extension/settings.js extension/prefs.js $(EXT_DIR)/ || exit 1; \
 	fi
 	@os=`uname -s`; \
 	if [ "$$os" = Linux ]; then $(MAKE) --no-print-directory install-unit; fi

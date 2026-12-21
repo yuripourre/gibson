@@ -455,7 +455,7 @@ for the session instead (it would have brought the window straight back).
 Bring the desktop back with `gibson-desktop --desktop`, which turns that extension on again.
 
 **From the top bar.** The extension puts Gibson's icon on the top bar. Its menu
-is a list of switches, as the accessibility menu is. **Gibson Desktop** does
+is a list of switches, as the accessibility menu is. **Display as Wallpaper** does
 what Run Headless Only and `gibson-desktop --desktop` do (`gibson-desktop --headless-only` is
 its half from a terminal). Below it are the floor menu's toggles: low power,
 roaming figures, window pictures, stocks, network devices, Wi-Fi networks,
@@ -463,9 +463,10 @@ browser terminals and remote commands. While the desktop runs, the desktop
 applies them at once, as from its own menu. Otherwise they are written to
 `gibson.conf`, and the service restarts for the ones it reads. These toggles
 are on the top bar only: the floor menu leaves them out (on Windows, with no
-top bar, it keeps them). **Running Jobs** lists the jobs running here and on
-the paired computers online, and those waiting, each time the menu opens
-(`gibson jobs` in a terminal). While the browser terminals are on,
+top bar, it keeps them). Running jobs, here and on the paired computers
+online, show as regular notifications, one each with a progress bar, updated in
+place (at most six; `gibson jobs` in a terminal lists them all, with those
+waiting). While the browser terminals are on,
 **Show Browser Terminals QR Code…** shows their sign-in code with no window of
 the desktop's.
 **Advanced Settings…** opens a window holding the rest of `gibson.conf`, laid

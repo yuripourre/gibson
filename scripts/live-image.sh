@@ -193,7 +193,7 @@ stage_payload() {
     cp -a "$ROOT/data/devices/." "$payload/usr/share/gibson/devices/"
     install -m 755 "$ROOT/scripts/apply-update.sh" "$payload/usr/share/gibson/update/apply-update.sh"
     install -m 644 "$ROOT/data/live/gibson.conf" "$payload/usr/share/gibson/live/gibson.conf"
-    install -m 644 "$ROOT/extension/metadata.json" "$ROOT/extension/extension.js" "$ROOT/extension/settings.js" "$ROOT/extension/prefs.js" \
+    install -m 644 "$ROOT/extension/metadata.json" "$ROOT/extension/extension.js" "$ROOT/extension/jobs.js" "$ROOT/extension/settings.js" "$ROOT/extension/prefs.js" \
         "$payload/usr/share/gnome-shell/extensions/$EXT_UUID/"
 
     sed 's|@BIN_DIR@|/usr/bin|g' "$ROOT/data/systemd/gibson.service.in" \

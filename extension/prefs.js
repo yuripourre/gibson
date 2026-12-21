@@ -276,7 +276,7 @@ export default class GibsonPreferences extends ExtensionPreferences {
     // The desktop's switch, the restart and the file. With a query, only what it matches (or null).
     _homeGroup(file, query) {
         const items = [
-            ['Gibson Desktop', 'The 3D desktop. Off: Gibson goes on as the service alone (headless only)', () => {
+            ['Display as Wallpaper', 'The 3D desktop. Off: Gibson goes on as the service alone (headless only)', () => {
                 const row = new Adw.SwitchRow({active: !headlessOnly(file)});
                 row.connect('notify::active', () => callShell('SetDesktop', new GLib.Variant('(b)', [row.active])));
                 return row;

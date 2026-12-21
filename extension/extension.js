@@ -33,6 +33,7 @@ import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import {WorkspaceBackground} from 'resource:///org/gnome/shell/ui/workspace.js';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 
+import {JobNotifications} from './jobs.js';
 import {SETTINGS, confPath, headlessOnly, readConf, valueOf, writeSetting} from './settings.js';
 
 const APP_ID = 'com.supergamebuilder.Gibson.Desktop';
@@ -42,8 +43,6 @@ const MAX_RESTART_DELAY = 30;
 // The service's program (its `jobs --tsv`) and its unit.
 const SERVICE_BINARY = 'gibson';
 const SERVICE_UNIT = 'gibson.service';
-// How many jobs the top bar lists; the rest are counted.
-const MAX_JOBS_SHOWN = 12;
 const QR_PIXELS = 300;
 // A run this long counts as healthy and resets the restart backoff.
 const HEALTHY_RUN_SECONDS = 60;
@@ -175,6 +174,8 @@ export default class GibsonExtension extends Extension {
         this._dbus.export(Gio.DBus.session, SHELL_PATH);
 
         this._addIndicator();
+        this._jobNotifications = new JobNotifications(
+            (argv, done) => this._capture(argv, done), () => this._serviceBinary());
 
         if (!this._headlessOnly)
             this._launch();
@@ -188,19 +189,12 @@ export default class GibsonExtension extends Extension {
         this._indicator.add_child(this._icon);
         const menu = this._indicator.menu;
 
-        this._desktopSwitch = new PopupMenu.PopupSwitchMenuItem('Gibson Desktop', !this._headlessOnly);
+        this._desktopSwitch = new PopupMenu.PopupSwitchMenuItem('Display as Wallpaper', !this._headlessOnly);
         this._desktopSwitch.connect('toggled', (_item, on) => this._toggleDesktop(on));
         menu.addMenuItem(this._desktopSwitch);
         // Said only while the desktop is off.
         this._stateItem = new PopupMenu.PopupMenuItem('Headless: Gibson goes on without the desktop', {reactive: false});
         menu.addMenuItem(this._stateItem);
-        menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
-
-        // The jobs running here and on the paired computers, asked of the service each time the menu opens.
-        this._jobsItem = new PopupMenu.PopupSubMenuMenuItem('Running Jobs', true);
-        this._jobsItem.icon.icon_name = 'system-run-symbolic';
-        menu.addMenuItem(this._jobsItem);
-        menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
 
         // The floor menu's toggles.
         this._switches = new Map();
@@ -221,10 +215,8 @@ export default class GibsonExtension extends Extension {
 
         // What the desktop or Advanced Settings change shows here too.
         menu.connect('open-state-changed', (_menu, open) => {
-            if (open) {
+            if (open)
                 this._updateIndicator();
-                this._updateJobs();
-            }
         });
         try {
             this._confMonitor = Gio.File.new_for_path(confPath()).monitor_file(Gio.FileMonitorFlags.NONE, null);
@@ -248,7 +240,7 @@ export default class GibsonExtension extends Extension {
         this._indicator?.destroy();
         this._qrDialog?.close();
         this._qrDialog = null;
-        this._indicator = this._icon = this._desktopSwitch = this._stateItem = this._jobsItem = this._qrItem = null;
+        this._indicator = this._icon = this._desktopSwitch = this._stateItem = this._qrItem = null;
         this._switches = null;
     }
 
@@ -274,62 +266,6 @@ export default class GibsonExtension extends Extension {
             if (setting.key === 'web-terminals' && this._qrItem)
                 this._qrItem.visible = Boolean(valueOf(file, setting)) && !this._headlessOnly;
         }
-    }
-
-    // ----- Running jobs -----
-
-    _updateJobs() {
-        this._capture([this._serviceBinary(), 'jobs', '--tsv'], (ok, text) => {
-            if (!this._jobsItem)
-                return;
-            const jobs = ok ? text.split('\n').map(line => line.split('\t')).filter(fields => fields.length === 9) : [];
-            this._fillJobs(jobs, ok);
-        });
-    }
-
-    _fillJobs(jobs, ok) {
-        const submenu = this._jobsItem.menu;
-        submenu.removeAll();
-        const running = jobs.filter(fields => fields[2] === 'running').length;
-        const waiting = jobs.length - running;
-        this._jobsItem.label.text = running > 0 ? `Running Jobs (${running})` : 'Running Jobs';
-        if (!ok) {
-            submenu.addMenuItem(new PopupMenu.PopupMenuItem('The Gibson service is not answering', {reactive: false}));
-            return;
-        }
-        if (jobs.length === 0) {
-            submenu.addMenuItem(new PopupMenu.PopupMenuItem('No jobs here or on the paired computers', {reactive: false}));
-            return;
-        }
-        for (const [computer, where, state, label, progress, seconds, worker, message] of jobs.slice(0, MAX_JOBS_SHOWN)) {
-            const parts = [where === 'here' ? `${computer} (here)` : computer];
-            if (state === 'waiting') {
-                parts.push('waiting');
-            } else {
-                if (progress !== '-')
-                    parts.push(`${progress}%`);
-                parts.push(this._duration(Number(seconds)));
-                if (worker)
-                    parts.push(worker);
-            }
-            const item = new PopupMenu.PopupMenuItem(`${label || 'A job'} — ${parts.join(' · ')}`, {reactive: false});
-            if (message)
-                item.label.text += `\n${message}`;
-            submenu.addMenuItem(item);
-        }
-        if (jobs.length > MAX_JOBS_SHOWN)
-            submenu.addMenuItem(new PopupMenu.PopupMenuItem(`and ${jobs.length - MAX_JOBS_SHOWN} more (${SERVICE_BINARY} jobs)`, {reactive: false}));
-        else if (waiting > 0 && running === 0)
-            this._jobsItem.label.text = `Running Jobs (${waiting} waiting)`;
-    }
-
-    _duration(seconds) {
-        if (seconds < 60)
-            return `${seconds} s`;
-        if (seconds < 3600)
-            return `${Math.floor(seconds / 60)} min`;
-        const minutes = Math.floor((seconds % 3600) / 60);
-        return `${Math.floor(seconds / 3600)} h${minutes ? ` ${minutes} min` : ''}`;
     }
 
     // ----- Browser terminals' QR code -----
@@ -565,6 +501,8 @@ export default class GibsonExtension extends Extension {
         this._interfaceSettings = null;
         this._dbus.unexport();
         this._dbus = null;
+        this._jobNotifications?.destroy();
+        this._jobNotifications = null;
         this._removeIndicator();
         for (const [background, layer] of this._layers) {
             background.disconnect(layer._gibsonDestroyId);
