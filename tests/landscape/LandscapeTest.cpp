@@ -118,6 +118,75 @@ namespace Gibson
         EXPECT_EQ(remotes[1].address, "a");
     }
 
+    TEST(AggregateRemotes, CountsConnectionsByPortAndDirection)
+    {
+        std::vector<Socket> sockets = {Connection("a", 22), Connection("a", 22), Connection("a", 80, false)};
+        Socket in = Connection("a", 51000, true, false);
+        in.localPort = 8123;
+        sockets.push_back(in);
+        const auto remotes = AggregateRemotes(sockets, {}, 24);
+        ASSERT_EQ(remotes.size(), 1u);
+        ASSERT_EQ(remotes[0].flows.size(), 3u);
+        const auto flowOf = [&](int port, bool outgoing) {
+            for (const RemoteFlow& flow : remotes[0].flows)
+            {
+                if (flow.port == port && flow.outgoing == outgoing)
+                {
+                    return flow;
+                }
+            }
+            return RemoteFlow{-1, false, 0, 0};
+        };
+        EXPECT_EQ(flowOf(22, true).count, 2);
+        EXPECT_EQ(flowOf(22, true).established, 2);
+        EXPECT_EQ(flowOf(80, true).established, 0);
+        EXPECT_EQ(flowOf(8123, false).count, 1);
+    }
+
+    TEST(FlowPaths, AnOutgoingFlowEndsAtThePortsPlateAndAnUnknownOneAtThePlug)
+    {
+        const District district{0, -10, 20};
+        PeerPlates peer;
+        peer.startX = 1.0f;
+        peer.turn = 3.0f;
+        peer.plates = {{22, {4.0f, 0, 6.0f}}};
+        peer.plug = {-2.0f, 0, 6.0f};
+        Remote remote;
+        remote.address = "a";
+        remote.flows = {{22, true, 1, 1}, {9999, true, 1, 1}};
+        const auto paths = FlowPaths(district, {remote}, {{"a", peer}}, {});
+        const WirePath& ssh = paths.at(FlowKey("a", remote.flows[0]));
+        const WirePath& other = paths.at(FlowKey("a", remote.flows[1]));
+        EXPECT_FLOAT_EQ(ssh.points.back().x, 4.0f);
+        EXPECT_FLOAT_EQ(ssh.points.back().z, 6.0f);
+        EXPECT_FLOAT_EQ(other.points.back().x, -2.0f);
+        EXPECT_FLOAT_EQ(other.points.back().z, 6.0f);
+        EXPECT_FLOAT_EQ(ssh.points.front().x, 1.0f);
+        // Every leg is horizontal or vertical.
+        for (size_t i = 1; i < ssh.points.size(); ++i)
+        {
+            EXPECT_TRUE(ssh.points[i].x == ssh.points[i - 1].x || ssh.points[i].z == ssh.points[i - 1].z);
+        }
+    }
+
+    TEST(FlowPaths, AnIncomingFlowStartsAtOurPlateAndEndsAtThePeer)
+    {
+        const District district{0, -10, 20};
+        PeerPlates peer;
+        peer.turn = 3.0f;
+        peer.plug = {-2.0f, 0, 6.0f};
+        Remote remote;
+        remote.address = "a";
+        remote.flows = {{8123, false, 1, 1}};
+        const auto paths = FlowPaths(district, {remote}, {{"a", peer}}, {{8123, {-1.5f, 0, -8.0f}}});
+        const WirePath& path = paths.at(FlowKey("a", remote.flows[0]));
+        EXPECT_FLOAT_EQ(path.points.front().x, -1.5f);
+        EXPECT_FLOAT_EQ(path.points.front().z, -8.0f);
+        EXPECT_FLOAT_EQ(path.points.back().x, -2.0f);
+        EXPECT_FLOAT_EQ(path.points.back().z, 6.0f);
+        EXPECT_NE(FlowKey("a", {8123, false, 0, 0}), FlowKey("a", {8123, true, 0, 0}));
+    }
+
     TEST(AggregateRemotes, ListsEachPortOnce)
     {
         // Three connections in to our port 8123 from one host, each from its own port.

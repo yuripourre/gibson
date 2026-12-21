@@ -62,6 +62,12 @@ namespace Gibson
         std::map<std::string, WirePath> peerWirePaths;
         // Shown apps that may own sockets (AppsPart), keyed by RunningApp.name.
         std::map<std::string, AppWireOrigin> appWireOrigins;
+        // Where each other Gibson computer's port plates stand, by its address (PeersPart),
+        // where this computer's own listening-port plates stand, by port (SocketsPart),
+        // and the wire of each connection between them by FlowKey (CircuitsPart).
+        std::map<std::string, PeerPlates> peerPlates;
+        std::map<int, Vec3> localPortPlaces;
+        std::map<std::string, WirePath> flowPaths;
     };
 
     // How much a part moves between samples.

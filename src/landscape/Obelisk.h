@@ -74,6 +74,8 @@ namespace Gibson
     // drawn once one is found for that name. A service whose model roams
     // walks it off the plate while it listens, as `roam` says (FigureWalk),
     // its hover card going with it.
+    // Where the plate of the port in `slot` of the listening row stands on this computer's pad.
+    Vec3 LocalPlatePlace(const District& district, size_t slot);
     void BuildPortPlate(float px, float pz, float padHeight, int port, uint8_t flags, const ServiceSpec* service, bool dark, const std::string& owner,
         LandGeometry& out, const ListenerOwner* listener = nullptr, const std::string& uri = {}, const ModelRoam& roam = {});
 }

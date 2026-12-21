@@ -2,6 +2,7 @@
 
 #include "Apps.h"
 #include "CgroupParsers.h"
+#include "Station.h"
 #include "Theme.h"
 
 #include <algorithm>
@@ -80,6 +81,26 @@ namespace Gibson
             return ObeliskWirePath(district, remote.address, destination);
         }
 
+        // The wire of one of the host's flows going the way the pulse goes (any, when none does), when it has one.
+        const WirePath* FlowPulsePath(const Remote& remote, bool outward, const std::map<std::string, WirePath>& flowPaths, const Random& random)
+        {
+            std::vector<const WirePath*> same, other;
+            for (const RemoteFlow& flow : remote.flows)
+            {
+                const auto path = flowPaths.find(FlowKey(remote.address, flow));
+                if (path != flowPaths.end())
+                {
+                    (flow.outgoing == outward ? same : other).push_back(&path->second);
+                }
+            }
+            const std::vector<const WirePath*>& from = same.empty() ? other : same;
+            if (from.empty())
+            {
+                return nullptr;
+            }
+            return from[std::min(static_cast<size_t>(random() * static_cast<double>(from.size())), from.size() - 1)];
+        }
+
         int Pick(const Random& random, size_t count)
         {
             return std::min(static_cast<int>(random() * static_cast<double>(count)), static_cast<int>(count) - 1);
@@ -98,6 +119,17 @@ namespace Gibson
             remote.incoming = remote.incoming || !socket.outgoing;
             // Their port for connections out, ours for connections in.
             const int port = socket.outgoing ? socket.remotePort : socket.localPort;
+            auto flow = std::find_if(remote.flows.begin(), remote.flows.end(), [&](const RemoteFlow& f) { return f.port == port && f.outgoing == socket.outgoing; });
+            if (flow == remote.flows.end() && remote.flows.size() < MaxRemoteFlows)
+            {
+                remote.flows.push_back({port, socket.outgoing, 0, 0});
+                flow = remote.flows.end() - 1;
+            }
+            if (flow != remote.flows.end())
+            {
+                ++flow->count;
+                flow->established += socket.established ? 1 : 0;
+            }
             if (std::find(remote.ports.begin(), remote.ports.end(), port) == remote.ports.end() && remote.ports.size() < 4)
             {
                 remote.ports.push_back(port);
@@ -191,6 +223,55 @@ namespace Gibson
         return {{{sx, 0, back}, {sx, 0, destination.z}, destination}};
     }
 
+    std::string FlowKey(const std::string& address, const RemoteFlow& flow)
+    {
+        return address + (flow.outgoing ? ">" : "<") + std::to_string(flow.port);
+    }
+
+    std::map<std::string, WirePath> FlowPaths(const District& district, const std::vector<Remote>& remotes,
+        const std::map<std::string, PeerPlates>& peers, const std::map<int, Vec3>& localPlates)
+    {
+        // Wires of one computer turn on rows a step apart, and those of connections they opened a step past ours.
+        constexpr float TurnStep = 0.12f;
+        constexpr float InwardClearance = 0.3f;
+        std::map<std::string, WirePath> paths;
+        const Vec3 station = LocalStationCenter(district);
+        const float back = station.z - LocalScale().padDepth / 2;
+        const float front = station.z + LocalScale().padDepth / 2;
+        for (const Remote& remote : remotes)
+        {
+            const auto found = peers.find(remote.address);
+            if (found == peers.end())
+            {
+                continue;
+            }
+            const PeerPlates& peer = found->second;
+            float step = 0;
+            for (const RemoteFlow& flow : remote.flows)
+            {
+                Vec3 end = peer.plug;
+                if (flow.outgoing)
+                {
+                    // Their port: its plate when it has one.
+                    const auto plate = std::find_if(peer.plates.begin(), peer.plates.end(), [&](const auto& p) { return p.first == flow.port; });
+                    end = plate != peer.plates.end() ? plate->second : peer.plug;
+                    const float turn = peer.turn + step;
+                    paths[FlowKey(remote.address, flow)] = {{{peer.startX, 0, back}, {peer.startX, 0, turn}, {end.x, 0, turn}, {end.x, 0, end.z}}};
+                }
+                else
+                {
+                    // Ours: our plate for it, else the front of our pad. The path runs from our side, as the others do.
+                    const auto mine = localPlates.find(flow.port);
+                    const Vec3 start = mine != localPlates.end() ? mine->second : Vec3{station.x, 0, front};
+                    const float turn = std::max({peer.turn, start.z, end.z}) + InwardClearance + step;
+                    paths[FlowKey(remote.address, flow)] = {{{start.x, 0, start.z}, {start.x, 0, turn}, {end.x, 0, turn}, {end.x, 0, end.z}}};
+                }
+                step += TurnStep;
+            }
+        }
+        return paths;
+    }
+
     Route RouteTo(const District& district, Vec3 node)
     {
         const WirePath path = ObeliskWirePath(district, std::to_string(node.x) + "," + std::to_string(node.z), node);
@@ -237,9 +318,16 @@ namespace Gibson
     void SpawnConnectionPulses(std::vector<Pulse>& pulses, const District& district, const std::vector<Remote>& remotes,
         const std::set<std::string>& known, const SystemSnapshot& snapshot, float now, const Signals& signals, const Random& random,
         const std::map<std::string, Vec3>& peerAnchors, const std::map<std::string, AppWireOrigin>& appOrigins,
-        const std::map<std::string, WirePath>& peerPaths)
+        const std::map<std::string, WirePath>& peerPaths, const std::map<std::string, WirePath>& flowPaths)
     {
         const std::map<std::string, Vec3> ends = WireEnds(district, remotes, peerAnchors);
+        const auto pathFor = [&](const Remote& remote, const Vec3& node, bool outward) {
+            if (const WirePath* flow = FlowPulsePath(remote, outward, flowPaths, random))
+            {
+                return *flow;
+            }
+            return HostWirePath(district, remote, node, SingleAppOrigin(remote, appOrigins), peerPaths);
+        };
         int budget = MaxPulsesPerSample;
         float start = now;
         int outward = snapshot.activeOpens;
@@ -249,7 +337,7 @@ namespace Gibson
             if (budget > 0 && !known.count(remote.address) && !remote.incoming)
             {
                 const Vec3 node = RemoteNodePosition(district, remote.address, ends);
-                const WirePath path = HostWirePath(district, remote, node, SingleAppOrigin(remote, appOrigins), peerPaths);
+                const WirePath path = pathFor(remote, node, true);
                 AddWirePathPulse(pulses, path, true, start, outColor);
                 start += 0.12f;
                 --budget;
@@ -262,7 +350,7 @@ namespace Gibson
             {
                 const Remote& remote = remotes[Pick(random, remotes.size())];
                 const Vec3 node = RemoteNodePosition(district, remote.address, ends);
-                const WirePath path = HostWirePath(district, remote, node, SingleAppOrigin(remote, appOrigins), peerPaths);
+                const WirePath path = pathFor(remote, node, true);
                 AddWirePathPulse(pulses, path, true, start, outColor);
                 start += 0.12f;
             }
@@ -278,7 +366,7 @@ namespace Gibson
             {
                 const Remote& remote = incoming.empty() ? remotes[Pick(random, remotes.size())] : *incoming[Pick(random, incoming.size())];
                 const Vec3 node = RemoteNodePosition(district, remote.address, ends);
-                const WirePath path = HostWirePath(district, remote, node, SingleAppOrigin(remote, appOrigins), peerPaths);
+                const WirePath path = pathFor(remote, node, false);
                 AddWirePathPulse(pulses, path, false, start, signals.up);
                 start += 0.12f;
             }
@@ -294,7 +382,7 @@ namespace Gibson
 
     void BuildCircuits(const District& district, const std::vector<Remote>& remotes, const std::vector<Pulse>& pulses, bool dark,
         LandGeometry& out, const std::map<std::string, Vec3>& peerAnchors, const std::map<std::string, AppWireOrigin>& appOrigins,
-        const std::map<std::string, WirePath>& peerPaths)
+        const std::map<std::string, WirePath>& peerPaths, const std::map<std::string, WirePath>& flowPaths)
     {
         const Palette& palette = PaletteFor(dark);
         const Signals& signals = SignalsFor(dark);
@@ -319,7 +407,18 @@ namespace Gibson
                     needObelisk = true;
                 }
             }
-            // A peer's wire is its bus, drawn by the island's part.
+            // Another Gibson computer: one wire per port in use, from here to its plate there.
+            for (const RemoteFlow& flow : remote.flows)
+            {
+                const auto path = flowPaths.find(FlowKey(remote.address, flow));
+                if (path != flowPaths.end())
+                {
+                    const FlowKind flowKind = flow.established == 0 ? FlowKind::Dashes : FlowKind::Trace;
+                    const float flowAlpha = std::min(0.95f, 0.55f + 0.08f * static_cast<float>(flow.count));
+                    EmitWirePath(out, path->second, flowKind, flow.outgoing ? signals.trace : signals.up, flowAlpha);
+                }
+            }
+            // A peer's idle wire is its bus, drawn by the island's part.
             if (!commandOnly && !peerPaths.count(remote.address))
             {
                 for (const auto& [app, count] : remote.appCounts)

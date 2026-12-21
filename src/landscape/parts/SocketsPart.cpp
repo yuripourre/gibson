@@ -14,6 +14,14 @@ namespace Gibson
             ports.push_back(std::to_string(port));
         }
         AssignSlots(m_slots, ports, MaxListening);
+        context.localPortPlaces.clear();
+        for (size_t slot = 0; slot < m_slots.size(); ++slot)
+        {
+            if (!m_slots[slot].empty())
+            {
+                context.localPortPlaces[std::atoi(m_slots[slot].c_str())] = LocalPlatePlace(context.district, slot);
+            }
+        }
         m_exposed.clear();
         for (int port : s.exposed)
         {

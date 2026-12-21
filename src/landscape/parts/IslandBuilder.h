@@ -37,4 +37,12 @@ namespace Gibson
     void BuildIsland(const PeerView& peer, float x, float z, bool lit, const std::string& target, const std::string& detail, const Signals& signals,
         bool dark, const ServiceCatalog* services, LandGeometry& out, const ModelRoam& roam = {}, const std::shared_ptr<const ModelMesh>& prismModel = nullptr,
         bool links = true, const ShowDrag& dragging = {}, const std::string& preview = {});
+
+    // Where the plate of port number `index` of `count` stands on the island's front edge, for the island centered at `center`.
+    // With the screen on that edge (`hasScreen`) the row keeps clear of it.
+    // How many plates an island has room for.
+    constexpr size_t IslandMaxPorts = 8;
+    Vec3 IslandPortPlace(const Vec3& center, size_t index, size_t count, bool hasScreen);
+    // The plug on the front edge that takes the connections whose port has no plate (a computer with more ports than plates, or none told yet).
+    Vec3 IslandPlugPlace(const Vec3& center);
 }

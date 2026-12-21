@@ -1,5 +1,6 @@
 #include "Net.h"
 #include "PeerBook.h"
+#include "DeviceName.h"
 #include "PeerTable.h"
 
 #include <gtest/gtest.h>
@@ -282,6 +283,18 @@ namespace Gibson
         book.Block(High);
         book.Pair({High, "x", "", 0});
         EXPECT_FALSE(book.IsBlocked(High));
+    }
+
+    TEST(PeerTable, ANameLosesItsOnHostSuffix)
+    {
+        EXPECT_EQ(WithoutHost("Lingbo on fedora"), "Lingbo");
+        EXPECT_EQ(WithoutHost("Conan on fedora"), "Conan");
+        EXPECT_EQ(WithoutHost("Studio on the roof"), "Studio on the roof");
+        EXPECT_EQ(WithoutHost("Lingbo"), "Lingbo");
+        EXPECT_EQ(WithoutHost(" on x"), " on x");
+        PeerTable table = PairedTable();
+        table.MarkPaired(High, "Lingbo on fedora", 1);
+        EXPECT_EQ(table.NameOf(High), "Lingbo");
     }
 
     TEST(PeerTable, ALinkThatAnswersButNeverBeaconsIsUnreachableUntilItDoes)

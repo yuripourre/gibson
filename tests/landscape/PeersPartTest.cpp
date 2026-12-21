@@ -22,9 +22,6 @@ namespace Gibson
 {
     namespace
     {
-        // Taller than a pad, so it picks out the doors.
-        constexpr float DoorMinHeight = 0.5f;
-
         PeerView Peer(const std::string& fingerprint, const std::string& name, PeerState state, bool paired, bool self = false)
         {
             PeerView peer;
@@ -121,7 +118,7 @@ namespace Gibson
         EXPECT_FLOAT_EQ(at->z, bob.islandZ);
     }
 
-    TEST(PeersPart, ADoorStandsOnItsIslandBehindTheRim)
+    TEST(PeersPart, TheStateStripLiesFlushAlongTheFrontEdge)
     {
         PeersPart part;
         part.Set({Peer("b", "Bob", PeerState::Online, true)});
@@ -130,12 +127,14 @@ namespace Gibson
         part.Build(context, out);
         const Vec3 island = IslandCenter(context.district, 0, PeerSlots::MaxDoors);
         const float top = IslandScale().padHeight;
-        // The door's frame: the first block, as wide as a door and standing at its x.
-        const BlockInstance& frame = out.blocks[0];
-        EXPECT_FLOAT_EQ(frame.position[0], island.x);
-        EXPECT_FLOAT_EQ(frame.position[1], top);
-        // Its front stays on the deck, clear of the shining rim (0.08 wide).
-        EXPECT_LT(frame.position[2] + frame.scale[2] / 2, IslandFrontEdge(island) - 0.08f);
+        // The strip: the first block, centered on the pad and most of its width (there is no door).
+        const BlockInstance& strip = out.blocks[0];
+        EXPECT_FLOAT_EQ(strip.position[0], island.x);
+        EXPECT_FLOAT_EQ(strip.position[1], top);
+        EXPECT_GT(strip.scale[0], IslandScale().padWidth - 1.5f);
+        EXPECT_LT(strip.scale[1], 0.2f);
+        // Flush with the edge, not beyond it.
+        EXPECT_NEAR(strip.position[2] + strip.scale[2] / 2, IslandFrontEdge(island), 1e-4f);
     }
 
     TEST(PeersPart, AnIslandsRimShinesAroundItsDeck)
@@ -176,7 +175,7 @@ namespace Gibson
         EXPECT_EQ(part.Slots()[1], "c");
     }
 
-    TEST(PeersPart, OnlyEightDoors)
+    TEST(PeersPart, OnlyEightIslands)
     {
         PeersPart part;
         std::vector<PeerView> peers;
@@ -187,12 +186,12 @@ namespace Gibson
         part.Set(peers);
         LandGeometry out;
         Boxes(part, out);
-        size_t doors = 0;
+        size_t islands = 0;
         for (int i = 0; i < 12; ++i)
         {
-            doors += std::count_if(out.boxes.begin(), out.boxes.end(), [&](const LandBox& box) { return box.pick.title == "P" + std::to_string(i) && box.max.y > DoorMinHeight; });
+            islands += std::count_if(out.boxes.begin(), out.boxes.end(), [&](const LandBox& box) { return box.pick.title == "P" + std::to_string(i); });
         }
-        EXPECT_EQ(doors, PeersPart::MaxDoors);
+        EXPECT_EQ(islands, PeersPart::MaxDoors);
     }
 
     TEST(PeersPart, AnOffComputerIsGreyAndSaysSo)
@@ -215,12 +214,15 @@ namespace Gibson
         other.Set({on});
         Boxes(other, onOut);
 
-        ASSERT_EQ(offOut.blocks.size(), onOut.blocks.size());
-        EXPECT_NE(std::memcmp(offOut.blocks.data(), onOut.blocks.data(), offOut.blocks.size() * sizeof(offOut.blocks[0])), 0);
+        // The state strip, the first block, is stone while it is off and lit while it is online.
+        ASSERT_FALSE(offOut.blocks.empty());
+        ASSERT_FALSE(onOut.blocks.empty());
+        EXPECT_NE(std::memcmp(&offOut.blocks[0], &onOut.blocks[0], sizeof(offOut.blocks[0])), 0);
         const auto turnedOff = std::find_if(offOut.labels.begin(), offOut.labels.end(), [](const LandLabel& l) { return l.text == "(turned off)"; });
         EXPECT_NE(turnedOff, offOut.labels.end());
         EXPECT_NE(offOut.boxes[0].pick.detail.find("(turned off)"), std::string::npos);
-        EXPECT_TRUE(offOut.boxes[0].pick.uri.empty());
+        // Always addressable, so the island can be dragged even while it is off.
+        EXPECT_FALSE(offOut.boxes[0].pick.uri.empty());
         EXPECT_FALSE(onOut.boxes[0].pick.uri.empty());
     }
 
@@ -321,6 +323,51 @@ namespace Gibson
         LandContext context;
         context.hasArea = true;
         EXPECT_TRUE(part.ChangesOverTime(context, 0));
+    }
+
+    TEST(PeersPart, ThePortPlatesStandOnTheFrontEdgeAndKeepClearOfTheScreen)
+    {
+        const StationScale scale = IslandScale();
+        const Vec3 center{0, 0, 10};
+        for (size_t count : {1u, 4u, 8u})
+        {
+            for (size_t i = 0; i < count; ++i)
+            {
+                const Vec3 plate = IslandPortPlace(center, i, count, false);
+                EXPECT_NEAR(plate.z, center.z + scale.padDepth / 2, 0.2f);
+                EXPECT_LT(plate.z, center.z + scale.padDepth / 2);
+                EXPECT_LT(std::fabs(plate.x - center.x), scale.padWidth / 2);
+            }
+        }
+        // The screen stands right of the middle on the same edge: the row ends before it.
+        EXPECT_LT(IslandPortPlace(center, 7, 8, true).x, IslandPortPlace(center, 7, 8, false).x);
+        EXPECT_LT(IslandPortPlace(center, 7, 8, true).x, center.x + 1.3f);
+        EXPECT_LT(IslandPlugPlace(center).x, center.x);
+    }
+
+    TEST(PeersPart, ThereIsNoDoorAndDraggingFilesOverThePadLightsAFrameAroundIt)
+    {
+        PeerView bob = Peer("b", "Bob", PeerState::Online, true);
+        const auto build = [&](bool dropping) {
+            PeersPart part;
+            part.Set({bob});
+            if (dropping)
+            {
+                part.SetDrop("b", true, "Drop to send");
+            }
+            LandGeometry out;
+            Boxes(part, out);
+            return out;
+        };
+        const LandGeometry still = build(false), over = build(true);
+        EXPECT_EQ(over.blocks.size(), still.blocks.size() + 4);
+        const auto hint = std::any_of(over.labels.begin(), over.labels.end(), [](const LandLabel& l) { return l.text == "Drop to send"; });
+        EXPECT_TRUE(hint);
+        // Nothing but the pad answers to the computer's address on the front edge any more: the old door was 1.3 wide and 1 tall.
+        for (const LandBox& box : still.boxes)
+        {
+            EXPECT_FALSE(box.max.y - box.min.y > 0.9f && box.max.x - box.min.x > 1.25f && box.max.x - box.min.x < 1.35f);
+        }
     }
 
     TEST(PeersPart, AnotherComputerIsAnIslandWithPrismMemoryAndDisks)
@@ -734,7 +781,7 @@ namespace Gibson
         EXPECT_EQ(std::count_if(out.boxes.begin(), out.boxes.end(), [](const LandBox& box) { return box.pick.title.rfind("Bob · C", 0) == 0 && std::isdigit(static_cast<unsigned char>(box.pick.title.back())); }), 5);
     }
 
-    TEST(PeerPorts, NumberedPlatesSitBehindTheDoor)
+    TEST(PeerPorts, NumberedPlatesSitOnTheFrontEdge)
     {
         PeerView peer = Peer("a", "Bob", PeerState::Online, true);
         peer.stats.known = true;
@@ -744,15 +791,15 @@ namespace Gibson
         LandContext context = Context();
         LandGeometry out;
         part.Build(context, out);
-        const BlockInstance& frame = out.blocks[0];
-        const float doorBack = frame.position[2] - frame.scale[2] / 2.0f;
+        const float edge = IslandFrontEdge(IslandCenter(context.district, 0, PeerSlots::MaxDoors));
         int numbers = 0;
         for (const LandLabel& label : out.labels)
         {
             if (label.text == "22" || label.text == "443")
             {
                 ++numbers;
-                EXPECT_LT(label.z, doorBack);
+                EXPECT_LT(label.z, edge + 0.1f);
+                EXPECT_GT(label.z, edge - 0.5f);
             }
         }
         EXPECT_EQ(numbers, 2);

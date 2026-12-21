@@ -88,12 +88,24 @@ namespace Gibson
         {
             return SanitizeText(pretty, MaxPeerNameBytes);
         }
-        const std::string host = g_get_host_name();
+        // Just the name: the host name is often the same on every computer ("fedora") and says nothing.
+        // Two computers that end up with one name are told apart by the table (PeerTable::Views).
         const std::string user = g_get_real_name();
         if (!user.empty() && user != "Unknown")
         {
-            return SanitizeText(user + " on " + host, MaxPeerNameBytes);
+            return SanitizeText(user, MaxPeerNameBytes);
         }
-        return SanitizeText(host, MaxPeerNameBytes);
+        return SanitizeText(g_get_host_name(), MaxPeerNameBytes);
+    }
+
+    std::string WithoutHost(const std::string& name)
+    {
+        const size_t on = name.rfind(" on ");
+        if (on == std::string::npos || on == 0)
+        {
+            return name;
+        }
+        const std::string host = name.substr(on + 4);
+        return host.empty() || host.find(' ') != std::string::npos ? name : name.substr(0, on);
     }
 }

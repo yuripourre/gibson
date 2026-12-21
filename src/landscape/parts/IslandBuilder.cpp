@@ -26,10 +26,16 @@ namespace Gibson
         constexpr float MonolithDarken = 0.45f;
         constexpr size_t MaxCommandTitleChars = 40;
         // Plates in a row on the pad; eight fit its width.
-        constexpr size_t MaxIslandPorts = 8;
+        constexpr size_t MaxIslandPorts = IslandMaxPorts;
         constexpr float PortStep = 0.55f;
-        // Back from the front edge, past the door, and still in front of the workers.
-        constexpr float PortRowInset = 0.9f;
+        // The plates stand on the pad's front edge, in front of the workers.
+        constexpr float PortEdgeInset = 0.14f;
+        // The row keeps this far left of where the screen's panel starts.
+        constexpr float ScreenClear = 0.15f;
+        constexpr float PlugInset = 0.45f;
+        constexpr float PlugWidth = 0.22f;
+        constexpr float PlugHeight = 0.12f;
+        constexpr float PlugDepth = 0.1f;
         // "CPU 34%  ·  62 °C" on the pad's floor in front of the prism, as on this computer's own pad.
         // Its network interfaces: a column of little lamp posts along the pad's
         // right side, past the disks, from the back toward the front.
@@ -46,12 +52,7 @@ namespace Gibson
         constexpr float BannerGap = 0.45f;
         constexpr float BannerLift = 1.9f;
         constexpr float BannerHeight = 0.45f;
-        // The CPU temperature column, right of the pyramid.
-        constexpr float ThermoX = 1.05f;
-        constexpr float ThermoWidth = 0.3f;
-        constexpr float ThermoHeight = 1.25f;
-        constexpr float ThermoDepth = 0.3f;
-        constexpr float ThermoInset = 0.06f;
+        // The CPU temperature tank stands in the tank row, between the memory tank and the disks.
         constexpr float ThermoDanger = 0.9f;
         constexpr float ThermoCap = 0.08f;
         constexpr float CpuLabelZ = 0.75f;
@@ -137,6 +138,26 @@ namespace Gibson
         }
     }
 
+    Vec3 IslandPortPlace(const Vec3& center, size_t index, size_t count, bool hasScreen)
+    {
+        const StationScale scale = IslandScale();
+        float middle = center.x;
+        if (hasScreen && count > 0)
+        {
+            // The row's right end stays left of the screen.
+            const float rightEnd = center.x + static_cast<float>(count - 1) / 2.0f * PortStep;
+            const float limit = center.x + ScreenSide - ScreenWidth / 2 - ScreenClear;
+            middle -= std::max(0.0f, rightEnd - limit);
+        }
+        return {middle + (static_cast<float>(index) - static_cast<float>(count - 1) / 2.0f) * PortStep, 0, center.z + scale.padDepth / 2 - PortEdgeInset};
+    }
+
+    Vec3 IslandPlugPlace(const Vec3& center)
+    {
+        const StationScale scale = IslandScale();
+        return {center.x - scale.padWidth / 2 + PlugInset, 0, center.z + scale.padDepth / 2 - PortEdgeInset};
+    }
+
     float IslandFrontEdge(const Vec3& center)
     {
         return StationFrontEdge(center, IslandScale().padDepth);
@@ -188,8 +209,9 @@ namespace Gibson
         // The CPU temperature: a column that fills and warms with it; empty grey while none is told.
         {
             const float heatFill = hot ? HeatOf(peer.celsius) : 0.0f;
-            const Vec3 at{x + ThermoX, scale.padHeight, z + scale.pieceZ};
-            BuildTank(at, ThermoWidth, ThermoHeight, ThermoDepth, ThermoInset, heatFill, signals.stone, hot ? LoadColor(signals, heatFill) : signals.stone, out);
+            const Vec3 at{x + (scale.memoryX + scale.diskX) / 2, scale.padHeight, z + scale.tankZ};
+            const float ThermoWidth = scale.tankWidth, ThermoHeight = scale.tankHeight, ThermoDepth = scale.tankDepth;
+            BuildTank(at, ThermoWidth, ThermoHeight, ThermoDepth, scale.tankInset, heatFill, signals.stone, hot ? LoadColor(signals, heatFill) : signals.stone, out);
             if (hot && heatFill >= ThermoDanger)
             {
                 const float pulse = UpdatePulse(roam.now);
@@ -239,11 +261,12 @@ namespace Gibson
         {
             // Along the pad's front, centered; the ones that fit, in port order.
             const size_t count = std::min(peer.stats.ports.size(), MaxIslandPorts);
-            const float pz = z + scale.padDepth / 2 - PortRowInset;
             for (size_t i = 0; i < count; ++i)
             {
                 const PeerPort& port = peer.stats.ports[i];
-                const float px = x + (static_cast<float>(i) - static_cast<float>(count - 1) / 2.0f) * PortStep;
+                const Vec3 place = IslandPortPlace({x, 0, z}, i, count, lit && peer.show);
+                const float px = place.x;
+                const float pz = place.z;
                 // Who listens, as it told (PORTNAMES): a port it took at random still shows what it is.
                 // A service that must see the command was checked there; the name is that check.
                 // While it is only installed, the port number is enough, as it is for any other service.
@@ -271,6 +294,15 @@ namespace Gibson
                 // Its computer's address, as the pad's: its right-click menu is the door's.
                 BuildPortPlate(px, pz, scale.padHeight, port.port, port.flags, service, dark, peer.name, out, listener ? &*listener : nullptr, target, roam);
             }
+        }
+
+        if (lit)
+        {
+            // Where the connections that use no plate here end.
+            const Vec3 plug = IslandPlugPlace({x, 0, z});
+            out.blocks.push_back(Block(plug.x, scale.padHeight, plug.z, PlugWidth, PlugHeight, PlugDepth, signals.stone));
+            out.boxes.push_back({{plug.x - PlugWidth / 2, scale.padHeight, plug.z - PlugDepth / 2}, {plug.x + PlugWidth / 2, scale.padHeight + PlugHeight, plug.z + PlugDepth / 2},
+                {peer.name + " · Other connections", "Connections to a port that has no plate here end at this plug", {plug.x, scale.padHeight + PlugHeight, plug.z}, 0, target}});
         }
 
         const size_t shown = std::min(peer.commands.size(), MaxIslandCommands);

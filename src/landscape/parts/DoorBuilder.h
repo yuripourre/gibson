@@ -8,7 +8,7 @@
 
 namespace Gibson
 {
-    // A files drag over one door: whether it is this one, and what it says.
+    // Files are dragged over an island: whether it is this one, and what it says.
     struct DoorDrop
     {
         bool dropping{};
@@ -16,11 +16,13 @@ namespace Gibson
         std::string hint;
     };
 
-    // A door at the front edge of an island (`frontZ`): a frame, a panel and a
-    // lamp for its state, a bar for a send under way, a block per drop
-    // waiting, its labels, and the box that answers to `target`.
-    // It stands at `baseY` (a pad's top, set back from its rim) with its front
-    // toward `frontZ`.
-    void BuildDoor(const PeerView& peer, float x, float frontZ, float baseY, bool lit, const std::string& target, const std::string& detail,
-        const DoorDrop& drop, const Palette& palette, const Signals& signals, const TextColors& textColors, LandGeometry& out, float now = 0);
+    // The strip along the front edge of an island's pad, which has no door: the
+    // whole pad takes the drops, pairs and opens (it answers to `target`). The
+    // strip is lit in the state's color and carries the bar of a send or an
+    // update under way and a block per drop waiting; the state, and what a drag
+    // over the pad would do, lie on the floor in front of it. While files are
+    // dragged over the pad a frame lights around its edge.
+    // The pad is centered at (`x`, `z`), `padWidth` by `padDepth`, its top at `padHeight`.
+    void BuildEdgeStrip(const PeerView& peer, float x, float z, float padWidth, float padDepth, float padHeight, bool lit, const DoorDrop& drop,
+        const Signals& signals, const TextColors& textColors, LandGeometry& out, float now = 0);
 }

@@ -104,6 +104,7 @@ namespace Gibson
     {
         context.peerWireAnchors = WireAnchors(context.district);
         context.peerWirePaths = WirePaths(context.district);
+        context.peerPlates = PlateAnchors(context.district);
     }
 
     bool PeersPart::SetDrop(const std::string& fingerprint, bool accepted, const std::string& hint)
@@ -166,19 +167,25 @@ namespace Gibson
         constexpr float BusAlpha = 0.4f;
         constexpr float BusAwayAlpha = 0.15f;
 
+        // The row the wires to `island` turn along, past both ends.
+        float BusTurn(const District& district, const Vec3& island, float lane)
+        {
+            const float middle = static_cast<float>(PeerSlots::MaxDoors - 1) / 2.0f;
+            const float sz = LocalStationCenter(district).z - LocalScale().padDepth / 2;
+            return std::max(sz, IslandFrontEdge(island)) + BusTurnNear + BusTurnSpan * std::fabs(lane) / middle;
+        }
+
         // From the back of this computer's pad to the front of `island`, in
         // right angles like a board's traces. `lane` spreads the starts so
         // traces leave the pad in parallel; a wider lane turns sooner so
         // neighbouring traces stay clear of each other.
         WirePath BusPath(const District& district, const Vec3& island, float lane)
         {
-            const float middle = static_cast<float>(PeerSlots::MaxDoors - 1) / 2.0f;
             const Vec3 station = LocalStationCenter(district);
             const float sx = station.x + lane * BusLanePitch;
             const float sz = station.z - LocalScale().padDepth / 2;
             const float ez = IslandFrontEdge(island);
-            const float turn = std::max(sz, ez) + BusTurnNear + BusTurnSpan * std::fabs(lane) / middle;
-            return {{{sx, 0, sz}, {sx, 0, turn}, {island.x, 0, turn}, {island.x, 0, ez}}};
+            return {{{sx, 0, sz}, {sx, 0, BusTurn(district, island, lane)}, {island.x, 0, BusTurn(district, island, lane)}, {island.x, 0, ez}}};
         }
 
         float LaneOf(size_t slot)
@@ -207,6 +214,36 @@ namespace Gibson
             }
         }
         return paths;
+    }
+
+    std::map<std::string, PeerPlates> PeersPart::PlateAnchors(const District& district) const
+    {
+        std::map<std::string, PeerPlates> plates;
+        for (size_t slot = 0; slot < m_slots.Slots().size(); ++slot)
+        {
+            const PeerView* peer = m_slots.At(slot);
+            if (peer == nullptr || peer->self || peer->address.empty())
+            {
+                continue;
+            }
+            const Vec3 island = IslandAt(slot, *peer, district);
+            const float lane = LaneOf(slot);
+            PeerPlates entry;
+            entry.startX = LocalStationCenter(district).x + lane * BusLanePitch;
+            entry.turn = BusTurn(district, island, lane);
+            entry.plug = IslandPlugPlace(island);
+            // The same plates as the island builds: the ones told, as many as fit.
+            if (Reachable(*peer) && peer->stats.known)
+            {
+                const size_t count = std::min(peer->stats.ports.size(), IslandMaxPorts);
+                for (size_t i = 0; i < count; ++i)
+                {
+                    entry.plates.push_back({peer->stats.ports[i].port, IslandPortPlace(island, i, count, peer->show)});
+                }
+            }
+            plates[peer->address] = std::move(entry);
+        }
+        return plates;
     }
 
     namespace
@@ -297,11 +334,11 @@ namespace Gibson
 
     void PeersPart::Build(LandContext& context, LandGeometry& out) const
     {
-        const Palette& palette = PaletteFor(context.dark);
         const Signals& signals = SignalsFor(context.dark);
         // Circuits run after this part: they take the wires' ends from here.
         context.peerWireAnchors = WireAnchors(context.district);
         context.peerWirePaths = WirePaths(context.district);
+        context.peerPlates = PlateAnchors(context.district);
         const double now = static_cast<double>(g_get_real_time()) / G_USEC_PER_SEC;
         const auto raised = [&](const std::string& uri) { return Raised(uri, context.now); };
         for (size_t slot = 0; slot < m_slots.Slots().size(); ++slot)
@@ -322,8 +359,8 @@ namespace Gibson
             drop.dropping = !m_dropFingerprint.empty() && peer.fingerprint == m_dropFingerprint;
             drop.welcome = drop.dropping && m_dropAccepted;
             drop.hint = m_dropHint;
-            // Each island has its door at the front edge.
-            BuildDoor(peer, island.x, IslandFrontEdge(island), IslandScale().padHeight, lit, target, detail, drop, palette, signals,
+            // No door: the whole pad takes the drops, and a strip along its front edge shows the state.
+            BuildEdgeStrip(peer, island.x, island.z, IslandScale().padWidth, IslandScale().padDepth, IslandScale().padHeight, lit, drop, signals,
                 TextColorsFor(context.dark), out, context.now);
             const FigureBounds islandPad =
                 PadBounds(island.x - IslandScale().padWidth / 2, island.x + IslandScale().padWidth / 2, island.z, IslandScale().padDepth);

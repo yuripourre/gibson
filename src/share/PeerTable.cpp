@@ -1,5 +1,6 @@
 #include "PeerTable.h"
 
+#include "DeviceName.h"
 #include "Net.h"
 
 #include <algorithm>
@@ -21,7 +22,7 @@ namespace Gibson
         }
         Peer& peer = Touch(known.fingerprint);
         peer.paired = true;
-        peer.name = known.name;
+        peer.name = WithoutHost(known.name);
         peer.address = known.address;
         peer.lastSeen = known.lastSeen;
         peer.user = known.user;
@@ -43,7 +44,7 @@ namespace Gibson
     {
         Peer& peer = Touch(fingerprint);
         peer.paired = true;
-        peer.name = name;
+        peer.name = WithoutHost(name);
         if (peer.state == PeerState::Unpaired)
         {
             peer.state = PeerState::Looking;
@@ -126,7 +127,7 @@ namespace Gibson
         }
         if (!peer.paired)
         {
-            peer.name = beacon.name;
+            peer.name = WithoutHost(beacon.name);
             peer.state = PeerState::Unpaired;
         }
         else if (!peer.linked && peer.state != PeerState::Looking && peer.state != PeerState::CannotConnect)

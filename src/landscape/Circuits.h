@@ -12,6 +12,17 @@
 
 namespace Gibson
 {
+    // The connections to one port of a remote host, in one direction: the port
+    // is theirs for connections we opened and ours for those they opened.
+    struct RemoteFlow
+    {
+        int port{};
+        bool outgoing{};
+        int count{};
+        int established{};
+    };
+    inline constexpr size_t MaxRemoteFlows = 8;
+
     // A remote host and our connections to it.
     struct Remote
     {
@@ -29,7 +40,25 @@ namespace Gibson
         std::map<std::string, int> appCounts;
         int commandCount{};
         int unattributed{};
+        // Its connections by port and direction (at most MaxRemoteFlows).
+        std::vector<RemoteFlow> flows;
     };
+
+    // Where another Gibson computer's port plates stand (by address), so a
+    // connection's wire can end at the port it uses.
+    struct PeerPlates
+    {
+        // Where the wires leave this computer's pad toward it, and the row they turn along.
+        float startX{};
+        float turn{};
+        // The plates in a row on the pad's front edge, by port.
+        std::vector<std::pair<int, Vec3>> plates;
+        // The edge plug that takes a connection whose port has no plate here.
+        Vec3 plug;
+    };
+
+    // The key of a flow's wire in the maps below.
+    std::string FlowKey(const std::string& address, const RemoteFlow& flow);
 
     // Where an app building stands and which icon it wears.
     struct AppWireOrigin
@@ -61,6 +90,13 @@ namespace Gibson
     {
         std::vector<Vec3> points;
     };
+
+    // One wire per flow of the hosts that are another Gibson computer (`peers`, by
+    // address), from this computer's side to that computer's plate (or plug): out
+    // of the back of this pad for connections we opened, out of our own port plate
+    // (`localPlates`, by port) for those they opened.
+    std::map<std::string, WirePath> FlowPaths(const District& district, const std::vector<Remote>& remotes,
+        const std::map<std::string, PeerPlates>& peers, const std::map<int, Vec3>& localPlates);
 
     // From an app building, through the gutter beside the app row.
     WirePath AppWirePath(const District& district, const std::string& address, Vec3 appPlace, Vec3 destination);
@@ -94,7 +130,7 @@ namespace Gibson
     void SpawnConnectionPulses(std::vector<Pulse>& pulses, const District& district, const std::vector<Remote>& remotes,
         const std::set<std::string>& known, const SystemSnapshot& snapshot, float now, const Signals& signals, const Random& random,
         const std::map<std::string, Vec3>& peerAnchors = {}, const std::map<std::string, AppWireOrigin>& appOrigins = {},
-        const std::map<std::string, WirePath>& peerPaths = {});
+        const std::map<std::string, WirePath>& peerPaths = {}, const std::map<std::string, WirePath>& flowPaths = {});
 
     // Hosts and the traces to them (dashed while still connecting), the first
     // six labelled, and the pulses in flight. Hosts that are other Gibson
@@ -103,5 +139,6 @@ namespace Gibson
     // that one wire: no other trace is drawn to it, and its pulses run along it.
     void BuildCircuits(const District& district, const std::vector<Remote>& remotes, const std::vector<Pulse>& pulses, bool dark,
         LandGeometry& out, const std::map<std::string, Vec3>& peerAnchors = {},
-        const std::map<std::string, AppWireOrigin>& appOrigins = {}, const std::map<std::string, WirePath>& peerPaths = {});
+        const std::map<std::string, AppWireOrigin>& appOrigins = {}, const std::map<std::string, WirePath>& peerPaths = {},
+        const std::map<std::string, WirePath>& flowPaths = {});
 }

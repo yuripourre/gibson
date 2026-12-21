@@ -207,6 +207,12 @@ namespace Gibson
         }
     }
 
+    Vec3 LocalPlatePlace(const District& district, size_t slot)
+    {
+        const Vec3 center = LocalStationCenter(district);
+        return {center.x + (static_cast<float>(RowPlace(slot)) - static_cast<float>(MaxListening - 1) / 2) * SocketStep, 0, center.z + SocketRow};
+    }
+
     void BuildSockets(const District& district, const std::vector<std::string>& slots, const std::set<std::string>& exposed, bool dark,
         LandGeometry& out, const ServiceCatalog* services, const std::map<std::string, ListenerOwner>& owners, const ModelRoam& roam)
     {
@@ -219,8 +225,9 @@ namespace Gibson
             {
                 continue;
             }
-            const float px = center.x + (static_cast<float>(RowPlace(slot)) - static_cast<float>(MaxListening - 1) / 2) * SocketStep;
-            const float pz = center.z + SocketRow;
+            const Vec3 place = LocalPlatePlace(district, slot);
+            const float px = place.x;
+            const float pz = place.z;
             const int number = std::atoi(port.c_str());
             const uint8_t flags = PortListening | (exposed.count(port) > 0 ? PortExposed : 0);
             const auto found = owners.find(port);

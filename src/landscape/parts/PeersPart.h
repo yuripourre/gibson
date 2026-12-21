@@ -55,6 +55,8 @@ namespace Gibson
         std::map<std::string, Vec3> WireAnchors(const District& district) const;
         // The bus to each of them, by address, from this computer's pad to the island's door.
         std::map<std::string, WirePath> WirePaths(const District& district) const;
+        // Where the port plates and the plug of each of them stand, by address, and where its wires leave this pad and turn.
+        std::map<std::string, PeerPlates> PlateAnchors(const District& district) const;
         // Where that computer's island stands now (null when it has none).
         std::optional<Vec3> IslandOf(const std::string& fingerprint, const District& district) const;
         // Dragging an island: keeps its place through peer updates until End.
