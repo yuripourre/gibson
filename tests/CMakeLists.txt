@@ -130,9 +130,11 @@ if(NOT WIN32)
         share/ServiceGenJobsTest.cpp
         share/ServiceLocalTest.cpp
         share/ShareFsTest.cpp
-        share/SftpClientTest.cpp)
+        share/SftpClientTest.cpp
+        share/DeskTest.cpp)
+    set(GIBSON_SHARE_USES gibson_desk)
 endif()
-gibson_tests(share ${GIBSON_SHARE_TESTS})
+gibson_tests(share ${GIBSON_SHARE_TESTS} USES ${GIBSON_SHARE_USES})
 if(NOT WIN32)
     # Computers reach each other through ssh; the tests put a stand-in for it between two of them
     # in one process (support/FakeSsh.h), which runs the bridge sshd would: gibson-attach --stdio.

@@ -26,7 +26,7 @@ namespace Gibson
 
     void PrismModels::Start()
     {
-        ShareService* service = m_host.Service();
+        ShareApi* service = m_host.Service();
         if (service == nullptr)
         {
             return;
@@ -40,7 +40,7 @@ namespace Gibson
     void PrismModels::SetLocal(const std::string& key)
     {
         m_local = key;
-        if (ShareService* service = m_host.Service())
+        if (ShareApi* service = m_host.Service())
         {
             service->SetLocalPrismModel(key);
         }
@@ -74,7 +74,7 @@ namespace Gibson
 
     void PrismModels::Fetch(const std::string& fingerprint, const std::string& key)
     {
-        ShareService* service = m_host.Service();
+        ShareApi* service = m_host.Service();
         if (service == nullptr)
         {
             return;
@@ -138,7 +138,7 @@ namespace Gibson
 
     void PrismModels::SetOn(const std::string& fingerprint, const std::string& key)
     {
-        ShareService* service = m_host.Service();
+        ShareApi* service = m_host.Service();
         if (service == nullptr)
         {
             return;

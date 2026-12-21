@@ -19,7 +19,7 @@ namespace Gibson
     void DoorActions::OpenDoor(const std::string& uri)
     {
         const auto ref = ParseShareUri(uri);
-        ShareService* service = m_host.Service();
+        ShareApi* service = m_host.Service();
         if (!service || !ref)
         {
             return;
@@ -45,7 +45,7 @@ namespace Gibson
     void DoorActions::PairDoor(const std::string& uri)
     {
         const auto ref = ParseShareUri(uri);
-        ShareService* service = m_host.Service();
+        ShareApi* service = m_host.Service();
         if (ref && service && !m_host.IsSelf(ref->fingerprint) && !service->IsPaired(ref->fingerprint))
         {
             Pair(ref->fingerprint, [] {});

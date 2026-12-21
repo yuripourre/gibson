@@ -11,6 +11,7 @@
 #include "Config.h"
 #include "LlmEndpoint.h"
 #include "ControlServer.h"
+#include "DeskServer.h"
 #include "PeerLog.h"
 #include "SelfStats.h"
 #include "ServiceCatalog.h"
@@ -56,6 +57,8 @@ namespace Gibson
         ShareSettings m_settings;
         ServiceCatalog m_services;
         ShareLock m_lock;
+        // The desktops of this user, as shells over this service (DeskWire.h). Stops before the service.
+        Desk::Server m_desk;
         std::unique_ptr<ShareService> m_service;
         // Before the service goes: its requests hold the service's channels.
         std::unique_ptr<LlmApiServer> m_llmApi;

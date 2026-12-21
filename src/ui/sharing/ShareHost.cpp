@@ -4,6 +4,8 @@
 #include "ShareSetup.h"
 #include "Show.h"
 
+#include <glib.h>
+
 #include <iostream>
 
 namespace Gibson
@@ -24,6 +26,15 @@ namespace Gibson
         {
             return false;
         }
+#ifndef _WIN32
+        if (Shell())
+        {
+            // The service on this computer shares; the desktop attaches to it, and again whenever it restarts.
+            m_desk = std::make_unique<Desk::Client>(Desk::SocketPath(), std::move(callbacks));
+            m_desk->Start();
+            return true;
+        }
+#endif
         ShareSettings settings = DefaultShareSettings();
         if (!m_lock.Take(settings.dataFolder))
         {
@@ -71,16 +82,40 @@ namespace Gibson
         m_alive.reset();
         m_llmApi.reset();
         m_service.reset();
+#ifndef _WIN32
+        m_desk.reset();
+#endif
         m_lock.Release();
+    }
+
+    bool ShareHost::Shell() const
+    {
+#ifdef _WIN32
+        return false;
+#else
+        const char* desk = g_getenv("GIBSON_DESK");
+        return desk != nullptr && std::string(desk) == "1";
+#endif
+    }
+
+    ShareApi* ShareHost::DeskService()
+    {
+#ifdef _WIN32
+        return nullptr;
+#else
+        return m_desk.get();
+#endif
     }
 
     bool ShareHost::IsSelf(const std::string& fingerprint) const
     {
-        return m_service && m_service->Fingerprint() == fingerprint;
+        const ShareApi* service = Service();
+        return service && !fingerprint.empty() && service->Fingerprint() == fingerprint;
     }
 
     std::string ShareHost::OwnShareUri() const
     {
-        return m_service ? PathUri(m_service->ShareFolder()) : std::string();
+        const ShareApi* service = Service();
+        return service && !service->ShareFolder().empty() ? PathUri(service->ShareFolder()) : std::string();
     }
 }

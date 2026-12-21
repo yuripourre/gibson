@@ -137,7 +137,7 @@ namespace Gibson
         m_settings.hosts = [] { return Config::LoadHosts(); };
         m_settings.sshPort = static_cast<uint16_t>(m_config.sshPort);
 
-        m_service = std::make_unique<ShareService>(m_settings, Callbacks());
+        m_service = std::make_unique<ShareService>(m_settings, m_desk.Forwarding(Callbacks()));
         for (const ServiceSpec& spec : m_service->PluginServices())
         {
             m_services.Add(spec);
@@ -149,6 +149,12 @@ namespace Gibson
         }
         // A logged-in session gives this process a display. Then the island grows a screen.
         m_service->SetHasDisplay(HasShowDisplay());
+        // The model a desktop stands on this computer's prism, as it sent it.
+        m_service->SetPrismMeshReader([this](const std::string& key) { return m_desk.PrismMesh(key); });
+        if (const std::string desk = Desk::SocketPath(); !m_desk.Start(desk, *m_service))
+        {
+            LogError("cannot listen on " + desk + ": a desktop cannot attach to this service");
+        }
         const std::string socket = ControlSocketPath();
         if (!m_control.Start(socket, [this](const ControlRequest& request) { return Answer(request); }))
         {
@@ -194,6 +200,7 @@ namespace Gibson
             m_installTimer = 0;
         }
         m_control.Stop();
+        m_desk.Stop();
         m_monitor.SetRunning(false);
         m_llmApi.reset();
         m_service.reset();
@@ -224,7 +231,7 @@ namespace Gibson
             Log(Quoted(label, MaxNameBytes) + " for " + Quoted(sender) + " ended: " + SanitizeText(outcome, MaxNameBytes));
         };
         callbacks.prismSet = [](const std::string& sender, const std::string&, const std::vector<uint8_t>&) {
-            Log(Quoted(sender) + " set a model on this computer's prism; headless Gibson keeps a plain one");
+            Log(Quoted(sender) + " set a model on this computer's prism");
         };
         return callbacks;
     }

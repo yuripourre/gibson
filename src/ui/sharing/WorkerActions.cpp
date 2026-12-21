@@ -22,7 +22,7 @@ namespace Gibson
     void WorkerActions::Stop(const std::string& uri)
     {
         const auto ref = ParseWorkerUri(uri);
-        ShareService* service = m_host.Service();
+        ShareApi* service = m_host.Service();
         if (!ref || !service || !m_host.IsSelf(ref->fingerprint))
         {
             return;
@@ -38,7 +38,7 @@ namespace Gibson
     void WorkerActions::Cancel(const std::string& uri)
     {
         const auto ref = ParseJobUri(uri);
-        ShareService* service = m_host.Service();
+        ShareApi* service = m_host.Service();
         if (!ref || !service)
         {
             return;

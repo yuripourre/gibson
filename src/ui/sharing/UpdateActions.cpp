@@ -116,7 +116,7 @@ namespace Gibson
     void UpdateActions::Push(const std::string& uri)
     {
         const auto ref = ParseShareUri(uri);
-        ShareService* service = m_host.Service();
+        ShareApi* service = m_host.Service();
         if (!ref || !service || m_host.IsSelf(ref->fingerprint) || !service->IsPaired(ref->fingerprint))
         {
             return;
@@ -160,7 +160,7 @@ namespace Gibson
 
     void UpdateActions::Send(const std::string& fingerprint, const std::string& name, const std::string& archive)
     {
-        ShareService* service = m_host.Service();
+        ShareApi* service = m_host.Service();
         if (!service)
         {
             return;
@@ -177,7 +177,7 @@ namespace Gibson
     {
         m_busy.erase(fingerprint);
         g_unlink(archive.c_str());
-        if (ShareService* service = m_host.Service())
+        if (ShareApi* service = m_host.Service())
         {
             service->SetLocalUpdate("", SendKey(fingerprint));
         }
@@ -279,7 +279,7 @@ namespace Gibson
 
     void UpdateActions::WatchInstall(const std::string& sender, goffset logOffset)
     {
-        ShareService* service = m_host.Service();
+        ShareApi* service = m_host.Service();
         if (!service)
         {
             return;
@@ -310,7 +310,7 @@ namespace Gibson
             {
                 return G_SOURCE_CONTINUE;
             }
-            if (ShareService* service = self->m_host.Service())
+            if (ShareApi* service = self->m_host.Service())
             {
                 service->SetLocalUpdate("");
             }

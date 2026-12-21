@@ -49,7 +49,7 @@ namespace Gibson
 
     void Sharing::MoveIsland(const std::string& fingerprint, float x, float z)
     {
-        if (ShareService* service = m_host.Service())
+        if (ShareApi* service = m_host.Service())
         {
             service->SetIslandPlace(fingerprint, x, z);
         }
@@ -57,7 +57,7 @@ namespace Gibson
 
     void Sharing::LockIsland(const std::string& fingerprint, bool locked)
     {
-        if (ShareService* service = m_host.Service())
+        if (ShareApi* service = m_host.Service())
         {
             service->SetIslandLocked(fingerprint, locked);
         }
@@ -137,7 +137,7 @@ namespace Gibson
     void Sharing::OnSnapshot(const SystemSnapshot& snapshot)
     {
         m_selfStats = StatsFromSnapshot(snapshot);
-        if (ShareService* service = m_host.Service())
+        if (ShareApi* service = m_host.Service())
         {
             // In low power mode the interfaces are neither read nor told.
             m_stats.Publish(*service, snapshot, m_app.services, !m_app.config.lowPower);
@@ -147,7 +147,7 @@ namespace Gibson
 
     void Sharing::PushSharedCommands()
     {
-        ShareService* service = m_host.Service();
+        ShareApi* service = m_host.Service();
         if (service == nullptr)
         {
             return;
@@ -244,7 +244,7 @@ namespace Gibson
 
     void Sharing::ShowFiles(const std::string& fingerprint, const std::vector<std::string>& items)
     {
-        ShareService* service = m_host.Service();
+        ShareApi* service = m_host.Service();
         if (service == nullptr)
         {
             return;
@@ -425,7 +425,7 @@ namespace Gibson
 
     void Sharing::StopShow(const std::string& uri)
     {
-        ShareService* service = m_host.Service();
+        ShareApi* service = m_host.Service();
         const auto fingerprint = ParseShowUri(uri);
         if (service == nullptr || !fingerprint)
         {
@@ -493,7 +493,7 @@ namespace Gibson
 
     void Sharing::ControlShow(const std::string& uri, const std::string& command)
     {
-        ShareService* service = m_host.Service();
+        ShareApi* service = m_host.Service();
         const auto fingerprint = ParseShowUri(uri);
         if (service == nullptr || !fingerprint)
         {
@@ -509,7 +509,7 @@ namespace Gibson
 
     void Sharing::ToggleRemoteCommands()
     {
-        ShareService* service = m_host.Service();
+        ShareApi* service = m_host.Service();
         if (!service)
         {
             return;

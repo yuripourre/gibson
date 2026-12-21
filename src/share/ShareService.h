@@ -11,6 +11,7 @@
 // SendQueues, FetchCache, SleepWatch, ShareFolderWatch, GuardedPeerBook.
 
 #include "BuiltinProtocol.h"
+#include "ShareApi.h"
 #include "BulkClient.h"
 #include "BulkServer.h"
 #include "Channel.h"
@@ -142,7 +143,7 @@ namespace Gibson
         std::function<void(const std::string& sender, const std::string& key, const std::vector<uint8_t>& mesh)> prismSet;
     };
 
-    class ShareService
+    class ShareService : public ShareApi
     {
     public:
         ShareService(ShareSettings settings, ShareCallbacks callbacks);
@@ -156,96 +157,96 @@ namespace Gibson
         // Says goodbye (asleep, or for good) to every machine. Idempotent.
         void SayGoodbye(bool asleep);
 
-        const std::string& Fingerprint() const { return m_identity.Fingerprint(); }
+        const std::string& Fingerprint() const override { return m_identity.Fingerprint(); }
         const std::string& SelfName() const { return m_selfName; }
-        const std::string& ShareFolder() const { return m_settings.shareFolder; }
+        const std::string& ShareFolder() const override { return m_settings.shareFolder; }
         const std::string& CacheFolder() const { return m_settings.cacheFolder; }
         // The doors: this machine first, then the others.
-        std::vector<PeerView> Peers() const;
-        bool IsPaired(const std::string& fingerprint) const;
+        std::vector<PeerView> Peers() const override;
+        bool IsPaired(const std::string& fingerprint) const override;
 
         // Asks the computers added by address who they are now (one was just added).
-        void ProbeHostsNow() { m_hosts.ProbeNow(); }
+        void ProbeHostsNow() override { m_hosts.ProbeNow(); }
 
         // Our world is on screen, so ask paired machines for their stats.
-        void SetWatching(bool watching);
-        void SetLocalStats(const PeerStats& stats);
+        void SetWatching(bool watching) override;
+        void SetLocalStats(const PeerStats& stats) override;
         // Who listens on our ports, for watchers to show (PORTNAMES).
-        void SetLocalPortNames(const std::vector<PeerPortName>& names);
+        void SetLocalPortNames(const std::vector<PeerPortName>& names) override;
         // Where we serve browser terminals (0: nowhere), for watchers to open (WEBPORT).
-        void SetLocalWebPort(uint16_t port);
+        void SetLocalWebPort(uint16_t port) override;
         // How hot our CPU is (°C, 0: unknown), for watchers to show (CPUTEMP).
-        void SetLocalCpuTemp(int celsius);
+        void SetLocalCpuTemp(int celsius) override;
         // This computer's network interfaces, for the paired computers' islands.
-        void SetLocalNetLinks(std::vector<PeerLink> links);
+        void SetLocalNetLinks(std::vector<PeerLink> links) override;
         // The key of the model on our CPU prism (empty: a plain one), for
         // watchers to show (PRISMMODEL) and fetch (PRISMMESH). Held until Start.
-        void SetLocalPrismModel(const std::string& key);
+        void SetLocalPrismModel(const std::string& key) override;
         // Where PRISMMESH reads the shown mesh from (any thread).
-        void SetPrismMeshReader(PrismMeshes::Reader reader) { m_prism.SetReader(std::move(reader)); }
+        void SetPrismMeshReader(PrismMeshes::Reader reader) override { m_prism.SetReader(std::move(reader)); }
         // The mesh of the model on a paired computer's prism, by its key (PRISMMODEL): the
         // bytes on success (their SHA-256 checked against `key`), or why not. On the main thread.
         void FetchPrismMesh(const std::string& fingerprint, const std::string& key,
-            std::function<void(bool ok, std::vector<uint8_t> mesh, const std::string& error)> done);
+            std::function<void(bool ok, std::vector<uint8_t> mesh, const std::string& error)> done) override;
         // Sets the model on a paired computer's prism (it must allow remote commands): `mesh`
         // is what `key` names; both empty to go back to a plain prism. On the main thread.
         void SetPeerPrism(const std::string& fingerprint, const std::string& key, std::vector<uint8_t> mesh,
-            std::function<void(bool ok, const std::string& error)> done);
+            std::function<void(bool ok, const std::string& error)> done) override;
         // An update is being installed here (the label says from whom), shown as a worker at work; empty: it ended.
         // `key` tells the install from an update being sent ("update-send-<fingerprint>").
-        void SetLocalUpdate(const std::string& label, const std::string& key = "update-install");
+        void SetLocalUpdate(const std::string& label, const std::string& key = "update-install") override;
         // Whether paired computers may run commands here, from now on.
-        void SetRemoteCommands(bool on);
-        bool RemoteCommands() const { return m_exec.enabled; }
+        void SetRemoteCommands(bool on) override;
+        bool RemoteCommands() const override { return m_exec.enabled; }
         // This process can open a window (a desktop session). With remote commands on,
         // paired computers are told, and the screen appears on their islands.
         void SetHasDisplay(bool has);
-        bool BeingWatched() const { return m_stats.BeingWatched(); }
+        bool BeingWatched() const override { return m_stats.BeingWatched(); }
 
         // Pairing: logs in to the computer with ssh, and keeps it when that works;
         // `progress` runs once, with the result.
-        void Pair(const std::string& fingerprint, std::function<void(const PairProgress&)> progress);
-        void Forget(const std::string& fingerprint);
-        void Block(const std::string& fingerprint);
+        void Pair(const std::string& fingerprint, std::function<void(const PairProgress&)> progress) override;
+        void Forget(const std::string& fingerprint) override;
+        void Block(const std::string& fingerprint) override;
         // Where its island stands in the landscape; remembered when paired.
-        void SetIslandPlace(const std::string& fingerprint, float x, float z);
+        void SetIslandPlace(const std::string& fingerprint, float x, float z) override;
         // Pins its island in place, or frees it; remembered when paired.
-        void SetIslandLocked(const std::string& fingerprint, bool locked);
+        void SetIslandLocked(const std::string& fingerprint, bool locked) override;
 
-        void List(const std::string& fingerprint, const std::string& relative, std::function<void(RemoteListing)> done);
+        void List(const std::string& fingerprint, const std::string& relative, std::function<void(RemoteListing)> done) override;
         // Downloads into the cache; `done` gets the local path or an error.
-        void Fetch(const std::string& fingerprint, const std::string& relative, std::function<void(bool ok, const std::string& pathOrError)> done);
+        void Fetch(const std::string& fingerprint, const std::string& relative, std::function<void(bool ok, const std::string& pathOrError)> done) override;
         // Sends files and folders; `progress` runs on the main thread until finished.
-        void Send(const std::string& fingerprint, std::vector<std::string> paths, std::function<void(const SendProgress&)> progress);
+        void Send(const std::string& fingerprint, std::vector<std::string> paths, std::function<void(const SendProgress&)> progress) override;
         // The commands paired computers may see and run here; they hear when it changes.
-        void SetSharedCommands(std::vector<PeerCommand> commands);
+        void SetSharedCommands(std::vector<PeerCommand> commands) override;
 
         // Sends a source archive of Gibson to a paired computer, which keeps it
         // until its user lets it build. `done` runs on the main thread.
-        void SendUpdate(const std::string& fingerprint, const std::string& archive, std::function<void(bool ok, const std::string& error)> done);
+        void SendUpdate(const std::string& fingerprint, const std::string& archive, std::function<void(bool ok, const std::string& error)> done) override;
 
         // Stops the generation jobs running here for paired computers: every
         // one, or those `worker` has (a job whose worker has not said goes with
         // the first worker, as its figure shows it). False when none runs.
-        bool StopLocalJob(const std::string& worker = {});
+        bool StopLocalJob(const std::string& worker = {}) override;
         // Stops one of them, by its key (PeerGenJob::key); false when it does not run.
-        bool StopLocalJobByKey(const std::string& key);
+        bool StopLocalJobByKey(const std::string& key) override;
         // Takes a detached job off the line, or stops it if it is running. `fingerprint`
         // is this computer or a paired one. `done` runs on the main thread.
-        void CancelJob(const std::string& fingerprint, const std::string& id, std::function<void(bool ok, const std::string& error)> done);
+        void CancelJob(const std::string& fingerprint, const std::string& id, std::function<void(bool ok, const std::string& error)> done) override;
 
         // Starts a command on a paired computer. `done` runs on the main thread
         // with the open stream, or null and why not.
         void OpenExec(const std::string& fingerprint, ExecRequest request,
-            std::function<void(std::shared_ptr<ExecStream> stream, const std::string& error)> done);
+            std::function<void(std::shared_ptr<ExecStream> stream, const std::string& error)> done) override;
 
         // Sends local files to a paired computer and has it open them fullscreen.
         // `done` runs on the main thread.
-        void Show(const std::string& fingerprint, std::vector<std::string> paths, std::function<void(bool ok, const std::string& error)> done);
+        void Show(const std::string& fingerprint, std::vector<std::string> paths, std::function<void(bool ok, const std::string& error)> done) override;
         // Stops the showing this computer started there. `done` runs on the main thread.
-        void StopShow(const std::string& fingerprint, std::function<void(bool ok, const std::string& error)> done);
+        void StopShow(const std::string& fingerprint, std::function<void(bool ok, const std::string& error)> done) override;
         // pause, next, previous, forward, back, or subtitles, for the showing this computer started there.
-        void ControlShow(const std::string& fingerprint, const std::string& command, std::function<void(bool ok, const std::string& error)> done);
+        void ControlShow(const std::string& fingerprint, const std::string& command, std::function<void(bool ok, const std::string& error)> done) override;
 
         // The verbs this computer understands. Add handlers before Start().
         ShareProtocol& Protocol() { return m_protocol; }

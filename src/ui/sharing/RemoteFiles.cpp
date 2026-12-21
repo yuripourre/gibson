@@ -22,7 +22,7 @@ namespace Gibson
     bool RemoteFiles::ListRemote(const std::string& uri, bool showHidden, int maxItems, DirectoryLister::Listed done)
     {
         const auto ref = ParseShareUri(uri);
-        ShareService* service = m_host.Service();
+        ShareApi* service = m_host.Service();
         if (!ref)
         {
             return false;
@@ -81,7 +81,7 @@ namespace Gibson
     void RemoteFiles::OpenRemote(const std::string& uri)
     {
         const auto ref = ParseShareUri(uri);
-        ShareService* service = m_host.Service();
+        ShareApi* service = m_host.Service();
         if (!ref || !service || ref->path.empty())
         {
             return;
@@ -110,7 +110,7 @@ namespace Gibson
     void RemoteFiles::SaveToPublic(const std::string& uri)
     {
         const auto ref = ParseShareUri(uri);
-        ShareService* service = m_host.Service();
+        ShareApi* service = m_host.Service();
         if (!ref || !service || ref->path.empty())
         {
             return;
@@ -152,7 +152,7 @@ namespace Gibson
     void RemoteFiles::SendTo(const std::string& uri, const std::vector<std::string>& items)
     {
         const auto ref = ParseShareUri(uri);
-        ShareService* service = m_host.Service();
+        ShareApi* service = m_host.Service();
         std::vector<std::string> paths = FilePaths(items);
         if (!ref || !service || paths.empty() || m_host.IsSelf(ref->fingerprint))
         {

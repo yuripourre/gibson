@@ -47,7 +47,7 @@ namespace Gibson
 
         void Start();
         bool Active() const { return m_host.Active(); }
-        ShareService* Service() { return m_host.Service(); }
+        ShareApi* Service() { return m_host.Service(); }
         // The other computers running Gibson, as last told.
         const PeerDirectory& Directory() const { return m_directory; }
         // Tells the paired computers where this one serves browser terminals (0: nowhere).

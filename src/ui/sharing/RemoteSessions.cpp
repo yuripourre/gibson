@@ -126,7 +126,7 @@ namespace Gibson
     void RemoteSessions::Run(const std::string& fingerprint, const std::string& id, ExecRequest request,
         std::function<void(const std::string&)> failed)
     {
-        ShareService* service = m_host.Service();
+        ShareApi* service = m_host.Service();
         if (service == nullptr)
         {
             failed("Sharing is off.");

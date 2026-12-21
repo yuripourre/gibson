@@ -1,7 +1,7 @@
 #include "SelfStats.h"
 
 #include "HostFiles.h"
-#include "ShareService.h"
+#include "ShareApi.h"
 
 #include <glib.h>
 
@@ -175,7 +175,7 @@ namespace Gibson
         return links;
     }
 
-    void SelfStatsFeed::Publish(ShareService& service, const SystemSnapshot& snapshot, const ServiceCatalog& services, bool shareLinks)
+    void SelfStatsFeed::Publish(ShareApi& service, const SystemSnapshot& snapshot, const ServiceCatalog& services, bool shareLinks)
     {
         PeerStats next = StatsFromSnapshot(snapshot);
         if (service.BeingWatched())

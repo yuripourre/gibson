@@ -4,6 +4,9 @@
 #include "LlmEndpoint.h"
 #include "ShareService.h"
 #include "ShareSetup.h"
+#ifndef _WIN32
+#include "DeskClient.h"
+#endif
 
 #include <memory>
 #include <string>
@@ -27,9 +30,12 @@ namespace Gibson
         // Drops the service and the lock. Callbacks holding Alive() see it expire first.
         void Stop();
 
-        bool Active() const { return m_service != nullptr; }
-        ShareService* Service() { return m_service.get(); }
-        const ShareService* Service() const { return m_service.get(); }
+        bool Active() const { return Service() != nullptr; }
+        // What the desktop asks of the service (ShareApi.h); null when sharing is not running.
+        ShareApi* Service() { return m_service ? static_cast<ShareApi*>(m_service.get()) : DeskService(); }
+        const ShareApi* Service() const { return const_cast<ShareHost*>(this)->Service(); }
+        // The desktop is a shell over the Gibson service (GIBSON_DESK=1): it shares nothing itself.
+        bool Shell() const;
         // Expires when the host stops: callbacks that outlive it check this.
         std::weak_ptr<int> Alive() const { return m_alive; }
 
@@ -39,7 +45,12 @@ namespace Gibson
 
     private:
         AppContext& m_app;
+        ShareApi* DeskService();
+
         std::unique_ptr<ShareService> m_service;
+#ifndef _WIN32
+        std::unique_ptr<Desk::Client> m_desk;
+#endif
         // Before the service goes: its requests hold the service's channels.
         std::unique_ptr<LlmApiServer> m_llmApi;
         ShareLock m_lock;

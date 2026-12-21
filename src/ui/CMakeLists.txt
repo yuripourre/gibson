@@ -15,6 +15,10 @@ else()
 endif()
 
 set(GIBSON_UI_WEB)
+set(GIBSON_UI_DESK)
+if(NOT WIN32)
+    set(GIBSON_UI_DESK gibson_desk)
+endif()
 set(GIBSON_UI_WEB_SOURCES)
 if(NOT WIN32)
     set(GIBSON_UI_WEB gibson_web)
@@ -101,6 +105,7 @@ gibson_package(ui
         gibson_llm
         gibson_share
         ${GIBSON_UI_WEB}
+        ${GIBSON_UI_DESK}
         gibson_world
         PkgConfig::GTK
         ${GIBSON_UI_PIPEWIRE})

@@ -43,7 +43,7 @@ namespace Gibson
     constexpr int CpuTempStep = 5;
     int SteppedCpuTemp(int told, double celsius);
 
-    class ShareService;
+    class ShareApi;
 
     // Hands each snapshot on to the computers watching this one, as the
     // functions above shape it: the stats when they moved enough, the names
@@ -58,7 +58,7 @@ namespace Gibson
     public:
         // `shareLinks` off (low power mode): this computer's interfaces are not
         // read or told, and the paired computers are told it has none to show.
-        void Publish(ShareService& service, const SystemSnapshot& snapshot, const ServiceCatalog& services, bool shareLinks = true);
+        void Publish(ShareApi& service, const SystemSnapshot& snapshot, const ServiceCatalog& services, bool shareLinks = true);
 
     private:
         PeerStats m_sent;

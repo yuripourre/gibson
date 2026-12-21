@@ -221,7 +221,7 @@ namespace Gibson
 
     void HostActions::Begin(const SshTarget& target, const std::string& password, const std::string& account, bool install)
     {
-        ShareService* service = m_host.Service();
+        ShareApi* service = m_host.Service();
         if (!service)
         {
             return;
@@ -575,7 +575,7 @@ namespace Gibson
     {
         const std::string key = setup.target.host;
         Say(setup, "Connecting to " + key, "Gibson runs there; waiting for its door…");
-        if (ShareService* service = m_host.Service())
+        if (ShareApi* service = m_host.Service())
         {
             service->ProbeHostsNow();
         }
@@ -630,7 +630,7 @@ namespace Gibson
 
     void HostActions::PairWith(Setup& setup)
     {
-        ShareService* service = m_host.Service();
+        ShareApi* service = m_host.Service();
         const std::string key = setup.target.host;
         if (!service)
         {
@@ -707,7 +707,7 @@ namespace Gibson
     void HostActions::Remove(const std::string& uri)
     {
         const auto ref = ParseShareUri(uri);
-        ShareService* service = m_host.Service();
+        ShareApi* service = m_host.Service();
         const PeerView* peer = ref ? m_peers.Find(ref->fingerprint) : nullptr;
         if (!service || peer == nullptr || peer->host.empty())
         {
