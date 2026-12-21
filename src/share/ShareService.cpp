@@ -413,9 +413,19 @@ namespace Gibson
 
     void ShareService::DialTick()
     {
-        if (m_table.Tick(Now()))
+        std::vector<std::string> frozen;
+        if (m_table.Tick(Now(), &frozen))
         {
             Publish();
+        }
+        // The connection is up (sshd answers) but the program behind it is stuck: cut it. The link
+        // ending marks the computer unlinked, and the dials below make a fresh one.
+        for (const std::string& fingerprint : frozen)
+        {
+            std::cerr << "no sign of life from " << m_table.NameOf(fingerprint) << " over its link: dropping it to dial again" << std::endl;
+            m_links.Drop(fingerprint);
+            // Dropped links are no longer current, so no link-down event follows: say it here.
+            m_table.OnLinkDown(fingerprint, Now());
         }
         for (const std::string& fingerprint : m_table.DialCandidates(Now()))
         {

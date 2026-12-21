@@ -81,7 +81,9 @@ namespace Gibson
         bool OnDialFailed(const std::string& fingerprint, double now);
         bool OnStats(const std::string& fingerprint, const PeerStats& stats, double now);
         // Timeouts. Returns whether the view changed.
-        bool Tick(double now);
+        // `frozen`, when given, gets the paired computers whose link is up but whose program has gone
+        // silent: the caller cuts those links, so the next dial makes a fresh one.
+        bool Tick(double now, std::vector<std::string>* frozen = nullptr);
 
         // Paired peers whose control connection should be dialed now.
         std::vector<std::string> DialCandidates(double now) const;

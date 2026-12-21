@@ -254,7 +254,7 @@ namespace Gibson
         return changed;
     }
 
-    bool PeerTable::Tick(double now)
+    bool PeerTable::Tick(double now, std::vector<std::string>* frozen)
     {
         bool changed = false;
         const double expiry = m_timing.keepalive * m_timing.missedBeacons * 1.2;
@@ -283,6 +283,10 @@ namespace Gibson
                 // beacons no more: frozen, or stopped.
                 peer.state = PeerState::Unreachable;
                 changed = true;
+                if (frozen != nullptr)
+                {
+                    frozen->push_back(it->first);
+                }
             }
             else if (peer.state == PeerState::CannotConnect && now - peer.lastBeacon > expiry)
             {

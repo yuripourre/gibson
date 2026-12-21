@@ -297,6 +297,23 @@ namespace Gibson
         EXPECT_EQ(StateOf(table, High), PeerState::Online);
     }
 
+    TEST(PeerTable, AFrozenPeersLinkIsReportedOnceSoItCanBeCutAndRedialed)
+    {
+        PeerTable table = PairedTable();
+        table.OnBeacon(BeaconFrom(High), Address, 0);
+        table.OnLinkUp(High, 1);
+        std::vector<std::string> frozen;
+        EXPECT_FALSE(table.Tick(30, &frozen));
+        EXPECT_TRUE(frozen.empty());
+        EXPECT_TRUE(table.Tick(500, &frozen));
+        ASSERT_EQ(frozen.size(), 1u);
+        EXPECT_EQ(frozen[0], High);
+        table.OnLinkDown(High, 500);
+        EXPECT_NE(StateOf(table, High), PeerState::Online);
+        EXPECT_FALSE(table.Tick(501, &frozen));
+        EXPECT_EQ(frozen.size(), 1u);
+    }
+
     TEST(PeerTable, APeerHeardOnlyOverItsLinkStaysOnline)
     {
         // A computer on another network (it added us by address): its beacons never
