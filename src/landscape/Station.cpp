@@ -18,7 +18,6 @@ namespace Gibson
         constexpr float FillTrim = 0.2f;
         constexpr float TankBack = 0.05f;
         constexpr float TankRail = 0.06f;
-        constexpr float TankCap = 0.06f;
         constexpr float TankFoot = 0.05f;
         // The fill stops this short of the frame's front edge, so it never touches it.
         constexpr float TankFrontPad = 0.06f;

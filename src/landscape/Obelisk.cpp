@@ -89,7 +89,7 @@ namespace Gibson
         BuildTank(at, width, scale.tankHeight, scale.tankDepth, scale.tankInset / 3, fill, signals.stone, color, out);
         if (known && fill >= ThermoDanger)
         {
-            out.blocks.push_back(Lit(Block(at.x, at.y + scale.tankHeight, at.z, width, ThermoCap, scale.tankDepth, LoadColor(signals, 1.0f)), 1.0f));
+            out.blocks.push_back(Lit(Block(at.x, at.y + scale.tankHeight + TankCap, at.z, width, ThermoCap, scale.tankDepth, LoadColor(signals, 1.0f)), 1.0f));
         }
         std::string detail = known ? std::to_string(static_cast<int>(std::lround(s.packageTemp))) + " °C" + (s.throttling ? ", throttling" : "") : "No temperature sensor";
         out.boxes.push_back({{at.x - width / 2, at.y, at.z - scale.tankDepth / 2}, {at.x + width / 2, at.y + scale.tankHeight, at.z + scale.tankDepth / 2},

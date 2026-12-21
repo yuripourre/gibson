@@ -80,6 +80,8 @@ namespace Gibson
     std::string DiskLabelName(const std::string& path);
 
     // The tanks' labels: height, and gap from the tank's front to the label's center.
+    // The metal cap on top of a tank; anything drawn on it stands on its top.
+    inline constexpr float TankCap = 0.06f;
     inline constexpr float TankLabelHeight = 0.2f;
     inline constexpr float TankLabelGap = 0.4f;
 

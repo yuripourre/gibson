@@ -214,7 +214,7 @@ namespace Gibson
             if (hot && heatFill >= ThermoDanger)
             {
                 const float pulse = UpdatePulse(roam.now);
-                out.blocks.push_back(Lit(Block(at.x, at.y + ThermoHeight, at.z, ThermoWidth, ThermoCap, ThermoDepth, LoadColor(signals, 1.0f)), pulse));
+                out.blocks.push_back(Lit(Block(at.x, at.y + ThermoHeight + TankCap, at.z, ThermoWidth, ThermoCap, ThermoDepth, LoadColor(signals, 1.0f)), pulse));
             }
             out.boxes.push_back({{at.x - ThermoWidth / 2, at.y, at.z - ThermoDepth / 2}, {at.x + ThermoWidth / 2, at.y + ThermoHeight, at.z + ThermoDepth / 2},
                 {peer.name + " · CPU temperature", hot ? heat : "No temperature from " + peer.name, {at.x, at.y + ThermoHeight, at.z}, 0, target}});
