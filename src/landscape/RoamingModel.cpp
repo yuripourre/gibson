@@ -34,6 +34,11 @@ namespace Gibson
             const float reach = scale * std::max(model->size.x, model->size.z) / 2;
             LandPick own = pick;
             own.anchor = {pose.x, y + height, pose.z};
+            // Walking about, it can be picked up and dropped like the other figures.
+            if (mobile)
+            {
+                own.figure = id;
+            }
             out.boxes.push_back({{pose.x - reach, y, pose.z - reach}, {pose.x + reach, y + height, pose.z + reach}, own});
         }
         return away;
