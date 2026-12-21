@@ -26,6 +26,10 @@ namespace Gibson
         // At full load about the pyramid's height, a backdrop and not a wall.
         constexpr float CoreRise = 1.3f;
         constexpr float LabelHeight = 0.28f;
+        // The temperature tank: this far from the memory tank, red cap at or above this heat.
+        constexpr float ThermoGap = 0.08f;
+        constexpr float ThermoDanger = 0.9f;
+        constexpr float ThermoCap = 0.08f;
         // Along the pad's front: the port plates, then the CPU's label before them.
         constexpr float LabelGap = 1.6f;
         constexpr float SocketRow = 1.05f;
@@ -63,6 +67,33 @@ namespace Gibson
     float HeatOf(double celsius)
     {
         return std::clamp(static_cast<float>((celsius - 45) / (95 - 45)), 0.0f, 1.0f);
+    }
+
+    Vec3 ThermometerPlace(const District& district)
+    {
+        const StationScale scale = LocalScale();
+        const Vec3 center = LocalStationCenter(district);
+        const float width = scale.tankWidth / 3;
+        return {center.x + scale.memoryX + scale.tankWidth / 2 + ThermoGap + width / 2, scale.padHeight, center.z + scale.tankZ};
+    }
+
+    void BuildThermometer(const District& district, const ObeliskState& state, const SystemSnapshot& s, bool dark, LandGeometry& out)
+    {
+        const Signals& signals = SignalsFor(dark);
+        const StationScale scale = LocalScale();
+        const Vec3 at = ThermometerPlace(district);
+        const float width = scale.tankWidth / 3;
+        const bool known = state.celsius > 0;
+        const float fill = known ? HeatOf(state.celsius) : 0.0f;
+        const Vec3 color = known ? LoadColor(signals, fill) : signals.stone;
+        BuildTank(at, width, scale.tankHeight, scale.tankDepth, scale.tankInset / 3, fill, signals.stone, color, out);
+        if (known && fill >= ThermoDanger)
+        {
+            out.blocks.push_back(Lit(Block(at.x, at.y + scale.tankHeight, at.z, width, ThermoCap, scale.tankDepth, LoadColor(signals, 1.0f)), 1.0f));
+        }
+        std::string detail = known ? std::to_string(static_cast<int>(std::lround(s.packageTemp))) + " °C" + (s.throttling ? ", throttling" : "") : "No temperature sensor";
+        out.boxes.push_back({{at.x - width / 2, at.y, at.z - scale.tankDepth / 2}, {at.x + width / 2, at.y + scale.tankHeight, at.z + scale.tankDepth / 2},
+            {"CPU temperature", detail, {at.x, at.y + scale.tankHeight, at.z}}});
     }
 
     void BuildObelisk(const District& district, const ObeliskState& state, const SystemSnapshot& s, bool dark, LandGeometry& out,

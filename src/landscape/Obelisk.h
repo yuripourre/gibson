@@ -34,6 +34,13 @@ namespace Gibson
     // 0 at 45 °C or below, 1 at 95 °C or above.
     float HeatOf(double celsius);
 
+    // Where the CPU temperature tank stands: in the tank row, right beside the memory tank.
+    Vec3 ThermometerPlace(const District& district);
+
+    // The CPU temperature as a slim tank that fills and warms with `state.celsius` (HeatOf), with a red cap
+    // at the top when nearly at the limit; empty grey without a sensor. Its hover card holds the exact `snapshot`.
+    void BuildThermometer(const District& district, const ObeliskState& state, const SystemSnapshot& snapshot, bool dark, LandGeometry& out);
+
     // The obelisk, the CPU: a stepped pyramid on a plinth, with a pillar per
     // core in an arc behind it that stands taller and hotter with load. The
     // pyramid glows with the package's heat (with the load when there is no
