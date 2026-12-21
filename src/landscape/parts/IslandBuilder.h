@@ -43,6 +43,7 @@ namespace Gibson
     // How many plates an island has room for.
     constexpr size_t IslandMaxPorts = 8;
     Vec3 IslandPortPlace(const Vec3& center, size_t index, size_t count, bool hasScreen);
-    // The plug on the front edge that takes the connections whose port has no plate (a computer with more ports than plates, or none told yet).
+    // Where the wires of connections whose port has no plate end (a computer with more ports than plates, or none told yet): a point on
+    // the front edge, near the left corner, with nothing drawn there.
     Vec3 IslandPlugPlace(const Vec3& center);
 }

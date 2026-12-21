@@ -53,7 +53,7 @@ namespace Gibson
         float turn{};
         // The plates in a row on the pad's front edge, by port.
         std::vector<std::pair<int, Vec3>> plates;
-        // The edge plug that takes a connection whose port has no plate here.
+        // Where a connection whose port has no plate here ends (on the front edge; nothing is drawn there).
         Vec3 plug;
     };
 

@@ -32,10 +32,7 @@ namespace Gibson
         constexpr float PortEdgeInset = 0.14f;
         // The row keeps this far left of where the screen's panel starts.
         constexpr float ScreenClear = 0.15f;
-        constexpr float PlugInset = 0.45f;
-        constexpr float PlugWidth = 0.22f;
-        constexpr float PlugHeight = 0.12f;
-        constexpr float PlugDepth = 0.1f;
+        constexpr float PlugInset = 0.9f;
         // "CPU 34%  ·  62 °C" on the pad's floor in front of the prism, as on this computer's own pad.
         // Its network interfaces: a column of little lamp posts along the pad's
         // right side, past the disks, from the back toward the front.
@@ -53,6 +50,7 @@ namespace Gibson
         constexpr float BannerLift = 1.9f;
         constexpr float BannerHeight = 0.45f;
         // The CPU temperature tank stands in the tank row, between the memory tank and the disks.
+        constexpr float ThermoGap = 0.08f;
         constexpr float ThermoDanger = 0.9f;
         constexpr float ThermoCap = 0.08f;
         constexpr float CpuLabelZ = 0.75f;
@@ -209,8 +207,9 @@ namespace Gibson
         // The CPU temperature: a column that fills and warms with it; empty grey while none is told.
         {
             const float heatFill = hot ? HeatOf(peer.celsius) : 0.0f;
-            const Vec3 at{x + (scale.memoryX + scale.diskX) / 2, scale.padHeight, z + scale.tankZ};
             const float ThermoWidth = scale.tankWidth / 3, ThermoHeight = scale.tankHeight, ThermoDepth = scale.tankDepth;
+            // Right beside the memory tank.
+            const Vec3 at{x + scale.memoryX + scale.tankWidth / 2 + ThermoGap + ThermoWidth / 2, scale.padHeight, z + scale.tankZ};
             BuildTank(at, ThermoWidth, ThermoHeight, ThermoDepth, scale.tankInset / 3, heatFill, signals.stone, hot ? LoadColor(signals, heatFill) : signals.stone, out);
             if (hot && heatFill >= ThermoDanger)
             {
@@ -294,15 +293,6 @@ namespace Gibson
                 // Its computer's address, as the pad's: its right-click menu is the door's.
                 BuildPortPlate(px, pz, scale.padHeight, port.port, port.flags, service, dark, peer.name, out, listener ? &*listener : nullptr, target, roam);
             }
-        }
-
-        if (lit)
-        {
-            // Where the connections that use no plate here end.
-            const Vec3 plug = IslandPlugPlace({x, 0, z});
-            out.blocks.push_back(Block(plug.x, scale.padHeight, plug.z, PlugWidth, PlugHeight, PlugDepth, signals.stone));
-            out.boxes.push_back({{plug.x - PlugWidth / 2, scale.padHeight, plug.z - PlugDepth / 2}, {plug.x + PlugWidth / 2, scale.padHeight + PlugHeight, plug.z + PlugDepth / 2},
-                {peer.name + " · Other connections", "Connections to a port that has no plate here end at this plug", {plug.x, scale.padHeight + PlugHeight, plug.z}, 0, target}});
         }
 
         const size_t shown = std::min(peer.commands.size(), MaxIslandCommands);
