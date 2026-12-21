@@ -186,7 +186,7 @@ install-files: $(if $(PREBUILT),,build)
 	elif [ -n "$(HEADLESS_ON)" ]; then \
 		echo "HEADLESS=ON: no desktop here, so the GNOME extension is not installed."; \
 	else \
-		install -d $(EXT_DIR) && install -m 644 extension/metadata.json extension/extension.js $(EXT_DIR)/; \
+		install -d $(EXT_DIR) && install -m 644 extension/metadata.json extension/extension.js extension/settings.js extension/prefs.js $(EXT_DIR)/; \
 	fi
 	install -m 644 data/icons/*.svg $(PREFIX)/share/gibson/icons/
 	install -m 644 data/icons/devices/*.glb $(PREFIX)/share/gibson/icons/devices/

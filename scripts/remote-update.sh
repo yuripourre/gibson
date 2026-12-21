@@ -15,7 +15,7 @@ set -euo pipefail
 readonly DEFAULT_REMOTE_DIR='~/git/gibson'
 readonly EXTENSION_UUID='gibson@yuripourre.github.com'
 readonly REMOTE_BIN='$HOME/.local/bin/gibson'
-readonly EXTENSION_FILES=(extension.js metadata.json)
+readonly EXTENSION_FILES=(extension.js metadata.json settings.js prefs.js)
 
 remote="${REMOTE:-}"
 remote_dir="${REMOTE_DIR:-$DEFAULT_REMOTE_DIR}"

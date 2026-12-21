@@ -541,7 +541,7 @@ install -m 644 "$source_dir"/data/audit/*.json "$source_dir/data/audit/README.md
 install -m 644 "$source_dir"/data/devices/*.json "$source_dir"/data/devices/*.ini "$source_dir/data/devices/README.md" "$stage/share/gibson/devices/"
 install -m 755 "$source_dir/scripts/apply-update.sh" "$stage/share/gibson/update/apply-update.sh"
 install -m 644 "$source_dir/data/systemd/gibson-headless.service.in" "$stage/share/gibson/systemd/gibson-headless.service.in"
-install -m 644 "$source_dir/extension/metadata.json" "$source_dir/extension/extension.js" "$stage/extension/"
+install -m 644 "$source_dir/extension/metadata.json" "$source_dir/extension/extension.js" "$source_dir/extension/settings.js" "$source_dir/extension/prefs.js" "$stage/extension/"
 install -m 755 "$source_dir/scripts/rpi-install.sh" "$stage/install.sh"
 printf '%s\n' aarch64 >"$stage/ARCH"
 git -C "$source_dir" describe --always --dirty >"$stage/VERSION" 2>/dev/null || true

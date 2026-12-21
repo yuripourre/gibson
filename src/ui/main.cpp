@@ -5,6 +5,8 @@
 //   gibson --windowed      run in a normal window (development)
 //   gibson --root=PATH     show PATH instead of the configured folder
 //   gibson --desktop       leave headless-only and ask the extension to show the desktop again
+//   gibson --headless-only  remember headless-only and start gibson-headless (the extension's top-bar
+//                          switch; it closes the desktop itself)
 
 #include "App.h"
 #include "Config.h"
@@ -62,6 +64,9 @@ namespace
         static const GActionEntry actions[] = {
             {"set-paused", +[](GSimpleAction*, GVariant* p, gpointer) { WithApp([&](auto& app) { app.SetPaused(g_variant_get_boolean(p)); }); }, "b", nullptr, nullptr, {}},
             {"reload", +[](GSimpleAction*, GVariant*, gpointer) { WithApp([](auto& app) { app.Reload(); }); }, nullptr, nullptr, nullptr, {}},
+            // The top bar's switches: one of the floor menu's toggles (TopBarToggles), saved to gibson.conf as from the menu.
+            {"toggle", +[](GSimpleAction*, GVariant* p, gpointer) { WithApp([&](auto& app) { app.Toggle(g_variant_get_string(p, nullptr)); }); }, "s", nullptr,
+                nullptr, {}},
         };
         g_action_map_add_action_entries(G_ACTION_MAP(application), actions, G_N_ELEMENTS(actions), nullptr);
 
@@ -164,6 +169,29 @@ int ResumeDesktop()
 }
 #endif
 
+#ifndef _WIN32
+// Remembers headless-only and starts gibson-headless; the caller (the extension) closes the desktop.
+int GoHeadlessOnly()
+{
+    if (!Gibson::Config::SaveHeadlessOnly(true))
+    {
+        std::cerr << "cannot save headless-only to gibson.conf" << std::endl;
+        return 1;
+    }
+    std::string why;
+    if (!Gibson::HeadlessUserService(true, &why))
+    {
+        std::cerr << "could not start gibson-headless" << (why.empty() ? std::string() : ": " + why) << std::endl;
+        if (!Gibson::Config::SaveHeadlessOnly(false))
+        {
+            std::cerr << "cannot clear headless-only in gibson.conf" << std::endl;
+        }
+        return 1;
+    }
+    return 0;
+}
+#endif
+
 int main(int argc, char** argv)
 {
     for (int i = 1; i < argc; ++i)
@@ -175,6 +203,15 @@ int main(int argc, char** argv)
             return 1;
 #else
             return ResumeDesktop();
+#endif
+        }
+        if (std::strcmp(argv[i], "--headless-only") == 0)
+        {
+#ifdef _WIN32
+            std::cerr << "gibson --headless-only is for the GNOME desktop" << std::endl;
+            return 1;
+#else
+            return GoHeadlessOnly();
 #endif
         }
     }

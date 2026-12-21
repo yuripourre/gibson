@@ -6,6 +6,11 @@
 // pauses it while it can't be seen (a maximized/fullscreen window covers the
 // primary monitor, or the screen is locked).
 //
+// Its icon on the top bar holds Gibson's switches, as the accessibility menu
+// does: the desktop itself (off, Gibson keeps sharing as the service: headless
+// only, as the floor menu's Run Headless Only), the floor menu's toggles, and
+// Advanced Settings (prefs.js) for the rest of gibson.conf.
+//
 // It also stands in for the wallpaper: the overview's workspaces show a live
 // clone of Gibson instead of the wallpaper, and until Gibson's first frame (at
 // login, or while it restarts) a plain cover in its background color hides
@@ -18,11 +23,16 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
+import St from 'gi://St';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as MessageTray from 'resource:///org/gnome/shell/ui/messageTray.js';
+import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
+import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import {WorkspaceBackground} from 'resource:///org/gnome/shell/ui/workspace.js';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
+
+import {SETTINGS, confPath, headlessOnly, readConf, valueOf, writeSetting} from './settings.js';
 
 const APP_ID = 'io.github.yuripourre.Gibson';
 const OBJECT_PATH = '/io/github/yuripourre/Gibson';
@@ -61,6 +71,10 @@ const SHELL_IFACE = `
     <method name="SetHeadlessOnly">
       <arg type="b" name="on" direction="in"/>
     </method>
+    <method name="SetDesktop">
+      <arg type="b" name="on" direction="in"/>
+    </method>
+    <method name="RestartGibson"/>
     <signal name="WindowsChanged"/>
     <signal name="NotificationAction">
       <arg type="u" name="id"/>
@@ -147,11 +161,206 @@ export default class GibsonExtension extends Extension {
             Notify: (title, body, actions) => this._notify(title, body, actions),
             UpdateNotification: (id, title, body) => this._updateNotification(id, title, body),
             SetHeadlessOnly: on => this._setHeadlessOnly(on),
+            // From Advanced Settings: as the top bar's switch, and a restart to read gibson.conf again.
+            SetDesktop: on => this._toggleDesktop(on),
+            RestartGibson: () => this._restartGibson(),
         });
         this._dbus.export(Gio.DBus.session, SHELL_PATH);
 
+        this._addIndicator();
+
         if (!this._headlessOnly)
             this._launch();
+    }
+
+    // ----- Top bar -----
+
+    _addIndicator() {
+        this._indicator = new PanelMenu.Button(0.0, 'Gibson', false);
+        this._icon = new St.Icon({style_class: 'system-status-icon'});
+        this._indicator.add_child(this._icon);
+        const menu = this._indicator.menu;
+
+        this._desktopSwitch = new PopupMenu.PopupSwitchMenuItem('Gibson Desktop', !this._headlessOnly);
+        this._desktopSwitch.connect('toggled', (_item, on) => this._toggleDesktop(on));
+        menu.addMenuItem(this._desktopSwitch);
+        this._stateItem = new PopupMenu.PopupMenuItem('', {reactive: false});
+        menu.addMenuItem(this._stateItem);
+        menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+
+        // The floor menu's toggles.
+        this._switches = new Map();
+        for (const setting of SETTINGS.filter(item => item.topbar)) {
+            const item = new PopupMenu.PopupSwitchMenuItem(setting.title, false);
+            item.connect('toggled', (_item, on) => this._toggleSetting(setting, on));
+            menu.addMenuItem(item);
+            this._switches.set(setting, item);
+        }
+        menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+        menu.addAction('Advanced Settings…', () => this.openPreferences());
+
+        // What the desktop or Advanced Settings change shows here too.
+        menu.connect('open-state-changed', (_menu, open) => {
+            if (open)
+                this._updateIndicator();
+        });
+        try {
+            this._confMonitor = Gio.File.new_for_path(confPath()).monitor_file(Gio.FileMonitorFlags.NONE, null);
+            this._confSignal = this._confMonitor.connect('changed', () => this._scheduleIndicator());
+        } catch (e) {
+            console.error(`Gibson: cannot watch gibson.conf: ${e.message}`);
+        }
+        Main.panel.addToStatusArea(this.uuid, this._indicator);
+        this._updateIndicator();
+    }
+
+    _removeIndicator() {
+        if (this._indicatorIdle)
+            GLib.source_remove(this._indicatorIdle);
+        this._indicatorIdle = 0;
+        if (this._confMonitor) {
+            this._confMonitor.disconnect(this._confSignal);
+            this._confMonitor.cancel();
+        }
+        this._confMonitor = null;
+        this._indicator?.destroy();
+        this._indicator = this._icon = this._desktopSwitch = this._stateItem = null;
+        this._switches = null;
+    }
+
+    _scheduleIndicator() {
+        if (this._indicatorIdle)
+            return;
+        this._indicatorIdle = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 200, () => {
+            this._indicatorIdle = 0;
+            this._updateIndicator();
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    _updateIndicator() {
+        if (!this._indicator)
+            return;
+        const file = readConf();
+        this._icon.icon_name = this._headlessOnly ? 'network-server-symbolic' : 'user-desktop-symbolic';
+        this._desktopSwitch.setToggleState(!this._headlessOnly);
+        this._stateItem.label.text = this._headlessOnly
+            ? 'Headless: sharing goes on without the desktop'
+            : 'The desktop is shown, and shares';
+        for (const [setting, item] of this._switches)
+            item.setToggleState(Boolean(valueOf(file, setting)));
+    }
+
+    // While the desktop runs it applies the toggle itself (and saves it), as from its
+    // floor menu; otherwise it is written to gibson.conf, and the service, when it is
+    // the one reading it, starts again to read it.
+    _toggleSetting(setting, on) {
+        if (this._process && setting.toggle) {
+            this._activateDesktop('toggle', GLib.Variant.new_string(setting.toggle), ok => {
+                if (!ok && writeSetting(setting, on))
+                    this._restartServiceFor(setting);
+                this._scheduleIndicator();
+            });
+            return;
+        }
+        if (writeSetting(setting, on))
+            this._restartServiceFor(setting);
+        this._scheduleIndicator();
+    }
+
+    _restartServiceFor(setting) {
+        if (setting.applies === 'service' && headlessOnly())
+            this._run(['systemctl', '--user', 'try-restart', 'gibson-headless.service'], () => {});
+    }
+
+    // Gibson reads gibson.conf again: the service starts again, and so does the desktop
+    // (the extension brings it back at once).
+    _restartGibson() {
+        this._run(['systemctl', '--user', 'try-restart', 'gibson-headless.service'], () => {});
+        if (this._process) {
+            this._restartDelay = MIN_RESTART_DELAY;
+            this._process.send_signal(15);
+        }
+    }
+
+    _activateDesktop(action, parameter, done) {
+        Gio.DBus.session.call(APP_ID, OBJECT_PATH, 'org.gtk.Actions', 'Activate',
+            new GLib.Variant('(sava{sv})', [action, parameter ? [parameter] : [], {}]),
+            null, Gio.DBusCallFlags.NO_AUTO_START, -1, null,
+            (connection, result) => {
+                let ok = false;
+                try {
+                    connection.call_finish(result);
+                    ok = true;
+                } catch (e) {
+                    console.error(`Gibson: the desktop did not take ${action}: ${e.message}`);
+                }
+                if (this._enabled)
+                    done?.(ok);
+            });
+    }
+
+    _toggleDesktop(on) {
+        if (on === !this._headlessOnly)
+            return;
+        if (on)
+            this._resumeDesktop();
+        else
+            this._goHeadless();
+    }
+
+    // As the desktop's Run Headless Only: `gibson --headless-only` remembers it in
+    // gibson.conf and starts the service; then the desktop is closed, not brought back.
+    _goHeadless() {
+        const binary = this._binary();
+        if (!binary) {
+            console.error('Gibson: binary not found (run `make install`)');
+            this._updateIndicator();
+            return;
+        }
+        this._run([binary, '--headless-only'], ok => {
+            if (!ok) {
+                console.error('Gibson: gibson --headless-only failed; the desktop stays');
+                this._updateIndicator();
+                return;
+            }
+            this._setHeadlessOnly(true);
+            this._process?.send_signal(15);
+        });
+    }
+
+    // As `gibson --desktop`: headless-only cleared, the service stopped, then it
+    // asks this extension (SetHeadlessOnly) to launch the desktop.
+    _resumeDesktop() {
+        const binary = this._binary();
+        if (!binary) {
+            console.error('Gibson: binary not found (run `make install`)');
+            this._updateIndicator();
+            return;
+        }
+        this._run([binary, '--desktop'], ok => {
+            if (!ok)
+                console.error('Gibson: gibson --desktop failed');
+            this._updateIndicator();
+        });
+    }
+
+    _run(argv, done) {
+        try {
+            const process = Gio.Subprocess.new(argv, Gio.SubprocessFlags.NONE);
+            process.wait_check_async(null, (proc, result) => {
+                let ok = false;
+                try {
+                    ok = proc.wait_check_finish(result);
+                } catch {
+                }
+                if (this._enabled)
+                    done(ok);
+            });
+        } catch (e) {
+            console.error(`Gibson: cannot run ${argv[0]}: ${e.message}`);
+            done(false);
+        }
     }
 
     // headless-only in ~/.config/gibson/gibson.conf: the desktop stays down.
@@ -168,6 +377,7 @@ export default class GibsonExtension extends Extension {
 
     _setHeadlessOnly(on) {
         this._headlessOnly = on;
+        this._updateIndicator();
         if (this._restartId) {
             GLib.source_remove(this._restartId);
             this._restartId = 0;
@@ -198,6 +408,7 @@ export default class GibsonExtension extends Extension {
         this._interfaceSettings = null;
         this._dbus.unexport();
         this._dbus = null;
+        this._removeIndicator();
         for (const [background, layer] of this._layers) {
             background.disconnect(layer._gibsonDestroyId);
             layer.destroy();

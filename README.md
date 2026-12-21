@@ -447,6 +447,21 @@ this one. An extension loaded before it knew how to step aside is turned off
 for the session instead (it would have brought the window straight back).
 Bring the desktop back with `gibson --desktop`, which turns that extension on again.
 
+**From the top bar.** The extension puts Gibson's icon on the top bar. Its menu
+is a list of switches, as the accessibility menu is. **Gibson Desktop** does
+what Run Headless Only and `gibson --desktop` do (`gibson --headless-only` is
+its half from a terminal). Below it are the floor menu's toggles: low power,
+roaming figures, window pictures, stocks, network devices, Wi-Fi networks,
+browser terminals and remote commands. While the desktop runs, the desktop
+applies them at once, as from its own menu. Otherwise they are written to
+`gibson.conf`, and the service restarts for the ones it reads.
+**Advanced Settings…** opens a window holding the rest of `gibson.conf`:
+sharing, the shared folder, hosts, updates, generation jobs and their memory
+cap, and the language models. Its **Restart Gibson** button has Gibson read
+the file again. Nothing in that window applies until then. The same window
+opens with `gnome-extensions prefs gibson@yuripourre.github.com`. A new
+extension takes effect in the next GNOME session (log out and back in).
+
 ### A live PC
 
 A stick that boots a PC and leaves that PC's disk alone. GRUB offers two

@@ -7,6 +7,7 @@
 #include "FrameLoop.h"
 #include "Highlights.h"
 #include "KeyboardInput.h"
+#include "Menus.h"
 #include "PointerInput.h"
 #include "CpuModelActions.h"
 #include "Sharing.h"
@@ -16,6 +17,8 @@
 #include "ShareUri.h"
 #include "StocksFeed.h"
 #include "Walking.h"
+
+#include <algorithm>
 #include "WebTerminals.h"
 #include "LiveMarks.h"
 #include "Navigator.h"
@@ -388,6 +391,16 @@ namespace Gibson
     void App::Reload()
     {
         m_navigator->Refresh();
+    }
+
+    bool App::Toggle(const std::string& action)
+    {
+        const auto& toggles = TopBarToggles();
+        if (std::find(toggles.begin(), toggles.end(), action) == toggles.end())
+        {
+            return false;
+        }
+        return m_actions.Run(action, "");
     }
 
     void App::SetPaused(bool paused)

@@ -45,6 +45,8 @@ namespace Gibson
 
         void SetPaused(bool paused);
         void Reload();
+        // One of the floor menu's toggles (TopBarToggles), as the GNOME top bar asks for it; false for any other name.
+        bool Toggle(const std::string& action);
 
         // Development hooks (exported only with --windowed).
         void Capture(const std::string& path);

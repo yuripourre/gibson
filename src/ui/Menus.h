@@ -5,10 +5,19 @@
 #include "FormatRegistry.h"
 
 #include <functional>
+#include <string>
 #include <vector>
 
 namespace Gibson
 {
+    // The floor menu's toggles the GNOME extension's top-bar menu offers too (the `toggle` action on D-Bus).
+    inline const std::vector<std::string>& TopBarToggles()
+    {
+        static const std::vector<std::string> names{"toggle-low-power", "toggle-figure-roaming", "toggle-window-previews", "toggle-stocks",
+            "toggle-network-devices", "toggle-wifi", "toggle-web-terminals", "toggle-remote-commands"};
+        return names;
+    }
+
     // Where a right-click on the bare floor happened.
     struct FloorContext
     {
