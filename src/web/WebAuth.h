@@ -1,7 +1,8 @@
 #pragma once
 
 // Who may use the terminal page: a PIN shown in Gibson, or the long key in its QR
-// code, traded for a cookie.
+// code, traded for a cookie. Kept in a file (Persist), they are the same whether the
+// desktop or the service serves the page, and after a restart.
 
 #include <cstdint>
 #include <deque>
@@ -35,6 +36,11 @@ namespace Gibson
         // `pin` is digits; a fresh random one is made when empty.
         explicit WebAuth(std::string pin = {});
 
+        // From now on the PIN, the key and the sessions are those of the file at `path`
+        // (0600), which is made from these when there is none or it does not hold them.
+        // Call before serving. False when it cannot be written.
+        bool Persist(const std::string& path);
+
         const std::string& Pin() const { return m_pin; }
         // The key for the QR code's link: LoginKeyDigits random digits.
         const std::string& Key() const { return m_key; }
@@ -51,9 +57,12 @@ namespace Gibson
     private:
         // A new session token in `token`, letting go of the oldest when full (m_mutex held).
         void NewToken(std::string& token);
+        // The file written again, when there is one (m_mutex held).
+        bool Save() const;
 
         std::string m_pin;
         std::string m_key;
+        std::string m_path;
         mutable std::mutex m_mutex;
         std::set<std::string> m_tokens;
         std::deque<std::string> m_tokenOrder; // oldest first, to let go of when full

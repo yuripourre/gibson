@@ -18,7 +18,9 @@
 #include "ShareService.h"
 #include "ShareSetup.h"
 #include "SystemMonitor.h"
+#include "WebHost.h"
 
+#include <gio/gio.h>
 #include <glib.h>
 
 #include <memory>
@@ -47,6 +49,11 @@ namespace Gibson
         ControlAnswer PairWith(const std::string& computer);
 
         void OnPeers(const std::vector<PeerView>& peers);
+        // The browser terminals, while there is no desktop to serve them (headless-only and
+        // web-terminals): starts or stops them as gibson.conf says now.
+        void ServeWeb();
+        void WatchConfig();
+        static gboolean RetryWeb(gpointer data);
         void OnUpdate(const std::string& sender, const std::string& archive, bool needsApproval);
         // Builds and installs what arrived, in the background; the installer restarts this service.
         void ApplyUpdate(const std::string& sender, const std::string& archive);
@@ -66,6 +73,9 @@ namespace Gibson
         SelfStatsFeed m_stats;
         PeerMarks m_peers;
         ControlServer m_control;
+        WebHost m_web;
+        GFileMonitor* m_configMonitor{};
+        guint m_webRetry{};
         GMainLoop* m_loop{};
         // The install being shown as a worker: its log, from where it was, and when it began.
         std::string m_installLog;

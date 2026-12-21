@@ -12,6 +12,7 @@ gibson_package(headless
         gibson_share
         gibson_desk
         gibson_llm
+        gibson_webhost
         gibson_config)
 
 add_executable(gibson main.cpp)

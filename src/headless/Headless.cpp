@@ -208,6 +208,8 @@ namespace Gibson
                 "computers update this one unasked.");
         }
         OnPeers(m_service->Peers());
+        WatchConfig();
+        ServeWeb();
         return 0;
     }
 
@@ -218,6 +220,17 @@ namespace Gibson
             g_source_remove(m_installTimer);
             m_installTimer = 0;
         }
+        if (m_configMonitor != nullptr)
+        {
+            g_file_monitor_cancel(m_configMonitor);
+            g_clear_object(&m_configMonitor);
+        }
+        if (m_webRetry != 0)
+        {
+            g_source_remove(m_webRetry);
+            m_webRetry = 0;
+        }
+        m_web.Stop();
         m_control.Stop();
         m_desk.Stop();
         m_monitor.SetRunning(false);
@@ -255,8 +268,67 @@ namespace Gibson
         return callbacks;
     }
 
+    void Headless::WatchConfig()
+    {
+        g_autofree char* path = g_build_filename(g_get_user_config_dir(), "gibson", "gibson.conf", nullptr);
+        g_autoptr(GFile) file = g_file_new_for_path(path);
+        m_configMonitor = g_file_monitor_file(file, G_FILE_MONITOR_NONE, nullptr, nullptr);
+        if (m_configMonitor == nullptr)
+        {
+            return;
+        }
+        g_signal_connect(m_configMonitor, "changed", G_CALLBACK(+[](GFileMonitor*, GFile*, GFile*, GFileMonitorEvent, gpointer data) {
+            auto* self = static_cast<Headless*>(data);
+            const Config now = Config::Load();
+            self->m_config.headlessOnly = now.headlessOnly;
+            self->m_config.webTerminals = now.webTerminals;
+            self->m_config.webPort = now.webPort;
+            self->ServeWeb();
+        }),
+            this);
+    }
+
+    void Headless::ServeWeb()
+    {
+        if (!m_config.webTerminals)
+        {
+            WebHost::Forget();
+        }
+        const bool wanted = m_service && m_config.headlessOnly && m_config.webTerminals && WebHost::Available();
+        // A changed port starts them again on the new one.
+        if (m_web.Port() != 0 && (!wanted || m_web.Port() != m_config.webPort))
+        {
+            m_web.Stop();
+            m_service->SetLocalWebPort(0);
+            Log("web terminals off");
+        }
+        if (!wanted || m_web.Port() != 0)
+        {
+            return;
+        }
+        if (m_web.Start(static_cast<uint16_t>(m_config.webPort)))
+        {
+            m_web.SetPeers(m_service->Peers());
+            m_service->SetLocalWebPort(m_web.Port());
+        }
+        else if (m_webRetry == 0)
+        {
+            // The desktop that is closing may still hold the port.
+            m_webRetry = g_timeout_add_seconds(5, RetryWeb, this);
+        }
+    }
+
+    gboolean Headless::RetryWeb(gpointer data)
+    {
+        auto* self = static_cast<Headless*>(data);
+        self->m_webRetry = 0;
+        self->ServeWeb();
+        return G_SOURCE_REMOVE;
+    }
+
     void Headless::OnPeers(const std::vector<PeerView>& peers)
     {
+        m_web.SetPeers(peers);
         for (const std::string& line : PeerChanges(m_peers, peers))
         {
             Log(line);

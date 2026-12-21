@@ -91,32 +91,6 @@ namespace Gibson
         return text;
     }
 
-    std::string PeerStateText(const PeerView& peer)
-    {
-        if (peer.self)
-        {
-            return "This computer";
-        }
-        switch (peer.state)
-        {
-        case PeerState::Unpaired:
-            return "Not paired";
-        case PeerState::Looking:
-            return "Connecting";
-        case PeerState::Online:
-            return "Online";
-        case PeerState::Asleep:
-            return "Asleep";
-        case PeerState::Off:
-            return "(turned off)";
-        case PeerState::Unreachable:
-            return "(not reachable)";
-        case PeerState::CannotConnect:
-            return "(heard, but ssh cannot log in)";
-        }
-        return {};
-    }
-
     std::string PeerDetail(const PeerView& peer, double now)
     {
         std::string text = PeerStateText(peer);

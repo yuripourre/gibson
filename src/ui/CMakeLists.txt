@@ -21,7 +21,7 @@ if(NOT WIN32)
 endif()
 set(GIBSON_UI_WEB_SOURCES)
 if(NOT WIN32)
-    set(GIBSON_UI_WEB gibson_web)
+    set(GIBSON_UI_WEB gibson_webhost gibson_web)
     set(GIBSON_UI_WEB_SOURCES WebWindows.cpp)
 endif()
 

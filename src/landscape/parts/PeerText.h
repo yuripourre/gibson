@@ -10,8 +10,6 @@ namespace Gibson
 {
     constexpr float PercentScale = 100.0f;
 
-    // The words for a door's state, and what it says on hover.
-    std::string PeerStateText(const PeerView& peer);
     // "Sending 3 of 8".
     // How bright the amber of a computer being updated is at `now` (seconds): a slow breath between a third and full glow.
     inline float UpdatePulse(float now)

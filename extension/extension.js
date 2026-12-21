@@ -268,7 +268,7 @@ export default class GibsonExtension extends Extension {
         for (const [setting, item] of this._switches) {
             item.setToggleState(Boolean(valueOf(file, setting)));
             if (setting.key === 'web-terminals' && this._qrItem) {
-                this._qrItem.visible = Boolean(valueOf(file, setting)) && !this._headlessOnly;
+                this._qrItem.visible = Boolean(valueOf(file, setting));
                 this._tailscaleQrItem.visible = this._qrItem.visible && GLib.find_program_in_path('tailscale') !== null;
             }
         }

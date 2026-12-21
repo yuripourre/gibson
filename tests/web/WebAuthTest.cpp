@@ -1,5 +1,9 @@
 #include "WebAuth.h"
 
+#include "TempDir.h"
+
+#include <sys/stat.h>
+
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -110,5 +114,24 @@ namespace Gibson
             EXPECT_EQ(auth.Login("host0", "00000000", FailureWindowSeconds + 1, token), LoginResult::Wrong);
         }
         EXPECT_EQ(auth.Login("host0", "12345678", FailureWindowSeconds + 2, token), LoginResult::Ok);
+    }
+
+    TEST(WebAuth, KeepsThePinKeyAndSessionsForTheNextToServe)
+    {
+        TestSupport::TempDir folder;
+        const std::string path = folder.Path() + "/auth";
+        std::string token;
+        WebAuth first;
+        ASSERT_TRUE(first.Persist(path));
+        ASSERT_EQ(first.Login("a", first.Pin(), 0, token), LoginResult::Ok);
+
+        WebAuth next;
+        ASSERT_TRUE(next.Persist(path));
+        EXPECT_EQ(next.Pin(), first.Pin());
+        EXPECT_EQ(next.Key(), first.Key());
+        EXPECT_TRUE(next.Valid(token));
+        struct stat info{};
+        ASSERT_EQ(stat(path.c_str(), &info), 0);
+        EXPECT_EQ(info.st_mode & 0777, 0600u);
     }
 }

@@ -1,10 +1,12 @@
 #include "WebAuth.h"
 
+#include <glib.h>
 #include <sys/random.h>
 
 #include <algorithm>
 #include <cstring>
 #include <iterator>
+#include <sstream>
 
 namespace Gibson
 {
@@ -87,6 +89,58 @@ namespace Gibson
         }
     }
 
+    bool WebAuth::Persist(const std::string& path)
+    {
+        std::lock_guard lock{m_mutex};
+        m_path = path;
+        g_autofree char* text = nullptr;
+        if (g_file_get_contents(path.c_str(), &text, nullptr, nullptr))
+        {
+            std::string pin, key;
+            std::deque<std::string> tokens;
+            std::istringstream lines{text};
+            for (std::string name, value; lines >> name >> value;)
+            {
+                if (name == "pin")
+                {
+                    pin = value;
+                }
+                else if (name == "key")
+                {
+                    key = value;
+                }
+                else if (name == "session" && value.size() == 2 * TokenBytes && tokens.size() < MaxTokens)
+                {
+                    tokens.push_back(value);
+                }
+            }
+            if (pin.size() == PinDigits && OnlyDigits(pin) == pin && key.size() == LoginKeyDigits && OnlyDigits(key) == key)
+            {
+                m_pin = pin;
+                m_key = key;
+                m_tokens = {tokens.begin(), tokens.end()};
+                m_tokenOrder = std::move(tokens);
+                return true;
+            }
+        }
+        return Save();
+    }
+
+    bool WebAuth::Save() const
+    {
+        if (m_path.empty())
+        {
+            return false;
+        }
+        std::string text = "pin " + m_pin + "\nkey " + m_key + "\n";
+        for (const std::string& token : m_tokenOrder)
+        {
+            text += "session " + token + "\n";
+        }
+        return g_file_set_contents_full(
+            m_path.c_str(), text.data(), static_cast<gssize>(text.size()), G_FILE_SET_CONTENTS_CONSISTENT, 0600, nullptr);
+    }
+
     std::string WebAuth::PinText() const
     {
         return m_pin.substr(0, 4) + "-" + m_pin.substr(4);
@@ -153,6 +207,7 @@ namespace Gibson
         token = RandomHex(TokenBytes);
         m_tokens.insert(token);
         m_tokenOrder.push_back(token);
+        Save();
     }
 
     bool WebAuth::Valid(std::string_view token) const

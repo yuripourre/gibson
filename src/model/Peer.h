@@ -299,6 +299,33 @@ namespace Gibson
         return peer.self || peer.state == PeerState::Online;
     }
 
+    // Its state in words.
+    inline std::string PeerStateText(const PeerView& peer)
+    {
+        if (peer.self)
+        {
+            return "This computer";
+        }
+        switch (peer.state)
+        {
+        case PeerState::Unpaired:
+            return "Not paired";
+        case PeerState::Looking:
+            return "Connecting";
+        case PeerState::Online:
+            return "Online";
+        case PeerState::Asleep:
+            return "Asleep";
+        case PeerState::Off:
+            return "(turned off)";
+        case PeerState::Unreachable:
+            return "(not reachable)";
+        case PeerState::CannotConnect:
+            return "(heard, but ssh cannot log in)";
+        }
+        return {};
+    }
+
     // Where what other machines send goes, under the share: never listed or
     // served; and the attribute every received file carries (who sent it).
     constexpr const char* ReceivedFolder = "Received";

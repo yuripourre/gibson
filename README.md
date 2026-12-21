@@ -111,6 +111,7 @@ layering fails to compile. Lowest first:
 | `src/world` | model | the placed objects (`World`, a facade over `WorldStore`, `WorldPlacement`, `WorldFile` and `SaveDebounce`; what each kind of object is lives in the `ObjectKindRegistry` under `kinds/`; `WorldEntries`), the folder path (`Navigation`), and the file system: `EntryReader` (a file → an `Entry`), `DirectoryLister`, `EntryStat`, `FolderWatcher`, `FileOps`, `Thumbnails` |
 | `src/share` | model, system, util | other computers: identity (a random id), the beacon and its `PeerTable` state machine, channels over ssh (`Channel`, `Transport`: the `ssh` client out, a private socket in), the live-stats links, and the file transfer (`ShareService`, a thin facade over the pieces: `Discovery`, `HostProbe` (computers added by address, `hosts=`), `LinkManager`, `SendQueues`, `FetchCache`…, with `ShareFs` doing every disk access under the shared folder, and the wire protocol as routers of handlers: `ConnectionRouter`, `BulkRouter`, `ControlRouter`, put together by `MakeBuiltinProtocol`) |
 | `src/web` | system | the terminal page for browsers (off until `web-terminals=true`): a tiny HTTPS and WebSocket server (`WebServer`, `WebStream` for the TLS, `Http`, `WebSocket`), the PIN login (`WebAuth`), and the tmux sessions of Gibson's commands (`Tmux`) bridged to a pty; the page and xterm.js (`third_party/xterm`) are compiled in. Not built on Windows |
+| `src/webhost` | web, share | the web server with the computers around and their files, and the sign-in file, as the desktop runs it, or the service while the desktop is off (not built on Windows) |
 | `src/attach` | | `gibson-attach`, run inside the terminal for a remote command: it joins the terminal to the stream over a private unix socket (no GTK; installed beside `gibson`) |
 | `src/exec` | gen | `gibson-exec`, which runs a command on a paired computer from a terminal, the way `gibson-gen` runs jobs: it finds the computer through the running Gibson and connects with this computer's identity (no GTK; not on Windows) |
 | `src/llm` | share, util | the OpenAI-compatible endpoint (off until `llm-api=true`): `LlmApiServer` (plain HTTP on 127.0.0.1, one thread a request), `LlmRouter` (which computer serves a model and has room), `LlmModels`, `LlmRequest`, and `StartLlmEndpoint`, which joins it to a running `ShareService`; it is handed two functions and never sees the service |
@@ -1448,8 +1449,10 @@ nothing to install on that device.
 - Away from this network, use [Tailscale](https://tailscale.com) on this computer and the phone
   (nothing to open on the router). With `tailscale` installed, the top bar has "Show Tailscale
   QR Code…", which signs in through this computer's Tailscale address;
-  `gibson-desktop --web-qr --web-qr-host=ADDRESS` does it from a terminal. The PIN changes when
-  Gibson restarts, so a phone signed in before then has to sign in again.
+  `gibson-desktop --web-qr --web-qr-host=ADDRESS` does it from a terminal.
+- With the desktop off (headless only), the service serves the page instead: the same
+  terminals, computers and files, without the live pictures of terminal windows. The PIN and
+  the phones signed in are the same in both.
 - `gibson-desktop --web-terminals=on` (or `off`) turns them on or off from a terminal: in the running
   desktop at once, as its menu does, or else from the desktop's next start.
 - Paired computers learn the port (a `WEBPORT` control frame, like `PORTNAMES`: older Gibsons
@@ -1479,7 +1482,10 @@ nothing to install on that device.
   read files on paired computers as those SSH logins. Wrong PINs are limited (5 per address,
   20 in all, per 5 minutes), the login cookie is `HttpOnly`, `SameSite=Strict` and lasts 30 days,
   the WebSocket requires a matching `Origin`, and only `gibson-cmd-*` sessions can be attached.
-  The PIN changes at every start (tokens from before that start are gone). If a firewall blocks
+  The PIN, the QR code's key and the signed-in phones are kept in
+  `~/.local/share/gibson/web-identity/auth` (readable only by you), so they are the same whether the
+  desktop or the service serves the page, and after a restart. Turning the browser terminals off
+  discards them: on again, there is a new PIN and every phone is signed out. If a firewall blocks
   the port, open it (for firewalld: `sudo firewall-cmd --add-port=47616/tcp`).
 
 ## Configuration
