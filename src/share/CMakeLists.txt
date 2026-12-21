@@ -24,6 +24,7 @@ gibson_package(share
         GenJobs.cpp
         GenServices.cpp
         GenSlots.cpp
+        JobScope.cpp
         Generation.cpp
         GuardedPeerBook.cpp
         HostProbe.cpp

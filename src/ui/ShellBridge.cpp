@@ -174,8 +174,9 @@ namespace Gibson
                    "ExecStart=" +
                 quoted +
                 "\n"
-                "# 75: the desktop Gibson shares here now; try again until it quits.\n"
-                "Restart=on-failure\n"
+                "# Back after any end but a stop: a crash, a kill (the OOM killer's too), or\n"
+                "# 75, the desktop Gibson sharing here now (try again until it quits).\n"
+                "Restart=always\n"
                 "RestartSec=10\n"
                 "# 64 and 78: wrong arguments, or sharing=false in gibson.conf: restarting will not help.\n"
                 "RestartPreventExitStatus=64 78\n"

@@ -115,6 +115,7 @@ set(GIBSON_SHARE_TESTS
 if(NOT WIN32)
     list(APPEND GIBSON_SHARE_TESTS
         share/ChannelTest.cpp
+        share/JobScopeTest.cpp
         share/ListenerTest.cpp
         share/LinkRegistryTest.cpp
         share/TransportTest.cpp

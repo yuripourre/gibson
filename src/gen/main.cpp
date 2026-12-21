@@ -266,8 +266,9 @@ namespace
     }
 
     // --peer auto: the paired computer with room for this job, named in `line.peer`
-    // from now on. False and why when none can take it.
-    bool ChooseAutoPeer(GenCommandLine& line, std::string& error)
+    // from now on (its fingerprint added to `tried`), leaving out those already
+    // `tried`. False and why when none can take it.
+    bool ChooseAutoPeer(GenCommandLine& line, std::string& error, std::vector<std::string>& tried)
     {
         Identity identity;
         if (!LoadIdentity(identity, error))
@@ -299,10 +300,15 @@ namespace
         std::vector<GenCandidate> candidates;
         for (GenOffer& offer : AskRooms(peers, identity))
         {
-            if (offer.room)
+            if (offer.room && std::find(tried.begin(), tried.end(), offer.peer.fingerprint) == tried.end())
             {
                 candidates.push_back({std::move(offer.peer), std::move(*offer.room)});
             }
+        }
+        if (candidates.empty() && !tried.empty())
+        {
+            error = "No other paired computer online takes jobs now.";
+            return false;
         }
         if (candidates.empty())
         {
@@ -331,7 +337,26 @@ namespace
         std::string unused;
         const ApiPeer* named = FindPeer(peers, pick.peer.name, unused);
         line.peer = named != nullptr && named->fingerprint == pick.peer.fingerprint ? pick.peer.name : pick.peer.fingerprint;
+        tried.push_back(pick.peer.fingerprint);
         std::fprintf(stderr, "gibson-gen: auto: %s (%s)\n", line.peer.c_str(), GenRoomText(pick.room).c_str());
+        return true;
+    }
+
+    // --peer auto, after the computer chosen could not take the job (`why`): the next
+    // one, at most MaxAutoTries in all. False when there is none (with why on stderr).
+    bool ChooseAgain(GenCommandLine& line, const std::string& why, std::vector<std::string>& tried)
+    {
+        if (static_cast<int>(tried.size()) >= MaxAutoTries)
+        {
+            return false;
+        }
+        std::fprintf(stderr, "gibson-gen: %s could not take it (%s); trying another computer\n", line.peer.c_str(), why.c_str());
+        std::string error;
+        if (!ChooseAutoPeer(line, error, tried))
+        {
+            std::fprintf(stderr, "gibson-gen: %s\n", error.c_str());
+            return false;
+        }
         return true;
     }
 
@@ -382,7 +407,7 @@ namespace
             JoinGenNeeds(line.needs).c_str());
     }
 
-    int Start(const GenCommandLine& line)
+    int Start(GenCommandLine line, std::vector<std::string>* tried)
     {
         GenRequest request;
         request.label = line.label.empty() ? DefaultGenLabel(line.spec) : line.label;
@@ -402,18 +427,33 @@ namespace
         {
             return CannotRun(error);
         }
-        std::unique_ptr<Channel> channel = Open(line, identity, error);
-        if (!channel || !CheckOffers(*channel, line.peer, required, error))
+        GenStartOutcome started;
+        while (true)
         {
-            return CannotRun(error);
-        }
-        const GenStartOutcome started = GenJob(*channel).Start(request, line.inputs);
-        if (started.needsDropped)
-        {
-            SayNeedsDropped(line);
-        }
-        if (!started.ok)
-        {
+            // --peer auto (`tried`): a computer that could not take it in passes it on to the next.
+            std::unique_ptr<Channel> channel = Open(line, identity, error);
+            if (!channel || !CheckOffers(*channel, line.peer, required, error))
+            {
+                if (tried != nullptr && ChooseAgain(line, error, *tried))
+                {
+                    continue;
+                }
+                return CannotRun(error);
+            }
+            started = GenJob(*channel).Start(request, line.inputs);
+            if (started.needsDropped)
+            {
+                SayNeedsDropped(line);
+            }
+            if (started.ok)
+            {
+                break;
+            }
+            // Sent in full and the answer lost: it may be in line there, so it goes nowhere else.
+            if (!started.sent && tried != nullptr && ChooseAgain(line, started.error, *tried))
+            {
+                continue;
+            }
             return CannotRun(started.error);
         }
         // The id alone on stdout, for scripts; the rest for people.
@@ -601,9 +641,9 @@ namespace
     }
 
 #ifndef _WIN32
-    int Run(const GenCommandLine& line, const sigset_t& signals)
+    int Run(GenCommandLine line, std::vector<std::string>* tried, const sigset_t& signals)
 #else
-    int Run(const GenCommandLine& line)
+    int Run(GenCommandLine line, std::vector<std::string>* tried)
 #endif
     {
         // Ctrl+C asks the other computer to stop and waits for its answer; a second
@@ -686,19 +726,37 @@ namespace
         {
             return finish(CannotRun(error));
         }
-        std::unique_ptr<Channel> channel = ConnectTo(line.peer, identity, error);
-        if (!channel || !CheckOffers(*channel, line.peer, required, error))
+        std::unique_ptr<Channel> channel;
+        std::unique_ptr<GenJob> job;
+        GenOutcome outcome;
+        while (true)
         {
-            return finish(CannotRun(error));
+            // --peer auto (`tried`): a computer that could not take it in passes it on to the next.
+            channel = ConnectTo(line.peer, identity, error);
+            if (!channel || !CheckOffers(*channel, line.peer, required, error))
+            {
+                if (tried != nullptr && ChooseAgain(line, error, *tried))
+                {
+                    continue;
+                }
+                return finish(CannotRun(error));
+            }
+            job = std::make_unique<GenJob>(*channel);
+            connection = channel.get();
+            current = job.get();
+            outcome = job->Run(request, line.inputs, line.out, [](const std::string& text) {
+                std::fputs(text.c_str(), stderr);
+                std::fputc('\n', stderr);
+            });
+            // Refused (busy, or what it requires is not offered there) or lost before all of it went:
+            // nothing ran there, so the next computer may take it.
+            if (outcome.done || outcome.sent || tried == nullptr || !ChooseAgain(line, outcome.error, *tried))
+            {
+                break;
+            }
+            current = nullptr;
+            connection = nullptr;
         }
-
-        GenJob job(*channel);
-        connection = channel.get();
-        current = &job;
-        const GenOutcome outcome = job.Run(request, line.inputs, line.out, [](const std::string& text) {
-            std::fputs(text.c_str(), stderr);
-            std::fputc('\n', stderr);
-        });
         finish(0);
         if (outcome.needsDropped)
         {
@@ -734,6 +792,9 @@ int main(int argc, char** argv)
         std::fprintf(stderr, "gibson-gen: %s\n%s", error.c_str(), GenUsage().c_str());
         return GenUsageStatus;
     }
+    // --peer auto: the computers tried so far, for passing a job on that one could not take.
+    std::vector<std::string> tried;
+    std::vector<std::string>* autoTried = nullptr;
     if (line->peer == AutoPeer)
     {
         if (line->verb != GenCommandLine::Verb::Run && line->verb != GenCommandLine::Verb::Start)
@@ -741,10 +802,11 @@ int main(int argc, char** argv)
             std::fprintf(stderr, "gibson-gen: --peer auto chooses a computer for run and start; name the computer for the rest\n");
             return GenUsageStatus;
         }
-        if (!ChooseAutoPeer(*line, error))
+        if (!ChooseAutoPeer(*line, error, tried))
         {
             return CannotRun(error);
         }
+        autoTried = &tried;
     }
 #ifndef _WIN32
     // A job hears Ctrl+C on a thread of its own: blocked everywhere else from
@@ -776,12 +838,12 @@ int main(int argc, char** argv)
         return Status(*line);
     case GenCommandLine::Verb::Run:
 #ifndef _WIN32
-        return Run(*line, signals);
+        return Run(*line, autoTried, signals);
 #else
-        return Run(*line);
+        return Run(*line, autoTried);
 #endif
     case GenCommandLine::Verb::Start:
-        return Start(*line);
+        return Start(*line, autoTried);
     case GenCommandLine::Verb::Jobs:
         return Jobs(*line);
     case GenCommandLine::Verb::Attach:

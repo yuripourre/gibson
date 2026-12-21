@@ -93,6 +93,8 @@ namespace Gibson
 
     // `--peer auto`: choose the computer for a job (run, start).
     constexpr const char* AutoPeer = "auto";
+    // How many computers --peer auto tries, one after another, for a job none of them took in.
+    constexpr int MaxAutoTries = 4;
 
     // What a computer has room for now, from the "slots" of its GENSTATUS JSON (GenSlotsJson).
     struct GenRoom

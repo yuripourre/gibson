@@ -157,6 +157,65 @@ class GibsonRunTest(unittest.TestCase):
         fake.chmod(0o755)
         return dict(os.environ, GIBSON_GEN=str(fake))
 
+    def flaky_gen(self, root: Path, lost: int, reachable_after: int, state: str = "running", own_exit: int = 3) -> dict:
+        """A gibson-gen whose attach loses the connection `lost` times (exit 70) before the job ends with `own_exit`, and
+        whose jobs listing cannot reach that computer for its first `reachable_after` asks, then lists the job as `state`."""
+        fake = root / "gibson-gen"
+        fake.write_text(
+            "#!/bin/sh\n"
+            f'printf "%s\\n" "$*" >> {root / "calls"}\n'
+            'verb=$1; out=\n'
+            'while [ $# -gt 0 ]; do case "$1" in --out) out=$2;; esac; shift; done\n'
+            f'count() {{ n=$(cat {root}/$1 2>/dev/null || echo 0); n=$((n + 1)); echo $n > {root}/$1; echo $n; }}\n'
+            'case "$verb" in\n'
+            f'attach) if [ "$(count attaches)" -le {lost} ]; then echo "gibson-gen: The connection was lost." >&2; exit 70; fi; exit {own_exit};;\n'
+            f'jobs) if [ "$(count lists)" -le {reachable_after} ]; then echo "gibson-gen: x is offline." >&2; exit 70; fi\n'
+            f"""  echo '{{"attached":false,"jobs":[{{"id":"k3x9a0b2c4d1","sent":10,"ran":5,"state":"{state}"}}]}}'; exit 0;;\n"""
+            f'fetch) mkdir -p "$out"; echo made > "$out/got.txt"; exit {own_exit};;\n'
+            "esac\nexit 64\n"
+        )
+        fake.chmod(0o755)
+        return dict(os.environ, GIBSON_GEN=str(fake), GIBSON_RUN_RETRY_SECONDS="0.01")
+
+    def test_a_lost_connection_is_followed_again_until_the_job_ends(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            env = self.flaky_gen(root, lost=2, reachable_after=1)
+            done = subprocess.run([sys.executable, str(SCRIPTS / "gibson-run"), "--peer", "x", "--attach", "k3x9a0b2c4d1",
+                                   "--out", str(root / "back")], capture_output=True, text=True, env=env)
+            self.assertEqual(done.returncode, 3, done.stderr)
+            self.assertEqual((root / "back" / "got.txt").read_text(), "made\n")
+            self.assertEqual(done.stderr.count("trying again"), 2, done.stderr)
+            self.assertEqual([c.split()[0] for c in self.calls(root)], ["attach", "jobs", "attach", "jobs", "attach", "jobs", "fetch"])
+
+    def test_a_job_that_itself_exits_70_is_fetched_not_followed_again(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            env = self.flaky_gen(root, lost=0, reachable_after=0, state="done", own_exit=70)
+            done = subprocess.run([sys.executable, str(SCRIPTS / "gibson-run"), "--peer", "x", "--attach", "k3x9a0b2c4d1",
+                                   "--out", str(root / "back")], capture_output=True, text=True, env=env)
+            self.assertEqual(done.returncode, 70, done.stderr)
+            self.assertNotIn("trying again", done.stderr)
+            self.assertEqual([c.split()[0] for c in self.calls(root)], ["attach", "jobs", "jobs", "fetch"])
+
+    def test_a_computer_out_of_reach_too_long_is_given_up_on(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            env = self.flaky_gen(root, lost=100, reachable_after=100)
+            done = subprocess.run([sys.executable, str(SCRIPTS / "gibson-run"), "--peer", "x", "--attach", "k3x9a0b2c4d1",
+                                   "--reattach-for", "0.05", "--out", str(root / "back")], capture_output=True, text=True, env=env)
+            self.assertEqual(done.returncode, 70, done.stderr)
+            self.assertIn("out of reach", done.stderr)
+            self.assertIn("--attach k3x9a0b2c4d1", done.stderr)
+            self.assertNotIn("fetch", " ".join(self.calls(root)))
+            # 0: no second try.
+            (root / "calls").unlink()
+            (root / "attaches").unlink()
+            done = subprocess.run([sys.executable, str(SCRIPTS / "gibson-run"), "--peer", "x", "--attach", "k3x9a0b2c4d1",
+                                   "--reattach-for", "0", "--out", str(root / "back")], capture_output=True, text=True, env=env)
+            self.assertEqual(done.returncode, 70, done.stderr)
+            self.assertEqual([c.split()[0] for c in self.calls(root)], ["attach", "jobs"])
+
     def calls(self, root: Path) -> list[str]:
         return (root / "calls").read_text().splitlines()
 

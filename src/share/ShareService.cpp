@@ -63,7 +63,7 @@ namespace Gibson
               [this](const GenJobRef& job, const std::string& worker) { OnGenWorker(job, worker); },
               [this](std::vector<GenQueuedJob> line) { OnGenQueue(std::move(line)); }, std::make_shared<GenBoard>(), &m_exec.enabled,
               m_settings.genCapabilities, m_settings.genServiceTimes, [this] { m_pool.Post([this] { LocalGenChanged(true); }); },
-              LocalLlmPort(m_settings)}
+              LocalLlmPort(m_settings), MakeJobScope(m_settings.commandScopes, m_settings.genMemoryMax)}
         , m_jobs{m_gen, m_settings.genJobsFolder}
         , m_client{m_identity, m_channels, [this](const std::string& fingerprint) { return m_book.UserOf(fingerprint); }}
         , m_book{m_settings.peersFile}

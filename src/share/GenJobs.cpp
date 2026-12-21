@@ -26,6 +26,7 @@
 #include <algorithm>
 #include <cerrno>
 #include <climits>
+#include <cstdio>
 #include <cstdlib>
 #include <iostream>
 
@@ -55,6 +56,8 @@ namespace Gibson
         constexpr const char* StatusFile = "status";
         constexpr const char* CancelledFile = "cancelled";
         constexpr const char* TimedOutFile = "timed-out";
+        // What the supervisor measured when the worker was killed for memory (JobScope.h).
+        constexpr const char* OomFile = "oom";
         // Beside the job folders (not a job id, so Scan passes it by).
         constexpr const char* ServicesFile = "services.jsonl";
         // How long one try of a service's port may take.
@@ -223,6 +226,10 @@ namespace Gibson
             trace.cancelReason = reason.value_or("");
             trace.timedOut = Exists(folder + "/" + TimedOutFile);
             trace.status = ReadNumber(folder + "/" + StatusFile);
+            if (const std::optional<std::string> oom = ReadSmall(folder + "/" + OomFile))
+            {
+                trace.oom = ParseJobOomReport(*oom);
+            }
             return trace;
         }
 
@@ -234,6 +241,16 @@ namespace Gibson
             }
             g_chmod(path.c_str(), FileMode);
             return true;
+        }
+
+        // Adds one line to the end of `path` (the job's log).
+        void AppendLine(const std::string& path, const std::string& line)
+        {
+            if (FILE* file = g_fopen(path.c_str(), "ab"))
+            {
+                std::fputs((line + "\n").c_str(), file);
+                std::fclose(file);
+            }
         }
 
         // Starts `args` in `cwd` as a grandchild that init (or the user's
@@ -655,7 +672,8 @@ namespace Gibson
             environment.push_back(std::move(variable));
         }
         const std::string script = GenWorkerScript(m_settings.command, "run", folder, environment);
-        const pid_t pid = SpawnDetached(GenSupervisorArgv(m_settings.timeoutSeconds, Shell(), script), folder);
+        // In a scope of its own: a job that runs away with the memory is killed alone (JobScope.h).
+        const pid_t pid = SpawnDetached(ScopedArgv(GenSupervisorArgv(m_settings.timeoutSeconds, Shell(), script), JobScopeUnit(id), m_settings.scope), folder);
         {
             std::lock_guard lock(m_mutex);
             const auto found = m_jobs.find(id);
@@ -819,7 +837,13 @@ namespace Gibson
         {
             close(fd);
         }
-        Finish(id, DecideGenJobEnd(TraceOf(folder), m_settings.timeoutSeconds, true));
+        const GenJobTrace trace = TraceOf(folder);
+        if (trace.oom)
+        {
+            // Said in its log too, so whoever attaches or fetches it reads why it stopped.
+            AppendLine(logPath, "gibson: " + DescribeJobOom(*trace.oom));
+        }
+        Finish(id, DecideGenJobEnd(trace, m_settings.timeoutSeconds, true));
     }
 
     void GenJobs::Finish(const std::string& id, const GenJobEnd& end)

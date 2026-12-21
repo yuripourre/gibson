@@ -84,6 +84,9 @@ namespace Gibson
         bool generate{};
         std::string genCommand;
         int genTimeoutSeconds{DefaultGenTimeoutSeconds};
+        // The memory cap of each job, as gen-memory-max says it (JobScope.h: JobMemoryMax; empty: auto).
+        // Jobs run in scopes of their own when commandScopes is on and the user manager makes them.
+        std::string genMemoryMax;
         std::string genFolder;
         // What may run at once (gen-jobs, [gen-resources]; GenSlots.h).
         GenLimits genLimits;

@@ -126,6 +126,7 @@ namespace Gibson
         m_settings.generate = m_config.generate;
         m_settings.genCommand = m_config.genCommand;
         m_settings.genTimeoutSeconds = m_config.genTimeout;
+        m_settings.genMemoryMax = m_config.genMemoryMax;
         m_settings.genLimits.jobs = m_config.genJobs;
         m_settings.genLimits.resources = m_config.genResources;
         m_settings.genLimits.capabilities = m_config.genCapabilities;

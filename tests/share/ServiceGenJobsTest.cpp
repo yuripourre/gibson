@@ -14,6 +14,8 @@ namespace Gibson
         pair.a.home.MakeFile("key.png", std::string("PNG\0data\n", 9));
         const JobResult result = RunJob(pair, "{\"id\":\"fire-wall-clip\"}", {pair.a.home / "key.png"});
         ASSERT_TRUE(result.outcome.done) << result.outcome.error;
+        // All of it went: a failure from here would not be passed on to another computer.
+        EXPECT_TRUE(result.outcome.sent);
         EXPECT_EQ(result.outcome.exitCode, 0);
         EXPECT_EQ(result.outcome.files, (std::vector<std::string>{"copy.png", "result.json"}));
         EXPECT_EQ(Contents(pair.a.home / "out/copy.png"), std::string("PNG\0data\n", 9));
@@ -410,6 +412,8 @@ namespace Gibson
         const JobResult attached = RunJob(pair, "{}");
         EXPECT_FALSE(attached.outcome.done);
         EXPECT_EQ(attached.outcome.error, "Busy with another job.");
+        // Turned away before anything went: another computer may take it (gibson-gen --peer auto).
+        EXPECT_FALSE(attached.outcome.sent);
 
         // A waiting job leaves the line; it never runs.
         std::string error;
@@ -1063,6 +1067,8 @@ namespace Gibson
         const GenStartOutcome train = StartJob(pair.a, pair.b, "train", "{}", {}, {"gpu"});
         const GenStartOutcome plain = StartJob(pair.a, pair.b, "plain", "{}", {}, {"cpu"});
         ASSERT_TRUE(train.ok && plain.ok);
+        // Taken in: in line there now, so never sent anywhere else.
+        EXPECT_TRUE(train.sent && plain.sent);
         ASSERT_TRUE(WaitForState(pair.a, pair.b, plain.id, "done"));
         EXPECT_EQ(StateIn(ListJobs(pair.a, pair.b).json, train.id), "queued");
         GenOutcome attached;
@@ -1072,6 +1078,7 @@ namespace Gibson
         }));
         EXPECT_FALSE(attached.done);
         EXPECT_EQ(attached.error, "Busy with another job.");
+        EXPECT_FALSE(attached.sent);
 
         // The server stops: after the grace the service is gone, and the GPU job runs.
         server.Close();

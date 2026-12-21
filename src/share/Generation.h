@@ -91,6 +91,7 @@
 #include "Channel.h"
 #include "GenServices.h"
 #include "GenSlots.h"
+#include "JobScope.h"
 #include "Peer.h"
 #include "Wire.h"
 
@@ -257,6 +258,9 @@ namespace Gibson
         std::vector<std::string> files;
         // The request named needs and that computer's Gibson is older: it went without them.
         bool needsDropped{};
+        // It was taken in and all its inputs went: from here the worker may run, so a
+        // failure is no longer one another computer could take over (gibson-gen --peer auto).
+        bool sent{};
     };
 
     // Where a detached job stands.
@@ -387,6 +391,8 @@ namespace Gibson
         bool timedOut{};
         // The worker's exit code from `status`.
         std::optional<int> status;
+        // The `oom` report: the worker (or part of it) was killed for memory.
+        std::optional<JobOomReport> oom;
     };
     struct GenJobEnd
     {
@@ -425,6 +431,8 @@ namespace Gibson
         std::string error;
         // The request named needs and that computer's Gibson is older: it went without them.
         bool needsDropped{};
+        // All its inputs went: it may be in line there even if the answer was lost.
+        bool sent{};
     };
 
     // The asking end of one job on a connected channel. Run() (or Start,
@@ -698,6 +706,8 @@ namespace Gibson
         // The local port llm-serve relays requests to (llm-backend on this computer), so a
         // service on it is shown as that backend; 0: llm-serve is off or its backend is elsewhere.
         int llmPort{};
+        // Where each job runs: a user scope of its own with a memory cap (JobScope.h).
+        GenJobScope scope{};
     };
 
     // The environment every gen-command gets from Gibson besides the slots: GIBSON_REMOTE_COMMANDS=1 or 0.

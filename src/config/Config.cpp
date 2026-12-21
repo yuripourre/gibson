@@ -629,6 +629,10 @@ namespace Gibson
             config.genTimeout = genTimeout;
         }
         g_clear_error(&error);
+        if (g_autofree char* genMemoryMax = g_key_file_get_string(file, "gibson", "gen-memory-max", nullptr))
+        {
+            config.genMemoryMax = g_strstrip(genMemoryMax);
+        }
         const int genJobs = g_key_file_get_integer(file, "gibson", "gen-jobs", &error);
         if (!error && genJobs > 0)
         {

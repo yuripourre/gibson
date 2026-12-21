@@ -692,6 +692,7 @@ namespace Gibson
         {
             return outcome;
         }
+        outcome.sent = true;
         Receive(outFolder, log, outcome);
         return outcome;
     }
@@ -717,6 +718,8 @@ namespace Gibson
         {
             return outcome;
         }
+        // From here it may be in line there, unless that computer says it refused it.
+        outcome.sent = true;
         Fields last;
         if (!m_channel.ReadFrame(last))
         {
@@ -732,6 +735,7 @@ namespace Gibson
         }
         const std::optional<GenFrame> failed = ParseGenFrame(last);
         outcome.error = failed && failed->kind == GenFrame::Kind::Fail ? failed->text : NotUnderstood;
+        outcome.sent = !(failed && failed->kind == GenFrame::Kind::Fail);
         return outcome;
     }
 
@@ -2139,6 +2143,12 @@ namespace Gibson
             end.phase = GenJobPhase::Failed;
             end.outcome = "Stopped after " + std::to_string(timeoutSeconds) + " seconds (gen-timeout).";
         }
+        else if (trace.oom)
+        {
+            // Its exit code still goes back (a worker may have left a result), with why it stopped.
+            end.phase = trace.status ? GenJobPhase::Done : GenJobPhase::Failed;
+            end.outcome = (trace.status ? "exit " + std::to_string(end.exitCode) + ": " : std::string()) + DescribeJobOom(*trace.oom);
+        }
         else if (trace.status)
         {
             end.phase = GenJobPhase::Done;
@@ -2198,8 +2208,10 @@ namespace Gibson
         // shell alive through the TERM a cancel or the watchdog sends the whole
         // group, so it can still write the worker's exit code; sh runs a trap
         // only once the foreground worker has ended. The watchdog's sleep is
-        // killed with it, so nothing is left behind once the job is over.
-        return "echo $$ > pid\n"
+        // killed with it, so nothing is left behind once the job is over. The
+        // cgroup's out-of-memory kills, counted before and after the worker, go
+        // in `oom` when it grew (JobScope.h).
+        return "echo $$ > pid\n" + JobOomBefore() + "oomto=oom\n" +
                "trap 'stopping=1' TERM INT HUP\n"
                "(\n"
                "  trap 'kill \"$s\" 2>/dev/null; exit 0' TERM\n"
@@ -2214,8 +2226,8 @@ namespace Gibson
                "watchdog=$!\n"
                "\"$2\" -lic \"$3\" 3>>log 4>>log\n"
                "code=$?\n"
-               "kill \"$watchdog\" 2>/dev/null\n"
-               "echo \"$code\" > status.partial && mv -f status.partial status\n";
+               "kill \"$watchdog\" 2>/dev/null\n" +
+               JobOomAfter() + "echo \"$code\" > status.partial && mv -f status.partial status\n";
     }
 
     std::vector<std::string> GenSupervisorArgv(int timeoutSeconds, const std::string& shell, const std::string& workerScript)

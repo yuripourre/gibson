@@ -831,7 +831,10 @@ namespace Gibson
             environment.push_back(std::move(variable));
         }
         const std::string script = GenWorkerScript(settings.command, "run", job.Path(), environment);
-        if (!worker.Start(GenWorkerArgv(Shell(), script), job.Path(), false))
+        // In a scope of its own, and measured: a job that runs away with the memory
+        // is killed alone, and says so (JobScope.h).
+        const std::vector<std::string> argv = ScopedArgv(OomWatchedArgv(GenWorkerArgv(Shell(), script)), JobScopeUnit(*key), settings.scope);
+        if (!worker.Start(argv, job.Path(), false))
         {
             Fail(channel, CannotStart);
             ended(CannotStart);
@@ -850,8 +853,15 @@ namespace Gibson
         std::atomic<bool> stop{false};
         std::thread listener([&] { Listen(channel, cancel, gone, stop); });
         LineSplitter lines;
+        std::optional<JobOomReport> oom;
         auto forward = [&](std::string line) {
-            if (const std::optional<std::string> named = ParseGenWorkerLine(line))
+            if (const std::optional<JobOomReport> killed = ParseJobOomLine(line))
+            {
+                // The watch shell's report: the caller reads it in words.
+                oom = killed;
+                line = "gibson: " + DescribeJobOom(*killed);
+            }
+            else if (const std::optional<std::string> named = ParseGenWorkerLine(line))
             {
                 // Which worker has it: for the figures, not the caller's log.
                 state->Line(line);
@@ -942,7 +952,7 @@ namespace Gibson
                     done.kind = GenFrame::Kind::Done;
                     done.exitCode = status;
                     channel.WriteFrame(EncodeGenFrame(done));
-                    outcome = "exit " + std::to_string(status);
+                    outcome = "exit " + std::to_string(status) + (oom ? ": " + DescribeJobOom(*oom) : std::string());
                 }
                 else if (cancel && !gone)
                 {

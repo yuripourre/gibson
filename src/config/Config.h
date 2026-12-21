@@ -48,6 +48,8 @@ namespace Gibson
     //   gen-command=tm worker      the worker those jobs run: `<gen-command> caps`, `<gen-command> run <job>`
     //   gen-timeout=3600           seconds before a job is stopped
     //   gen-jobs=1                 jobs at once, attached and detached together
+    //   gen-memory-max=auto        the most memory one job may use before it alone is killed: auto
+    //                              (all but max(4 GB, 10%)), off, 96G, 512M or 80%
     //   llm-api=false              serve an OpenAI-compatible endpoint on 127.0.0.1 that sends each
     //                              request to a paired computer serving the model
     //   llm-api-port=47617         the port of that endpoint
@@ -123,6 +125,8 @@ namespace Gibson
         // How many jobs run at once (at least 1), and the slots of each
         // resource they may need ([gen-resources]; names folded to lower case).
         int genJobs{1};
+        // The memory cap of each job (`gen-memory-max`, JobScope.h: JobMemoryMax); empty: auto.
+        std::string genMemoryMax;
         std::map<std::string, int> genResources;
         // What jobs may require here ([gen-capabilities]; names folded to lower
         // case), each with what it is: "ComfyUI 0.44, Qwen-Image 2.1 int8".

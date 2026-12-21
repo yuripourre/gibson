@@ -6,8 +6,9 @@ Description=Gibson without a screen: found and paired by the other Gibsons, runs
 [Service]
 Type=exec
 ExecStart=@BIN_DIR@/gibson-headless
-# 75: the desktop Gibson shares here now; try again until it quits.
-Restart=on-failure
+# Back after any end but a stop: a crash, a kill (the OOM killer's too), or
+# 75, the desktop Gibson sharing here now (try again until it quits).
+Restart=always
 RestartSec=10
 # 64 and 78: wrong arguments, or sharing=false in gibson.conf: restarting will not help.
 RestartPreventExitStatus=64 78

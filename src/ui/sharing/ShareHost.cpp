@@ -36,6 +36,7 @@ namespace Gibson
         settings.generate = m_app.config.generate;
         settings.genCommand = m_app.config.genCommand;
         settings.genTimeoutSeconds = m_app.config.genTimeout;
+        settings.genMemoryMax = m_app.config.genMemoryMax;
         settings.genLimits.jobs = m_app.config.genJobs;
         settings.genLimits.resources = m_app.config.genResources;
         settings.genLimits.capabilities = m_app.config.genCapabilities;
