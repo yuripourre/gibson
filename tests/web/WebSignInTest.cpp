@@ -4,7 +4,16 @@
 
 namespace Gibson
 {
-    TEST(WebSignIn, WhatTheDesktopWritesIsReadBack)
+    TEST(WebSignIn, PutsAnotherHostInTheLink)
+{
+    EXPECT_EQ(Gibson::WithWebHost("https://192.168.50.250:47616/#k3y", "100.64.0.1"), "https://100.64.0.1:47616/#k3y");
+    EXPECT_EQ(Gibson::WithWebHost("https://[fd00::2]:47616/#k3y", "100.64.0.1"), "https://100.64.0.1:47616/#k3y");
+    EXPECT_EQ(Gibson::WithWebHost("https://192.168.50.250:47616/#k3y", "fd7a::1"), "https://[fd7a::1]:47616/#k3y");
+    EXPECT_FALSE(Gibson::WithWebHost("http://192.168.50.250:47616/#k3y", "100.64.0.1"));
+    EXPECT_FALSE(Gibson::WithWebHost("https://192.168.50.250:47616/#k3y", ""));
+}
+
+TEST(WebSignIn, WhatTheDesktopWritesIsReadBack)
     {
         const WebSignIn signIn{"https://192.168.50.250:47616 (also https://10.0.0.4:47616)", "1160-1917", "3B:29:E1", "https://192.168.50.250:47616/#k3y"};
         const std::string text = WebSignInText(signIn);

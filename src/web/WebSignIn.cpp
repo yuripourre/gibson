@@ -61,6 +61,34 @@ namespace Gibson
         return path;
     }
 
+    std::optional<std::string> WithWebHost(std::string_view link, std::string_view host)
+    {
+        constexpr std::string_view Scheme = "https://";
+        if (!StartsWith(link, Scheme) || host.empty())
+        {
+            return std::nullopt;
+        }
+        const std::string_view rest = link.substr(Scheme.size());
+        const size_t pathStart = std::min(rest.find_first_of("/#"), rest.size());
+        const std::string_view authority = rest.substr(0, pathStart);
+        // The port's colon: after the bracket of an IPv6 address, or the only one.
+        const size_t bracket = authority.rfind(']');
+        const size_t colon = authority.find(':', bracket == std::string_view::npos ? 0 : bracket);
+        if (authority.empty())
+        {
+            return std::nullopt;
+        }
+        std::string out(Scheme);
+        const bool six = host.find(':') != std::string_view::npos;
+        out += six ? "[" + std::string(host) + "]" : std::string(host);
+        if (colon != std::string_view::npos)
+        {
+            out += authority.substr(colon);
+        }
+        out += rest.substr(pathStart);
+        return out;
+    }
+
     std::vector<std::string> QrTextLines(const QrMatrix& qr)
     {
         std::vector<std::string> lines;

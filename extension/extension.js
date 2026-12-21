@@ -208,6 +208,10 @@ export default class GibsonExtension extends Extension {
                 this._qrItem = new PopupMenu.PopupMenuItem('Show Browser Terminals QR Code…');
                 this._qrItem.connect('activate', () => this._showWebQr());
                 menu.addMenuItem(this._qrItem);
+                // The same through Tailscale, for a phone away from this network.
+                this._tailscaleQrItem = new PopupMenu.PopupMenuItem('Show Tailscale QR Code…');
+                this._tailscaleQrItem.connect('activate', () => this._showTailscaleQr());
+                menu.addMenuItem(this._tailscaleQrItem);
             }
         }
         menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
@@ -240,7 +244,7 @@ export default class GibsonExtension extends Extension {
         this._indicator?.destroy();
         this._qrDialog?.close();
         this._qrDialog = null;
-        this._indicator = this._icon = this._desktopSwitch = this._stateItem = this._qrItem = null;
+        this._indicator = this._icon = this._desktopSwitch = this._stateItem = this._qrItem = this._tailscaleQrItem = null;
         this._switches = null;
     }
 
@@ -263,17 +267,34 @@ export default class GibsonExtension extends Extension {
         this._stateItem.visible = this._headlessOnly;
         for (const [setting, item] of this._switches) {
             item.setToggleState(Boolean(valueOf(file, setting)));
-            if (setting.key === 'web-terminals' && this._qrItem)
+            if (setting.key === 'web-terminals' && this._qrItem) {
                 this._qrItem.visible = Boolean(valueOf(file, setting)) && !this._headlessOnly;
+                this._tailscaleQrItem.visible = this._qrItem.visible && GLib.find_program_in_path('tailscale') !== null;
+            }
         }
     }
 
     // ----- Browser terminals' QR code -----
 
-    _showWebQr() {
+    _showTailscaleQr() {
+        this._capture(['tailscale', 'ip', '-4'], (ok, text) => {
+            const address = ok ? text.trim().split('\n')[0] : '';
+            if (!address) {
+                this._notify('Gibson', 'Tailscale is not connected: run “sudo tailscale up” in a terminal.', []);
+                return;
+            }
+            this._showWebQr(address);
+        });
+    }
+
+    // `host` is the address the code holds, or null for this network's.
+    _showWebQr(host = null) {
         const folder = GLib.build_filenamev([GLib.get_user_runtime_dir(), 'gibson']);
         const png = GLib.build_filenamev([folder, 'web-qr.png']);
-        this._capture([this._binary(), `--web-qr=${png}`], (ok, _text, errorText) => {
+        const argv = [this._binary(), `--web-qr=${png}`];
+        if (host)
+            argv.push(`--web-qr-host=${host}`);
+        this._capture(argv, (ok, _text, errorText) => {
             if (!ok) {
                 this._notify('Gibson', errorText.trim() || 'The browser terminals have no QR code now.', []);
                 return;
@@ -287,16 +308,23 @@ export default class GibsonExtension extends Extension {
                 pin = (lines.find(line => line.startsWith('PIN ')) ?? '').slice(4);
             } catch {
             }
-            this._openQrDialog(png, where, pin);
+            let scan = 'Scan with a phone on the same network.';
+            if (host) {
+                scan = 'Scan with a phone that has Tailscale on.';
+                // The same port at Tailscale's address.
+                const port = /:(\d+)\s*$/.exec(where.split(' ')[0])?.[1];
+                where = port ? `https://${host}:${port}` : '';
+            }
+            this._openQrDialog(png, scan, where, pin);
         });
     }
 
-    _openQrDialog(png, where, pin) {
+    _openQrDialog(png, scan, where, pin) {
         this._qrDialog?.close();
         const dialog = new ModalDialog.ModalDialog({destroyOnClose: true});
         const box = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL, x_align: Clutter.ActorAlign.CENTER, style: 'spacing: 12px; padding: 12px;'});
         box.add_child(new St.Label({text: 'Terminals in the browser', style_class: 'modal-dialog-title', x_align: Clutter.ActorAlign.CENTER}));
-        box.add_child(new St.Label({text: 'Scan with a phone on the same network.', x_align: Clutter.ActorAlign.CENTER}));
+        box.add_child(new St.Label({text: scan, x_align: Clutter.ActorAlign.CENTER}));
         box.add_child(new St.Icon({gicon: Gio.FileIcon.new(Gio.File.new_for_path(png)), icon_size: QR_PIXELS, x_align: Clutter.ActorAlign.CENTER}));
         if (where) {
             const words = new St.Label({text: `Or open ${where}\nand enter the PIN ${pin}`, x_align: Clutter.ActorAlign.CENTER});

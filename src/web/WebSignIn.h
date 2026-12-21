@@ -36,6 +36,10 @@ namespace Gibson
     std::optional<WebSignIn> ParseWebSignIn(std::string_view text);
     std::string WebSignInPath();
 
+    // `link` (https://host:port...) with `host` (an IPv4 or IPv6 address) in place of its own:
+    // the same page and key over another network, such as Tailscale. Nullopt for a link with no host.
+    std::optional<std::string> WithWebHost(std::string_view link, std::string_view host);
+
     // The code as lines of text for a terminal with light text on a dark background: two rows a
     // line (half blocks), the light modules drawn, with the quiet zone of 4 around it.
     std::vector<std::string> QrTextLines(const QrMatrix& qr);

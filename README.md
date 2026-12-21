@@ -1445,6 +1445,11 @@ nothing to install on that device.
   does the top bar's. Without any window, `gibson-desktop --web-qr` draws the code in the terminal (with
   the address and PIN), and `gibson-desktop --web-qr=FILE.png` writes it as a picture. The sign-in link
   it holds is kept in `web-terminals.txt` too, while they are on.
+- Away from this network, use [Tailscale](https://tailscale.com) on this computer and the phone
+  (nothing to open on the router). With `tailscale` installed, the top bar has "Show Tailscale
+  QR Code…", which signs in through this computer's Tailscale address;
+  `gibson-desktop --web-qr --web-qr-host=ADDRESS` does it from a terminal. The PIN changes when
+  Gibson restarts, so a phone signed in before then has to sign in again.
 - `gibson-desktop --web-terminals=on` (or `off`) turns them on or off from a terminal: in the running
   desktop at once, as its menu does, or else from the desktop's next start.
 - Paired computers learn the port (a `WEBPORT` control frame, like `PORTNAMES`: older Gibsons

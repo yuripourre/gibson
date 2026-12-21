@@ -8,6 +8,7 @@
 //   gibson-desktop --headless-only  remember headless-only and start gibson (the extension's top-bar
 //                          switch; it closes the desktop itself)
 //   gibson-desktop --web-qr[=FILE.png]          the browser terminals' sign-in QR code, in the terminal or as a picture
+//   gibson-desktop --web-qr[=FILE.png] --web-qr-host=ADDRESS   the code with that address (Tailscale's)
 //   gibson-desktop --web-terminals=on|off       turn the browser terminals on or off (WebCli.h)
 
 #include "App.h"
@@ -207,7 +208,15 @@ int main(int argc, char** argv)
         }
         if (std::strcmp(argv[i], "--web-qr") == 0 || std::strncmp(argv[i], "--web-qr=", 9) == 0)
         {
-            return Gibson::WebQrCommand(argv[i][8] == '=' ? argv[i] + 9 : "");
+            std::string host;
+            for (int j = 1; j < argc; ++j)
+            {
+                if (std::strncmp(argv[j], "--web-qr-host=", 14) == 0)
+                {
+                    host = argv[j] + 14;
+                }
+            }
+            return Gibson::WebQrCommand(argv[i][8] == '=' ? argv[i] + 9 : "", host);
         }
         if (std::strncmp(argv[i], "--web-terminals=", 16) == 0)
         {

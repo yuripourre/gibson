@@ -3,6 +3,7 @@
 #include "Config.h"
 
 #ifndef _WIN32
+#include "WebServer.h"
 #include "WebSignIn.h"
 #endif
 
@@ -77,10 +78,11 @@ namespace Gibson
 #endif
     }
 
-    int WebQrCommand(const std::string& png)
+    int WebQrCommand(const std::string& png, const std::string& host)
     {
 #ifdef _WIN32
         (void)png;
+        (void)host;
         std::cerr << "The browser terminals are not on Windows." << std::endl;
         return 1;
 #else
@@ -90,11 +92,23 @@ namespace Gibson
             std::cerr << "The browser terminals are off here (gibson-desktop --web-terminals=on turns them on)." << std::endl;
             return 1;
         }
-        const std::optional<WebSignIn> signIn = ParseWebSignIn(text);
+        std::optional<WebSignIn> signIn = ParseWebSignIn(text);
         if (!signIn)
         {
             std::cerr << "The browser terminals' file has no sign-in link: restart Gibson's desktop so a newer one writes it." << std::endl;
             return 1;
+        }
+        if (!host.empty())
+        {
+            // The server answers only local and VPN addresses (OnLocalNetwork), so a code for any other would not work.
+            const std::optional<std::string> link = OnLocalNetwork(host) ? WithWebHost(signIn->link, host) : std::nullopt;
+            if (!link)
+            {
+                std::cerr << host << " is not a local or Tailscale address of this computer." << std::endl;
+                return 1;
+            }
+            signIn->link = *link;
+            signIn->where = link->substr(0, link->find("/#"));
         }
         const QrMatrix qr = MakeQr(signIn->link);
         if (qr.size == 0)
@@ -112,7 +126,7 @@ namespace Gibson
             }
             return 0;
         }
-        std::cout << "Scan with a phone on the same network, or open " << signIn->where << " and enter the PIN " << signIn->pin << ".\n\n";
+        std::cout << (host.empty() ? "Scan with a phone on the same network, or open " : "Scan with a phone that reaches this address, or open ") << signIn->where << " and enter the PIN " << signIn->pin << ".\n\n";
         for (const std::string& line : QrTextLines(qr))
         {
             std::cout << line << "\n";
