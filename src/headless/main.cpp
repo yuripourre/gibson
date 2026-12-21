@@ -4,6 +4,7 @@
 #include "ExePath.h"
 #include "Headless.h"
 #include "HeadlessCli.h"
+#include "JobList.h"
 
 #include <iostream>
 #include <string>
@@ -36,7 +37,20 @@ int main(int argc, char** argv)
         std::cerr << "gibson-headless: " << error << std::endl;
         return HeadlessUnavailable;
     }
-    for (const std::string& line : answer.lines)
+    std::vector<std::string> lines = answer.lines;
+    if (command.request.verb == ControlVerb::Jobs && !command.tsv)
+    {
+        std::vector<JobRow> rows;
+        for (const std::string& line : answer.lines)
+        {
+            if (const std::optional<JobRow> row = ParseJobLine(line))
+            {
+                rows.push_back(*row);
+            }
+        }
+        lines = DescribeJobs(rows);
+    }
+    for (const std::string& line : lines)
     {
         std::cout << line << "\n";
     }

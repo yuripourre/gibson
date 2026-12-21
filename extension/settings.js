@@ -117,9 +117,11 @@ export function valueOf(file, setting) {
     }
 }
 
+// GJS has no GKeyFile.has_key: reading the raw value says it.
 export function isSet(file, setting) {
     try {
-        return file.has_key(GROUP, setting.key);
+        file.get_value(GROUP, setting.key);
+        return true;
     } catch {
         return false;
     }
@@ -141,6 +143,66 @@ export function writeSetting(setting, value) {
         return true;
     } catch (e) {
         console.error(`Gibson: cannot write ${setting.key} to gibson.conf: ${e.message}`);
+        return false;
+    }
+}
+
+// [gen-resources]: how many jobs of each kind run at once (GenSlots.h holds the same bounds).
+export const RESOURCES = 'gen-resources';
+export const MAX_RESOURCES = 16;
+export const MAX_SLOTS = 64;
+const MAX_RESOURCE_NAME = 32;
+
+// What the kinds most often are, said in the window; any other name is the user's own.
+export const RESOURCE_NOTES = {
+    cpu: 'Jobs that name no kind, and CPU-heavy ones',
+    gpu: 'Jobs that need the GPU (--needs gpu)',
+};
+
+export function validResource(name) {
+    return name.length > 0 && name.length <= MAX_RESOURCE_NAME && /^[a-z0-9][a-z0-9._-]*$/.test(name);
+}
+
+// The kinds listed, in the file's order, with their slots.
+export function resourceSlots(file = readConf()) {
+    let keys = [];
+    try {
+        [keys] = file.get_keys(RESOURCES);
+    } catch {
+        return [];
+    }
+    const listed = [];
+    for (const key of keys) {
+        try {
+            const slots = file.get_integer(RESOURCES, key);
+            if (validResource(key) && slots >= 0)
+                listed.push([key, Math.min(slots, MAX_SLOTS)]);
+        } catch {
+        }
+    }
+    return listed.slice(0, MAX_RESOURCES);
+}
+
+// Sets a kind's slots, or with null takes it out (then only gen-jobs bounds it); true when saved.
+export function writeResource(name, slots) {
+    if (!validResource(name))
+        return false;
+    try {
+        GLib.mkdir_with_parents(GLib.build_filenamev([GLib.get_user_config_dir(), 'gibson']), 0o755);
+        const file = readConf();
+        if (slots === null) {
+            try {
+                file.remove_key(RESOURCES, name);
+            } catch {
+                // Not there: nothing to take out.
+            }
+        } else {
+            file.set_integer(RESOURCES, name, Math.max(0, Math.min(MAX_SLOTS, Math.round(Number(slots)))));
+        }
+        file.save_to_file(confPath());
+        return true;
+    } catch (e) {
+        console.error(`Gibson: cannot write [${RESOURCES}] ${name} to gibson.conf: ${e.message}`);
         return false;
     }
 }

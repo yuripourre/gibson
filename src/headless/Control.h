@@ -6,6 +6,7 @@
 //
 //   STATUS            who this computer is, what it allows, and who it is paired with
 //   PAIR <computer>   logs in to a computer heard on the network with ssh, and keeps it when that works
+//   JOBS              the jobs running here and on the paired computers online, and those waiting (JobList.h)
 //
 // The answer is "OK" or "ERR <why>" on its first line, then lines of text for
 // a person, then an empty line.
@@ -21,6 +22,7 @@ namespace Gibson
     {
         Status,
         Pair,
+        Jobs,
     };
 
     struct ControlRequest

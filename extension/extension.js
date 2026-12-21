@@ -27,6 +27,7 @@ import St from 'gi://St';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as MessageTray from 'resource:///org/gnome/shell/ui/messageTray.js';
+import * as ModalDialog from 'resource:///org/gnome/shell/ui/modalDialog.js';
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import {WorkspaceBackground} from 'resource:///org/gnome/shell/ui/workspace.js';
@@ -38,6 +39,12 @@ const APP_ID = 'io.github.yuripourre.Gibson';
 const OBJECT_PATH = '/io/github/yuripourre/Gibson';
 const MIN_RESTART_DELAY = 1;
 const MAX_RESTART_DELAY = 30;
+// The service's program (its `jobs --tsv`) and its unit.
+const SERVICE_BINARY = 'gibson-headless';
+const SERVICE_UNIT = 'gibson-headless.service';
+// How many jobs the top bar lists; the rest are counted.
+const MAX_JOBS_SHOWN = 12;
+const QR_PIXELS = 300;
 // A run this long counts as healthy and resets the restart backoff.
 const HEALTHY_RUN_SECONDS = 60;
 // Exported on the shell's own bus connection, so Gibson reaches it at
@@ -184,8 +191,15 @@ export default class GibsonExtension extends Extension {
         this._desktopSwitch = new PopupMenu.PopupSwitchMenuItem('Gibson Desktop', !this._headlessOnly);
         this._desktopSwitch.connect('toggled', (_item, on) => this._toggleDesktop(on));
         menu.addMenuItem(this._desktopSwitch);
-        this._stateItem = new PopupMenu.PopupMenuItem('', {reactive: false});
+        // Said only while the desktop is off.
+        this._stateItem = new PopupMenu.PopupMenuItem('Headless: Gibson goes on without the desktop', {reactive: false});
         menu.addMenuItem(this._stateItem);
+        menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+
+        // The jobs running here and on the paired computers, asked of the service each time the menu opens.
+        this._jobsItem = new PopupMenu.PopupSubMenuMenuItem('Running Jobs', true);
+        this._jobsItem.icon.icon_name = 'system-run-symbolic';
+        menu.addMenuItem(this._jobsItem);
         menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
 
         // The floor menu's toggles.
@@ -195,14 +209,22 @@ export default class GibsonExtension extends Extension {
             item.connect('toggled', (_item, on) => this._toggleSetting(setting, on));
             menu.addMenuItem(item);
             this._switches.set(setting, item);
+            if (setting.key === 'web-terminals') {
+                // Their sign-in QR code, with no window of the desktop's (gibson --web-qr).
+                this._qrItem = new PopupMenu.PopupMenuItem('Show Browser Terminals QR Code…');
+                this._qrItem.connect('activate', () => this._showWebQr());
+                menu.addMenuItem(this._qrItem);
+            }
         }
         menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
         menu.addAction('Advanced Settings…', () => this.openPreferences());
 
         // What the desktop or Advanced Settings change shows here too.
         menu.connect('open-state-changed', (_menu, open) => {
-            if (open)
+            if (open) {
                 this._updateIndicator();
+                this._updateJobs();
+            }
         });
         try {
             this._confMonitor = Gio.File.new_for_path(confPath()).monitor_file(Gio.FileMonitorFlags.NONE, null);
@@ -224,7 +246,9 @@ export default class GibsonExtension extends Extension {
         }
         this._confMonitor = null;
         this._indicator?.destroy();
-        this._indicator = this._icon = this._desktopSwitch = this._stateItem = null;
+        this._qrDialog?.close();
+        this._qrDialog = null;
+        this._indicator = this._icon = this._desktopSwitch = this._stateItem = this._jobsItem = this._qrItem = null;
         this._switches = null;
     }
 
@@ -244,11 +268,115 @@ export default class GibsonExtension extends Extension {
         const file = readConf();
         this._icon.icon_name = this._headlessOnly ? 'network-server-symbolic' : 'user-desktop-symbolic';
         this._desktopSwitch.setToggleState(!this._headlessOnly);
-        this._stateItem.label.text = this._headlessOnly
-            ? 'Headless: sharing goes on without the desktop'
-            : 'The desktop is shown, and shares';
-        for (const [setting, item] of this._switches)
+        this._stateItem.visible = this._headlessOnly;
+        for (const [setting, item] of this._switches) {
             item.setToggleState(Boolean(valueOf(file, setting)));
+            if (setting.key === 'web-terminals' && this._qrItem)
+                this._qrItem.visible = Boolean(valueOf(file, setting)) && !this._headlessOnly;
+        }
+    }
+
+    // ----- Running jobs -----
+
+    _updateJobs() {
+        this._capture([this._serviceBinary(), 'jobs', '--tsv'], (ok, text) => {
+            if (!this._jobsItem)
+                return;
+            const jobs = ok ? text.split('\n').map(line => line.split('\t')).filter(fields => fields.length === 9) : [];
+            this._fillJobs(jobs, ok);
+        });
+    }
+
+    _fillJobs(jobs, ok) {
+        const submenu = this._jobsItem.menu;
+        submenu.removeAll();
+        const running = jobs.filter(fields => fields[2] === 'running').length;
+        const waiting = jobs.length - running;
+        this._jobsItem.label.text = running > 0 ? `Running Jobs (${running})` : 'Running Jobs';
+        if (!ok) {
+            submenu.addMenuItem(new PopupMenu.PopupMenuItem('The Gibson service is not answering', {reactive: false}));
+            return;
+        }
+        if (jobs.length === 0) {
+            submenu.addMenuItem(new PopupMenu.PopupMenuItem('No jobs here or on the paired computers', {reactive: false}));
+            return;
+        }
+        for (const [computer, where, state, label, progress, seconds, worker, message] of jobs.slice(0, MAX_JOBS_SHOWN)) {
+            const parts = [where === 'here' ? `${computer} (here)` : computer];
+            if (state === 'waiting') {
+                parts.push('waiting');
+            } else {
+                if (progress !== '-')
+                    parts.push(`${progress}%`);
+                parts.push(this._duration(Number(seconds)));
+                if (worker)
+                    parts.push(worker);
+            }
+            const item = new PopupMenu.PopupMenuItem(`${label || 'A job'} — ${parts.join(' · ')}`, {reactive: false});
+            if (message)
+                item.label.text += `\n${message}`;
+            submenu.addMenuItem(item);
+        }
+        if (jobs.length > MAX_JOBS_SHOWN)
+            submenu.addMenuItem(new PopupMenu.PopupMenuItem(`and ${jobs.length - MAX_JOBS_SHOWN} more (${SERVICE_BINARY} jobs)`, {reactive: false}));
+        else if (waiting > 0 && running === 0)
+            this._jobsItem.label.text = `Running Jobs (${waiting} waiting)`;
+    }
+
+    _duration(seconds) {
+        if (seconds < 60)
+            return `${seconds} s`;
+        if (seconds < 3600)
+            return `${Math.floor(seconds / 60)} min`;
+        const minutes = Math.floor((seconds % 3600) / 60);
+        return `${Math.floor(seconds / 3600)} h${minutes ? ` ${minutes} min` : ''}`;
+    }
+
+    // ----- Browser terminals' QR code -----
+
+    _showWebQr() {
+        const folder = GLib.build_filenamev([GLib.get_user_runtime_dir(), 'gibson']);
+        const png = GLib.build_filenamev([folder, 'web-qr.png']);
+        this._capture([this._binary(), `--web-qr=${png}`], (ok, _text, errorText) => {
+            if (!ok) {
+                this._notify('Gibson', errorText.trim() || 'The browser terminals have no QR code now.', []);
+                return;
+            }
+            let where = '';
+            let pin = '';
+            try {
+                const [, bytes] = GLib.file_get_contents(GLib.build_filenamev([folder, 'web-terminals.txt']));
+                const lines = new TextDecoder().decode(bytes).split('\n');
+                where = lines[0] ?? '';
+                pin = (lines.find(line => line.startsWith('PIN ')) ?? '').slice(4);
+            } catch {
+            }
+            this._openQrDialog(png, where, pin);
+        });
+    }
+
+    _openQrDialog(png, where, pin) {
+        this._qrDialog?.close();
+        const dialog = new ModalDialog.ModalDialog({destroyOnClose: true});
+        const box = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL, x_align: Clutter.ActorAlign.CENTER, style: 'spacing: 12px; padding: 12px;'});
+        box.add_child(new St.Label({text: 'Terminals in the browser', style_class: 'modal-dialog-title', x_align: Clutter.ActorAlign.CENTER}));
+        box.add_child(new St.Label({text: 'Scan with a phone on the same network.', x_align: Clutter.ActorAlign.CENTER}));
+        box.add_child(new St.Icon({gicon: Gio.FileIcon.new(Gio.File.new_for_path(png)), icon_size: QR_PIXELS, x_align: Clutter.ActorAlign.CENTER}));
+        if (where) {
+            const words = new St.Label({text: `Or open ${where}\nand enter the PIN ${pin}`, x_align: Clutter.ActorAlign.CENTER});
+            words.clutter_text.line_wrap = true;
+            box.add_child(words);
+        }
+        dialog.contentLayout.add_child(box);
+        dialog.addButton({label: 'Close', action: () => dialog.close(), key: Clutter.KEY_Escape, default: true});
+        // The picture signs in without the PIN: it goes when the dialog does.
+        dialog.connect('closed', () => {
+            GLib.unlink(png);
+            if (this._qrDialog === dialog)
+                this._qrDialog = null;
+        });
+        this._qrDialog = dialog;
+        dialog.open();
     }
 
     // While the desktop runs it applies the toggle itself (and saves it), as from its
@@ -268,15 +396,16 @@ export default class GibsonExtension extends Extension {
         this._scheduleIndicator();
     }
 
+    // The service shares whether the desktop is shown or not: it reads its settings when it starts.
     _restartServiceFor(setting) {
-        if (setting.applies === 'service' && headlessOnly())
-            this._run(['systemctl', '--user', 'try-restart', 'gibson-headless.service'], () => {});
+        if (setting.applies === 'service')
+            this._run(['systemctl', '--user', 'try-restart', SERVICE_UNIT], () => {});
     }
 
     // Gibson reads gibson.conf again: the service starts again, and so does the desktop
     // (the extension brings it back at once).
     _restartGibson() {
-        this._run(['systemctl', '--user', 'try-restart', 'gibson-headless.service'], () => {});
+        this._run(['systemctl', '--user', 'try-restart', SERVICE_UNIT], () => {});
         if (this._process) {
             this._restartDelay = MIN_RESTART_DELAY;
             this._process.send_signal(15);
@@ -343,6 +472,34 @@ export default class GibsonExtension extends Extension {
                 console.error('Gibson: gibson --desktop failed');
             this._updateIndicator();
         });
+    }
+
+    // Runs a program and hands back what it printed (out and errors).
+    _capture(argv, done) {
+        try {
+            const process = Gio.Subprocess.new(argv, Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_PIPE);
+            process.communicate_utf8_async(null, null, (proc, result) => {
+                let ok = false;
+                let out = '';
+                let errors = '';
+                try {
+                    [, out, errors] = proc.communicate_utf8_finish(result);
+                    ok = proc.get_successful();
+                } catch (e) {
+                    errors = e.message;
+                }
+                if (this._enabled)
+                    done(ok, out ?? '', errors ?? '');
+            });
+        } catch (e) {
+            console.error(`Gibson: cannot run ${argv[0]}: ${e.message}`);
+            done(false, '', e.message);
+        }
+    }
+
+    _serviceBinary() {
+        const local = GLib.build_filenamev([GLib.get_home_dir(), '.local', 'bin', SERVICE_BINARY]);
+        return GLib.file_test(local, GLib.FileTest.IS_EXECUTABLE) ? local : SERVICE_BINARY;
     }
 
     _run(argv, done) {

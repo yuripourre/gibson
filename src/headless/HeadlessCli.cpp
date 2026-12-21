@@ -37,6 +37,17 @@ namespace Gibson
             command.request.computer = args[1];
             return command;
         }
+        if (verb == "jobs")
+        {
+            if (args.size() > 2 || (args.size() == 2 && args[1] != "--tsv"))
+            {
+                command.error = "jobs takes only --tsv.";
+                return command;
+            }
+            command.request.verb = ControlVerb::Jobs;
+            command.tsv = args.size() == 2;
+            return command;
+        }
         command.error = "Unknown command: " + verb;
         return command;
     }
@@ -58,6 +69,7 @@ namespace Gibson
                " does)\n"
                "  gibson-headless status           who it is, what it allows, who it is paired with\n"
                "  gibson-headless pair <computer>  log in to a computer with ssh and keep it as paired\n"
+               "  gibson-headless jobs [--tsv]     the jobs running here and on the paired computers, and those waiting\n"
                "\n"
                "Other computers reach this one by logging in to it with ssh (as this user): there is no\n"
                "port or pairing code of Gibson's own. The log: " +

@@ -5,6 +5,7 @@
 //   gibson-headless [run]            be this computer's Gibson with no screen (the systemd unit runs this)
 //   gibson-headless status           who it is, what it allows, who it is paired with
 //   gibson-headless pair <computer>  log in to a computer with ssh and keep it as paired
+//   gibson-headless jobs [--tsv]     the jobs running here and on the paired computers, and those waiting
 
 #include "Control.h"
 
@@ -27,6 +28,8 @@ namespace Gibson
         bool help{};
         // When not running: what to ask the running one.
         ControlRequest request;
+        // jobs --tsv: the service's lines as they are, for a program.
+        bool tsv{};
         // Non-empty: the arguments were wrong, and why.
         std::string error;
     };

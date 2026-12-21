@@ -6,6 +6,7 @@ gibson_package(headless
         ControlServer.cpp
         Headless.cpp
         HeadlessCli.cpp
+        JobList.cpp
         PeerLog.cpp
     DEPENDS
         gibson_share

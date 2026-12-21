@@ -93,6 +93,7 @@ gibson_package(ui
         Walking.cpp
         Window.cpp
         WebTerminals.cpp
+        WebCli.cpp
         ${GIBSON_UI_WEB_SOURCES}
         WindowPreviews.cpp
         ${GIBSON_UI_STREAMS}

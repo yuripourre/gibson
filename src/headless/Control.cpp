@@ -32,6 +32,8 @@ namespace Gibson
             return "STATUS";
         case ControlVerb::Pair:
             return "PAIR " + OneLine(request.computer);
+        case ControlVerb::Jobs:
+            return "JOBS";
         }
         return "STATUS";
     }
@@ -41,6 +43,10 @@ namespace Gibson
         if (line == "STATUS")
         {
             return ControlRequest{ControlVerb::Status, {}};
+        }
+        if (line == "JOBS")
+        {
+            return ControlRequest{ControlVerb::Jobs, {}};
         }
         constexpr std::string_view Pair = "PAIR ";
         if (line.substr(0, Pair.size()) == Pair)

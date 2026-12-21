@@ -47,6 +47,7 @@ if(NOT WIN32 AND NOT GIBSON_HEADLESS)
         web/WebAuthTest.cpp
         web/WebSocketTest.cpp
         web/WebPeersTest.cpp
+        web/WebSignInTest.cpp
         web/WebServerTest.cpp
         web/WebStreamTest.cpp
         web/WebWindowFeedTest.cpp
@@ -219,6 +220,7 @@ if(NOT WIN32)
     gibson_tests(headless
         headless/ControlTest.cpp
         headless/HeadlessCliTest.cpp
+        headless/JobListTest.cpp
         headless/PeerLogTest.cpp)
 endif()
 

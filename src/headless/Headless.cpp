@@ -4,6 +4,7 @@
 #include "Show.h"
 #include "HeadlessCli.h"
 #include "HostFiles.h"
+#include "JobList.h"
 #include "Names.h"
 #include "UpdateCommands.h"
 #include "UpdateInbox.h"
@@ -274,6 +275,15 @@ namespace Gibson
             return Status();
         case ControlVerb::Pair:
             return PairWith(request.computer);
+        case ControlVerb::Jobs:
+        {
+            ControlAnswer answer{true, {}, {}};
+            for (const JobRow& row : JobRows(m_service->Peers()))
+            {
+                answer.lines.push_back(JobLine(row));
+            }
+            return answer;
+        }
         }
         return {false, "Not a request headless Gibson knows.", {}};
     }

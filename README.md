@@ -395,6 +395,7 @@ make install-headless                        # or by hand: build (headless where
 sudo loginctl enable-linger $USER            # once, by hand: keep it running with nobody logged in, and start it at boot
 journalctl --user -u gibson-headless -f      # its log
 gibson-headless status                       # its name, id, ssh port, what it allows, who it is paired with
+gibson-headless jobs                         # the jobs running here and on the paired computers online, and those waiting
 ```
 
 It runs as `~/.config/systemd/user/gibson-headless.service` (restarted when it
@@ -454,12 +455,21 @@ its half from a terminal). Below it are the floor menu's toggles: low power,
 roaming figures, window pictures, stocks, network devices, Wi-Fi networks,
 browser terminals and remote commands. While the desktop runs, the desktop
 applies them at once, as from its own menu. Otherwise they are written to
-`gibson.conf`, and the service restarts for the ones it reads.
-**Advanced Settings…** opens a window holding the rest of `gibson.conf`:
-sharing, the shared folder, hosts, updates, generation jobs and their memory
-cap, and the language models. Its **Restart Gibson** button has Gibson read
-the file again. Nothing in that window applies until then. The same window
-opens with `gnome-extensions prefs gibson@yuripourre.github.com`. A new
+`gibson.conf`, and the service restarts for the ones it reads. These toggles
+are on the top bar only: the floor menu leaves them out (on Windows, with no
+top bar, it keeps them). **Running Jobs** lists the jobs running here and on
+the paired computers online, and those waiting, each time the menu opens
+(`gibson-headless jobs` in a terminal). While the browser terminals are on,
+**Show Browser Terminals QR Code…** shows their sign-in code with no window of
+the desktop's.
+**Advanced Settings…** opens a window holding the rest of `gibson.conf`, laid
+out as GNOME Settings is: its sections in a sidebar, and a search over them
+all above the section shown (or type anywhere). Its sections are sharing, the
+shared folder, hosts, updates, generation jobs (their memory cap, and under
+**Workers** how many jobs of each kind run at once: `[gen-resources]`), and the
+language models. Its **Restart Gibson** button has Gibson read the file again.
+Nothing in that window applies until then. The same window opens with
+`gnome-extensions prefs gibson@yuripourre.github.com`. A new
 extension takes effect in the next GNOME session (log out and back in).
 
 ### A live PC
@@ -1424,7 +1434,12 @@ nothing to install on that device.
 - While it is on, a tech well (a tube of stone around a glowing shaft) stands at the front right of
   this computer's pad. Hover it for the address; click it for a window with a QR code that a
   phone scans to open the page already signed in (the PIN rides after a `#`, which the page
-  reads and removes). "Show Browser Terminals QR Code…" in the floor menu does the same.
+  reads and removes). "Show Browser Terminals QR Code…" in the floor menu does the same, and so
+  does the top bar's. Without any window, `gibson --web-qr` draws the code in the terminal (with
+  the address and PIN), and `gibson --web-qr=FILE.png` writes it as a picture. The sign-in link
+  it holds is kept in `web-terminals.txt` too, while they are on.
+- `gibson --web-terminals=on` (or `off`) turns them on or off from a terminal: in the running
+  desktop at once, as its menu does, or else from the desktop's next start.
 - Paired computers learn the port (a `WEBPORT` control frame, like `PORTNAMES`: older Gibsons
   ignore it), so right-clicking a door of a computer that serves terminals offers "Open
   Terminals in Browser", which opens its page; type the PIN shown on that computer.

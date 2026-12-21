@@ -13,6 +13,7 @@
 #include "WebAuth.h"
 #include "WebPeers.h"
 #include "WebServer.h"
+#include "WebSignIn.h"
 #include "WebWindows.h"
 #include "Wire.h"
 
@@ -20,9 +21,10 @@
 #include <arpa/inet.h>
 #include <ifaddrs.h>
 #include <net/if.h>
+#include <fcntl.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
-#include <fstream>
 #include <iostream>
 #include <vector>
 #endif
@@ -419,8 +421,7 @@ namespace Gibson
         m_auth.reset();
         // New commands run as before; those already in tmux go on there.
         m_app.commands.SetTmux(false);
-        g_autofree char* file = g_build_filename(g_get_user_runtime_dir(), "gibson", "web-terminals.txt", nullptr);
-        g_remove(file);
+        g_remove(WebSignInPath().c_str());
         m_where.clear();
         m_qrUrl.clear();
         m_pin.clear();
@@ -507,12 +508,22 @@ namespace Gibson
         // Kept where only this user can read it, to look up later.
         g_autofree char* folder = g_build_filename(g_get_user_runtime_dir(), "gibson", nullptr);
         g_mkdir_with_parents(folder, 0700);
-        g_autofree char* file = g_build_filename(folder, "web-terminals.txt", nullptr);
+        // With the sign-in link, for the QR code shown without this window (gibson --web-qr, the top bar).
+        const std::string file = WebSignInPath();
         {
-            std::ofstream out{file, std::ios::trunc};
-            out << where << "\nPIN " << pin << "\nCertificate SHA-256 " << m_fingerprint << "\n";
+            const int fd = open(file.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+            if (fd >= 0)
+            {
+                const std::string text = WebSignInText({where, pin, m_fingerprint, m_qrUrl});
+                const bool written = write(fd, text.data(), text.size()) == static_cast<ssize_t>(text.size());
+                close(fd);
+                if (!written)
+                {
+                    g_remove(file.c_str());
+                }
+            }
         }
-        chmod(file, 0600);
+        chmod(file.c_str(), 0600);
 
         const std::string body = where + "\nPIN " + pin + "\n\nThe browser will warn about the certificate the first time: it is this computer's "
             "own. Accept it only if its SHA-256 fingerprint is\n" + FingerprintLines(m_fingerprint);

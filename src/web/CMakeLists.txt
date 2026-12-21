@@ -28,6 +28,7 @@ gibson_package(web
         WebAssetsFind.cpp
         WebAuth.cpp
         WebPeers.cpp
+        WebSignIn.cpp
         WebServer.cpp
         WebSocket.cpp
         WebStream.cpp

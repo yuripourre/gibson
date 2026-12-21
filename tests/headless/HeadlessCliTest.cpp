@@ -32,4 +32,14 @@ namespace Gibson
         EXPECT_FALSE(ParseHeadlessArgs({"run", "now"}).error.empty());
         EXPECT_FALSE(ParseHeadlessArgs({"pair"}).error.empty());
     }
+
+    TEST(HeadlessCli, JobsAsSentencesOrAsTheServiceSaysThem)
+    {
+        const HeadlessCommand jobs = ParseHeadlessArgs({"jobs"});
+        EXPECT_EQ(jobs.request.verb, ControlVerb::Jobs);
+        EXPECT_FALSE(jobs.tsv);
+        EXPECT_TRUE(ParseHeadlessArgs({"jobs", "--tsv"}).tsv);
+        EXPECT_FALSE(ParseHeadlessArgs({"jobs", "--json"}).error.empty());
+        EXPECT_EQ(ParseControlRequest(EncodeControlRequest({ControlVerb::Jobs, {}})), (ControlRequest{ControlVerb::Jobs, {}}));
+    }
 }

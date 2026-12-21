@@ -7,10 +7,13 @@
 //   gibson --desktop       leave headless-only and ask the extension to show the desktop again
 //   gibson --headless-only  remember headless-only and start gibson-headless (the extension's top-bar
 //                          switch; it closes the desktop itself)
+//   gibson --web-qr[=FILE.png]          the browser terminals' sign-in QR code, in the terminal or as a picture
+//   gibson --web-terminals=on|off       turn the browser terminals on or off (WebCli.h)
 
 #include "App.h"
 #include "Config.h"
 #include "ShellBridge.h"
+#include "WebCli.h"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -201,6 +204,14 @@ int main(int argc, char** argv)
 #else
             return ResumeDesktop();
 #endif
+        }
+        if (std::strcmp(argv[i], "--web-qr") == 0 || std::strncmp(argv[i], "--web-qr=", 9) == 0)
+        {
+            return Gibson::WebQrCommand(argv[i][8] == '=' ? argv[i] + 9 : "");
+        }
+        if (std::strncmp(argv[i], "--web-terminals=", 16) == 0)
+        {
+            return Gibson::WebTerminalsCommand(argv[i] + 16);
         }
         if (std::strcmp(argv[i], "--headless-only") == 0)
         {
