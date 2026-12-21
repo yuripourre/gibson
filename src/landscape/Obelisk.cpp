@@ -25,13 +25,11 @@ namespace Gibson
         constexpr float CoreBase = 0.35f;
         // At full load about the pyramid's height, a backdrop and not a wall.
         constexpr float CoreRise = 1.3f;
-        constexpr float LabelHeight = 0.28f;
         // The temperature tank: this far from the memory tank, red cap at or above this heat.
         constexpr float ThermoGap = 0.08f;
         constexpr float ThermoDanger = 0.9f;
         constexpr float ThermoCap = 0.08f;
-        // Along the pad's front: the port plates, then the CPU's label before them.
-        constexpr float LabelGap = 1.6f;
+        // Along the pad's front: the port plates.
         constexpr float SocketRow = 1.05f;
         // The deck over the rim, which alone shows the stall.
         constexpr float SocketStep = 0.5f;
@@ -99,7 +97,6 @@ namespace Gibson
     void BuildObelisk(const District& district, const ObeliskState& state, const SystemSnapshot& s, bool dark, LandGeometry& out,
         const std::shared_ptr<const ModelMesh>& prismModel)
     {
-        const Palette& palette = PaletteFor(dark);
         const Signals& signals = SignalsFor(dark);
         const StationScale scale = LocalScale();
         const Vec3 center = LocalStationCenter(district);
@@ -148,8 +145,6 @@ namespace Gibson
         {
             peak = std::max(peak, core);
         }
-        out.labels.push_back(PadLabel("CPU " + Percent(state.cpu) + (state.celsius > 0 ? "  ·  " + std::to_string(state.celsius) + " °C" : ""), ox,
-            oz + LabelGap, LabelHeight, palette.subtext));
         std::string detail = Percent(s.cpu) + " busy over " + std::to_string(s.cores.size()) + " cores, busiest " + Percent(peak) + "\n" +
             "Stalled waiting for CPU " + std::to_string(static_cast<int>(s.cpuPressure)) + "% of the time";
         if (s.packageTemp > 0)

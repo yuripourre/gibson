@@ -53,8 +53,6 @@ namespace Gibson
         constexpr float ThermoGap = 0.08f;
         constexpr float ThermoDanger = 0.9f;
         constexpr float ThermoCap = 0.08f;
-        constexpr float CpuLabelZ = 0.75f;
-        constexpr float CpuLabelHeight = 0.24f;
         // A screen beside the door, on the front of the pad, facing this computer.
         constexpr float ScreenWidth = 1.15f;
         constexpr float ScreenHeight = 0.72f;
@@ -188,11 +186,6 @@ namespace Gibson
         const std::string memoryText = known ? FormatSize(peer.stats.memUsed) + " of " + FormatSize(peer.stats.memTotal) : std::string("Memory");
         std::vector<LandBox> boxes;
         BuildStationCore(x, z, scale, lit, pad, glow, memory, -1, signals, out, &boxes, peer.name, target, cpuText, memoryText, {}, prismModel);
-        if (known)
-        {
-            out.labels.push_back(PadLabel("CPU " + std::to_string(peer.stats.cpuPercent) + "%" + (hot ? "  ·  " + heat : std::string()), x,
-                z + CpuLabelZ, CpuLabelHeight, PaletteFor(dark).subtext));
-        }
         out.boxes.push_back({{x - scale.padWidth / 2, 0, z - scale.padDepth / 2}, {x + scale.padWidth / 2, scale.padHeight, z + scale.padDepth / 2},
             {peer.name, detail, {x, scale.padHeight, z}, 0, target}});
         for (LandBox& box : boxes)
