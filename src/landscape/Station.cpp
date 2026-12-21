@@ -33,7 +33,7 @@ namespace Gibson
         constexpr float LocalPadDepth = 4.8f;
         // The CPU stands a little toward the back, and the tanks well behind it, leaving the front
         // strip of the pad for the labels, the ports and the browser terminals.
-        constexpr float LocalPieceZ = -0.35f;
+        constexpr float LocalPieceZ = 0.0f;
         constexpr float LocalTankZ = -1.7f;
         // Every tank a column of its own, the nearest clear of the outer core ring.
         constexpr float LocalColumnX = 2.35f;

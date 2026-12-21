@@ -16,12 +16,11 @@ namespace Gibson
 {
     namespace
     {
-        // Behind the CPU and around its sides, so nothing stands in front of it.
+        // Around the CPU, which stands in the middle of the pad.
         constexpr float CoreRing = 1.3f;
         constexpr size_t OneRingCores = 16;
         constexpr float InnerRing = 1.15f;
         constexpr float OuterRing = 1.65f;
-        constexpr float ArcOverhang = 0.25f;
         constexpr float CoreBase = 0.35f;
         // At full load about the pyramid's height, a backdrop and not a wall.
         constexpr float CoreRise = 1.3f;
@@ -30,7 +29,7 @@ namespace Gibson
         constexpr float ThermoDanger = 0.9f;
         constexpr float ThermoCap = 0.08f;
         // Along the pad's front: the port plates.
-        constexpr float SocketRow = 1.05f;
+        constexpr float SocketRow = 2.0f;
         // The deck over the rim, which alone shows the stall.
         constexpr float SocketStep = 0.5f;
         constexpr float PostHeight = 0.05f;
@@ -126,10 +125,9 @@ namespace Gibson
         for (size_t i = 0; i < count; ++i)
         {
             const float radius = twoRings ? (i % 2 == 0 ? OuterRing : InnerRing) : CoreRing;
-            // Around the back, from the left side to the right, core 0 first.
-            const float span = Pi + 2 * ArcOverhang;
-            const float along = count > 1 ? static_cast<float>(i) / static_cast<float>(count - 1) : 0.5f;
-            const float angle = Pi - ArcOverhang + span * along;
+            // All the way around, from the left side over the back, core 0 first.
+            const float span = 2 * Pi;
+            const float angle = Pi + span * static_cast<float>(i) / static_cast<float>(count);
             const float width = std::min(0.28f, span * radius / static_cast<float>(twoRings ? (count + 1) / 2 : count) * 0.7f);
             const float height = CoreBase + cores[i] * CoreRise;
             const float x = ox + std::cos(angle) * radius;
