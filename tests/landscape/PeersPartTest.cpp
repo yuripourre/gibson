@@ -224,6 +224,48 @@ namespace Gibson
         EXPECT_FALSE(onOut.boxes[0].pick.uri.empty());
     }
 
+    TEST(PeersPart, AComputerBeingUpdatedSaysSoAndItsPadChanges)
+    {
+        PeerView plain = Peer("b", "Bob", PeerState::Online, true);
+        PeerView sending = plain;
+        sending.updateSending = true;
+        PeerView building = plain;
+        building.gen.running = true;
+        building.gen.worker = UpdateWorkerName;
+        EXPECT_FALSE(PeerUpdating(plain));
+        EXPECT_TRUE(PeerUpdating(sending));
+        EXPECT_TRUE(PeerUpdating(building));
+
+        const auto labelsOf = [](const PeerView& peer) {
+            PeersPart part;
+            part.Set({peer});
+            LandGeometry out;
+            Boxes(part, out);
+            return out;
+        };
+        const LandGeometry still = labelsOf(plain);
+        const LandGeometry going = labelsOf(sending);
+        const auto has = [](const LandGeometry& out, const std::string& text) {
+            return std::any_of(out.labels.begin(), out.labels.end(), [&](const LandLabel& l) { return l.text == text; });
+        };
+        EXPECT_TRUE(has(going, "Sending Gibson…"));
+        EXPECT_FALSE(has(still, "Sending Gibson…"));
+        EXPECT_TRUE(has(labelsOf(building), "Updating Gibson…"));
+        ASSERT_EQ(still.blocks.size(), going.blocks.size() - 1);
+    }
+
+    TEST(PeersPart, TheUpdateGlowBreathesBetweenAThirdAndFull)
+    {
+        float low = 1, high = 0;
+        for (float now = 0; now < 3.2f; now += 0.05f)
+        {
+            low = std::min(low, UpdatePulse(now));
+            high = std::max(high, UpdatePulse(now));
+        }
+        EXPECT_NEAR(low, 0.35f, 0.01f);
+        EXPECT_NEAR(high, 1.0f, 0.01f);
+    }
+
     TEST(PeersPart, AnotherComputerIsAnIslandWithPrismMemoryAndDisks)
     {
         PeerView bob = Peer("b", "Bob", PeerState::Online, true);

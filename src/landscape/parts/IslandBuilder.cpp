@@ -147,7 +147,8 @@ namespace Gibson
         const float glow = hot ? HeatOf(peer.celsius) : cpu;
         const std::string heat = hot ? std::to_string(peer.celsius) + " °C" : std::string();
         const float memory = known ? Fraction(peer.stats.memUsed, peer.stats.memTotal) : 0.0f;
-        const PadRim pad = PadRimFor(signals, lit);
+        // A pad being updated glows amber, so it is seen from afar that something is being installed there.
+        const PadRim pad = lit && PeerUpdating(peer) ? PadRim{Lerp(signals.stone, signals.warn, 0.4f + 0.6f * UpdatePulse(roam.now)), UpdatePulse(roam.now)} : PadRimFor(signals, lit);
         const std::string cpuText = known ? "CPU " + std::to_string(peer.stats.cpuPercent) + "%" +
                 (peer.stats.cores > 0 ? " of " + std::to_string(peer.stats.cores) + " cores" : std::string()) +
                 (hot ? "\n" + heat : std::string())

@@ -275,6 +275,7 @@ namespace Gibson
                 view.queued = progress->second.queued;
                 view.waiting = progress->second.waiting;
             }
+            view.updateSending = m_localGen.count(std::string(UpdateSendKeyPrefix) + view.fingerprint) > 0;
             const auto gen = m_genJobs.find(view.fingerprint);
             if (gen != m_genJobs.end())
             {

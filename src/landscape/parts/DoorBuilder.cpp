@@ -30,7 +30,7 @@ namespace Gibson
     }
 
     void BuildDoor(const PeerView& peer, float x, float frontZ, float baseY, bool lit, const std::string& target, const std::string& detail,
-        const DoorDrop& drop, const Palette& palette, const Signals& signals, const TextColors& textColors, LandGeometry& out)
+        const DoorDrop& drop, const Palette& palette, const Signals& signals, const TextColors& textColors, LandGeometry& out, float now)
     {
         const float z = frontZ - FrameDepth / 2 - (baseY > 0 ? RimInset : 0);
         // The labels lie on the floor in front of the edge, wherever the door stands.
@@ -51,7 +51,14 @@ namespace Gibson
         out.blocks.push_back(Block(x, baseY, z, FrameWidth, frameHeight, FrameDepth, welcome ? signals.ok : signals.stone));
         // The panel is the door's lamp: its color is the computer's state, and it glows while online.
         out.blocks.push_back(Lit(Block(x, panelY, z, PanelWidth, PanelHeight, PanelDepth, panel), lit && peer.state == PeerState::Online ? 0.6f : 0));
-        if (peer.progress >= 0)
+        if (PeerUpdating(peer))
+        {
+            // No percentage is known: a full bar in the warning color says it is under way.
+            out.blocks.push_back(
+                Lit(Block(x, panelY, z + FrameDepth / 2, PanelWidth, BarHeight, BarDepth, Lerp(signals.stone, signals.warn, 0.4f + 0.6f * UpdatePulse(now))),
+                    UpdatePulse(now)));
+        }
+        else if (peer.progress >= 0)
         {
             out.blocks.push_back(Block(x, panelY, z + FrameDepth / 2, PanelWidth * std::clamp(peer.progress, 0.0f, 1.0f), BarHeight,
                 BarDepth, signals.trace));
@@ -74,6 +81,10 @@ namespace Gibson
         if (dropping && !drop.hint.empty())
         {
             out.labels.push_back({drop.hint, x, labelZ + StateLabelGap, NameLabelHeight, welcome ? textColors.ok : textColors.alert, 1});
+        }
+        else if (PeerUpdating(peer))
+        {
+            out.labels.push_back({peer.updateSending ? "Sending Gibson…" : "Updating Gibson…", x, labelZ + StateLabelGap, NameLabelHeight, signals.warn, 1});
         }
         else if (peer.progress >= 0)
         {

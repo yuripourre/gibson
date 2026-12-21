@@ -61,7 +61,7 @@ namespace Gibson
         // The worker that shows an update on its way to a computer.
         std::string SendKey(const std::string& fingerprint)
         {
-            return "update-send-" + fingerprint;
+            return std::string(UpdateSendKeyPrefix) + fingerprint;
         }
 
         std::string UserFolder(const char* base, const char* name)

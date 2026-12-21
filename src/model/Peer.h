@@ -106,6 +106,8 @@ namespace Gibson
 
     // The worker name of the update a computer is installing (shown as a blue figure at work).
     inline constexpr const char* UpdateWorkerName = "update";
+    // The key of the local job that shows an update on its way to a computer, followed by its fingerprint.
+    inline constexpr const char* UpdateSendKeyPrefix = "update-send-";
 
     // A job waiting its turn, for the bricks beside a worker.
     struct PeerQueuedJob
@@ -240,11 +242,34 @@ namespace Gibson
         // It will open a picture or a video fullscreen (SHOW). False for an older
         // Gibson, or one with no display, or with remote commands off.
         bool show{};
+        // This computer is sending it a new Gibson right now.
+        bool updateSending{};
         // Where its island stands (false: the default place in the row).
         bool hasIsland{};
         float islandX{};
         float islandZ{};
     };
+
+    // A new Gibson is on its way to that computer, or it is building one (its own update job runs).
+    inline bool PeerUpdating(const PeerView& peer)
+    {
+        if (peer.updateSending)
+        {
+            return true;
+        }
+        if (peer.gen.running && peer.gen.worker == UpdateWorkerName)
+        {
+            return true;
+        }
+        for (const PeerGenJob& other : peer.otherGen)
+        {
+            if (other.running && other.worker == UpdateWorkerName)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
 
     // Every generation job running on it, the one that has run longest first.
     inline std::vector<const PeerGenJob*> RunningGenJobs(const PeerView& peer)

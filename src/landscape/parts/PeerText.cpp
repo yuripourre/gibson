@@ -171,6 +171,10 @@ namespace Gibson
         {
             text += "\nDouble-click to browse, drop files here to send them";
         }
+        if (PeerUpdating(peer))
+        {
+            text += peer.updateSending ? "\nSending a new Gibson there; it may then ask to build it" : "\nBuilding a new Gibson; it restarts when done";
+        }
         if (peer.progress >= 0)
         {
             text += "\n" + SendingText(peer) + " · " + std::to_string(static_cast<int>(peer.progress * PercentScale)) + "%";

@@ -280,7 +280,7 @@ namespace Gibson
     bool PeersPart::ChangesOverTime(const LandContext& context, float now) const
     {
         return context.hasArea && (Rising(now) || context.FiguresMove() || std::any_of(m_slots.Peers().begin(), m_slots.Peers().end(), [](const PeerView& peer) {
-            return Reachable(peer) && AnyWorkerBusy(peer);
+            return Reachable(peer) && (AnyWorkerBusy(peer) || PeerUpdating(peer));
         }));
     }
 
@@ -290,7 +290,7 @@ namespace Gibson
         {
             return Motion::None;
         }
-        // A worker popping out of its hat moves fast; one at work only bobs.
+        // A worker popping out of its hat moves fast; one at work only bobs, and a pad being updated breathes.
         return Rising(now) || context.FiguresMove() ? Motion::Smooth : ChangesOverTime(context, now) ? Motion::Heartbeat : Motion::None;
     }
 
@@ -323,7 +323,7 @@ namespace Gibson
             drop.hint = m_dropHint;
             // Each island has its door at the front edge.
             BuildDoor(peer, island.x, IslandFrontEdge(island), IslandScale().padHeight, lit, target, detail, drop, palette, signals,
-                TextColorsFor(context.dark), out);
+                TextColorsFor(context.dark), out, context.now);
             const FigureBounds islandPad =
                 PadBounds(island.x - IslandScale().padWidth / 2, island.x + IslandScale().padWidth / 2, island.z, IslandScale().padDepth);
             // A port's model that roams keeps to its island, as the workers do.

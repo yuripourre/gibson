@@ -22,5 +22,5 @@ namespace Gibson
     // It stands at `baseY` (a pad's top, set back from its rim) with its front
     // toward `frontZ`.
     void BuildDoor(const PeerView& peer, float x, float frontZ, float baseY, bool lit, const std::string& target, const std::string& detail,
-        const DoorDrop& drop, const Palette& palette, const Signals& signals, const TextColors& textColors, LandGeometry& out);
+        const DoorDrop& drop, const Palette& palette, const Signals& signals, const TextColors& textColors, LandGeometry& out, float now = 0);
 }
