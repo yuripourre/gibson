@@ -216,6 +216,11 @@ namespace Gibson
         {
             return false;
         }
+        // A locked island stays where it is: the press falls through to whatever else it does.
+        if (const PeerView* locked = m_app.sharing->FindPeer(ref->fingerprint); locked != nullptr && locked->locked)
+        {
+            return false;
+        }
         const auto island = m_app.landscape.IslandOf(ref->fingerprint);
         if (!island || !m_app.landscape.BeginIslandDrag(ref->fingerprint))
         {

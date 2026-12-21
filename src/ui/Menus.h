@@ -59,6 +59,8 @@ namespace Gibson
         bool added{};
         // Its address is known, so the file manager can open it over SFTP (Open in Files).
         bool files{};
+        // Its island is locked in place.
+        bool locked{};
     };
     // A paired computer in reach can also be given a model for its CPU prism
     // (peer-cpu-model-set; it must allow remote commands), or have it taken off.

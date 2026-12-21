@@ -42,6 +42,8 @@ namespace Gibson
         bool hasIsland{};
         float islandX{};
         float islandZ{};
+        // Its island is pinned: it cannot be dragged until it is unlocked.
+        bool locked{};
     };
 
     class PeerTable
@@ -97,6 +99,8 @@ namespace Gibson
         std::vector<KnownPeer> Known() const;
         // Where its island stands; remembered for paired computers.
         bool SetIslandPlace(const std::string& fingerprint, float x, float z);
+        // Pins its island in place (or lets it be dragged again); remembered for paired computers.
+        bool SetIslandLocked(const std::string& fingerprint, bool locked);
 
         // Doors in order: paired (by name), then unpaired (by name). Names that
         // clash gain a short fingerprint. Does not include this machine.
@@ -126,6 +130,7 @@ namespace Gibson
             bool hasIsland{};
             float islandX{};
             float islandZ{};
+            bool locked{};
         };
 
         Peer& Touch(const std::string& fingerprint);

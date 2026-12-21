@@ -26,6 +26,7 @@ namespace Gibson
         peer.address = known.address;
         peer.lastSeen = known.lastSeen;
         peer.user = known.user;
+        peer.locked = known.locked;
         if (known.port != 0)
         {
             peer.port = known.port;
@@ -360,7 +361,7 @@ namespace Gibson
             if (peer.paired)
             {
                 result.push_back(
-                    {fingerprint, peer.name, peer.address, peer.lastSeen, peer.user, peer.port, peer.hasIsland, peer.islandX, peer.islandZ});
+                    {fingerprint, peer.name, peer.address, peer.lastSeen, peer.user, peer.port, peer.hasIsland, peer.islandX, peer.islandZ, peer.locked});
             }
         }
         return result;
@@ -383,6 +384,21 @@ namespace Gibson
         return true;
     }
 
+    bool PeerTable::SetIslandLocked(const std::string& fingerprint, bool locked)
+    {
+        if (fingerprint == m_self || !ValidPeerId(fingerprint))
+        {
+            return false;
+        }
+        const auto found = m_peers.find(fingerprint);
+        if (found == m_peers.end())
+        {
+            return false;
+        }
+        found->second.locked = locked;
+        return true;
+    }
+
     std::vector<PeerView> PeerTable::Views() const
     {
         std::vector<PeerView> views;
@@ -401,6 +417,7 @@ namespace Gibson
             view.hasIsland = peer.hasIsland;
             view.islandX = peer.islandX;
             view.islandZ = peer.islandZ;
+            view.locked = peer.locked;
             views.push_back(std::move(view));
         }
         std::stable_sort(views.begin(), views.end(), [](const PeerView& a, const PeerView& b) {

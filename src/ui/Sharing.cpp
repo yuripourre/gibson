@@ -55,6 +55,14 @@ namespace Gibson
         }
     }
 
+    void Sharing::LockIsland(const std::string& fingerprint, bool locked)
+    {
+        if (ShareService* service = m_host.Service())
+        {
+            service->SetIslandLocked(fingerprint, locked);
+        }
+    }
+
     void Sharing::Start()
     {
         ShareCallbacks callbacks;

@@ -15,6 +15,10 @@ namespace Gibson
         constexpr float FrameThickness = 0.12f;
         constexpr float FrameHeight = 0.05f;
         constexpr float FrameGlow = 0.8f;
+        // The padlock of a locked island: body width, its distance from the pad's corner, its glow.
+        constexpr float LockBody = 0.5f;
+        constexpr float LockInset = 0.55f;
+        constexpr float LockGlow = 0.6f;
     }
 
     void BuildEdgeStrip(const PeerView& peer, float x, float z, float padWidth, float padDepth, float padHeight, bool /*lit*/, const DoorDrop& drop,
@@ -31,6 +35,19 @@ namespace Gibson
             out.blocks.push_back(Lit(Block(x, y, z + halfD, padWidth, FrameHeight, FrameThickness, color), FrameGlow));
             out.blocks.push_back(Lit(Block(x - halfW, y, z, FrameThickness, FrameHeight, padDepth - 2 * FrameThickness, color), FrameGlow));
             out.blocks.push_back(Lit(Block(x + halfW, y, z, FrameThickness, FrameHeight, padDepth - 2 * FrameThickness, color), FrameGlow));
+        }
+        // A locked island wears a padlock on its front corner: its pad cannot be dragged.
+        if (peer.locked)
+        {
+            const float lockX = x + padWidth / 2 - LockInset;
+            const float lockZ = front - LockInset;
+            const Vec3 color = signals.warn;
+            out.blocks.push_back(Lit(Block(lockX, padHeight, lockZ, LockBody, LockBody * 0.8f, LockBody * 0.7f, color), LockGlow));
+            const float shackleY = padHeight + LockBody * 0.8f;
+            const float arm = LockBody * 0.18f;
+            out.blocks.push_back(Lit(Block(lockX - LockBody * 0.32f, shackleY, lockZ, arm, LockBody * 0.5f, arm, color), LockGlow));
+            out.blocks.push_back(Lit(Block(lockX + LockBody * 0.32f, shackleY, lockZ, arm, LockBody * 0.5f, arm, color), LockGlow));
+            out.blocks.push_back(Lit(Block(lockX, shackleY + LockBody * 0.5f - arm, lockZ, LockBody * 0.82f, arm, arm, color), LockGlow));
         }
         const std::string state = PeerStateText(peer);
         const float labelZ = front + StateLabelGap;

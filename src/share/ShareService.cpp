@@ -1146,6 +1146,16 @@ namespace Gibson
         Publish();
     }
 
+    void ShareService::SetIslandLocked(const std::string& fingerprint, bool locked)
+    {
+        if (!m_table.SetIslandLocked(fingerprint, locked))
+        {
+            return;
+        }
+        m_book.SetIslandLocked(fingerprint, locked);
+        Publish();
+    }
+
     void ShareService::Forget(const std::string& fingerprint)
     {
         m_sends.Cancel(fingerprint);

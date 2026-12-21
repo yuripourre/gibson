@@ -65,6 +65,7 @@ namespace Gibson
                     peer.islandX = static_cast<float>(g_key_file_get_double(file, group.c_str(), "island-x", nullptr));
                     peer.islandZ = static_cast<float>(g_key_file_get_double(file, group.c_str(), "island-z", nullptr));
                 }
+                peer.locked = g_key_file_get_boolean(file, group.c_str(), "locked", nullptr) != FALSE;
                 m_paired.push_back(std::move(peer));
             }
             else if (group == BlockedGroup)
@@ -104,6 +105,10 @@ namespace Gibson
                 g_key_file_set_double(file, group.c_str(), "island-x", peer.islandX);
                 g_key_file_set_double(file, group.c_str(), "island-z", peer.islandZ);
             }
+            if (peer.locked)
+            {
+                g_key_file_set_boolean(file, group.c_str(), "locked", TRUE);
+            }
         }
         for (const std::string& fingerprint : m_blocked)
         {
@@ -142,6 +147,7 @@ namespace Gibson
                 const bool keepIsland = existing.hasIsland && !peer.hasIsland;
                 const float islandX = existing.islandX;
                 const float islandZ = existing.islandZ;
+                const bool locked = existing.locked;
                 existing = peer;
                 if (keepIsland)
                 {
@@ -149,6 +155,7 @@ namespace Gibson
                     existing.islandX = islandX;
                     existing.islandZ = islandZ;
                 }
+                existing.locked = locked;
                 return;
             }
         }
@@ -207,6 +214,19 @@ namespace Gibson
                 peer.hasIsland = true;
                 peer.islandX = x;
                 peer.islandZ = z;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    bool PeerBook::SetIslandLocked(const std::string& fingerprint, bool locked)
+    {
+        for (KnownPeer& peer : m_paired)
+        {
+            if (peer.fingerprint == fingerprint)
+            {
+                peer.locked = locked;
                 return true;
             }
         }

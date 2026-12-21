@@ -61,6 +61,16 @@ namespace Gibson
         }
     }
 
+    void DoorActions::LockDoor(const std::string& uri)
+    {
+        const auto ref = ParseShareUri(uri);
+        const PeerView* peer = ref ? m_peers.Find(ref->fingerprint) : nullptr;
+        if (peer && m_host.Service() && !m_host.IsSelf(ref->fingerprint))
+        {
+            m_host.Service()->SetIslandLocked(ref->fingerprint, !peer->locked);
+        }
+    }
+
     void DoorActions::BlockDoor(const std::string& uri)
     {
         const auto ref = ParseShareUri(uri);
@@ -107,6 +117,7 @@ namespace Gibson
         actions.Add("peer-open", [this](const std::string& uri) { OpenDoor(uri); });
         actions.Add("peer-pair", [this](const std::string& uri) { OpenDoor(uri); });
         actions.Add("peer-forget", [this](const std::string& uri) { ForgetDoor(uri); });
+        actions.Add("peer-lock", [this](const std::string& uri) { LockDoor(uri); });
         actions.Add("peer-block", [this](const std::string& uri) { BlockDoor(uri); });
         actions.Add("peer-web", [this](const std::string& uri) { OpenWeb(uri); });
     }

@@ -114,6 +114,7 @@ namespace Gibson
             }
             menu.push_back(std::move(prism));
         }
+        menu.push_back({{context.locked ? "Un_lock" : "_Lock in Place", "peer-lock"}});
         menu.push_back({scan});
         menu.push_back({context.added ? MenuItem{"_Remove Computer", "peer-remove-host"} : MenuItem{"_Forget This Computer", "peer-forget"}});
         return menu;

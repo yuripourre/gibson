@@ -206,6 +206,8 @@ namespace Gibson
         void Block(const std::string& fingerprint);
         // Where its island stands in the landscape; remembered when paired.
         void SetIslandPlace(const std::string& fingerprint, float x, float z);
+        // Pins its island in place, or frees it; remembered when paired.
+        void SetIslandLocked(const std::string& fingerprint, bool locked);
 
         void List(const std::string& fingerprint, const std::string& relative, std::function<void(RemoteListing)> done);
         // Downloads into the cache; `done` gets the local path or an error.

@@ -253,6 +253,8 @@ namespace Gibson
         bool hasIsland{};
         float islandX{};
         float islandZ{};
+        // Its island is locked in place: it cannot be dragged.
+        bool locked{};
     };
 
     // A new Gibson is on its way to that computer, or it is building one (its own update job runs).

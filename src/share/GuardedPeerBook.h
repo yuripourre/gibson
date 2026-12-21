@@ -38,6 +38,8 @@ namespace Gibson
         void SaveWith(const std::vector<KnownPeer>& known);
         // Where a paired computer's island stands; saved at once.
         bool SetIslandPlace(const std::string& fingerprint, float x, float z);
+        // Whether its island is pinned; saved at once.
+        bool SetIslandLocked(const std::string& fingerprint, bool locked);
 
     private:
         mutable std::mutex m_mutex;

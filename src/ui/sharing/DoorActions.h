@@ -22,6 +22,8 @@ namespace Gibson
         void OpenDoor(const std::string& uri);
         void PairDoor(const std::string& uri);
         void ForgetDoor(const std::string& uri);
+        // Toggles whether the island can be dragged (peer-lock).
+        void LockDoor(const std::string& uri);
         void BlockDoor(const std::string& uri);
         // Opens the browser terminals page of a paired computer in the default browser.
         void OpenWeb(const std::string& uri);

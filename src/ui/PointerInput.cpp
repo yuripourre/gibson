@@ -245,7 +245,7 @@ namespace Gibson
                 return;
             }
             menu = DoorMenu({peer->self, peer->paired, Reachable(*peer), peer->webPort != 0, !peer->prismModel.empty(), !peer->host.empty(),
-                !peer->address.empty() && peer->port != 0});
+                !peer->address.empty() && peer->port != 0, peer->locked});
         }
         else if (index >= 0)
         {

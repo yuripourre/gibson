@@ -35,6 +35,8 @@ namespace Gibson
         void Update(const std::vector<KnownPeer>& known);
         // Where a paired computer's island stands in the landscape.
         bool SetIslandPlace(const std::string& fingerprint, float x, float z);
+        // Whether its island is pinned in place.
+        bool SetIslandLocked(const std::string& fingerprint, bool locked);
 
         std::string Serialize() const;
         void Parse(const std::string& data);
