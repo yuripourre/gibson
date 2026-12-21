@@ -1048,9 +1048,8 @@ namespace Gibson
         }
     }
 
-    void ShareService::SetLocalUpdate(const std::string& label)
+    void ShareService::SetLocalUpdate(const std::string& label, const std::string& key)
     {
-        const std::string key = "update-install";
         if (label.empty())
         {
             if (m_localGen.erase(key) > 0)

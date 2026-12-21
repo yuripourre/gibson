@@ -189,7 +189,8 @@ namespace Gibson
         void SetPeerPrism(const std::string& fingerprint, const std::string& key, std::vector<uint8_t> mesh,
             std::function<void(bool ok, const std::string& error)> done);
         // An update is being installed here (the label says from whom), shown as a worker at work; empty: it ended.
-        void SetLocalUpdate(const std::string& label);
+        // `key` tells the install from an update being sent ("update-send-<fingerprint>").
+        void SetLocalUpdate(const std::string& label, const std::string& key = "update-install");
         // Whether paired computers may run commands here, from now on.
         void SetRemoteCommands(bool on);
         bool RemoteCommands() const { return m_exec.enabled; }

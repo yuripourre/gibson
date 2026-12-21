@@ -58,6 +58,12 @@ namespace Gibson
         constexpr guint InstallPollSeconds = 2;
         constexpr gint64 InstallGiveUpSeconds = 45 * 60;
 
+        // The worker that shows an update on its way to a computer.
+        std::string SendKey(const std::string& fingerprint)
+        {
+            return "update-send-" + fingerprint;
+        }
+
         std::string UserFolder(const char* base, const char* name)
         {
             g_autofree char* path = g_build_filename(base, AppFolder, name, nullptr);
@@ -119,6 +125,7 @@ namespace Gibson
         const std::string name = SanitizeText(m_peers.NameOf(fingerprint), MaxPeerNameBytes);
         if (m_busy.count(fingerprint) > 0)
         {
+            m_notifier.Note("Already updating " + name, "An update is still on its way there. Its progress shows as a blue worker on this computer's pad.", {}, nullptr);
             return;
         }
         const std::string source = FindSourceTree();
@@ -135,6 +142,8 @@ namespace Gibson
         }
         const std::string archive = folder + "/" + OutgoingArchiveName;
         m_busy.insert(fingerprint);
+        m_notifier.Note("Updating " + name, "Packing this Gibson's source to send it. A blue worker on the pad shows it until it is delivered.", {}, nullptr);
+        service->SetLocalUpdate("Sending Gibson to " + name, SendKey(fingerprint));
         RunAsync(ArchiveCommand(source, archive), [this, fingerprint, name, archive, alive = m_host.Alive()](bool ok, const std::string& error) {
             if (alive.expired())
             {
@@ -168,9 +177,16 @@ namespace Gibson
     {
         m_busy.erase(fingerprint);
         g_unlink(archive.c_str());
+        if (ShareService* service = m_host.Service())
+        {
+            service->SetLocalUpdate("", SendKey(fingerprint));
+        }
         if (ok)
         {
-            m_notifier.Note("Update sent to " + name, "It will build this version and restart Gibson there.", {}, nullptr);
+            m_notifier.Note("Update delivered to " + name,
+                "It is there now. If " + name + " is not set to `updates=auto`, it asks its user to press Update before it builds; then it builds this version "
+                "(a few minutes the first time) and restarts Gibson, and its door goes dark until it is back.",
+                {}, nullptr);
             return;
         }
         m_notifier.Note("Could not update " + name, SanitizeText(error, MaxNameBytes), {}, nullptr);
