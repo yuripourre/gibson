@@ -34,7 +34,7 @@ import {WorkspaceBackground} from 'resource:///org/gnome/shell/ui/workspace.js';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 
 import {JobNotifications} from './jobs.js';
-import {SETTINGS, confPath, headlessOnly, readConf, valueOf, writeSetting} from './settings.js';
+import {SETTINGS, confPath, headlessOnly, readConf, settingByKey, valueOf, writeSetting} from './settings.js';
 
 const APP_ID = 'com.supergamebuilder.Gibson.Desktop';
 const OBJECT_PATH = '/com/supergamebuilder/Gibson/Desktop';
@@ -174,8 +174,6 @@ export default class GibsonExtension extends Extension {
         this._dbus.export(Gio.DBus.session, SHELL_PATH);
 
         this._addIndicator();
-        this._jobNotifications = new JobNotifications(
-            (argv, done) => this._capture(argv, done), () => this._serviceBinary());
 
         if (!this._headlessOnly)
             this._launch();
@@ -265,12 +263,24 @@ export default class GibsonExtension extends Extension {
         this._icon.icon_name = this._headlessOnly ? 'network-server-symbolic' : 'user-desktop-symbolic';
         this._desktopSwitch.setToggleState(!this._headlessOnly);
         this._stateItem.visible = this._headlessOnly;
+        this._syncJobNotifications(Boolean(valueOf(file, settingByKey('job-notifications'))));
         for (const [setting, item] of this._switches) {
             item.setToggleState(Boolean(valueOf(file, setting)));
             if (setting.key === 'web-terminals' && this._qrItem) {
                 this._qrItem.visible = Boolean(valueOf(file, setting));
                 this._tailscaleQrItem.visible = this._qrItem.visible && GLib.find_program_in_path('tailscale') !== null;
             }
+        }
+    }
+
+    // The jobs are asked for only while their notifications are on.
+    _syncJobNotifications(on) {
+        if (on && !this._jobNotifications) {
+            this._jobNotifications = new JobNotifications(
+                (argv, done) => this._capture(argv, done), () => this._serviceBinary());
+        } else if (!on && this._jobNotifications) {
+            this._jobNotifications.destroy();
+            this._jobNotifications = null;
         }
     }
 

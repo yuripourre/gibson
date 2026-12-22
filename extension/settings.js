@@ -6,6 +6,7 @@
 //   applies  'desktop'  the desktop reads it when it starts
 //            'service'  the Gibson service (gibson) reads it when it starts:
 //                       sharing, peers, jobs, updates
+//            'shell'    the extension applies it as soon as the file changes
 //   toggle   the desktop's own action for it (its floor menu's toggle), which applies
 //            it at once while the desktop runs
 
@@ -76,6 +77,8 @@ export const SETTINGS = [
         type: 'int', default: 3600, min: 10, max: 604800, page: 'jobs', group: 'Jobs', applies: 'service'},
     {key: 'gen-memory-max', title: 'Memory per job', subtitle: 'auto (all but max(4 GB, 10%)), off, 96G, 512M or 80%: past it, the job alone is killed',
         type: 'string', default: 'auto', page: 'jobs', group: 'Jobs', applies: 'service'},
+    {key: 'job-notifications', title: 'Jobs as Notifications', subtitle: 'Each running job, here or on a paired computer, as a notification with a progress bar',
+        type: 'bool', default: false, page: 'jobs', group: 'Top bar', applies: 'shell', topbar: true},
 
     // Language models
     {key: 'llm-serve', title: 'Serve this computer’s models', subtitle: 'Paired computers may use the language model server here',

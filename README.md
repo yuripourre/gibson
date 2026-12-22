@@ -460,14 +460,15 @@ is a list of switches, as the accessibility menu is. **Display as Wallpaper** do
 what Run Headless Only and `gibson-desktop --desktop` do (`gibson-desktop --headless-only` is
 its half from a terminal). Below it are the floor menu's toggles: low power,
 roaming figures, window pictures, stocks, network devices, Wi-Fi networks,
-browser terminals and remote commands. While the desktop runs, the desktop
+browser terminals, remote commands and jobs as notifications. While the desktop runs, the desktop
 applies them at once, as from its own menu. Otherwise they are written to
 `gibson.conf`, and the service restarts for the ones it reads. These toggles
 are on the top bar only: the floor menu leaves them out (on Windows, with no
-top bar, it keeps them). Running jobs, here and on the paired computers
+top bar, it keeps them). With **Jobs as Notifications** on (it is off by
+default, and applies at once), running jobs, here and on the paired computers
 online, show as regular notifications, one each with a progress bar, updated in
-place (at most six; `gibson jobs` in a terminal lists them all, with those
-waiting). While the browser terminals are on,
+place (at most six). `gibson jobs` in a terminal lists them all, with those
+waiting. While the browser terminals are on,
 **Show Browser Terminals QR Code…** shows their sign-in code with no window of
 the desktop's.
 **Advanced Settings…** opens a window holding the rest of `gibson.conf`, laid
