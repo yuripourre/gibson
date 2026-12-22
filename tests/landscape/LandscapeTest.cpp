@@ -528,13 +528,8 @@ namespace Gibson
             const float dz = out.blocks[i].position[2] - (Here.oz + LocalScale().pieceZ);
             EXPECT_GT(std::hypot(dx, dz), 1);
         }
-        // All stand beside or behind the pyramid, leaving its front clear.
-        for (size_t i = 5; i < 9; ++i)
-        {
-            EXPECT_LT(out.blocks[i].position[2], Here.oz + LocalScale().pieceZ + 0.5f);
-        }
-        // CPU alone: memory has its own tank.
-        EXPECT_EQ(Texts(out), (std::vector<std::string>{"CPU 40%"}));
+        // No label on the pad: the load is in the CPU's box.
+        EXPECT_TRUE(out.labels.empty());
         ASSERT_EQ(out.boxes.size(), 6u);
         EXPECT_EQ(out.boxes[1].pick.title, "Core 1");
         EXPECT_EQ(out.boxes[1].pick.detail, "90% busy");
@@ -576,7 +571,6 @@ namespace Gibson
         EXPECT_FLOAT_EQ(calm.blocks[5].color[0], hot.blocks[5].color[0]);
         EXPECT_TRUE(calm.flows.empty());
         EXPECT_TRUE(hot.flows.empty());
-        EXPECT_EQ(Texts(hot), (std::vector<std::string>{"CPU 10%  ·  90 °C"}));
         EXPECT_NE(hot.boxes.back().pick.detail.find("91 °C, throttling"), std::string::npos);
         EXPECT_NE(hot.boxes.back().pick.detail.find("Stalled waiting for CPU"), std::string::npos);
         EXPECT_FLOAT_EQ(HeatOf(30), 0);

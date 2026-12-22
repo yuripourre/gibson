@@ -33,18 +33,18 @@ namespace Gibson
         EXPECT_EQ(Actions(DoorMenu({true, true, true})), (std::vector<std::string>{"peer-open"}));
         EXPECT_EQ(Actions(DoorMenu({false, false, true})), (std::vector<std::string>{"peer-pair", "peer-scan", "peer-block"}));
         EXPECT_EQ(Actions(DoorMenu({false, true, true})),
-            (std::vector<std::string>{"peer-open", "peer-terminal", "peer-update", "peer-cpu-model-set", "peer-scan", "peer-forget"}));
-        EXPECT_EQ(Actions(DoorMenu({false, true, false})), (std::vector<std::string>{"peer-scan", "peer-forget"}));
+            (std::vector<std::string>{"peer-open", "peer-terminal", "peer-update", "peer-cpu-model-set", "peer-lock", "peer-scan", "peer-forget"}));
+        EXPECT_EQ(Actions(DoorMenu({false, true, false})), (std::vector<std::string>{"peer-lock", "peer-scan", "peer-forget"}));
         // A computer that serves browser terminals offers to open them.
         EXPECT_EQ(Actions(DoorMenu({false, true, true, true})),
-            (std::vector<std::string>{"peer-open", "peer-terminal", "peer-web", "peer-update", "peer-cpu-model-set", "peer-scan", "peer-forget"}));
+            (std::vector<std::string>{"peer-open", "peer-terminal", "peer-web", "peer-update", "peer-cpu-model-set", "peer-lock", "peer-scan", "peer-forget"}));
         // One wearing a model on its prism can have it taken off.
         EXPECT_EQ(Actions(DoorMenu({false, true, true, false, true})),
-            (std::vector<std::string>{"peer-open", "peer-terminal", "peer-update", "peer-cpu-model-set", "peer-cpu-model-clear", "peer-scan", "peer-forget"}));
+            (std::vector<std::string>{"peer-open", "peer-terminal", "peer-update", "peer-cpu-model-set", "peer-cpu-model-clear", "peer-lock", "peer-scan", "peer-forget"}));
 #ifndef _WIN32
         // A reachable paired computer with an address opens in the file manager.
         EXPECT_EQ(Actions(DoorMenu({false, true, true, false, false, false, true})),
-            (std::vector<std::string>{"peer-open", "show-in-files", "peer-terminal", "peer-update", "peer-cpu-model-set", "peer-scan", "peer-forget"}));
+            (std::vector<std::string>{"peer-open", "show-in-files", "peer-terminal", "peer-update", "peer-cpu-model-set", "peer-lock", "peer-scan", "peer-forget"}));
 #endif
         // This computer's door stays its shared folder only; an unreachable one offers nothing of the kind.
         const auto selfDoor = Actions(DoorMenu({true, true, true, false, false, false, true}));
@@ -56,7 +56,7 @@ namespace Gibson
     TEST(DoorMenu, AComputerAddedByAddressIsRemovedRatherThanForgotten)
     {
         EXPECT_EQ(Actions(DoorMenu({false, false, true, false, false, true})), (std::vector<std::string>{"peer-pair", "peer-scan", "peer-remove-host"}));
-        EXPECT_EQ(Actions(DoorMenu({false, true, false, false, false, true})), (std::vector<std::string>{"peer-scan", "peer-remove-host"}));
+        EXPECT_EQ(Actions(DoorMenu({false, true, false, false, false, true})), (std::vector<std::string>{"peer-lock", "peer-scan", "peer-remove-host"}));
     }
 
     TEST(FloorMenu, ComputersAreAddedOnlyWithSharing)

@@ -170,16 +170,26 @@ namespace Gibson
         EXPECT_EQ(part.MotionAt(f.context, 10 + FlashSeconds + 1), Motion::None);
     }
 
-    TEST(CpuPart, QuantizesPackageTemperatureOnTheLabel)
+    TEST(CpuPart, QuantizesPackageTemperatureOnTheTank)
     {
         Fixture f;
-        CpuPart part;
+        CpuPart part, exact;
         SystemSnapshot s;
         s.cores = {0.5f};
         s.cpu = 0.5f;
         s.packageTemp = 81;
         f.Update(part, s);
-        EXPECT_EQ(f.Build(part).labels[0].text, "CPU 50%  ·  80 °C");
+        const LandGeometry near = f.Build(part);
+        s.packageTemp = 80;
+        f.Update(exact, s);
+        const LandGeometry round = f.Build(exact);
+        // 81 °C is drawn as 80 °C: the same pyramid and tank.
+        ASSERT_EQ(near.blocks.size(), round.blocks.size());
+        for (size_t i = 0; i < near.blocks.size(); ++i)
+        {
+            EXPECT_FLOAT_EQ(near.blocks[i].scale[1], round.blocks[i].scale[1]) << i;
+            EXPECT_FLOAT_EQ(near.blocks[i].color[0], round.blocks[i].color[0]) << i;
+        }
     }
 
     TEST(AppsAndMemoryParts, AKillSparksOffTheAppThatLostTheMemory)
