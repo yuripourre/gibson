@@ -23,6 +23,12 @@ namespace Gibson
     namespace
     {
         constexpr const char* Unreachable = "That computer cannot be reached.";
+
+        // Why a connection failed, as ssh or the other end said it.
+        std::string Unconnected(const std::string& error)
+        {
+            return error.empty() ? "Could not connect." : error;
+        }
         // The same words as stopping a job from its figure.
         constexpr const char* StoppedHere = "Stopped by that computer's user.";
     }
@@ -114,7 +120,7 @@ namespace Gibson
             TrackedChannel channel = m_client.Connect(address, port, fingerprint, error);
             if (!channel)
             {
-                fail("Could not connect.");
+                fail(Unconnected(error));
                 return;
             }
             Fields reply;
@@ -152,7 +158,7 @@ namespace Gibson
             TrackedChannel channel = m_client.Connect(address, port, fingerprint, error);
             if (!channel)
             {
-                fail("Could not connect.");
+                fail(Unconnected(error));
                 return;
             }
             Fields reply;
@@ -202,7 +208,7 @@ namespace Gibson
             TrackedChannel channel = m_client.Connect(address, port, fingerprint, error);
             if (!channel)
             {
-                finish(false, "Could not connect.");
+                finish(false, Unconnected(error));
                 return;
             }
             Fields reply;
@@ -271,7 +277,7 @@ namespace Gibson
             if (!channel)
             {
                 close(fd);
-                finish(false, "Could not connect.");
+                finish(false, Unconnected(error));
                 return;
             }
             Fields reply;
@@ -328,7 +334,7 @@ namespace Gibson
             }
             else
             {
-                error = "Could not connect.";
+                error = Unconnected(error);
             }
             m_pool.Post([done, stream, error] { done(stream, error); });
         });
@@ -405,7 +411,7 @@ namespace Gibson
             TrackedChannel channel = m_client.Connect(address, port, fingerprint, error);
             if (!channel)
             {
-                finish(false, "Could not connect.");
+                finish(false, Unconnected(error));
                 return;
             }
             Fields reply;
@@ -462,7 +468,7 @@ namespace Gibson
             TrackedChannel channel = m_client.Connect(address, port, fingerprint, error);
             if (!channel)
             {
-                finish(false, "Could not connect.");
+                finish(false, Unconnected(error));
                 return;
             }
             const bool ok = CancelGenJob(*channel, id, error).has_value();
@@ -486,7 +492,7 @@ namespace Gibson
             Fields reply;
             if (!channel || !BulkClient::Exchange(*channel, {"SHOWSTOP"}, reply))
             {
-                finish(false, channel ? BulkClient::ReasonOf(reply, ShowStopNone) : "Could not connect.");
+                finish(false, channel ? BulkClient::ReasonOf(reply, ShowStopNone) : Unconnected(error));
                 return;
             }
             finish(true, "");
@@ -509,7 +515,7 @@ namespace Gibson
             Fields reply;
             if (!channel || !BulkClient::Exchange(*channel, {"SHOWCTL", command}, reply))
             {
-                finish(false, channel ? BulkClient::ReasonOf(reply, ShowCannotControl) : "Could not connect.");
+                finish(false, channel ? BulkClient::ReasonOf(reply, ShowCannotControl) : Unconnected(error));
                 return;
             }
             finish(true, "");

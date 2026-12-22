@@ -237,7 +237,14 @@ namespace Gibson
             GPid pid{};
             gint in = -1, out = -1, err = -1;
             g_autoptr(GError) failure = nullptr;
-            if (!g_spawn_async_with_pipes(nullptr, raw.data(), nullptr,
+            // Looked up each time: the agent may have come up since this program started.
+            g_auto(GStrv) environment = g_get_environ();
+            const std::string agent = SshAgentSocket(g_environ_getenv(environment, "SSH_AUTH_SOCK"), g_get_user_runtime_dir());
+            if (!agent.empty())
+            {
+                environment = g_environ_setenv(environment, "SSH_AUTH_SOCK", agent.c_str(), TRUE);
+            }
+            if (!g_spawn_async_with_pipes(nullptr, raw.data(), environment,
                     static_cast<GSpawnFlags>(G_SPAWN_SEARCH_PATH | G_SPAWN_DO_NOT_REAP_CHILD | G_SPAWN_CLOEXEC_PIPES), nullptr, nullptr, &pid, &in, &out,
                     &err, &failure))
             {
@@ -268,6 +275,24 @@ namespace Gibson
             words.push_back(DefaultSsh);
         }
         return words;
+    }
+
+    std::string SshAgentSocket(const char* current, const std::string& runtimeDir)
+    {
+        if (current != nullptr && *current != '\0')
+        {
+            return {};
+        }
+        // GNOME's agent (gcr 4), then the older gnome-keyring's.
+        for (const char* name : {"gcr/ssh", "keyring/ssh"})
+        {
+            const std::string path = runtimeDir + "/" + name;
+            if (g_file_test(path.c_str(), G_FILE_TEST_EXISTS))
+            {
+                return path;
+            }
+        }
+        return {};
     }
 
     std::string RemoteBridgeCommand()
@@ -316,7 +341,8 @@ namespace Gibson
         }
         if (text.find("Permission denied") != std::string::npos)
         {
-            return "ssh to " + where + " was refused: it has no key of yours (ssh-copy-id " + where + ").";
+            return "ssh to " + where + " was refused: it has no key of yours (ssh-copy-id " + where +
+                "), or your key has a passphrase and no ssh agent holds it (ssh-add).";
         }
         if (text.find("command not found") != std::string::npos || text.find("No such file") != std::string::npos ||
             text.find("not found") != std::string::npos)

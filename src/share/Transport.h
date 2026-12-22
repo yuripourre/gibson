@@ -41,6 +41,11 @@ namespace Gibson
 
     // The command ssh is run as (GIBSON_SSH, split at spaces; "ssh" when unset).
     std::vector<std::string> SshCommand();
+    // The agent's socket to give ssh when `current` (SSH_AUTH_SOCK) names none: the
+    // desktop keyring's in `runtimeDir`. Empty: leave the environment as it is. A service
+    // started at login is up before the session says where the agent listens, and
+    // without one ssh cannot use a key that has a passphrase.
+    std::string SshAgentSocket(const char* current, const std::string& runtimeDir);
     // What runs on the other side: the bridge from ssh's input and output to Gibson's socket.
     std::string RemoteBridgeCommand();
     // ssh's whole command line for `target`.

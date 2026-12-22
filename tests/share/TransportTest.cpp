@@ -5,6 +5,7 @@
 
 #include <glib.h>
 #include <gtest/gtest.h>
+#include <glib/gstdio.h>
 
 #include <chrono>
 #include <sys/stat.h>
@@ -94,6 +95,25 @@ namespace Gibson
             EnvScope blank("GIBSON_SSH", "   ");
             EXPECT_EQ(SshCommand(), std::vector<std::string>({"ssh"}));
         }
+    }
+
+    TEST(Transport, WithoutAnAgentSshGetsTheKeyringsWhenThereIsOne)
+    {
+        g_autofree char* made = g_dir_make_tmp("gibson-agent-XXXXXX", nullptr);
+        ASSERT_NE(made, nullptr);
+        const std::string runtime = made;
+        const std::string folder = runtime + "/gcr";
+        const std::string socket = folder + "/ssh";
+        EXPECT_EQ(SshAgentSocket(nullptr, runtime), "");
+        ASSERT_EQ(g_mkdir(folder.c_str(), 0700), 0);
+        ASSERT_TRUE(g_file_set_contents(socket.c_str(), "", 0, nullptr));
+        EXPECT_EQ(SshAgentSocket(nullptr, runtime), socket);
+        EXPECT_EQ(SshAgentSocket("", runtime), socket);
+        // The user's own agent stays.
+        EXPECT_EQ(SshAgentSocket("/run/own-agent", runtime), "");
+        g_remove(socket.c_str());
+        g_rmdir(folder.c_str());
+        g_rmdir(runtime.c_str());
     }
 
     TEST(Transport, WithoutAnAccountSshChoosesTheLoginAndPortZeroMeans22)
