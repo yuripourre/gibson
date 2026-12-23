@@ -203,6 +203,24 @@ namespace Gibson
             return "{\"sessions\":[" + sessions + "]}";
         }
 
+        // The type by the name, so the page's <img> can show it (SVG needs it). It stays an
+        // attachment: opened by itself it downloads, and an SVG's scripts never run here.
+        const char* FileType(const std::string& name)
+        {
+            constexpr std::pair<const char*, const char*> Images[] = {{".avif", "image/avif"}, {".bmp", "image/bmp"},
+                {".gif", "image/gif"}, {".jpg", "image/jpeg"}, {".jpeg", "image/jpeg"}, {".png", "image/png"},
+                {".svg", "image/svg+xml"}, {".webp", "image/webp"}};
+            g_autofree char* lower = g_ascii_strdown(name.c_str(), -1);
+            for (const auto& [ending, type] : Images)
+            {
+                if (g_str_has_suffix(lower, ending))
+                {
+                    return type;
+                }
+            }
+            return "application/octet-stream";
+        }
+
         // The file as a download, a piece at a time: it may be larger than memory.
         void SendFile(WebStream& stream, int file, uint64_t size, const std::string& name, const std::atomic<bool>& stopping)
         {
@@ -218,7 +236,7 @@ namespace Gibson
             {
                 safeName = "file";
             }
-            if (!stream.SendAll(HttpResponseHead(200, "application/octet-stream", size,
+            if (!stream.SendAll(HttpResponseHead(200, FileType(name), size,
                     {{"Content-Disposition", "attachment; filename=\"" + safeName + "\""}})))
             {
                 return;

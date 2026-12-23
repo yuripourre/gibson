@@ -48,6 +48,18 @@
       <ul id="filesList"></ul>
     </div>
   </div>
+  <dialog id="preview" aria-labelledby="previewName">
+    <div class="bar-top">
+      <span id="previewName"></span>
+      <a id="previewSave" download>Download</a>
+      <button type="button" id="previewClose" autofocus>Close</button>
+    </div>
+    <div class="stage">
+      <button type="button" id="previewPrev" aria-label="Previous image">‹</button>
+      <img id="previewImage" alt="">
+      <button type="button" id="previewNext" aria-label="Next image">›</button>
+    </div>
+  </dialog>
   <nav id="dock" hidden>
     <button type="button" data-pane="home" aria-current="page">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-5v-6H10v6H5a1 1 0 0 1-1-1z"/></svg>

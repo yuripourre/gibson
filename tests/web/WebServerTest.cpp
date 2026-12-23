@@ -209,7 +209,7 @@ namespace Gibson
             },
             [&](const std::string& path, uint64_t& size, std::string&) {
                 size = content.size();
-                return path == "notes.txt" ? open(file, O_RDONLY) : -1;
+                return path == "notes.txt" || path == "Icon.SVG" ? open(file, O_RDONLY) : -1;
             });
         EXPECT_EQ(Curl({"-b", cookieFile, https + "/api/files?path="}).status, 200);
         EXPECT_EQ(Curl({"-b", cookieFile, https + "/api/files?path=no"}).status, 404);
@@ -218,6 +218,9 @@ namespace Gibson
         EXPECT_EQ(got.body, content);
         EXPECT_NE(got.headers.find("filename=\"notes.txt\""), std::string::npos) << got.headers;
         EXPECT_EQ(Curl({"-b", cookieFile, https + "/api/file?path=other"}).status, 404);
+        const Reply image = Curl({"-b", cookieFile, https + "/api/file?path=Icon.SVG"});
+        EXPECT_NE(image.headers.find("Content-Type: image/svg+xml"), std::string::npos) << image.headers;
+        EXPECT_NE(image.headers.find("Content-Disposition: attachment"), std::string::npos) << image.headers;
         g_remove(file);
         g_rmdir(folder);
         g_remove(cookieFile);

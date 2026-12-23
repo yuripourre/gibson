@@ -208,6 +208,65 @@ function fillFilesCrumb(path) {
   });
 }
 
+const ImageName = /\.(avif|bmp|gif|jpe?g|png|svg|webp)$/i;
+let previewImages = [], previewIndex = 0;
+
+function fileUrl(path) {
+  return "/api/file?path=" + encodeURIComponent(path);
+}
+
+function fileIcon(directory) {
+  const span = el("span", "icon");
+  span.innerHTML = directory
+    ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/></svg>'
+    : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l5 5v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM14 3v5h5"/></svg>';
+  return span;
+}
+
+function fileTile(entry, path, imageIndex) {
+  const li = el("li", entry.directory ? "dir" : "file");
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.title = entry.name;
+  const thumb = el("span", "thumb");
+  if (imageIndex >= 0) {
+    const img = document.createElement("img");
+    img.loading = "lazy";
+    img.decoding = "async";
+    img.alt = "";
+    img.onerror = () => img.replaceWith(fileIcon(false));
+    img.src = fileUrl(path);
+    thumb.appendChild(img);
+  } else {
+    thumb.appendChild(fileIcon(entry.directory));
+  }
+  btn.appendChild(thumb);
+  btn.appendChild(el("span", "name", entry.name));
+  btn.appendChild(el("span", "meta", entry.directory ? "folder" : formatSize(entry.size || 0)));
+  if (entry.directory) btn.onclick = () => loadFiles(path);
+  else if (imageIndex >= 0) btn.onclick = () => openPreview(imageIndex);
+  else btn.onclick = () => { window.location.href = fileUrl(path); };
+  li.appendChild(btn);
+  return li;
+}
+
+function showPreview(index) {
+  previewIndex = (index + previewImages.length) % previewImages.length;
+  const image = previewImages[previewIndex];
+  $("previewImage").src = fileUrl(image.path);
+  $("previewImage").alt = image.name;
+  $("previewName").textContent = image.name;
+  $("previewSave").href = fileUrl(image.path);
+  $("previewPrev").hidden = $("previewNext").hidden = previewImages.length < 2;
+}
+
+// A history entry of its own, so Back closes the preview.
+function openPreview(index) {
+  showPreview(index);
+  history.pushState({ view: "preview" }, "");
+  $("preview").showModal();
+}
+
 function filesFailed() {
   $("filesList").textContent = "";
   $("filesError").hidden = false;
@@ -234,18 +293,14 @@ async function loadFiles(path) {
       list.appendChild(el("li", "none", "Empty folder."));
       return;
     }
+    previewImages = [];
     for (const entry of entries) {
-      const li = el("li", entry.directory ? "dir" : "file");
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.appendChild(el("span", "name", entry.name));
-      btn.appendChild(el("span", "meta", entry.directory ? "folder" : formatSize(entry.size || 0)));
-      const next = joinPath(path, entry.name);
-      btn.onclick = entry.directory
-        ? () => loadFiles(next)
-        : () => { window.location.href = "/api/file?path=" + encodeURIComponent(next); };
-      li.appendChild(btn);
-      list.appendChild(li);
+      const full = joinPath(path, entry.name);
+      let imageIndex = -1;
+      if (!entry.directory && ImageName.test(entry.name)) {
+        imageIndex = previewImages.push({ name: entry.name, path: full }) - 1;
+      }
+      list.appendChild(fileTile(entry, full, imageIndex));
     }
   } catch (err) {
     filesFailed();
@@ -653,7 +708,21 @@ if (window.visualViewport) {
   window.visualViewport.addEventListener("resize", pinShell);
   window.visualViewport.addEventListener("scroll", pinShell);
 }
+$("previewClose").onclick = () => $("preview").close();
+$("previewPrev").onclick = () => showPreview(previewIndex - 1);
+$("previewNext").onclick = () => showPreview(previewIndex + 1);
+$("preview").addEventListener("keydown", (e) => {
+  if (previewImages.length < 2) return;
+  if (e.key === "ArrowLeft") showPreview(previewIndex - 1);
+  if (e.key === "ArrowRight") showPreview(previewIndex + 1);
+});
+// Closed by the button or Escape: drop the preview's history entry too.
+$("preview").addEventListener("close", () => {
+  $("previewImage").removeAttribute("src");
+  if (history.state && history.state.view === "preview") history.back();
+});
 window.addEventListener("popstate", () => {
+  if ($("preview").open) $("preview").close();
   if (!$("screen").hidden || !$("winview").hidden ) leave();
 });
 $("peers").addEventListener("pointerdown", (e) => {

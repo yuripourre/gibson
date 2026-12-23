@@ -1470,7 +1470,7 @@ a shell, run a command or type into one.
   ignore it), so right-clicking a door of a computer that serves terminals offers "Open
   Terminals in Browser", which opens its page; type the PIN shown on that computer.
 - The first page lists this computer and the paired ones, with CPU, memory, GPUs, disks, and
-  generation slots (jobs at once, and GPU slots). The Files tab lists and downloads the folder
+  generation slots (jobs at once, and GPU slots). The Files tab shows as a grid, previews the images of, and downloads from the folder
   sharing uses (`share`, your Public folder by default), without `Received` and without following
   symbolic links, whether or not sharing with other computers is on.
   Paired computers' files are not offered. Terminal windows you opened yourself fill the
