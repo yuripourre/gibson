@@ -39,11 +39,6 @@ namespace Gibson
             std::cerr << line << std::endl;
         }
 
-        double Now()
-        {
-            return static_cast<double>(g_get_monotonic_time()) / G_USEC_PER_SEC;
-        }
-
         std::string Quoted(const std::string& name, size_t maxBytes = MaxPeerNameBytes)
         {
             return "“" + SanitizeText(name, maxBytes) + "”";
