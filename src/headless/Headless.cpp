@@ -308,7 +308,7 @@ namespace Gibson
         {
             return;
         }
-        if (m_web.Start(static_cast<uint16_t>(m_config.webPort)))
+        if (m_web.Start(static_cast<uint16_t>(m_config.webPort), m_config.share))
         {
             m_web.SetPeers(m_service->Peers());
             m_service->SetLocalWebPort(m_web.Port());

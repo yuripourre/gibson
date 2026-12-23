@@ -4,7 +4,6 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Gibson terminals</title>
-<link rel="stylesheet" href="/assets/xterm.css">
 <link rel="stylesheet" href="/assets/app.css">
 </head>
 <body>
@@ -25,9 +24,7 @@
       <ul id="peers"></ul>
     </div>
     <div id="term-pane" class="pane">
-      <h2>Type in these</h2>
-      <button id="newTerm">+ New terminal</button>
-      <p id="newError" role="alert" hidden></p>
+      <h2>Commands <small>(view only)</small></h2>
       <ul id="sessions"></ul>
     </div>
     <div id="windows-section" class="pane">
@@ -44,9 +41,15 @@
         <pre id="joblog"></pre>
       </section>
     </div>
+    <div id="files-pane" class="pane">
+      <h2>Shared folder</h2>
+      <nav id="filesCrumb" aria-label="Path"></nav>
+      <p id="filesError" role="alert" hidden></p>
+      <ul id="filesList"></ul>
+    </div>
     <div id="settings-pane" class="pane">
       <h2>Settings</h2>
-      <p>Browser terminals are turned on from Gibson on this computer. The PIN is in the dialog and in the runtime file. Anyone with the PIN can type as you here and browse files on paired computers.</p>
+      <p>Browser terminals are turned on from Gibson on this computer. The PIN is in the dialog and in the runtime file. This page only shows information. Anyone with the PIN can read the output of commands and download the files in the shared folder.</p>
     </div>
   </div>
   <nav id="dock" hidden>
@@ -66,6 +69,10 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
       Jobs
     </button>
+    <button type="button" data-pane="files">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/></svg>
+      Files
+    </button>
     <button type="button" data-pane="settings">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 3.5v2.2M12 18.3v2.2M4.9 6.5l1.6 1.6M17.5 16.9l1.6 1.6M3.5 12h2.2M18.3 12h2.2M4.9 17.5l1.6-1.6M17.5 7.1l1.6-1.6"/></svg>
       Settings
@@ -73,33 +80,12 @@
   </nav>
   <section id="winview" hidden>
     <div id="shotbox"><img id="shot" alt="Terminal window" hidden><p id="shotWait">Opening the window&hellip;</p></div>
-    <div id="winbar"><button id="fit" aria-pressed="true">Fit</button><span>View only: to type here, run the command from Gibson.</span></div>
-  </section>
-  <section id="files" hidden>
-    <div id="filesbar">
-      <button type="button" id="filesBack">Back</button>
-      <div id="filesTitle">Files</div>
-    </div>
-    <nav id="filesCrumb" aria-label="Path"></nav>
-    <p id="filesError" role="alert" hidden></p>
-    <ul id="filesList"></ul>
+    <div id="winbar"><button id="fit" aria-pressed="true">Fit</button><span>View only.</span></div>
   </section>
   <section id="screen" hidden>
-    <div id="term"></div>
-    <div id="keys">
-      <button data-send="&#27;">Esc</button>
-      <button data-send="&#9;">Tab</button>
-      <button id="ctrl" aria-pressed="false">Ctrl</button>
-      <button data-send="&#27;[D">&larr;</button>
-      <button data-send="&#27;[B">&darr;</button>
-      <button data-send="&#27;[A">&uarr;</button>
-      <button data-send="&#27;[C">&rarr;</button>
-      <button data-send="&#3;">^C</button>
-    </div>
+    <pre id="term"></pre>
   </section>
 </main>
-<script src="/assets/xterm.js"></script>
-<script src="/assets/addon-fit.js"></script>
 <script src="/assets/app.js"></script>
 </body>
 </html>

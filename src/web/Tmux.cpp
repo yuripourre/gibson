@@ -52,23 +52,10 @@ namespace Gibson
         return sessions;
     }
 
-    std::vector<std::string> AttachArgv(const std::string& name)
+    std::vector<std::string> CapturePaneArgv(const std::string& name)
     {
-        return {"tmux", "-L", TmuxSocket, "attach-session", "-t", "=" + name};
-    }
-
-    std::string NewShellSessionName(int64_t microseconds)
-    {
-        return std::string(Prefix) + "web-" + std::to_string(microseconds);
-    }
-
-    std::vector<std::string> NewShellArgv(const std::string& name, const std::string& shell, const std::string& directory)
-    {
-        return {"tmux", "-L", TmuxSocket, "new-session", "-d", "-s", name, "-c", directory, "--", shell, "-l"};
-    }
-
-    std::vector<std::string> WindowSizeArgv()
-    {
-        return {"tmux", "-L", TmuxSocket, "set-option", "-g", "window-size", "latest"};
+        // -u: keep UTF-8 whatever the locale. -J: wrapped lines come back whole.
+        // "=name:" is that session exactly, and its active pane.
+        return {"tmux", "-u", "-L", TmuxSocket, "capture-pane", "-p", "-J", "-S", "-2000", "-t", "=" + name + ":"};
     }
 }

@@ -1,12 +1,11 @@
 #include "WebHost.h"
 
 #include "LocalApi.h"
-#include "SftpClient.h"
+#include "ShareFs.h"
 #include "WebAuth.h"
 #include "WebCertificate.h"
 #include "WebPeers.h"
 #include "WebServer.h"
-#include "Wire.h"
 
 #include <arpa/inet.h>
 #include <fcntl.h>
@@ -22,6 +21,8 @@ namespace Gibson
 {
     namespace
     {
+        constexpr int MaxListedFiles = 2000;
+
         // Beside the certificate.
         std::string AuthPath()
         {
@@ -154,106 +155,46 @@ namespace Gibson
     void WebHost::SetPeers(const std::vector<PeerView>& peers)
     {
         m_lastPeers = peers;
-        RefreshDials(peers);
         if (m_server)
         {
             m_server->SetPeersJson(WebPeersJson(BoardFrom(peers)));
         }
     }
 
-    void WebHost::RefreshDials(const std::vector<PeerView>& peers)
+    void WebHost::InstallFiles(const std::string& folder)
     {
-        std::map<std::string, PeerDial> dials;
-        for (const PeerView& peer : peers)
+        // The folder sharing uses, read through the same guard: nothing outside it, no symbolic
+        // links, and not Received. Served whether or not sharing with computers is on.
+        const auto files = std::make_shared<ShareFs>();
+        if (!files->Open(folder))
         {
-            if (peer.self || !peer.paired || !Reachable(peer) || peer.address.empty() || peer.port == 0 || !ValidDialAddress(peer.address))
-            {
-                continue;
-            }
-            if (!peer.user.empty() && !ValidSshAccount(peer.user))
-            {
-                continue;
-            }
-            dials[peer.fingerprint] = PeerDial{peer.address, peer.port, peer.user, peer.name};
-        }
-        std::lock_guard lock(m_dialsMutex);
-        m_dials = std::move(dials);
-    }
-
-    void WebHost::InstallFileBrowse()
-    {
-        if (!m_server)
-        {
+            std::cerr << "web terminals: cannot open the shared folder " << folder << ", so no files are served" << std::endl;
             return;
         }
-        m_server->SetFileBrowse(
-            [this](const std::string& fingerprint, const std::string& path, std::string& json, std::string& error) {
-                PeerDial dial;
+        m_server->SetFiles(
+            [files](const std::string& path, std::string& json, std::string& error) {
+                std::vector<ShareItem> items;
+                if (!files->List(path, MaxListedFiles, items, error))
                 {
-                    std::lock_guard lock(m_dialsMutex);
-                    const auto it = m_dials.find(fingerprint);
-                    if (it == m_dials.end())
-                    {
-                        error = "not found";
-                        return false;
-                    }
-                    dial = it->second;
-                }
-                std::vector<SftpEntry> entries;
-                if (!SftpList({dial.address, dial.port, dial.user}, path, entries, error))
-                {
-                    return false;
-                }
-                std::string normalized;
-                std::string pathError;
-                if (!NormalizeSftpPath(path, normalized, pathError))
-                {
-                    error = pathError;
                     return false;
                 }
                 std::string list;
-                for (const SftpEntry& entry : entries)
+                for (const ShareItem& item : items)
                 {
                     list += (list.empty() ? "" : ",");
-                    list += "{\"name\":" + JsonString(entry.name);
-                    list += ",\"directory\":" + std::string(entry.directory ? "true" : "false");
-                    list += ",\"size\":" + std::to_string(entry.size);
-                    list += ",\"mtime\":" + std::to_string(static_cast<long long>(entry.mtime));
+                    list += "{\"name\":" + JsonString(item.name);
+                    list += ",\"directory\":" + std::string(item.directory ? "true" : "false");
+                    list += ",\"size\":" + std::to_string(item.size);
+                    list += ",\"mtime\":" + std::to_string(static_cast<long long>(item.mtime));
                     list += "}";
                 }
-                json = "{\"path\":" + JsonString(normalized) + ",\"name\":" + JsonString(dial.name) + ",\"entries\":[" + list + "]}";
+                json = "{\"path\":" + JsonString(path) + ",\"entries\":[" + list + "]}";
                 return true;
             },
-            [this](const std::string& fingerprint, const std::string& path, std::string& bytes, std::string& filename, std::string& error) {
-                PeerDial dial;
-                {
-                    std::lock_guard lock(m_dialsMutex);
-                    const auto it = m_dials.find(fingerprint);
-                    if (it == m_dials.end())
-                    {
-                        error = "not found";
-                        return false;
-                    }
-                    dial = it->second;
-                }
-                if (!SftpRead({dial.address, dial.port, dial.user}, path, bytes, error))
-                {
-                    return false;
-                }
-                std::string normalized;
-                std::string pathError;
-                if (!NormalizeSftpPath(path, normalized, pathError))
-                {
-                    error = pathError;
-                    return false;
-                }
-                const size_t slash = normalized.rfind('/');
-                filename = slash == std::string::npos || slash + 1 >= normalized.size() ? "file" : normalized.substr(slash + 1);
-                return true;
-            });
+            [files](const std::string& path, uint64_t& size, std::string& error) { return files->OpenRead(path, size, error); });
     }
 
-    bool WebHost::Start(uint16_t port, WebWindowFeed* windows)
+    bool WebHost::Start(uint16_t port, const std::string& shareFolder, WebWindowFeed* windows)
     {
         if (Port() != 0)
         {
@@ -279,7 +220,7 @@ namespace Gibson
         {
             m_server->SetWindowFeed(windows);
         }
-        InstallFileBrowse();
+        InstallFiles(shareFolder);
         const uint16_t listening = m_server->Start(port);
         if (listening == 0)
         {

@@ -2,6 +2,7 @@
 
 // The little HTTP the terminal page needs: one request read, one response written.
 
+#include <cstdint>
 #include <map>
 #include <optional>
 #include <string>
@@ -28,6 +29,9 @@ namespace Gibson
     std::optional<HttpRequest> ParseHttpRequest(std::string_view head);
 
     // A complete response with Content-Length and no keep-alive.
+    // The same headers for a body of `length` bytes that the caller sends after them.
+    std::string HttpResponseHead(int status, std::string_view contentType, uint64_t length,
+        const std::map<std::string, std::string>& extra = {});
     std::string HttpResponse(int status, std::string_view contentType, std::string_view body,
         const std::map<std::string, std::string>& extra = {});
 

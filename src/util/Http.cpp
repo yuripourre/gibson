@@ -47,7 +47,6 @@ namespace Gibson
             switch (status)
             {
             case 200: return "OK";
-            case 101: return "Switching Protocols";
             case 204: return "No Content";
             case 301: return "Moved Permanently";
             case 304: return "Not Modified";
@@ -139,14 +138,14 @@ namespace Gibson
         return request;
     }
 
-    std::string HttpResponse(int status, std::string_view contentType, std::string_view body,
+    std::string HttpResponseHead(int status, std::string_view contentType, uint64_t length,
         const std::map<std::string, std::string>& extra)
     {
         std::string out = "HTTP/1.1 " + std::to_string(status) + " " + Reason(status) + "\r\n";
         out += "Content-Type: " + std::string(contentType) + "\r\n";
-        out += "Content-Length: " + std::to_string(body.size()) + "\r\n";
+        out += "Content-Length: " + std::to_string(length) + "\r\n";
         out += "Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n";
-        // No other site may frame the terminal (to trick clicks or keys into it), and
+        // No other site may frame the terminal (to trick clicks into it), and
         // nothing the page links to learns its address.
         out += "X-Frame-Options: DENY\r\nContent-Security-Policy: frame-ancestors 'none'\r\nReferrer-Policy: no-referrer\r\n";
         for (const auto& [name, value] : extra)
@@ -154,6 +153,13 @@ namespace Gibson
             out += name + ": " + value + "\r\n";
         }
         out += "\r\n";
+        return out;
+    }
+
+    std::string HttpResponse(int status, std::string_view contentType, std::string_view body,
+        const std::map<std::string, std::string>& extra)
+    {
+        std::string out = HttpResponseHead(status, contentType, body.size(), extra);
         out.append(body);
         return out;
     }

@@ -110,8 +110,8 @@ layering fails to compile. Lowest first:
 | `src/config` | util | `gibson.conf` (`Config`): what it says, and changing one key while keeping the rest; a package of its own so the headless programs read it without the world, the 3D models or the file formats |
 | `src/world` | model | the placed objects (`World`, a facade over `WorldStore`, `WorldPlacement`, `WorldFile` and `SaveDebounce`; what each kind of object is lives in the `ObjectKindRegistry` under `kinds/`; `WorldEntries`), the folder path (`Navigation`), and the file system: `EntryReader` (a file → an `Entry`), `DirectoryLister`, `EntryStat`, `FolderWatcher`, `FileOps`, `Thumbnails` |
 | `src/share` | model, system, util | other computers: identity (a random id), the beacon and its `PeerTable` state machine, channels over ssh (`Channel`, `Transport`: the `ssh` client out, a private socket in), the live-stats links, and the file transfer (`ShareService`, a thin facade over the pieces: `Discovery`, `HostProbe` (computers added by address, `hosts=`), `LinkManager`, `SendQueues`, `FetchCache`…, with `ShareFs` doing every disk access under the shared folder, and the wire protocol as routers of handlers: `ConnectionRouter`, `BulkRouter`, `ControlRouter`, put together by `MakeBuiltinProtocol`) |
-| `src/web` | system | the terminal page for browsers (off until `web-terminals=true`): a tiny HTTPS and WebSocket server (`WebServer`, `WebStream` for the TLS, `Http`, `WebSocket`), the PIN login (`WebAuth`), and the tmux sessions of Gibson's commands (`Tmux`) bridged to a pty; the page and xterm.js (`third_party/xterm`) are compiled in. Not built on Windows |
-| `src/webhost` | web, share | the web server with the computers around and their files, and the sign-in file, as the desktop runs it, or the service while the desktop is off (not built on Windows) |
+| `src/web` | system | the terminal page for browsers (off until `web-terminals=true`): a tiny read-only HTTPS server (`WebServer`, `WebStream` for the TLS, `Http`), the PIN login (`WebAuth`), and the output of the tmux sessions of Gibson's commands (`Tmux`); the page is compiled in. Not built on Windows |
+| `src/webhost` | web, share | the web server with the computers around and the shared folder, and the sign-in file, as the desktop runs it, or the service while the desktop is off (not built on Windows) |
 | `src/attach` | | `gibson-attach`, run inside the terminal for a remote command: it joins the terminal to the stream over a private unix socket (no GTK; installed beside `gibson`) |
 | `src/exec` | gen | `gibson-exec`, which runs a command on a paired computer from a terminal, the way `gibson-gen` runs jobs: it finds the computer through the running Gibson and connects with this computer's identity (no GTK; not on Windows) |
 | `src/llm` | share, util | the OpenAI-compatible endpoint (off until `llm-api=true`): `LlmApiServer` (plain HTTP on 127.0.0.1, one thread a request), `LlmRouter` (which computer serves a model and has room), `LlmModels`, `LlmRequest`, and `StartLlmEndpoint`, which joins it to a running `ShareService`; it is handed two functions and never sees the service |
@@ -1427,20 +1427,21 @@ without anyone there) and restart Gibson.
 ## Terminals in a browser
 
 Right-click the floor and choose "Allow Browser Terminals…" (or set `web-terminals=true`;
-`tmux` must be installed) to see and type into the terminals of
+`tmux` must be installed) to read the output of
 the commands Gibson runs here from a browser or phone on the same network, with
-nothing to install on that device.
+nothing to install on that device. The page only shows information: it cannot start
+a shell, run a command or type into one.
 
 - Commands then run inside a private tmux server (`tmux -L gibson`, one session per
   command, still in its own systemd scope, so the gauges work as before). The
-  terminal window you see is a tmux client: you and the browser share one screen,
-  and closing the window only detaches, so the command keeps running (stop it from
+  terminal window you see is a tmux client, and closing the window only detaches, so the command keeps running (stop it from
   Gibson, or `tmux -L gibson kill-session -t <name>`).
 - Turning it on from the menu shows a dialog with the address and an 8-digit PIN (at startup
   nothing is shown), and both are kept in `$XDG_RUNTIME_DIR/gibson/web-terminals.txt` (readable only by
-  you). "Stop Browser Terminals" in the same menu turns it off. Open `https://<address>:47616` (`web-port`), enter the PIN, pick a command and
-  type. The phone page has Esc, Tab, Ctrl and arrow buttons.
-- The page is served over https only, so the PIN, the session cookie and everything typed are
+  you). "Stop Browser Terminals" in the same menu turns it off. Open `https://<address>:47616` (`web-port`), enter the PIN and pick a command
+  to read what its terminal shows (plain text with up to 2000 lines of scrollback, refreshed
+  every second). Reading it sends the command nothing and does not resize its terminal.
+- The page is served over https only, so the PIN, the session cookie and everything shown are
   encrypted on the network; an `http://` address is sent on to the `https://` one, and nothing
   else is answered without TLS. The certificate is this computer's own (made once, in
   `~/.local/share/gibson/web-identity/`, apart from the pairing identity), so the browser warns
@@ -1449,9 +1450,6 @@ nothing to install on that device.
   after that the browser remembers it. The login cookie is `__Host-`, `Secure`, `HttpOnly`,
   `SameSite=Strict` and lasts 30 days (so a phone can close the browser and come back without a
   new PIN while Gibson is still on); no other site may frame the page.
-- "New terminal" on the page starts your login shell (`$SHELL -l`, in your home folder) in a new
-  tmux session (`gibson-cmd-web-…`) and opens it. It stays in the list until you `exit` it,
-  so you can leave it and come back. The Home tab, or the browser's Back, returns to the list.
 - While it is on, a tech well (a tube of stone around a glowing shaft) stands at the front right of
   this computer's pad. Hover it for the address; click it for a window with a QR code that a
   phone scans to open the page already signed in (the PIN rides after a `#`, which the page
@@ -1464,7 +1462,7 @@ nothing to install on that device.
   QR Code…", which signs in through this computer's Tailscale address;
   `gibson-desktop --web-qr --web-qr-host=ADDRESS` does it from a terminal.
 - With the desktop off (headless only), the service serves the page instead: the same
-  terminals, computers and files, without the live pictures of terminal windows. The PIN and
+  command output, computers and shared files, without the live pictures of terminal windows. The PIN and
   the phones signed in are the same in both.
 - `gibson-desktop --web-terminals=on` (or `off`) turns them on or off from a terminal: in the running
   desktop at once, as its menu does, or else from the desktop's next start.
@@ -1472,29 +1470,29 @@ nothing to install on that device.
   ignore it), so right-clicking a door of a computer that serves terminals offers "Open
   Terminals in Browser", which opens its page; type the PIN shown on that computer.
 - The first page lists this computer and the paired ones, with CPU, memory, GPUs, disks, and
-  generation slots (jobs at once, and GPU slots). On a paired computer that is online, Browse
-  files opens that computer's filesystem over SFTP as the same login Gibson uses (the root of
-  the disk, not only the shared folder); Gibson's own room through the door still shows only
-  the share. Terminal windows you opened yourself fill the
+  generation slots (jobs at once, and GPU slots). The Files tab lists and downloads the folder
+  sharing uses (`share`, your Public folder by default), without `Received` and without following
+  symbolic links, whether or not sharing with other computers is on.
+  Paired computers' files are not offered. Terminal windows you opened yourself fill the
   rest of the page as live pictures (JPEG, up to 2000 px; about 4 a second while someone looks at
   one, about once a second for the grid; nothing is captured when nobody does). Tap a picture for
   a larger view. Only windows of terminal apps are offered, never other windows. While it is
-  captured, GNOME shows its screen-sharing indicator. You cannot type there or copy text: only
-  commands run from Gibson are in tmux and can be typed into. Tabs along the top start with Home
+  captured, GNOME shows its screen-sharing indicator. These are pictures: their text cannot be
+  copied, while the output of commands run from Gibson, which are in tmux, can. Tabs along the top start with Home
   (peers, terminals and window pictures); generation jobs on those computers follow as tabs.
   The Jobs page lists every job by computer, active above the queue, each with a progress bar;
   tap one for its detail and, on this computer's own job, the last log lines. With the page
   turned sideways (and wide enough) the chosen job's detail sits beside the windows.
-- Only commands started by Gibson with this on can be mirrored. Terminals you opened
+- Only the output of commands started by Gibson with this on can be read. Terminals you opened
   yourself, or commands started before the setting, cannot: tmux has to hold them.
 - If the phone times out while the PC is fine, the phone's browser probably lacks permission
   to reach local addresses: allow **Local Network** (iPhone: Settings → Privacy & Security →
   Local Network) or **Nearby devices** (Android: the browser's Permissions) for it.
-- **This is a shell as you, on your network.** The page is https only; use it on a network
-  you trust. Anyone with the PIN (or the 30-day cookie) can type as you on this computer and
-  read files on paired computers as those SSH logins. Wrong PINs are limited (5 per address,
-  20 in all, per 5 minutes), the login cookie is `HttpOnly`, `SameSite=Strict` and lasts 30 days,
-  the WebSocket requires a matching `Origin`, and only `gibson-cmd-*` sessions can be attached.
+- **It shows your data, on your network.** The page is https only; use it on a network
+  you trust. Anyone with the PIN (or the 30-day cookie) can read the output of commands run
+  here and download the files in the shared folder. Wrong PINs are limited (5 per
+  address, 20 in all, per 5 minutes), the login cookie is `HttpOnly`, `SameSite=Strict` and
+  lasts 30 days, and only `gibson-cmd-*` sessions can be read.
   The PIN, the QR code's key and the signed-in phones are kept in
   `~/.local/share/gibson/web-identity/auth` (readable only by you), so they are the same whether the
   desktop or the service serves the page, and after a restart. Turning the browser terminals off
@@ -1523,7 +1521,7 @@ share=~/Public                   # the folder other computers can browse and sen
 scan-devices=false               # the devices on the local network on the near bank (see Your network)
 scan-wifi=false                  # the Wi-Fi networks in range at the near bank's water edge
 remote-commands=false            # let paired computers run commands here (full access as you)
-web-terminals=false              # commands run in tmux and a browser on the network, with a PIN, can use their terminals
+web-terminals=false              # commands run in tmux and a browser on the network, with a PIN, can read their output
 web-port=47616                   # the port of that page
 updates=ask                      # a paired computer sends a new Gibson: ask, auto (build it without asking) or off
 generate=false                   # let paired computers run jobs here (runs gen-command as you); make install sets it to true

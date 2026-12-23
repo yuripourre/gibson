@@ -1,6 +1,6 @@
 #pragma once
 
-// The terminal page and xterm.js, compiled in (see embed.cmake).
+// The terminal page, compiled in (see embed.cmake).
 
 #include <span>
 #include <string_view>

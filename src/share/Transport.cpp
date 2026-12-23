@@ -310,25 +310,9 @@ namespace Gibson
         return argv;
     }
 
-    std::vector<std::string> SshSftpArguments(const SshPeer& target)
-    {
-        std::vector<std::string> argv = SshBaseArguments(target);
-        // -s asks for a subsystem; "sftp" is the remote word after the address.
-        argv.push_back("-s");
-        argv.push_back("--");
-        argv.push_back(target.address);
-        argv.push_back("sftp");
-        return argv;
-    }
-
     std::unique_ptr<SshTransport> SshTransport::Start(const SshPeer& target, std::string& error)
     {
         return StartArgv(SshArguments(target), error);
-    }
-
-    std::unique_ptr<SshTransport> SshTransport::StartSftp(const SshPeer& target, std::string& error)
-    {
-        return StartArgv(SshSftpArguments(target), error);
     }
 
     std::string DescribeSshFailure(const std::string& said, const SshPeer& target)

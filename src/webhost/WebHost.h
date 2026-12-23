@@ -1,7 +1,7 @@
 #pragma once
 
 // The browser terminals' server with what it serves besides them (the computers around and
-// their files), and the file that says how to sign in (WebSignIn.h). The desktop runs it,
+// the shared folder), and the file that says how to sign in (WebSignIn.h). The desktop runs it,
 // and the service does while there is no desktop. POSIX only.
 
 #include "Peer.h"
@@ -10,7 +10,6 @@
 #include <cstdint>
 #include <map>
 #include <memory>
-#include <mutex>
 #include <string>
 #include <vector>
 
@@ -30,8 +29,9 @@ namespace Gibson
 
         // tmux is installed.
         static bool Available();
+        // `shareFolder` is the one sharing uses (config share=), whose files the page offers.
         // False when it cannot (no certificate, port taken). `windows` (the desktop's) may be null.
-        bool Start(uint16_t port, WebWindowFeed* windows = nullptr);
+        bool Start(uint16_t port, const std::string& shareFolder, WebWindowFeed* windows = nullptr);
         // Stops and removes the sign-in file.
         void Stop();
         // A new PIN and key from the next start, and every phone signed out: for when the
@@ -45,22 +45,11 @@ namespace Gibson
         void SetPeers(const std::vector<PeerView>& peers);
 
     private:
-        // Who may be dialled for Browse files (paired, online, not this computer).
-        void RefreshDials(const std::vector<PeerView>& peers);
-        void InstallFileBrowse();
+        void InstallFiles(const std::string& folder);
 
         std::unique_ptr<WebAuth> m_auth;
         std::unique_ptr<WebServer> m_server;
         std::vector<PeerView> m_lastPeers;
-        struct PeerDial
-        {
-            std::string address;
-            uint16_t port{};
-            std::string user;
-            std::string name;
-        };
-        std::mutex m_dialsMutex;
-        std::map<std::string, PeerDial> m_dials;
         WebSignIn m_signIn;
     };
 }

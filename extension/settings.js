@@ -64,7 +64,7 @@ export const SETTINGS = [
         type: 'bool', default: false, page: 'sharing', group: 'What paired computers may do', applies: 'service', toggle: 'toggle-remote-commands', topbar: true},
     {key: 'updates', title: 'Updates from paired computers', type: 'choice', default: 'ask',
         choices: [['ask', 'Ask first'], ['auto', 'Build without asking'], ['off', 'Refuse']], page: 'sharing', group: 'What paired computers may do', applies: 'service'},
-    {key: 'web-terminals', title: 'Browser terminals', subtitle: 'A browser on the network, with the PIN, sees and types into commands',
+    {key: 'web-terminals', title: 'Browser terminals', subtitle: 'A browser on the network, with the PIN, reads the output of commands',
         type: 'bool', default: false, page: 'sharing', group: 'Browser terminals', applies: 'desktop', toggle: 'toggle-web-terminals', topbar: true},
     {key: 'web-port', title: 'Browser terminals port', type: 'int', default: 47616, min: 1024, max: 65535, page: 'sharing', group: 'Browser terminals', applies: 'desktop'},
 

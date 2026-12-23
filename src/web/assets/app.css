@@ -63,16 +63,19 @@ button[aria-pressed="true"] { background: var(--accent); color: #000; }
 #home[data-pane="term"] #term-pane,
 #home[data-pane="term"] #windows-section,
 #home[data-pane="jobs"] #jobs-pane,
+#home[data-pane="files"] #files-pane,
 #home[data-pane="settings"] #settings-pane { display: block; }
 #home[data-pane="home"] #windows-section,
 #home[data-pane="term"] #windows-section,
 #home[data-pane="nodes"] #dash,
 #home[data-pane="jobs"] #jobs-pane,
+#home[data-pane="files"] #files-pane,
 #home[data-pane="settings"] #settings-pane {
   padding-bottom: calc(16px + var(--dock-height));
 }
 #home[data-pane="nodes"] #dash,
 #home[data-pane="jobs"] #jobs-pane,
+#home[data-pane="files"] #files-pane,
 #home[data-pane="settings"] #settings-pane {
   flex: 1; min-height: 0;
 }
@@ -81,8 +84,6 @@ button[aria-pressed="true"] { background: var(--accent); color: #000; }
   color: var(--dim); margin: 16px 0 10px; font-weight: 700;
 }
 #home h2 small { text-transform: none; letter-spacing: 0; font-weight: 500; }
-#newTerm { margin: 0 0 12px; background: var(--accent); color: #000; border: 0; font-weight: 600; }
-#newError { color: #ff8a80; margin: 0 0 8px; font-size: 14px; }
 #sessions, #peers { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
 #windows .none, #sessions .none, #peers .none { padding: 12px 4px; color: var(--dim); font-size: 14px; }
 
@@ -212,24 +213,17 @@ button[aria-pressed="true"] { background: var(--accent); color: #000; }
 #shotWait { color: var(--dim); margin: 24px; }
 #winbar { display: flex; gap: 10px; align-items: center; padding: 6px 10px; border-top: 1px solid var(--line); color: var(--dim); font-size: 13px; }
 
-#files { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-#filesbar {
-  display: flex; align-items: center; gap: 10px;
-  padding: calc(10px + env(safe-area-inset-top, 0px)) 12px 8px;
-  border-bottom: 1px solid var(--line);
-}
-#filesTitle { font-weight: 700; font-size: 16px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #filesCrumb {
   display: flex; flex-wrap: wrap; gap: 4px 2px; align-items: center;
-  padding: 8px 12px; border-bottom: 1px solid var(--line); font-size: 13px;
+  font-size: 13px; margin-bottom: 8px;
 }
 #filesCrumb button {
   border: 0; background: none; color: var(--accent); padding: 2px 4px; border-radius: 6px; font-size: 13px;
 }
 #filesCrumb .sep { color: var(--dim); }
-#filesError { margin: 0; padding: 10px 12px; color: #ff8a80; font-size: 14px; }
+#filesError { margin: 0; padding: 10px 0; color: #ff8a80; font-size: 14px; }
 #filesList {
-  list-style: none; margin: 0; padding: 8px 12px 24px; overflow: auto; flex: 1; min-height: 0;
+  list-style: none; margin: 0; padding: 0;
   display: flex; flex-direction: column; gap: 6px;
 }
 #filesList li.none { color: var(--dim); padding: 12px 4px; }
@@ -242,7 +236,4 @@ button[aria-pressed="true"] { background: var(--accent); color: #000; }
 #sessions li button { width: 100%; text-align: left; background: var(--card); }
 #sessions small { display: block; color: var(--dim); }
 #screen { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-#term { flex: 1; min-height: 0; padding: 4px; }
-#keys { display: flex; gap: 6px; padding: 6px; border-top: 1px solid var(--line); overflow-x: auto; }
-#keys button { flex: 1; min-width: 44px; padding: 10px 0; }
-
+#term { flex: 1; min-height: 0; margin: 0; padding: 8px; overflow: auto; background: #000; font: 13px ui-monospace, monospace; white-space: pre; }

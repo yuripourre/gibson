@@ -30,7 +30,7 @@ namespace Gibson
     //                              (rented servers): asked every 30 s; Add Computer… adds them
     //   remote-commands=false      paired computers may run any command here (off until set)
     //   web-terminals=false        commands run in tmux, and a browser on the network (with the
-    //                              PIN Gibson shows) can see and type into them (off until set)
+    //                              PIN Gibson shows) can read their output (off until set)
     //   web-port=47616             the port that page is served on
     //   ssh-port=22                where this computer's ssh listens, told to the others (Gibson
     //                              has no port of its own: computers reach it by logging in)

@@ -148,23 +148,6 @@ namespace Gibson
         EXPECT_NE(command.find("exec \"$p\" --stdio"), std::string::npos);
     }
 
-    TEST(Transport, SftpAsksForTheSubsystemNotTheBridge)
-    {
-        EnvScope none("GIBSON_SSH", nullptr);
-        const std::vector<std::string> argv = SshSftpArguments({"10.0.0.2", 22, "me"});
-        EXPECT_NE(std::find(argv.begin(), argv.end(), "-s"), argv.end());
-        EXPECT_EQ(argv.back(), "sftp");
-        EXPECT_EQ(std::find(argv.begin(), argv.end(), RemoteBridgeCommand()), argv.end());
-        const auto dashes = std::find(argv.begin(), argv.end(), "--");
-        ASSERT_NE(dashes, argv.end());
-        EXPECT_EQ(*(dashes + 1), "10.0.0.2");
-        EXPECT_EQ(*(dashes + 2), "sftp");
-        for (const char* wanted : {"BatchMode=yes", "ClearAllForwardings=yes", "ControlMaster=no"})
-        {
-            EXPECT_NE(std::find(argv.begin(), argv.end(), wanted), argv.end()) << wanted;
-        }
-    }
-
     TEST(Transport, MoreOfSshsWordsAreMadeIntoSomethingToActOn)
     {
         const SshPeer target{"vps.example", 22, ""};

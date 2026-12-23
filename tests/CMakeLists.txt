@@ -45,7 +45,6 @@ if(NOT WIN32 AND NOT GIBSON_HEADLESS)
         web/QrTest.cpp
         web/TmuxTest.cpp
         web/WebAuthTest.cpp
-        web/WebSocketTest.cpp
         web/WebPeersTest.cpp
         web/WebSignInTest.cpp
         web/WebServerTest.cpp
@@ -132,7 +131,6 @@ if(NOT WIN32)
         share/ServiceGenJobsTest.cpp
         share/ServiceLocalTest.cpp
         share/ShareFsTest.cpp
-        share/SftpClientTest.cpp
         share/DeskTest.cpp)
     set(GIBSON_SHARE_USES gibson_desk)
 endif()

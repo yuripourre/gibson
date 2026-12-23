@@ -152,7 +152,7 @@ namespace Gibson
         gtk_box_append(GTK_BOX(box), details);
         GtkWidget* warning = gtk_label_new(
             "The browser warns about the certificate the first time: it is this computer's own.\nAccept it only if its SHA-256 "
-            "fingerprint matches the one above.\nAnyone on the network with the PIN can type as you and read paired computers' files.");
+            "fingerprint matches the one above.\nAnyone on the network with the PIN can read command output and the shared folder's files.");
         gtk_label_set_justify(GTK_LABEL(warning), GTK_JUSTIFY_CENTER);
         gtk_widget_add_css_class(warning, "dim-label");
         gtk_box_append(GTK_BOX(box), warning);
@@ -240,13 +240,13 @@ namespace Gibson
         m_windows = std::make_unique<WebWindows>();
         m_host = std::make_unique<WebHost>();
         m_host->SetPeers(m_lastPeers);
-        if (!m_host->Start(static_cast<uint16_t>(m_app.config.webPort), m_windows.get()))
+        if (!m_host->Start(static_cast<uint16_t>(m_app.config.webPort), m_app.config.share, m_windows.get()))
         {
             m_host.reset();
             m_windows.reset();
             return false;
         }
-        // From now on commands run in tmux, so there is something to attach to.
+        // From now on commands run in tmux, so there is output to read.
         m_app.commands.SetTmux(true);
         // The windows may have been listed already, before this was on.
         m_windows->SetWindows(m_lastWindows);
@@ -264,8 +264,8 @@ namespace Gibson
             // Turned on from the menu: the one time the PIN is shown on screen.
             ShowAlert(m_app.window ? m_app.window->Gtk() : nullptr, "Terminals in the browser",
                 "Open this address on a computer or phone on the same network and enter the PIN:\n\n" + body +
-                    "\n\nOnly commands started from now on can be seen there. Anyone on the network who learns the PIN can type as you "
-                    "and browse files on paired computers (as those logins).",
+                    "\n\nOnly commands started from now on can be seen there. The page cannot run or type anything, "
+                    "but anyone on the network who learns the PIN can read that output and download the files in the shared folder.",
                 {"OK"}, nullptr, [](int) {});
         }
         // At startup nothing is shown: the address and PIN are in the log and the runtime file.

@@ -15,7 +15,7 @@ namespace Gibson
     class WebHost;
     class WebWindows;
 
-    // Lets a browser on the network see and type into the terminals of the
+    // Lets a browser on the network read the output of the
     // commands run here (config web-terminals=true). Their commands then run in
     // tmux; a PIN, shown once when Gibson starts, is what the browser asks for.
     // Does nothing when off, when tmux is missing, and on Windows.

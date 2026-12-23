@@ -6,6 +6,8 @@
 #include <glib/gstdio.h>
 #include <gtest/gtest.h>
 
+#include <fcntl.h>
+
 #include <atomic>
 #include <thread>
 #include <vector>
@@ -164,43 +166,60 @@ namespace Gibson
         g_remove(cookieFile);
     }
 
-    TEST(WebServer, FileBrowseNeedsLoginAndAKnownPeer)
+    TEST(WebServer, OffersNoWayToRunOrTypeAnything)
     {
         Served served;
         ASSERT_NE(served.port, 0);
         const std::string https = "https://" + served.base;
-        const std::string peer(64, 'a');
-        EXPECT_EQ(Curl({https + "/api/files?peer=" + peer + "&path=/"}).status, 401);
-        EXPECT_EQ(Curl({https + "/api/file?peer=" + peer + "&path=/etc/hosts"}).status, 401);
+        g_autofree char* cookieFile = g_build_filename(g_get_tmp_dir(), "gibson-web-readonly-cookies", nullptr);
+        EXPECT_EQ(Curl({"--data", "pin=1234-5678", "-c", cookieFile, https + "/api/login"}).status, 200);
+        EXPECT_EQ(Curl({"-b", cookieFile, "-H", "Origin: " + https, "-X", "POST", https + "/api/new-session"}).status, 400);
+        EXPECT_EQ(Curl({"-b", cookieFile, "-H", "Origin: " + https, "-H", "Upgrade: websocket", "-H", "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==",
+                          https + "/ws?session=gibson-cmd-1"})
+                      .status,
+            404);
+        // A session's output is for the signed in, and only ours may be named.
+        EXPECT_EQ(Curl({https + "/api/session?name=gibson-cmd-1"}).status, 401);
+        EXPECT_EQ(Curl({"-b", cookieFile, https + "/api/session?name=mine"}).status, 400);
+        g_remove(cookieFile);
+    }
+
+    TEST(WebServer, ServesTheSharedFolderOnceLoggedIn)
+    {
+        Served served;
+        ASSERT_NE(served.port, 0);
+        const std::string https = "https://" + served.base;
+        EXPECT_EQ(Curl({https + "/api/files?path="}).status, 401);
+        EXPECT_EQ(Curl({https + "/api/file?path=notes.txt"}).status, 401);
 
         g_autofree char* cookieFile = g_build_filename(g_get_tmp_dir(), "gibson-web-files-cookies", nullptr);
         EXPECT_EQ(Curl({"--data", "pin=1234-5678", "-c", cookieFile, https + "/api/login"}).status, 200);
-        // No browse hooks yet: 404.
-        EXPECT_EQ(Curl({"-b", cookieFile, https + "/api/files?peer=" + peer + "&path=/"}).status, 404);
+        // No folder yet: 404.
+        EXPECT_EQ(Curl({"-b", cookieFile, https + "/api/files?path="}).status, 404);
 
-        bool listed = false;
-        served.server.SetFileBrowse(
-            [&](const std::string& fingerprint, const std::string& path, std::string& json, std::string& error) {
-                if (fingerprint != peer)
-                {
-                    error = "not found";
-                    return false;
-                }
-                listed = path == "/";
-                json = "{\"path\":\"/\",\"name\":\"studio\",\"entries\":[]}";
-                return true;
+        g_autofree char* folder = g_dir_make_tmp("gibson-web-share-XXXXXX", nullptr);
+        g_autofree char* file = g_build_filename(folder, "notes.txt", nullptr);
+        // Larger than one piece of the download.
+        const std::string content(200000, 'x');
+        ASSERT_TRUE(g_file_set_contents(file, content.c_str(), static_cast<gssize>(content.size()), nullptr));
+        served.server.SetFiles(
+            [](const std::string& path, std::string& json, std::string&) {
+                json = "{\"path\":\"\",\"entries\":[]}";
+                return path.empty();
             },
-            [&](const std::string&, const std::string&, std::string&, std::string&, std::string& error) {
-                error = "not found";
-                return false;
+            [&](const std::string& path, uint64_t& size, std::string&) {
+                size = content.size();
+                return path == "notes.txt" ? open(file, O_RDONLY) : -1;
             });
-        const Reply files = Curl({"-b", cookieFile, https + "/api/files?peer=" + peer + "&path=/"});
-        EXPECT_EQ(files.status, 200);
-        EXPECT_TRUE(listed);
-        EXPECT_NE(files.body.find("\"entries\":[]"), std::string::npos);
-        EXPECT_EQ(Curl({"-b", cookieFile, https + "/api/files?peer=nothex&path=/"}).status, 404);
-        EXPECT_EQ(Curl({"-b", cookieFile, https + "/api/files?peer=" + std::string(64, 'g') + "&path=/"}).status, 404);
-        EXPECT_EQ(Curl({"-b", cookieFile, https + "/api/file?peer=" + peer + "&path=/etc/hosts"}).status, 404);
+        EXPECT_EQ(Curl({"-b", cookieFile, https + "/api/files?path="}).status, 200);
+        EXPECT_EQ(Curl({"-b", cookieFile, https + "/api/files?path=no"}).status, 404);
+        const Reply got = Curl({"-b", cookieFile, https + "/api/file?path=notes.txt"});
+        EXPECT_EQ(got.status, 200);
+        EXPECT_EQ(got.body, content);
+        EXPECT_NE(got.headers.find("filename=\"notes.txt\""), std::string::npos) << got.headers;
+        EXPECT_EQ(Curl({"-b", cookieFile, https + "/api/file?path=other"}).status, 404);
+        g_remove(file);
+        g_rmdir(folder);
         g_remove(cookieFile);
     }
 }

@@ -2,8 +2,9 @@
 
 // Serves the terminal page on the local network, over https only (a plain
 // http:// request is sent to the https:// address). A browser logs in with the
-// PIN, lists the tmux sessions of Gibson's commands and attaches to one over a
-// WebSocket. Needs the main loop running.
+// PIN and reads: the computers and jobs, the shared folder, the terminal windows'
+// pictures and the output of the tmux sessions of Gibson's commands. Nothing
+// here runs a command or sends input to one. Needs the main loop running.
 
 #include "WebAuth.h"
 #include "WebWindowFeed.h"
@@ -29,11 +30,11 @@ namespace Gibson
     // every interface, so a global address (public IPv6 above all) is refused here.
     bool OnLocalNetwork(const std::string& address);
 
-    // List a folder on a paired computer: fills `json` on success, or `error` on failure.
-    using WebFileListFn = std::function<bool(const std::string& fingerprint, const std::string& path, std::string& json, std::string& error)>;
-    // Read a file: fills `bytes` and `filename` on success, or `error` on failure.
-    using WebFileFetchFn =
-        std::function<bool(const std::string& fingerprint, const std::string& path, std::string& bytes, std::string& filename, std::string& error)>;
+    // List a folder of the shared folder (`path` is relative, "" its top): fills `json`
+    // on success, or `error` on failure.
+    using WebFileListFn = std::function<bool(const std::string& path, std::string& json, std::string& error)>;
+    // Open a file of it for reading: a descriptor the server closes, and its size; -1 with `error`.
+    using WebFileOpenFn = std::function<int(const std::string& path, uint64_t& size, std::string& error)>;
 
     class WebServer
     {
@@ -58,9 +59,8 @@ namespace Gibson
         void SetWindowFeed(WebWindowFeed* feed) { m_feed = feed; }
         // The computers and jobs shown on the home page. Empty until the app publishes.
         void SetPeersJson(std::string json);
-        // How the page lists and downloads files on a paired computer (null: those routes 404).
-        // The hooks resolve a fingerprint to a dial target; they never take a host from the URL.
-        void SetFileBrowse(WebFileListFn list, WebFileFetchFn fetch);
+        // How the page lists and downloads the shared folder (null: those routes 404).
+        void SetFiles(WebFileListFn list, WebFileOpenFn open);
 
     private:
         static gboolean OnRun(GThreadedSocketService* service, GSocketConnection* connection, GObject* source, gpointer data);
@@ -74,7 +74,7 @@ namespace Gibson
         std::string m_peersJson{"{\"peers\":[]}"};
         std::mutex m_filesMutex;
         WebFileListFn m_listFiles;
-        WebFileFetchFn m_fetchFile;
+        WebFileOpenFn m_openFile;
         GTlsCertificate* m_certificate{};
         GSocketService* m_service{};
         uint16_t m_port{};

@@ -1,22 +1,20 @@
 "use strict";
 const $ = (id) => document.getElementById(id);
-const views = ["login", "home", "screen", "winview", "files"];
+const views = ["login", "home", "screen", "winview"];
 const HomePreviewMs = 1000;
 const HomeTabKey = "home";
-let term = null, fit = null, socket = null, ctrl = false, timer = null, shotTimer = null, shotUrl = null, shotSeq = "0", shotId = null;
+let timer = null, outputName = null, outputTimer = null, shotTimer = null, shotUrl = null, shotSeq = "0", shotId = null;
 let selectedJobKey = HomeTabKey;
 let lastPeers = [];
 let extraTab = null;
-let filesPeer = null;
-let filesPath = "/";
-let filesName = "";
+let filesPath = "";
 const previews = new Map();
 const peerOpen = {};
 
 function show(name) {
   for (const v of views) $(v).hidden = v !== name;
   $("chrome").hidden = name === "login";
-  $("dock").hidden = name === "login" || name === "screen" || name === "winview" || name === "files";
+  $("dock").hidden = name === "login" || name === "screen" || name === "winview";
 }
 
 function setPane(name) {
@@ -190,69 +188,48 @@ function jobRow(peer, job, waiting) {
 }
 
 function joinPath(base, name) {
-  if (!base || base === "/") return "/" + name;
-  return base.replace(/\/+$/, "") + "/" + name;
-}
-
-function pathParts(path) {
-  const clean = (path || "/").replace(/\/+/g, "/");
-  if (clean === "/") return [{ label: "/", path: "/" }];
-  const parts = [{ label: "/", path: "/" }];
-  let cur = "";
-  for (const segment of clean.split("/").filter(Boolean)) {
-    cur += "/" + segment;
-    parts.push({ label: segment, path: cur });
-  }
-  return parts;
+  return base ? base + "/" + name : name;
 }
 
 function fillFilesCrumb(path) {
   const nav = $("filesCrumb");
   nav.textContent = "";
-  const parts = pathParts(path);
+  const parts = [{ label: "Shared", path: "" }];
+  for (const segment of path.split("/").filter(Boolean)) {
+    parts.push({ label: segment, path: joinPath(parts[parts.length - 1].path, segment) });
+  }
   parts.forEach((part, i) => {
     if (i > 0) nav.appendChild(el("span", "sep", "/"));
     const b = document.createElement("button");
     b.type = "button";
     b.textContent = part.label;
-    b.onclick = () => loadFiles(filesPeer, part.path, filesName);
+    b.onclick = () => loadFiles(part.path);
     nav.appendChild(b);
   });
 }
 
-async function loadFiles(peer, path, name) {
-  filesPeer = peer;
-  filesPath = path || "/";
-  filesName = name || filesName || "Computer";
-  $("filesTitle").textContent = filesName;
+function filesFailed() {
+  $("filesList").textContent = "";
+  $("filesError").hidden = false;
+  $("filesError").textContent = "Cannot list that folder.";
+}
+
+async function loadFiles(path) {
+  filesPath = path;
   $("filesError").hidden = true;
-  $("filesError").textContent = "";
-  fillFilesCrumb(filesPath);
+  fillFilesCrumb(path);
   const list = $("filesList");
   list.textContent = "";
   list.appendChild(el("li", "none", "Loading…"));
   try {
-    const reply = await fetch("/api/files?peer=" + encodeURIComponent(peer) + "&path=" + encodeURIComponent(filesPath), {
-      credentials: "same-origin",
-    });
-    const text = await reply.text();
-    if (!reply.ok) {
-      list.textContent = "";
-      $("filesError").hidden = false;
-      $("filesError").textContent = text || "Cannot list that folder.";
-      return;
-    }
-    const data = JSON.parse(text);
-    if (data.name) {
-      filesName = data.name;
-      $("filesTitle").textContent = filesName;
-    }
-    if (data.path) {
-      filesPath = data.path;
-      fillFilesCrumb(filesPath);
-    }
+    const reply = await fetch("/api/files?path=" + encodeURIComponent(path), { credentials: "same-origin", cache: "no-store" });
+    if (reply.status === 401) { show("login"); return; }
+    if (filesPath !== path) return;
+    if (!reply.ok) { filesFailed(); return; }
+    const entries = (await reply.json()).entries || [];
+    if (filesPath !== path) return;
+    entries.sort((a, b) => (b.directory - a.directory) || a.name.localeCompare(b.name));
     list.textContent = "";
-    const entries = data.entries || [];
     if (!entries.length) {
       list.appendChild(el("li", "none", "Empty folder."));
       return;
@@ -263,45 +240,20 @@ async function loadFiles(peer, path, name) {
       btn.type = "button";
       btn.appendChild(el("span", "name", entry.name));
       btn.appendChild(el("span", "meta", entry.directory ? "folder" : formatSize(entry.size || 0)));
-      const next = joinPath(filesPath, entry.name);
-      if (entry.directory) {
-        btn.onclick = () => loadFiles(filesPeer, next, filesName);
-      } else {
-        btn.onclick = () => {
-          window.location.href = "/api/file?peer=" + encodeURIComponent(filesPeer) + "&path=" + encodeURIComponent(next);
-        };
-      }
+      const next = joinPath(path, entry.name);
+      btn.onclick = entry.directory
+        ? () => loadFiles(next)
+        : () => { window.location.href = "/api/file?path=" + encodeURIComponent(next); };
       li.appendChild(btn);
       list.appendChild(li);
     }
   } catch (err) {
-    list.textContent = "";
-    $("filesError").hidden = false;
-    $("filesError").textContent = "Cannot list that folder.";
+    filesFailed();
   }
-}
-
-function openFiles(peer) {
-  if (!peer || peer.self || !peer.fingerprint || !peerOnline(peer)) return;
-  enter("files");
-  show("files");
-  loadFiles(peer.fingerprint, "/", peer.name || "Computer");
 }
 
 function fillPeerDetails(details, peer) {
   details.textContent = "";
-  if (!peer.self && peerOnline(peer) && peer.fingerprint) {
-    const actions = el("div", "block");
-    const browse = document.createElement("button");
-    browse.type = "button";
-    browse.textContent = "Browse files";
-    browse.onclick = (e) => {
-      e.stopPropagation();
-      openFiles(peer);
-    };
-    actions.appendChild(browse);
-    details.appendChild(actions);
-  }
   if (peer.statsKnown || peer.jobsLimit > 0) {
     const cpu = el("div", "block");
     cpu.appendChild(el("h3", "", "Processor & workload"));
@@ -577,7 +529,7 @@ async function loadSessions() {
   if (!list.length) {
     const li = document.createElement("li");
     li.className = "none";
-    li.textContent = "No terminals yet. Open a new one above, or run a command from Gibson while browser terminals are on.";
+    li.textContent = "No commands yet. Run one from Gibson while browser terminals are on.";
     ul.appendChild(li);
   }
   show("home");
@@ -585,10 +537,6 @@ async function loadSessions() {
   else setPane($("home").dataset.pane);
   clearTimeout(timer);
   timer = setTimeout(() => { if (!$("home").hidden) loadSessions().catch(() => {}); }, 3000);
-}
-
-function send(data) {
-  if (socket && socket.readyState === 1) socket.send(new TextEncoder().encode(data));
 }
 
 // A terminal or window view is a history entry of its own, so Back (the browser's or ours) returns to the list.
@@ -606,23 +554,6 @@ function leave() {
   loadSessions().catch(() => { $("state").textContent = "offline"; });
 }
 
-async function newTerminal() {
-  const button = $("newTerm");
-  button.disabled = true;
-  $("newError").hidden = true;
-  try {
-    const reply = await fetch("/api/new-session", { method: "POST", credentials: "same-origin" });
-    if (reply.status === 401) { show("login"); return; }
-    if (!reply.ok) throw new Error();
-    open((await reply.json()).name, "New terminal");
-  } catch (e) {
-    $("newError").textContent = "Could not open a terminal on this computer.";
-    $("newError").hidden = false;
-  } finally {
-    button.disabled = false;
-  }
-}
-
 function open(name, label) {
   clearTimeout(timer);
   close();
@@ -630,29 +561,33 @@ function open(name, label) {
   fillJobTabs(lastPeers);
   enter("screen");
   show("screen");
-  term = new Terminal({ cursorBlink: true, fontSize: 15, scrollback: 5000, theme: { background: "#000000" } });
-  fit = new FitAddon.FitAddon();
-  term.loadAddon(fit);
-  term.open($("term"));
-  fit.fit();
-  const scheme = location.protocol === "https:" ? "wss" : "ws";
-  socket = new WebSocket(`${scheme}://${location.host}/ws?session=${encodeURIComponent(name)}&cols=${term.cols}&rows=${term.rows}`);
-  socket.binaryType = "arraybuffer";
-  $("state").textContent = "connecting";
-  socket.onopen = () => { $("state").textContent = "live"; term.focus(); };
-  socket.onmessage = (e) => term.write(new Uint8Array(e.data));
-  socket.onclose = () => { $("state").textContent = "closed"; };
-  term.onData((d) => {
-    if (ctrl && d.length === 1) {
-      const c = d.toUpperCase().charCodeAt(0);
-      if (c >= 64 && c <= 95) d = String.fromCharCode(c - 64);
-      setCtrl(false);
+  outputName = name;
+  $("term").textContent = "";
+  $("state").textContent = "view only";
+  pollOutput(name);
+}
+
+// A command's output, polled. It follows the end unless scrolled up.
+async function pollOutput(name) {
+  if (outputName !== name) return;
+  let wait = 1000;
+  try {
+    const reply = await fetch(`/api/session?name=${encodeURIComponent(name)}`, { credentials: "same-origin", cache: "no-store" });
+    if (reply.status === 401) { show("login"); return; }
+    if (reply.status === 404) { $("state").textContent = "closed"; return; }
+    if (reply.ok) {
+      const text = (await reply.text()).replace(/\n+$/, "");
+      if (outputName !== name) return;
+      const box = $("term");
+      const atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 8;
+      if (box.textContent !== text) {
+        box.textContent = text;
+        if (atEnd) box.scrollTop = box.scrollHeight;
+      }
+      $("state").textContent = "view only";
     }
-    send(d);
-  });
-  term.onResize(({ cols, rows }) => {
-    if (socket && socket.readyState === 1) socket.send(`r${cols},${rows}`);
-  });
+  } catch (e) { $("state").textContent = "offline"; }
+  if (outputName === name) outputTimer = setTimeout(() => pollOutput(name), wait);
 }
 
 // A terminal window's picture, polled: a 204 means no picture yet, a 304 that nothing changed.
@@ -702,11 +637,9 @@ function closeShot() {
 function close() {
   stopPreviews();
   closeShot();
-  if (socket) { socket.onclose = null; socket.close(); socket = null; }
-  if (term) { term.dispose(); term = null; }
+  outputName = null;
+  clearTimeout(outputTimer);
 }
-
-function setCtrl(on) { ctrl = on; $("ctrl").setAttribute("aria-pressed", String(on)); }
 
 function pinShell() {
   const vv = window.visualViewport;
@@ -715,16 +648,14 @@ function pinShell() {
   document.documentElement.style.setProperty("--app-height", vv.height + "px");
 }
 pinShell();
-window.addEventListener("resize", () => { pinShell(); if (fit) fit.fit(); });
+window.addEventListener("resize", pinShell);
 if (window.visualViewport) {
-  window.visualViewport.addEventListener("resize", () => { pinShell(); if (fit) fit.fit(); });
+  window.visualViewport.addEventListener("resize", pinShell);
   window.visualViewport.addEventListener("scroll", pinShell);
 }
 window.addEventListener("popstate", () => {
-  if (!$("screen").hidden || !$("winview").hidden || !$("files").hidden) leave();
+  if (!$("screen").hidden || !$("winview").hidden ) leave();
 });
-$("filesBack").onclick = () => history.back();
-$("newTerm").onclick = newTerminal;
 $("peers").addEventListener("pointerdown", (e) => {
   if (e.target.closest("button") && !e.target.closest("[data-toggle-peer]")) return;
   const head = e.target.closest("[data-toggle-peer]");
@@ -744,6 +675,7 @@ document.querySelectorAll("#dock button").forEach((b) => {
       extraTab = null;
     }
     setPane(pane);
+    if (pane === "files") loadFiles(filesPath);
     fillJobTabs(lastPeers);
   };
 });
@@ -752,10 +684,6 @@ $("fit").onclick = () => {
   $("fit").setAttribute("aria-pressed", String(!full));
   $("fit").textContent = full ? "100%" : "Fit";
 };
-$("ctrl").onclick = () => { setCtrl(!ctrl); if (term) term.focus(); };
-document.querySelectorAll("#keys [data-send]").forEach((b) => {
-  b.onclick = () => { send(b.dataset.send); if (term) term.focus(); };
-});
 $("login").onsubmit = async (e) => {
   e.preventDefault();
   const reply = await fetch("/api/login", {

@@ -1,19 +1,19 @@
 #include "WebServer.h"
 
 #include "Http.h"
-#include "Pty.h"
 #include "Tmux.h"
 #include "WebAssets.h"
-#include "WebSocket.h"
 #include "WebStream.h"
 
 #include <gio/gunixsocketaddress.h>
 #include <poll.h>
 #include <sys/socket.h>
+#include <unistd.h>
 
 #include <algorithm>
 #include <chrono>
 #include <iostream>
+#include <optional>
 
 namespace Gibson
 {
@@ -25,10 +25,6 @@ namespace Gibson
         constexpr int PollMs = 100;
         constexpr int StopWaitMs = 2000;
         constexpr size_t MaxBodyBytes = 256;
-        constexpr int MinCols = 10;
-        constexpr int MaxCols = 500;
-        constexpr int MinRows = 3;
-        constexpr int MaxRows = 200;
         // __Host-: the browser keeps it to this exact origin, over https only.
         constexpr const char* CookieName = "__Host-gibson_web";
         // Long enough that a phone can close the browser and come back without a new PIN
@@ -101,7 +97,7 @@ namespace Gibson
             return out + "\"";
         }
 
-        // A page from another site must not drive the terminal with the user's cookie.
+        // A page from another site must not use the user's cookie.
         // The page is only ever served over https, so that is its origin's scheme.
         bool SameOrigin(const HttpRequest& request)
         {
@@ -207,124 +203,59 @@ namespace Gibson
             return "{\"sessions\":[" + sessions + "]}";
         }
 
-        bool RunQuietly(const std::vector<std::string>& args)
+        // The file as a download, a piece at a time: it may be larger than memory.
+        void SendFile(WebStream& stream, int file, uint64_t size, const std::string& name, const std::atomic<bool>& stopping)
         {
+            std::string safeName;
+            for (const char c : name)
+            {
+                if (c != '"' && c != '\\' && static_cast<unsigned char>(c) >= 0x20)
+                {
+                    safeName.push_back(c);
+                }
+            }
+            if (safeName.empty())
+            {
+                safeName = "file";
+            }
+            if (!stream.SendAll(HttpResponseHead(200, "application/octet-stream", size,
+                    {{"Content-Disposition", "attachment; filename=\"" + safeName + "\""}})))
+            {
+                return;
+            }
+            char buffer[65536];
+            // No more than the length announced, should the file grow meanwhile.
+            while (size > 0 && !stopping)
+            {
+                const ssize_t got = read(file, buffer, std::min<uint64_t>(size, sizeof buffer));
+                if (got <= 0 || !stream.SendAll(std::string_view(buffer, static_cast<size_t>(got))))
+                {
+                    return;
+                }
+                size -= static_cast<uint64_t>(got);
+            }
+        }
+
+        // What the session's active pane shows, as plain text. Reading it sends the
+        // session nothing and does not resize it.
+        std::optional<std::string> CaptureSession(const std::string& name)
+        {
+            const auto args = CapturePaneArgv(name);
             std::vector<char*> argv;
             for (const std::string& arg : args)
             {
                 argv.push_back(const_cast<char*>(arg.c_str()));
             }
             argv.push_back(nullptr);
+            g_autofree gchar* output = nullptr;
             gint status = 0;
-            return g_spawn_sync(nullptr, argv.data(), nullptr,
-                       static_cast<GSpawnFlags>(G_SPAWN_SEARCH_PATH | G_SPAWN_STDOUT_TO_DEV_NULL | G_SPAWN_STDERR_TO_DEV_NULL), nullptr, nullptr,
-                       nullptr, nullptr, &status, nullptr) &&
-                g_spawn_check_wait_status(status, nullptr);
-        }
-
-        // A new tmux session running the user's shell in their home folder; its name, or empty.
-        std::string StartShell()
-        {
-            const char* shell = g_getenv("SHELL");
-            const std::string name = NewShellSessionName(g_get_real_time());
-            return RunQuietly(NewShellArgv(name, shell && *shell ? shell : "/bin/sh", g_get_home_dir())) ? name : "";
-        }
-
-        int ClampedNumber(const std::string& text, int low, int high, int fallback)
-        {
-            if (text.empty())
+            if (!g_spawn_sync(nullptr, argv.data(), nullptr, static_cast<GSpawnFlags>(G_SPAWN_SEARCH_PATH | G_SPAWN_STDERR_TO_DEV_NULL), nullptr,
+                    nullptr, &output, nullptr, &status, nullptr) ||
+                !g_spawn_check_wait_status(status, nullptr) || !output)
             {
-                return fallback;
+                return std::nullopt;
             }
-            const gint64 value = g_ascii_strtoll(text.c_str(), nullptr, 10);
-            return static_cast<int>(std::clamp<gint64>(value, low, high));
-        }
-
-        void RunWebSocket(WebStream& stream, const std::string& session, int cols, int rows, const std::atomic<bool>& stopping)
-        {
-            RunQuietly(WindowSizeArgv());
-
-            Pty pty;
-            if (!pty.Start(AttachArgv(session), cols, rows))
-            {
-                stream.SendAll(EncodeWsFrame(WsOpcode::Close, std::string("\x03\xf3", 2)));
-                return;
-            }
-            WsReader reader;
-            char buffer[8192];
-            bool open = true;
-            while (open && !stopping)
-            {
-                pollfd waits[2] = {{stream.Fd(), POLLIN, 0}, {pty.Master(), POLLIN, 0}};
-                poll(waits, 2, PollMs);
-                if (waits[1].revents & (POLLIN | POLLHUP | POLLERR))
-                {
-                    const long got = pty.Read(buffer, sizeof buffer);
-                    if (got > 0)
-                    {
-                        open = stream.SendAll(EncodeWsFrame(WsOpcode::Binary, std::string_view(buffer, static_cast<size_t>(got))));
-                    }
-                    else if (got < 0)
-                    {
-                        // The tmux client ended: the command did, or the session was killed.
-                        stream.SendAll(EncodeWsFrame(WsOpcode::Close, std::string("\x03\xe8", 2)));
-                        break;
-                    }
-                }
-                if (waits[0].revents & (POLLIN | POLLHUP | POLLERR))
-                {
-                    // A part of a TLS record may come alone: only a close ends it.
-                    std::string bytes;
-                    stream.ReceiveSome(bytes, 0);
-                    if (stream.Closed())
-                    {
-                        break;
-                    }
-                    reader.Feed(bytes);
-                }
-                while (open)
-                {
-                    const auto frame = reader.Next();
-                    if (!frame)
-                    {
-                        open = !reader.Failed();
-                        break;
-                    }
-                    switch (frame->opcode)
-                    {
-                    case WsOpcode::Binary:
-                        open = pty.Write(frame->payload);
-                        break;
-                    case WsOpcode::Text:
-                        // "r<cols>,<rows>" resizes.
-                        if (frame->payload.size() > 1 && frame->payload[0] == 'r')
-                        {
-                            const size_t comma = frame->payload.find(',');
-                            if (comma != std::string::npos)
-                            {
-                                pty.Resize(ClampedNumber(frame->payload.substr(1, comma - 1), MinCols, MaxCols, cols),
-                                    ClampedNumber(frame->payload.substr(comma + 1), MinRows, MaxRows, rows));
-                            }
-                        }
-                        break;
-                    case WsOpcode::Ping:
-                        open = stream.SendAll(EncodeWsFrame(WsOpcode::Pong, frame->payload));
-                        break;
-                    case WsOpcode::Close:
-                        stream.SendAll(EncodeWsFrame(WsOpcode::Close, ""));
-                        open = false;
-                        break;
-                    default:
-                        break;
-                    }
-                }
-                if (pty.Reap())
-                {
-                    break;
-                }
-            }
-            // Only the tmux client is stopped; the session and its command go on.
-            pty.Stop();
+            return std::string(output);
         }
     }
 
@@ -387,11 +318,11 @@ namespace Gibson
         m_peersJson = json.empty() ? "{\"peers\":[]}" : std::move(json);
     }
 
-    void WebServer::SetFileBrowse(WebFileListFn list, WebFileFetchFn fetch)
+    void WebServer::SetFiles(WebFileListFn list, WebFileOpenFn open)
     {
         std::lock_guard lock{m_filesMutex};
         m_listFiles = std::move(list);
-        m_fetchFile = std::move(fetch);
+        m_openFile = std::move(open);
     }
 
     void WebServer::Stop()
@@ -565,30 +496,6 @@ namespace Gibson
             }
             return;
         }
-        if (request->method == "POST" && request->path == "/api/new-session")
-        {
-            if (!IsLoggedIn(m_auth, *request))
-            {
-                reply(401, "application/json", "{}");
-                return;
-            }
-            // Starting a shell is as much as typing into one: only the page itself may ask.
-            if (!request->headers.count("origin"))
-            {
-                reply(403, "application/json", "{}");
-                return;
-            }
-            const std::string name = StartShell();
-            if (name.empty())
-            {
-                std::cerr << "web terminals: cannot start a shell for " << address << std::endl;
-                reply(500, "application/json", "{}");
-                return;
-            }
-            std::cout << "web terminals: " << address << " started " << name << std::endl;
-            reply(200, "application/json", "{\"name\":" + JsonString(name) + "}");
-            return;
-        }
         if (request->method != "GET")
         {
             reply(400, "text/plain", "bad request");
@@ -602,6 +509,28 @@ namespace Gibson
                 return;
             }
             reply(200, "application/json", ListSessionsJson());
+            return;
+        }
+        if (request->path == "/api/session")
+        {
+            if (!IsLoggedIn(m_auth, *request))
+            {
+                reply(401, "application/json", "{}");
+                return;
+            }
+            const std::string name = request->query.count("name") ? request->query.at("name") : "";
+            if (!IsGibsonSession(name))
+            {
+                reply(400, "text/plain", "bad request");
+                return;
+            }
+            const auto text = CaptureSession(name);
+            if (!text)
+            {
+                reply(404, "text/plain", "not found");
+                return;
+            }
+            reply(200, "text/plain; charset=utf-8", *text);
             return;
         }
         if (request->path == "/api/peers")
@@ -627,59 +556,39 @@ namespace Gibson
                 return;
             }
             WebFileListFn list;
-            WebFileFetchFn fetch;
+            WebFileOpenFn openFile;
             {
                 std::lock_guard lock{m_filesMutex};
                 list = m_listFiles;
-                fetch = m_fetchFile;
+                openFile = m_openFile;
             }
-            if (!list || !fetch)
+            if (!list || !openFile)
             {
                 reply(404, "text/plain", "not found");
                 return;
             }
-            const std::string peer = request->query.count("peer") ? request->query.at("peer") : "";
-            const std::string path = request->query.count("path") ? request->query.at("path") : "/";
-            // Fingerprints are 64 lowercase hex; nothing else is dialled.
-            if (peer.size() != 64 || peer.find_first_not_of("0123456789abcdef") != std::string::npos)
-            {
-                reply(404, "text/plain", "not found");
-                return;
-            }
+            const std::string path = request->query.count("path") ? request->query.at("path") : "";
+            std::string error;
             if (request->path == "/api/files")
             {
                 std::string json;
-                std::string error;
-                if (!list(peer, path, json, error))
+                if (!list(path, json, error))
                 {
-                    reply(error == "not found" ? 404 : 502, "text/plain", error.empty() ? "cannot list" : error);
+                    reply(404, "text/plain", "not found");
                     return;
                 }
                 reply(200, "application/json", json);
                 return;
             }
-            std::string bytes;
-            std::string filename;
-            std::string error;
-            if (!fetch(peer, path, bytes, filename, error))
+            uint64_t size = 0;
+            const int file = openFile(path, size, error);
+            if (file < 0)
             {
-                reply(error == "not found" ? 404 : 502, "text/plain", error.empty() ? "cannot read" : error);
+                reply(404, "text/plain", "not found");
                 return;
             }
-            std::string safeName;
-            for (const char c : filename)
-            {
-                if (c == '"' || c == '\\' || c == '\r' || c == '\n')
-                {
-                    continue;
-                }
-                safeName.push_back(c);
-            }
-            if (safeName.empty())
-            {
-                safeName = "file";
-            }
-            reply(200, "application/octet-stream", bytes, {{"Content-Disposition", "attachment; filename=\"" + safeName + "\""}});
+            SendFile(*stream, file, size, path.substr(path.rfind('/') + 1), m_stopping);
+            close(file);
             return;
         }
         if (request->path == "/api/windows" || request->path == "/api/window")
@@ -725,35 +634,6 @@ namespace Gibson
             {
                 reply(200, "image/jpeg", frame->jpeg, {{"X-Seq", std::to_string(frame->seq)}});
             }
-            return;
-        }
-        if (request->path == "/ws")
-        {
-            const auto key = request->headers.find("sec-websocket-key");
-            const auto upgrade = request->headers.find("upgrade");
-            if (!IsLoggedIn(m_auth, *request))
-            {
-                reply(401, "text/plain", "log in first");
-                return;
-            }
-            const std::string session = request->query.count("session") ? request->query.at("session") : "";
-            if (key == request->headers.end() || upgrade == request->headers.end() || !IsGibsonSession(session))
-            {
-                reply(400, "text/plain", "bad request");
-                return;
-            }
-            // Without an Origin it is not a browser page; the cookie alone is not enough then.
-            if (!request->headers.count("origin"))
-            {
-                reply(403, "text/plain", "forbidden");
-                return;
-            }
-            const int cols = ClampedNumber(request->query.count("cols") ? request->query.at("cols") : "", MinCols, MaxCols, 80);
-            const int rows = ClampedNumber(request->query.count("rows") ? request->query.at("rows") : "", MinRows, MaxRows, 24);
-            stream->SendAll("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " +
-                WebSocketAccept(key->second) + "\r\n\r\n");
-            std::cout << "web terminals: " << address << " attached to " << session << std::endl;
-            RunWebSocket(*stream, session, cols, rows, m_stopping);
             return;
         }
         if (const WebAsset* asset = FindWebAsset(request->path))

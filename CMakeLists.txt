@@ -80,7 +80,7 @@ endif()
 #   world      the placed objects and the file system (Gio)
 #   share      other Gibsons on the network: presence, pairing, sharing one folder
 #   llm        the OpenAI-compatible endpoint that sends requests to paired computers serving the model
-#   web        browser terminals: tmux sessions of commands, over HTTP and WebSocket (not on Windows)
+#   web        browser terminals: read-only views over HTTP, tmux sessions of commands among them (not on Windows)
 #   gen        gibson-gen, asking a paired computer to generate assets (no GTK)
 #   exec       gibson-exec, running a command on a paired computer (no GTK)
 #   render     layout, scene, camera and the OpenGL renderer

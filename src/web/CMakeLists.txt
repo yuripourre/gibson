@@ -1,12 +1,9 @@
-# The browser terminals: HTTP, WebSocket, a PIN, and tmux sessions bridged to a
-# pty. POSIX only; Windows has no tmux.
+# The browser terminals: HTTP, a PIN, and read-only views, tmux sessions'
+# output among them. POSIX only; Windows has no tmux.
 set(GIBSON_WEB_ASSETS
     /:${CMAKE_CURRENT_SOURCE_DIR}/assets/index.html
     /assets/app.js:${CMAKE_CURRENT_SOURCE_DIR}/assets/app.js
-    /assets/app.css:${CMAKE_CURRENT_SOURCE_DIR}/assets/app.css
-    /assets/xterm.js:${CMAKE_SOURCE_DIR}/third_party/xterm/xterm.js
-    /assets/xterm.css:${CMAKE_SOURCE_DIR}/third_party/xterm/xterm.css
-    /assets/addon-fit.js:${CMAKE_SOURCE_DIR}/third_party/xterm/addon-fit.js)
+    /assets/app.css:${CMAKE_CURRENT_SOURCE_DIR}/assets/app.css)
 set(GIBSON_WEB_ASSET_DEPS)
 foreach(entry IN LISTS GIBSON_WEB_ASSETS)
     string(REGEX REPLACE "^[^:]*:" "" source "${entry}")
@@ -30,7 +27,6 @@ gibson_package(web
         WebPeers.cpp
         WebSignIn.cpp
         WebServer.cpp
-        WebSocket.cpp
         WebStream.cpp
         WebWindowFeed.cpp
         ${GIBSON_WEB_GENERATED}
