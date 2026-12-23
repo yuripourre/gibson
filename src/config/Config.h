@@ -47,6 +47,8 @@ namespace Gibson
     //   generate=false             paired computers may run generation jobs here (full access as you)
     //   gen-command=tm worker      the worker those jobs run: `<gen-command> caps`, `<gen-command> run <job>`
     //   gen-timeout=3600           seconds before a job is stopped
+    //   gen-jobs-kept=100          ended detached jobs kept until fetched (1 to 500); past that the
+    //                              oldest is removed, files and all; read again while Gibson runs
     //   gen-jobs=1                 jobs at once, attached and detached together
     //   gen-memory-max=auto        the most memory one job may use before it alone is killed: auto
     //                              (all but max(4 GB, 10%)), off, 96G, 512M or 80%
@@ -137,6 +139,8 @@ namespace Gibson
         static Config Load();
         // Only hosts=, read again each time (cheap: the share service asks every round).
         static std::vector<std::string> LoadHosts();
+        // gen-jobs-kept as gibson.conf says it now; 100 when it does not (or says less than 1).
+        static int LoadGenEndedKept();
         // Only [gen-capabilities], as a reader to call each time they are wanted: it
         // reads gibson.conf (`path`, or the user's) again and parses it only when its
         // text changed, so a running Gibson offers what the file says now and warns

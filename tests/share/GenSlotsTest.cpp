@@ -487,6 +487,43 @@ namespace Gibson
         again.Stop();
     }
 
+    TEST(GenSlots, TheOldestEndedJobsGoPastTheNumberKept)
+    {
+        TestSupport::TempDir home;
+        const std::string jobs = home / "jobs";
+        const double now = static_cast<double>(g_get_real_time()) / G_USEC_PER_SEC;
+        // Three that ended long ago, the oldest first, one that just ended, and one waiting.
+        const auto make = [&](const std::string& id, const std::string& state, double endedAt) {
+            home.MakeFolder("jobs/" + id + "/inputs");
+            home.MakeFolder("jobs/" + id + "/out");
+            home.MakeFile("jobs/" + id + "/job.json",
+                "{\"id\":\"" + id + "\",\"state\":\"" + state + "\",\"seq\":1,\"endedAt\":" + std::to_string(endedAt) + ",\"needs\":\"cpu\"}");
+        };
+        make("aaaa0job0id0", "done", now - 30000);
+        make("bbbb0job0id0", "failed", now - 20000);
+        make("cccc0job0id0", "cancelled", now - 10000);
+        make("dddd0job0id0", "done", now);
+        make("eeee0job0id0", "queued", 0);
+        GenSettings settings;
+        settings.enabled = false;
+        int kept = 2;
+        settings.endedKept = [&] { return kept; };
+        GenJobs queue(settings, jobs);
+        queue.Start();
+        queue.Trim();
+        EXPECT_FALSE(queue.Find("aaaa0job0id0"));
+        EXPECT_FALSE(queue.Find("bbbb0job0id0"));
+        EXPECT_FALSE(g_file_test((jobs + "/aaaa0job0id0").c_str(), G_FILE_TEST_EXISTS));
+        EXPECT_TRUE(queue.Find("cccc0job0id0"));
+        // Fewer now: it counts at once, but the one that just ended stays, and the one waiting is not counted.
+        kept = 1;
+        queue.Trim();
+        EXPECT_FALSE(queue.Find("cccc0job0id0"));
+        EXPECT_TRUE(queue.Find("dddd0job0id0"));
+        EXPECT_TRUE(queue.Find("eeee0job0id0"));
+        queue.Stop();
+    }
+
     TEST(GenSlots, SpecWorkerIsTheNameAtTheTop)
     {
         EXPECT_EQ(GenSpecWorker(R"({"worker":"update","needs":"gpu","run":{"argv":["true"]}})"), "update");

@@ -83,7 +83,7 @@ function debounced(row, save) {
 function rowFor(setting, file, changed) {
     const value = valueOf(file, setting);
     const save = next => {
-        if (writeSetting(setting, next))
+        if (writeSetting(setting, next) && setting.applies !== 'live')
             changed();
     };
     switch (setting.type) {

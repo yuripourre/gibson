@@ -124,8 +124,12 @@ namespace Gibson
     constexpr int MaxGenFiles = 256;
     constexpr int DefaultGenTimeoutSeconds = 3600;
     constexpr int MaxGenExitCode = 255;
-    // Detached jobs a computer keeps at once (waiting, running and finished but not yet fetched).
+    // Detached jobs a computer has at once, waiting and running.
     constexpr int MaxGenJobsKept = 100;
+    // Ended ones it keeps until fetched or removed (gen-jobs-kept): past that the oldest
+    // goes, files and all, but never one that ended less than GenSettings::endedGrace ago.
+    constexpr int DefaultGenEndedKept = 100;
+    constexpr int MaxGenEndedKept = 500;
 
     struct GenRequest
     {
@@ -708,6 +712,9 @@ namespace Gibson
         int llmPort{};
         // Where each job runs: a user scope of its own with a memory cap (JobScope.h).
         GenJobScope scope{};
+        // gen-jobs-kept, asked each time so a change counts at once; empty: DefaultGenEndedKept.
+        std::function<int()> endedKept{};
+        std::chrono::seconds endedGrace{std::chrono::hours(1)};
     };
 
     // The environment every gen-command gets from Gibson besides the slots: GIBSON_REMOTE_COMMANDS=1 or 0.

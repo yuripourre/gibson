@@ -133,6 +133,7 @@ namespace Gibson
         m_settings.genLimits.resources = m_config.genResources;
         m_settings.genLimits.capabilities = m_config.genCapabilities;
         m_settings.genCapabilities = ProbedGenCapabilities(Config::GenCapabilitiesReader());
+        m_settings.genEndedKept = [] { return Config::LoadGenEndedKept(); };
         m_settings.llmServe = m_config.llmServe;
         m_settings.llmBackend = m_config.llmBackend;
         m_settings.llmStreams = m_config.llmStreams;

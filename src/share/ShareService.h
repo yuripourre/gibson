@@ -96,6 +96,8 @@ namespace Gibson
         std::function<GenCapabilities()> genCapabilities;
         // How long a declared service may take to answer (the defaults; shorter in tests).
         GenServiceTimes genServiceTimes;
+        // Ended jobs kept (gen-jobs-kept), asked each time; empty: DefaultGenEndedKept.
+        std::function<int()> genEndedKept;
         // Where detached jobs are kept until fetched (~/.cache/gibson/jobs); empty: no detached jobs.
         std::string genJobsFolder;
         // Whether paired computers may use the language model server here (the

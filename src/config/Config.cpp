@@ -168,6 +168,19 @@ namespace Gibson
         return hosts ? ParseHosts(hosts) : std::vector<std::string>{};
     }
 
+    int Config::LoadGenEndedKept()
+    {
+        g_autofree char* path = g_build_filename(g_get_user_config_dir(), "gibson", "gibson.conf", nullptr);
+        const std::string data = ReadText(path);
+        g_autoptr(GKeyFile) file = g_key_file_new();
+        int kept = 0;
+        if (!data.empty() && g_key_file_load_from_data(file, data.c_str(), data.size(), G_KEY_FILE_NONE, nullptr))
+        {
+            kept = g_key_file_get_integer(file, "gibson", "gen-jobs-kept", nullptr);
+        }
+        return kept > 0 ? kept : 100;
+    }
+
     std::function<std::map<std::string, std::string>()> Config::GenCapabilitiesReader(std::string path)
     {
         struct Last

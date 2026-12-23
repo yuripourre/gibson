@@ -36,6 +36,9 @@ import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import {JobNotifications} from './jobs.js';
 import {SETTINGS, confPath, headlessOnly, readConf, settingByKey, valueOf, writeSetting} from './settings.js';
 
+// Finished Jobs Kept, as the top bar offers it (Advanced Settings takes any number).
+const JOBS_KEPT_CHOICES = [10, 20, 50, 100, 200, 500];
+
 const APP_ID = 'com.supergamebuilder.Gibson.Desktop';
 const OBJECT_PATH = '/com/supergamebuilder/Gibson/Desktop';
 const MIN_RESTART_DELAY = 1;
@@ -212,6 +215,15 @@ export default class GibsonExtension extends Extension {
                 menu.addMenuItem(this._tailscaleQrItem);
             }
         }
+        this._jobsKeptMenu = new PopupMenu.PopupSubMenuMenuItem('');
+        this._jobsKeptItems = new Map();
+        for (const count of JOBS_KEPT_CHOICES) {
+            this._jobsKeptItems.set(count, this._jobsKeptMenu.menu.addAction(`${count}`, () => {
+                writeSetting(settingByKey('gen-jobs-kept'), count);
+                this._scheduleIndicator();
+            }));
+        }
+        menu.addMenuItem(this._jobsKeptMenu);
         menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
         menu.addAction('Advanced Settings…', () => this.openPreferences());
 
@@ -244,6 +256,7 @@ export default class GibsonExtension extends Extension {
         this._qrDialog = null;
         this._indicator = this._icon = this._desktopSwitch = this._stateItem = this._qrItem = this._tailscaleQrItem = null;
         this._switches = null;
+        this._jobsKeptMenu = this._jobsKeptItems = null;
     }
 
     _scheduleIndicator() {
@@ -264,6 +277,10 @@ export default class GibsonExtension extends Extension {
         this._desktopSwitch.setToggleState(!this._headlessOnly);
         this._stateItem.visible = this._headlessOnly;
         this._syncJobNotifications(Boolean(valueOf(file, settingByKey('job-notifications'))));
+        const kept = valueOf(file, settingByKey('gen-jobs-kept'));
+        this._jobsKeptMenu.label.text = `Finished Jobs Kept: ${kept}`;
+        for (const [count, item] of this._jobsKeptItems)
+            item.setOrnament(count === kept ? PopupMenu.Ornament.DOT : PopupMenu.Ornament.NONE);
         for (const [setting, item] of this._switches) {
             item.setToggleState(Boolean(valueOf(file, setting)));
             if (setting.key === 'web-terminals' && this._qrItem) {

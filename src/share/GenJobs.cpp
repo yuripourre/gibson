@@ -1045,12 +1045,50 @@ namespace Gibson
         return std::nullopt;
     }
 
+    void GenJobs::Trim()
+    {
+        const int kept = std::clamp(m_settings.endedKept ? m_settings.endedKept() : DefaultGenEndedKept, 1, MaxGenEndedKept);
+        std::vector<std::string> dropped;
+        {
+            std::lock_guard lock(m_mutex);
+            std::vector<std::pair<double, std::string>> ended;
+            for (const auto& [id, entry] : m_jobs)
+            {
+                if (GenJobEnded(entry.record.phase))
+                {
+                    ended.emplace_back(entry.record.endedAt, id);
+                }
+            }
+            std::sort(ended.begin(), ended.end());
+            // Its sender may still be on the way for one that just ended.
+            const double before = Now() - static_cast<double>(m_settings.endedGrace.count());
+            for (size_t i = 0; i + static_cast<size_t>(kept) < ended.size() && ended[i].first <= before; ++i)
+            {
+                m_jobs.erase(ended[i].second);
+                dropped.push_back(ended[i].second);
+            }
+        }
+        if (dropped.empty())
+        {
+            return;
+        }
+        m_changed.notify_all();
+        for (const std::string& id : dropped)
+        {
+            RemoveTree(Folder(id));
+        }
+        std::cout << "gen: removed the " << dropped.size() << " oldest ended jobs; " << kept << " are kept (gen-jobs-kept)" << std::endl;
+    }
+
     void GenJobs::Watch()
     {
         const GenServiceTimes times = m_settings.serviceTimes;
         std::unique_lock lock(m_mutex);
         while (!m_stop)
         {
+            lock.unlock();
+            Trim();
+            lock.lock();
             // The ports, tried without the lock (each try may take a while).
             std::vector<std::pair<std::string, int>> ports;
             for (const GenServiceRecord& record : m_services)
@@ -1125,9 +1163,10 @@ namespace Gibson
             return std::nullopt;
         }
         std::lock_guard lock(m_mutex);
-        if (m_jobs.size() >= static_cast<size_t>(MaxGenJobsKept))
+        // Ended ones never stand in the way: Trim() makes room among them.
+        if (std::count_if(m_jobs.begin(), m_jobs.end(), [](const auto& job) { return !GenJobEnded(job.second.record.phase); }) >= MaxGenJobsKept)
         {
-            error = "That computer keeps " + std::to_string(MaxGenJobsKept) + " jobs already: fetch or remove some first.";
+            error = "That computer has " + std::to_string(MaxGenJobsKept) + " jobs waiting or running already.";
             return std::nullopt;
         }
         error = "Cannot make a job folder on that computer.";

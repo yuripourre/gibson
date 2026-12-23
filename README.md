@@ -704,6 +704,12 @@ gibson-gen remove --peer studio <id>                       # an ended job and it
 gibson-gen stop-service --peer studio <service>            # runs the stop command of a service a job left running there
 ```
 
+A computer keeps the last 100 ended jobs (`gen-jobs-kept` in `gibson.conf`, 1
+to 500; also **Finished Jobs Kept** in the top bar menu and in Advanced
+Settings, with no restart). Past that the oldest is removed, its log and files
+too, fetched or not; one that ended within the last hour always stays. Up to 100
+more may be waiting or running.
+
 When that computer has no room for it (see Several jobs at once under Other
 computers), a detached job waits in line; `start` says where it went
 ("queued, 2nd in line"). An attached `run` never waits: it is refused with

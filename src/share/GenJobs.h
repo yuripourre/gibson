@@ -108,6 +108,9 @@ namespace Gibson
         // A job that has ended, folder and all. False and why otherwise.
         bool Remove(const std::string& id, std::string& error);
 
+        // Drops the oldest ended jobs past gen-jobs-kept (the Watch thread does, as it goes).
+        void Trim();
+
         // Blocks until a job changed somehow or `ms` passed (for followers of a log).
         void WaitForChange(int ms) const;
 
