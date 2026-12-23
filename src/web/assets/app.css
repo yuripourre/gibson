@@ -63,20 +63,17 @@ button[aria-pressed="true"] { background: var(--accent); color: #000; }
 #home[data-pane="term"] #term-pane,
 #home[data-pane="term"] #windows-section,
 #home[data-pane="jobs"] #jobs-pane,
-#home[data-pane="files"] #files-pane,
-#home[data-pane="settings"] #settings-pane { display: block; }
+#home[data-pane="files"] #files-pane { display: block; }
 #home[data-pane="home"] #windows-section,
 #home[data-pane="term"] #windows-section,
 #home[data-pane="nodes"] #dash,
 #home[data-pane="jobs"] #jobs-pane,
-#home[data-pane="files"] #files-pane,
-#home[data-pane="settings"] #settings-pane {
+#home[data-pane="files"] #files-pane {
   padding-bottom: calc(16px + var(--dock-height));
 }
 #home[data-pane="nodes"] #dash,
 #home[data-pane="jobs"] #jobs-pane,
-#home[data-pane="files"] #files-pane,
-#home[data-pane="settings"] #settings-pane {
+#home[data-pane="files"] #files-pane {
   flex: 1; min-height: 0;
 }
 #home h2 {
@@ -190,7 +187,6 @@ button[aria-pressed="true"] { background: var(--accent); color: #000; }
 #jobpanel h2 { margin: 0 0 8px; text-transform: none; letter-spacing: 0; font-size: 18px; color: var(--fg); }
 #jobmeta, #jobmessage { margin: 0 0 6px; color: var(--dim); font-size: 14px; }
 #joblog { margin: 0; font: 12px ui-monospace, monospace; color: var(--fg); white-space: pre-wrap; max-height: 40vh; overflow: auto; }
-#settings-pane p { color: var(--dim); line-height: 1.45; }
 
 #dock {
   position: absolute; left: 0; right: 0; bottom: 0; z-index: 20;
