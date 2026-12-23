@@ -1,5 +1,6 @@
 #include "ShareHost.h"
 
+#include "GenProbes.h"
 #include "ShareFiles.h"
 #include "ShareSetup.h"
 #include "ShellBridge.h"
@@ -80,7 +81,7 @@ namespace Gibson
         settings.genLimits.jobs = m_app.config.genJobs;
         settings.genLimits.resources = m_app.config.genResources;
         settings.genLimits.capabilities = m_app.config.genCapabilities;
-        settings.genCapabilities = Config::GenCapabilitiesReader();
+        settings.genCapabilities = ProbedGenCapabilities(Config::GenCapabilitiesReader());
         settings.llmServe = m_app.config.llmServe;
         settings.llmBackend = m_app.config.llmBackend;
         settings.llmStreams = m_app.config.llmStreams;

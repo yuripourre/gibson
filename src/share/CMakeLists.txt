@@ -22,6 +22,7 @@ gibson_package(share
         Discovery.cpp
         FetchCache.cpp
         GenJobs.cpp
+        GenProbes.cpp
         GenServices.cpp
         GenSlots.cpp
         JobScope.cpp

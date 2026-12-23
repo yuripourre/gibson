@@ -1199,6 +1199,12 @@ else needs setting up: each one appears as a smaller station pad in front of the
   under `"slots"` in `caps` and `status --json` (`"capabilities": {}` when it
   offers none). A computer with an older Gibson reports no capabilities and
   never gets a job that requires one; it takes the others as before.
+  **Found by looking.** Blender needs no line: Gibson offers `blender` when it
+  is on `PATH` or in `~/.local/bin`. Nothing runs in the background. A question
+  about what is offered looks again when the last look is over 60 seconds old,
+  and its version is asked only when the program changed. A `blender` line in
+  `gibson.conf` wins over what is found.
+
   Unlike the rest of `gibson.conf`, the list needs no restart: Gibson reads the
   file again each time a job, `status` or `caps` asks what it offers (it parses
   it only when its text changed), so the next question after an edit sees the

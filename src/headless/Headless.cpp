@@ -1,6 +1,7 @@
 #include "Headless.h"
 
 #include "DataPaths.h"
+#include "GenProbes.h"
 #include "Show.h"
 #include "HeadlessCli.h"
 #include "HostFiles.h"
@@ -131,7 +132,7 @@ namespace Gibson
         m_settings.genLimits.jobs = m_config.genJobs;
         m_settings.genLimits.resources = m_config.genResources;
         m_settings.genLimits.capabilities = m_config.genCapabilities;
-        m_settings.genCapabilities = Config::GenCapabilitiesReader();
+        m_settings.genCapabilities = ProbedGenCapabilities(Config::GenCapabilitiesReader());
         m_settings.llmServe = m_config.llmServe;
         m_settings.llmBackend = m_config.llmBackend;
         m_settings.llmStreams = m_config.llmStreams;

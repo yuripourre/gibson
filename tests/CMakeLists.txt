@@ -91,6 +91,7 @@ gibson_tests(attach
     attach/AttachWireTest.cpp)
 set(GIBSON_SHARE_TESTS
     share/GenSlotsTest.cpp
+    share/GenProbesTest.cpp
     share/HostProbeTest.cpp
     share/ShowTest.cpp
     share/WireTest.cpp
