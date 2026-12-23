@@ -204,16 +204,6 @@ export default class GibsonExtension extends Extension {
             item.connect('toggled', (_item, on) => this._toggleSetting(setting, on));
             menu.addMenuItem(item);
             this._switches.set(setting, item);
-            if (setting.key === 'web-terminals') {
-                // Their sign-in QR code, with no window of the desktop's (gibson-desktop --web-qr).
-                this._qrItem = new PopupMenu.PopupMenuItem('Show Browser Terminals QR Code…');
-                this._qrItem.connect('activate', () => this._showWebQr());
-                menu.addMenuItem(this._qrItem);
-                // The same through Tailscale, for a phone away from this network.
-                this._tailscaleQrItem = new PopupMenu.PopupMenuItem('Show Tailscale QR Code…');
-                this._tailscaleQrItem.connect('activate', () => this._showTailscaleQr());
-                menu.addMenuItem(this._tailscaleQrItem);
-            }
         }
         this._jobsKeptMenu = new PopupMenu.PopupSubMenuMenuItem('');
         this._jobsKeptItems = new Map();
@@ -225,6 +215,14 @@ export default class GibsonExtension extends Extension {
         }
         menu.addMenuItem(this._jobsKeptMenu);
         menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+        // The browser terminals' sign-in QR code, with no window of the desktop's (gibson-desktop --web-qr).
+        this._qrItem = new PopupMenu.PopupMenuItem('Show Browser Terminals QR Code…');
+        this._qrItem.connect('activate', () => this._showWebQr());
+        menu.addMenuItem(this._qrItem);
+        // The same through Tailscale, for a phone away from this network.
+        this._tailscaleQrItem = new PopupMenu.PopupMenuItem('Show Tailscale QR Code…');
+        this._tailscaleQrItem.connect('activate', () => this._showTailscaleQr());
+        menu.addMenuItem(this._tailscaleQrItem);
         menu.addAction('Advanced Settings…', () => this.openPreferences());
 
         // What the desktop or Advanced Settings change shows here too.
