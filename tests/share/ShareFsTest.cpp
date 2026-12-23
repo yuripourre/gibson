@@ -45,6 +45,21 @@ namespace Gibson
         EXPECT_EQ(Names(items), (std::vector<std::string>{"b.txt"}));
     }
 
+    TEST(ShareFs, ListsWhatWasAddedSinceTheLastListing)
+    {
+        TestSupport::TempDir root;
+        root.MakeFile("a.txt", "x");
+        ShareFs fs;
+        ASSERT_TRUE(fs.Open(root.Path()));
+        std::vector<ShareItem> items;
+        std::string error;
+        ASSERT_TRUE(fs.List("", 100, items, error));
+        root.MakeFile("b.txt", "y");
+        items.clear();
+        ASSERT_TRUE(fs.List("", 100, items, error));
+        EXPECT_EQ(Names(items), (std::vector<std::string>{"a.txt", "b.txt"}));
+    }
+
     TEST(ShareFs, StopsAtTheLimit)
     {
         TestSupport::TempDir root;

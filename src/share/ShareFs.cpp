@@ -87,7 +87,13 @@ namespace Gibson
             error = "too deep";
             return -1;
         }
-        int current = dup(base);
+        // Not dup: that shares the read position, so a second listing would start at the end.
+        int current = openat(base, ".", OpenDirFlags);
+        if (current < 0)
+        {
+            error = Reason(errno);
+            return -1;
+        }
         for (const std::string& part : parts)
         {
             if (create)
